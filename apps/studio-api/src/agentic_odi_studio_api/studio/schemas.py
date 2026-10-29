@@ -752,6 +752,11 @@ class OkResponse(BaseModel):
     ok: bool = True
 
 
+class OutcomeEvidenceResponse(BaseModel):
+    ok: bool = True
+    result: list[dict[str, Any]]
+
+
 class StoreObservationCreateRequest(BaseModel):
     """A fact the studio proposes about the person, in the store's vocabulary."""
 
