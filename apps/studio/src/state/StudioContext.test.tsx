@@ -3695,3 +3695,65 @@ describe("conversation switching race guard", () => {
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
   });
 });
+
+describe("StudioContext scoring", () => {
+  beforeEach(() => {
+    bootCorrupt = false;
+    localStorage.clear();
+    chatBody = null;
+    chatStream = null;
+    chatFailure = null;
+    chatAttempts = 0;
+    chatAborts = false;
+    canvasFails = false;
+    connectorFetches = 0;
+    llmTransportFails = false;
+    llmHealthFetches = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)),
+    );
+    scoreCalls = [];
+    approvalCalls = [];
+    headPatches = [];
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("scores one outcome through the shared batch endpoint", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    let item: Awaited<ReturnType<typeof result.current.scoreOutcome>> | undefined;
+    await act(async () => {
+      item = await result.current.scoreOutcome({
+        outcome_id: "O-101",
+        importance: 9,
+        satisfaction: 3,
+      });
+    });
+
+    expect(item?.ok).toBe(true);
+    // One item per call: the same endpoint the CLI's `odi score` writes through.
+    expect(scoreCalls).toEqual([
+      [{ outcome_id: "O-101", importance: 9, satisfaction: 3 }],
+    ]);
+  });
+
+  it("carries a null pair so an unscored outcome can be restored", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    await act(async () => {
+      await result.current.scoreOutcome({
+        outcome_id: "O-101",
+        importance: null,
+        satisfaction: null,
+      });
+    });
+
+    expect(scoreCalls).toEqual([[{ outcome_id: "O-101", importance: null, satisfaction: null }]]);
+  });
+});
