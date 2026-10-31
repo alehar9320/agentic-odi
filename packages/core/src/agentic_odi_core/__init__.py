@@ -39,6 +39,7 @@ from agentic_odi_core.brief import (
     NarratorError,
     render_brief,
     render_narrative,
+    render_narrative_block,
     select_brief_strategy,
     select_underserved,
 )
@@ -138,11 +139,16 @@ from agentic_odi_core.memo import (
     Memo,
     MemoBet,
     MemoDecisionNotFoundError,
+    MemoNarrativeInput,
     MemoRejection,
     MessageBudgetError,
     StakeholderMessage,
     build_memo,
+    memo_narrative_input,
+    narrate_memo,
     render_memo,
+    render_memo_html,
+    render_memo_markdown,
     render_stakeholder_message,
 )
 from agentic_odi_core.messages import (
@@ -264,7 +270,7 @@ from agentic_odi_core.router import (
     ModelTier,
     RoutingMode,
 )
-from agentic_odi_core.schema import odi_schema
+from agentic_odi_core.schema import SCHEMA_VERSION, odi_schema
 from agentic_odi_core.segment_profile import (
     ProfileEntry,
     SegmentProfile,
@@ -434,6 +440,7 @@ __all__ = [
     "Narrator",
     "NarratorError",
     "render_narrative",
+    "render_narrative_block",
     "Memo",
     "MemoBet",
     "MemoRejection",
@@ -446,6 +453,11 @@ __all__ = [
     "build_memo",
     "render_memo",
     "render_stakeholder_message",
+    "MemoNarrativeInput",
+    "memo_narrative_input",
+    "narrate_memo",
+    "render_memo_markdown",
+    "render_memo_html",
     "Roadmap",
     "RoadmapEntry",
     "build_roadmap",
@@ -706,6 +718,7 @@ __all__ = [
     "manual_claim_check",
     "odi_schema",
     "outcome_history",
+    "SCHEMA_VERSION",
     "outcome_not_found",
     "outcome_rubric",
     "parse_tool_result",
