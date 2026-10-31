@@ -39,6 +39,7 @@ from agentic_odi_core import (
     JobNotFoundError,
     JobStage,
     Link,
+    MemoDecisionNotFoundError,
     OdiError,
     ODIService,
     Outcome,
@@ -81,6 +82,7 @@ from agentic_odi_core import (
 )
 from agentic_odi_core import (
     reject_candidate as reject_candidate_impl,
+    render_memo as render_memo_text,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
@@ -2013,6 +2015,41 @@ def review_decision(decision_id: str, today: str) -> str:
         ],
     }
     return json.dumps(payload)
+
+
+@mcp.tool
+def render_memo(decision_id: str) -> str:
+    """Assemble the decision memo from what is already recorded."""
+    try:
+        memo = service.build_memo(decision_id)
+    except MemoDecisionNotFoundError:
+        return f"Error: decision not found: {decision_id}"
+    return render_memo_text(memo)
+
+
+@mcp.tool
+def get_outcome_history(outcome_id: str) -> str:
+    if service.get_outcome(outcome_id) is None:
+        return _outcome_not_found(outcome_id)
+    snapshots = service.list_score_snapshots(outcome_id)
+    return json.dumps([s.model_dump(mode="json") for s in snapshots])
+
+
+@mcp.tool
+def get_outcome_delta(outcome_id: str, since: str | None = None) -> str:
+    if service.get_outcome(outcome_id) is None:
+        return _outcome_not_found(outcome_id)
+    delta = outcome_delta_read(service.list_score_snapshots(), outcome_id, since=since)
+    if delta is None:
+        return json.dumps(None)
+    return json.dumps(
+        {
+            "importance": delta.importance,
+            "satisfaction": delta.satisfaction,
+            "opportunity": delta.opportunity,
+            "direction": delta.direction,
+        }
+    )
 
 
 @mcp.tool

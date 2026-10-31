@@ -69,6 +69,7 @@ class ToolName(str, Enum):
     GET_DECISION = "get_decision"
     LIST_DECISIONS = "list_decisions"
     REVIEW_DECISION = "review_decision"
+    RENDER_MEMO = "render_memo"
     GET_OUTCOME_HISTORY = "get_outcome_history"
     GET_OUTCOME_DELTA = "get_outcome_delta"
     GET_OUTCOME_INTERVAL = "get_outcome_interval"
@@ -159,9 +160,11 @@ class ToolSpec:
 def _derive_effect(name: str) -> ToolEffect:
     """Derive a tool's effect from its name.
 
-    get_*/list_*/suggest_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    get_*/list_*/suggest_*/render_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    A renderer projects what is already recorded and writes nothing, so it is
+    read-only by the same rule that governs a getter.
     """
-    if name.startswith(("get_", "list_", "suggest_")):
+    if name.startswith(("get_", "list_", "suggest_", "render_")):
         return ToolEffect.READ
     if name.startswith("delete_"):
         return ToolEffect.DESTRUCTIVE
@@ -828,6 +831,21 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         required=("job_id",),
         returns="The measured/thin/none sections with per-outcome score, band, sample and method.",
         stage="4",
+    ToolName.RENDER_MEMO.value: ToolSpec(
+        name="render_memo",
+        summary=(
+            "Assemble the decision memo from what is already recorded: the "
+            "decision, why now, the evidence with citations, the rejected "
+            "options, the value, the success criteria and bet, and the holes."
+        ),
+        effect=ToolEffect.READ,
+        arguments=("decision_id",),
+        required=("decision_id",),
+        returns=(
+            "The rendered memo markdown. A missing section is omitted with a "
+            "one-line reason; no number is invented and none is rendered as zero."
+        ),
+        stage="6",
     ),
     ToolName.GET_OUTCOME_HISTORY.value: ToolSpec(
         name="get_outcome_history",
