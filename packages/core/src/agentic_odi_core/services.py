@@ -51,13 +51,13 @@ from agentic_odi_core.mapping import (
     ProposalStatus,
     ProposalStrategy,
 )
-from agentic_odi_core.memo import Memo, MemoDecisionNotFoundError, build_memo
 from agentic_odi_core.memo import (
     Memo,
     MemoDecisionNotFoundError,
     StakeholderMessage,
     build_memo,
     render_stakeholder_message,
+)
 from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
     JOB_STAGE_INDEX,
