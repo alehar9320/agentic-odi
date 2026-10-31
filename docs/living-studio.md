@@ -97,6 +97,7 @@ handled in the SPA and never call the model, so they work when it is offline.
 | `/landscape`, `/jobmap`, `/segments`, `/evidence`, `/records`, `/dashboard`, `/settings` | Open that lens beside the conversation |
 | `/brief` | Open the decision brief — the document a review reads, ready to download or print |
 | `/impact`, `/capture` | Start the conversation that produces the card. `/capture` falls back to the offline form when no model answers. |
+| `/interview` | Import the attached transcript as an interview and its quotes |
 | `/status` | Model, MCP, context, and canvas status |
 
 Unknown commands produce a transcript notice pointing at `/help`.
@@ -466,6 +467,25 @@ invented: the level is a function of records the store already holds, and a bare
 number with nothing behind it says so rather than borrowing a measured claim's
 look. On the card the indicator is itself the control that reveals the linked
 quotes, through the same reveal path the **Evidence** button drives.
+
+#### A transcript becomes an interview
+
+The command line already turns a transcript file into an interview and its
+quotes. The thread reaches the same importer: attach a transcript, type
+`/interview`, and the composer's attachment goes to
+`POST /api/interviews/import` — never to a chat turn. The route calls the same
+shared importer `odi interviews import` calls, so the browser never re-sniffs
+the format; a `.vtt`, an `.srt`, and an extensionless paste land as the same
+interview the CLI would produce. The same WebVTT yields the same ordered quote
+text, speakers, and times whichever surface asked for it.
+
+The command reads the attachment's **full** text rather than the model's
+excerpt, because an interview must not be truncated. It refuses, with the reason
+in the thread, when nothing is attached, when more than one file is attached,
+when the file is an image, or when its text cannot be read. A malformed
+transcript is refused by the importer before anything is written, so a failure
+names the file and the parser's line and leaves no partial interview behind. A
+second `/interview` while the first is still importing cannot import twice.
 
 #### Provenance travels with the number
 
