@@ -55,6 +55,7 @@ import type {
   Thesis,
   V2MOM,
   Study,
+  Theme,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
@@ -1050,6 +1051,15 @@ export async function fetchStudies(mcpUrl: string, jobId?: string): Promise<Stud
     params.set("job_id", jobId);
   }
   return getJson<Study[]>(`/api/studies?${params.toString()}`);
+}
+
+export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme[]> {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  if (jobId) {
+    params.set("job_id", jobId);
+  }
+  return getJson<Theme[]>(`/api/themes?${params.toString()}`);
+}
 }
 
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
