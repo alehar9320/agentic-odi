@@ -789,6 +789,7 @@ class InMemoryRepository:
         self.segments.clear()
         self.strategies.clear()
         self.v2mom.clear()
+        self.themes.clear()
 
     def reload(self) -> None:
         """Reset in-memory state; there is no external store to re-read."""
