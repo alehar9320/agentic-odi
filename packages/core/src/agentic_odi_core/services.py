@@ -118,6 +118,7 @@ from agentic_odi_core.models import (
     confidence_weighted_inputs,
     utc_now_iso,
 )
+from agentic_odi_core.query import OutcomeQuery, search_outcomes
 from agentic_odi_core.repository import (
     Repository,
     compute_promotion_fingerprint,
@@ -1642,6 +1643,49 @@ class ODIService:
                 f"Study {study_id} belongs to job {study.job_id}, not the outcome's job "
                 f"{outcome.job_id}; an outcome may only join a study of its own job."
             )
+
+    def search_outcomes(
+        self,
+        text: str | None = None,
+        stage: str | None = None,
+        theme_ids: list[str] | None = None,
+        confidence: str | None = None,
+        tags: list[str] | None = None,
+        min_score: float | None = None,
+        max_score: float | None = None,
+        job_id: str | None = None,
+        sort: str = "opportunity_score",
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Narrow the library through the shared query, writing nothing.
+
+        This is the composition point for the CLI, the API, and later bulk
+        edit and saved views: same parameters in, same ids, total, and facet
+        counts out on every surface.
+        """
+        if job_id is not None and self.repo.get_job(job_id) is None:
+            raise JobNotFoundError(job_id)
+        #: A dataclass is not a validator, so bounds arriving as prose are
+        #: caught where they first have to behave like a number.
+        for name, bound in (("min_score", min_score), ("max_score", max_score)):
+            if bound is not None:
+                try:
+                    float(bound)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(f"{name} must be a number: {exc}") from exc
+        query = OutcomeQuery(
+            text=text,
+            stage=str(stage) if stage is not None else None,
+            theme_ids=list(theme_ids or []),
+            confidence=confidence,
+            tags=list(tags or []),
+            min_score=min_score,
+            max_score=max_score,
+            job_id=job_id,
+            sort=sort,
+        )
+        return search_outcomes(self.repo, query, limit, offset)
 
     def add_customer_outcome(
         self,
