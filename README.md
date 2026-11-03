@@ -253,6 +253,11 @@ or `AGENTIC_ODI_MCP_PORT=8010`. The flag wins over the environment variable.
 - **Desktop app:** `npm --prefix apps/studio run tauri dev`.
 - **No model? No problem.** Without an OpenAI-compatible LLM every job, step,
   and outcome stays editable by hand. See [Local LLM Backend](docs/local-llm.md).
+- **Bring a research file in.** `odi desired-outcomes import outcomes.csv --job-id
+  <id>` files a spreadsheet of outcomes row by row through the same door as `add`: a
+  row the CLI would refuse is refused with its line number in the file and the rest
+  still land, `--dry-run` prints the run without writing it, and a theme name that
+  matches nothing — or matches two — leaves its rows unfiled and says which lines.
 - **A real conversation runtime.** The Studio uses assistant-ui over its
   sidecar-owned transcript, with attachments, tool traces under one foldable
   work row per turn, opt-in approvals for
