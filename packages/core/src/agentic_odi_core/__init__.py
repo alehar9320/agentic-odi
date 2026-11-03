@@ -238,6 +238,7 @@ from agentic_odi_core.models import (
     confidence_weighted_inputs,
     explain_opportunity_score,
     create_job,
+    explain_opportunity_score,
     job_stage_catalog,
     utc_now_iso,
 )
