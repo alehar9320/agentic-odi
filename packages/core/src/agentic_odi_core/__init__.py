@@ -242,9 +242,14 @@ from agentic_odi_core.models import (
     utc_now_iso,
 )
 from agentic_odi_core.outcome_import import (
+    ImportAbortedError,
+    ImportReport,
     ImportRow,
+    ImportTarget,
     ParsedTable,
+    ServiceImportTarget,
     UnsupportedFormatError,
+    import_outcomes,
     parse_outcome_table,
 )
 from agentic_odi_core.remote import (
@@ -613,8 +618,12 @@ __all__ = [
     "Outcome",
     "OutcomeComparison",
     "OutcomeAlignment",
+    "ImportAbortedError",
+    "ImportReport",
     "ImportRow",
+    "ImportTarget",
     "ParsedTable",
+    "ServiceImportTarget",
     "UnsupportedFormatError",
     "OutcomeNotFoundError",
     "OutcomeProposal",
@@ -727,6 +736,7 @@ __all__ = [
     "importance_decile",
     "missing_stages",
     "interview_not_found",
+    "import_outcomes",
     "invalid_strategy_request",
     "job_not_found",
     "job_stage_catalog",
