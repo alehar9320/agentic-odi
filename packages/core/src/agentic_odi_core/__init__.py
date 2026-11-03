@@ -241,6 +241,12 @@ from agentic_odi_core.models import (
     job_stage_catalog,
     utc_now_iso,
 )
+from agentic_odi_core.outcome_import import (
+    ImportRow,
+    ParsedTable,
+    UnsupportedFormatError,
+    parse_outcome_table,
+)
 from agentic_odi_core.remote import (
     StudioError,
     StudioErrorCode,
@@ -607,6 +613,9 @@ __all__ = [
     "Outcome",
     "OutcomeComparison",
     "OutcomeAlignment",
+    "ImportRow",
+    "ParsedTable",
+    "UnsupportedFormatError",
     "OutcomeNotFoundError",
     "OutcomeProposal",
     "OutcomeReview",
@@ -733,6 +742,7 @@ __all__ = [
     "seam_status",
     "spine_summary",
     "quote_not_found",
+    "parse_outcome_table",
     "require_claim_check",
     "segment_not_found",
     "statement_to_dict",

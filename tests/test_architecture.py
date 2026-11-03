@@ -236,6 +236,7 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "router",
         "messages",
         "steve_jobs",
+        "outcome_import",
         "review",
         "spine",
         "spine_stages",
@@ -260,6 +261,11 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "logging",
         "settings",
     ),
+=======
+        "outcome_import",
+    ),
+    "contract": ("contract", "errors", "remote", "schema", "connection", "consent"),
+>>>>>>> 405ae34c2 (feat(core): parse an outcome CSV into rows (ALH-222))
 }
 
 CORE_PACKAGE = "agentic_odi_core"
