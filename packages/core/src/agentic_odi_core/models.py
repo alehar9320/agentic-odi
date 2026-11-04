@@ -203,6 +203,14 @@ def explain_opportunity_score(
         "inputs_present": inputs_present,
         "method": "importance + max(importance - satisfaction, 0)",
     }
+def is_scored(outcome: Outcome) -> bool:
+    """Whether an outcome has a score at all: both importance and satisfaction recorded.
+
+    One definition for the whole library — the search's confidence facet, the score band, the
+    landscape and a theme's rollup all count *measured* with this, so two numbers that happen to
+    agree today cannot stop agreeing tomorrow.
+    """
+    return outcome.importance is not None and outcome.satisfaction is not None
 
 
 JOB_NAME_PATTERN = r"^[A-Za-z0-9 _-]+$"
