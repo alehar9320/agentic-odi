@@ -392,6 +392,7 @@ from agentic_odi_core.steve_jobs import (
     generate_steve_jobs_response,
 )
 from agentic_odi_core.strategy import propose_strategy
+from agentic_odi_core.theme_tree import ThemeRollup
 from agentic_odi_core.traceability import (
     Objective,
     TraceabilityReport,
@@ -497,6 +498,7 @@ __all__ = [
     "StudyStatus",
     "Theme",
     "ThemeNotFoundError",
+    "ThemeRollup",
     "scheduled_work_not_found",
     "segment_verdict",
     "unclustered_outcomes",
