@@ -272,6 +272,13 @@ export function OpportunityLandscape() {
     );
   }
 
+  /** The theme chips, each labelled with the name the theme list holds for its id. */
+  const themeFacets = Object.entries(result?.facets.theme ?? {}).map(([id, count]) => ({
+    key: id,
+    label: themes.find((theme) => theme.id === id)?.name ?? id,
+    count,
+  }));
+
   return (
     <section className="fade-in">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 12 }}>
