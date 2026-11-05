@@ -27,3 +27,4 @@ No capability pull request has to touch a roadmap file to land.
 
 If a capability you care about is missing from all three, it is not queued —
 [open an issue](https://github.com/alehar9320/agentic-odi/issues/new) and say so.
+- [ ] **See the tree with its rollup** — `odi themes rollup`, the `get_theme_rollup` / `list_theme_rollups` tools and a `theme-tree` card answer with each branch's outcomes counted once across its children, how many of them are measured and the branch's top opportunity, and no surface invents a zero where nothing is scored (this change).
