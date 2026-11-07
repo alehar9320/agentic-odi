@@ -696,6 +696,13 @@ export interface StudioContextValue {
   /** The evidence record a citation chip asked the Evidence lens to show. */
   focusedEvidenceId: string | null;
   focusEvidence: (evidenceId: string) => void;
+  /** The observation the search box asked the memory lens to show. */
+  focusedObservationId: string | null;
+  focusObservation: (observationId: string) => void;
+  /** Whether the one search box is on screen. */
+  searchOpen: boolean;
+  openSearch: () => void;
+  closeSearch: () => void;
 }
 
 /**
@@ -1003,6 +1010,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [customizeOpen, setCustomizeOpen] = useState(
     initialRoute.name === "customize" || initialRoute.name === "customizeListing",
   );
+  const [focusedObservationId, setFocusedObservationId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [customizeTarget, setCustomizeTarget] = useState<CustomizeTarget | null>(null);
   const [marketplace, setMarketplace] = useState<MarketplaceSearch | null>(null);
   const [marketplaceError, setMarketplaceError] = useState<StudioError | null>(null);
@@ -2250,6 +2259,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [conversationId, navigateTo, openPanel],
   );
+
+  /**
+   * A search hit opens the record it names, focused in the lens that owns it.
+   * The Evidence lens scrolls to its row; memory gets the same one-shot focus so
+   * a hit is never just "opened" and left for the person to find again.
+   */
+  const focusObservation = useCallback(
+    (observationId: string) => {
+      setFocusedObservationId(observationId);
+      openPanel("memory");
+    },
+    [openPanel],
+  );
+
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   /**
    * Where the chip's promise came from: open the lens holding the record the
@@ -3767,6 +3792,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       drawerOpen: regions.drawerOpen,
       toggleDrawer: regions.toggleDrawer,
       collapsed: regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     }),
     [
       settings,
@@ -3912,6 +3942,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       regions.drawerOpen,
       regions.toggleDrawer,
       regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     ],
   );
 
