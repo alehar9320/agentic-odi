@@ -68,7 +68,10 @@ export interface Outcome {
   telemetry?: string;
   /** The V2MOM methods and measures this outcome advances. Empty means the outcome is unlinked. */
   trace?: OutcomeAlignment[];
-  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  /**
+   * True when the outcome is queued on this device and has not reached the
+   * sidecar yet. It is never set on an outcome the server returned.
+   */
   pending?: boolean;
 }
 

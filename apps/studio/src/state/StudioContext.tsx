@@ -17,6 +17,7 @@ import type {
 } from "@assistant-ui/react";
 
 import { focusLabel, focusPointer } from "../lib/focus";
+import { useCaptureQueue } from "../lib/useCaptureQueue";
 import { useRegionState, type Detail } from "./regions";
 import {
   addConnector as apiAddConnector,
@@ -53,6 +54,7 @@ import {
   healthLlm,
   healthMcp,
   isStorageFull,
+  isTransportFailure,
   listConversations as apiListConversations,
   markSignalRead as apiMarkSignalRead,
   promoteEvidence as apiPromoteEvidence,
@@ -69,6 +71,7 @@ import {
   type AddObservationPayload,
   type UpdateObservationPayload,
 } from "../api/studioApi";
+import { getStudioBff } from "../bff/index";
 import type { RawSseEvent } from "../api/sse";
 import { preparedAttachments } from "../assistant/attachments";
 import { textOf } from "../assistant/convert";
@@ -501,6 +504,22 @@ export interface StudioContextValue {
   offlineReplyFor: string | null;
   addStep: (payload: Omit<AddStepPayload, "mcp_url">) => Promise<void>;
   addOutcome: (payload: Omit<AddOutcomePayload, "mcp_url">) => Promise<void>;
+  /**
+   * Record a capture made while the sidecar is unreachable. It is written to
+   * this device and queued, so a dead network cannot lose it; it syncs once
+   * when the sidecar returns.
+   */
+  queueCapture: (payload: Omit<AddOutcomePayload, "mcp_url">) => Promise<void>;
+  /** How many captures are waiting to sync, which is what the badge shows. */
+  queuedCaptures: number;
+  /** The captures still waiting to sync, oldest first. */
+  queuedCaptureList: Outcome[];
+  /** The captures the sidecar refused, kept so they are surfaced, not dropped. */
+  failedCaptures: Outcome[];
+  /** Replay the queued captures now; returns how many were sent. */
+  replayCaptures: () => Promise<number>;
+  /** Drop a queued capture the person no longer wants. */
+  discardQueuedCapture: (id: string) => Promise<void>;
   createJob: (payload: { name: string; description?: string }) => Promise<string | null>;
   updateJob: (jobId: string, payload: { name?: string; description?: string }) => Promise<void>;
   deleteJob: (jobId: string) => Promise<void>;
@@ -794,6 +813,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [modelsMessage, setModelsMessage] = useState<string | null>(null);
   const [mcpReachable, setMcpReachable] = useState(false);
   const [sidecarReachable, setSidecarReachable] = useState<boolean | null>(null);
+  const captureQueue = useCaptureQueue(settings.mcp_url);
   const [bootError, setBootError] = useState<StudioError | null>(null);
   const [storageFull, setStorageFull] = useState(false);
   /** The legacy key captured at startup, held in memory for retry until the
@@ -1682,6 +1702,38 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       await refreshCanvas();
     },
     [settings.mcp_url, pushToast, refreshCanvas],
+  );
+
+  /**
+   * Queue a capture made while the sidecar is unreachable.
+   *
+   * A transport failure is not a lost edit once the record is queued: the
+   * capture is written to this device and waits, and the badge counts it. An
+   * application failure from the sidecar (a refusal) still throws, so the form
+   * can show it and nothing is queued for a request the sidecar rejected.
+   */
+  const queueCapture = useCallback(
+    async (payload: Omit<AddOutcomePayload, "mcp_url">) => {
+      try {
+        await apiAddOutcome({ ...payload, mcp_url: settings.mcp_url });
+        pushToast("success", "Outcome captured successfully!");
+      } catch (error) {
+        if (!isTransportFailure(error)) {
+          throw error;
+        }
+        const bff = await getStudioBff();
+        await bff.queueCapture({
+          job_id: payload.job_id,
+          statement: payload.statement,
+          importance: payload.importance,
+          satisfaction: payload.satisfaction,
+        });
+        pushToast("info", "Saved on this device · will sync when the sidecar is back.");
+        await captureQueue.refresh();
+      }
+      await refreshCanvas();
+    },
+    [settings.mcp_url, pushToast, refreshCanvas, captureQueue],
   );
 
   const createJob = useCallback(
@@ -3295,6 +3347,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      queueCapture,
+      queuedCaptures: captureQueue.waiting,
+      queuedCaptureList: captureQueue.queued,
+      failedCaptures: captureQueue.failed,
+      replayCaptures: captureQueue.replay,
+      discardQueuedCapture: captureQueue.discard,
       activePanel,
       openPanel,
       closePanel,
@@ -3420,6 +3478,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      queueCapture,
+      captureQueue,
       activePanel,
       openPanel,
       closePanel,
