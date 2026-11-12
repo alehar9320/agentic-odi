@@ -47,6 +47,7 @@ import {
   fetchConfig,
   fetchConnectorCatalog,
   fetchConnectors,
+  fetchActiveConversationId,
   fetchConversationTree,
   fetchFeatured,
   fetchLatestConversation,
@@ -69,6 +70,7 @@ import {
   renameConversation as apiRenameConversation,
   scoreOutcomes as apiScoreOutcomes,
   setConversationHead as apiSetConversationHead,
+  setActiveConversationId as apiSetActiveConversationId,
   saveModelKey as apiSaveModelKey,
   streamChat,
   subscribeStorageFull,
@@ -103,7 +105,9 @@ import {
 } from "./probeBreaker";
 import {
   clearSession,
+  loadConversationId,
   loadSession,
+  saveConversationId,
   saveSession,
   SESSION_SCHEMA_VERSION,
   type StudioSession,
@@ -894,6 +898,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       ? currentRoute.threadId
       : null,
   );
+  const persistedConversation = useRef<string | null>(null);
+  useEffect(() => {
+    if (conversationId === persistedConversation.current) return;
+    persistedConversation.current = conversationId;
+    saveConversationId(conversationId);
+    void apiSetActiveConversationId(conversationId).catch(() => undefined);
+  }, [conversationId]);
   // Starts true: boot has not yet read the store. It settles to false once the
   // latest conversation has been looked for, whether or not one was found.
   const [threadRestoring, setThreadRestoring] = useState(true);
@@ -2161,6 +2172,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const clearFocus = useCallback(() => {
     setFocusedSubject(null);
     clearSession();
+    void apiSetActiveConversationId(null).catch(() => undefined);
   }, []);
 
   /**
@@ -3216,6 +3228,33 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       void refreshCanvas();
       void refreshMemory();
       void refreshConversations();
+      let storedId = await fetchActiveConversationId().catch(() => null);
+      storedId ??= loadConversationId();
+      if (cancelled || restoreAbandoned.current) {
+        return;
+      }
+      if (storedId) {
+        try {
+          const tree = await fetchConversationTree(storedId);
+          if (cancelled || restoreAbandoned.current) {
+            return;
+          }
+          setConversationId(tree.conversation.id);
+          setMessages(turnsToMessages(tree.messages, tree.head_id));
+          saveConversationId(tree.conversation.id);
+          void apiSetActiveConversationId(tree.conversation.id).catch(() => undefined);
+          window.clearTimeout(restoreTimer);
+          setThreadRestoring(false);
+          return;
+        } catch {
+          // The preference can outlive its conversation after a data reset.
+          saveConversationId(null);
+          void apiSetActiveConversationId(null).catch(() => undefined);
+          if (cancelled || restoreAbandoned.current) {
+            return;
+          }
+        }
+      }
       const { conversation } = await fetchLatestConversation();
       if (cancelled || restoreAbandoned.current) {
         return;
