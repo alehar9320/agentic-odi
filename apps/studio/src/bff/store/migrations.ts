@@ -1,5 +1,6 @@
 import type { DBSchema, IDBPDatabase } from "idb";
 
+import type { Notice } from "../../notices/types";
 import type { Observation } from "../../types";
 import type { StoredScoreSnapshot } from "./types";
 import type {
@@ -21,7 +22,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 export type MetaValue = number | DrainLease;
 
@@ -77,6 +78,11 @@ export interface StudioDb extends DBSchema {
     key: string;
     value: StoredScoreSnapshot;
     indexes: { "by-outcome": string };
+  };
+  notices: {
+    key: string;
+    value: Notice;
+    indexes: { "by-at": number };
   };
 }
 
@@ -143,6 +149,13 @@ export const MIGRATIONS: Record<number, Migration> = {
     // its own history oldest-first without scanning every row.
     const snapshots = db.createObjectStore("score_snapshots", { keyPath: "id" });
     snapshots.createIndex("by-outcome", "outcome_id");
+  },
+  6: (db) => {
+    // The activity centre (#406) keeps a capped, dismissible history of what
+    // the studio announced. Its own store, ordered by `at`, so the list
+    // survives a reload and a dismissal survives a restart.
+    const notices = db.createObjectStore("notices", { keyPath: "id" });
+    notices.createIndex("by-at", "at");
   },
 };
 

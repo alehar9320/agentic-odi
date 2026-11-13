@@ -1,5 +1,6 @@
 import { openDB, type IDBPDatabase } from "idb";
 
+import type { Notice } from "../../notices/types";
 import type { Observation, ScoreSnapshot } from "../../types";
 import { nowIso } from "../id";
 import {
@@ -407,6 +408,18 @@ export class IndexedDbLocalStore implements LocalStore {
     await this.db.delete("interview_drafts", id);
   }
 
+  async listNotices(): Promise<Notice[]> {
+    const notices = await this.db.getAllFromIndex("notices", "by-at");
+    return notices.sort((left, right) => right.at - left.at);
+  }
+
+  async putNotices(notices: Notice[]): Promise<void> {
+    const tx = this.db.transaction("notices", "readwrite");
+    await tx.store.clear();
+    await Promise.all(notices.map((notice) => tx.store.put(notice)));
+    await tx.done;
+  }
+
   async snapshot(): Promise<WorkspaceSnapshot> {
     const [jobs, steps, outcomes, evidence, observations, conversations, scoreSnapshots] =
       await Promise.all([
@@ -485,6 +498,7 @@ export class IndexedDbLocalStore implements LocalStore {
         "turns",
         "interview_drafts",
         "score_snapshots",
+        "notices",
       ],
       "readwrite",
     );
@@ -500,6 +514,7 @@ export class IndexedDbLocalStore implements LocalStore {
       tx.objectStore("turns").clear(),
       tx.objectStore("interview_drafts").clear(),
       tx.objectStore("score_snapshots").clear(),
+      tx.objectStore("notices").clear(),
     ]);
     await tx.done;
   }
