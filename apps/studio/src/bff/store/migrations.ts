@@ -7,6 +7,7 @@ import type {
   InterviewDraft,
   OutboxRecord,
   StoredConversation,
+  StoredFeedback,
   StoredEvidence,
   StoredJob,
   StoredOutcome,
@@ -21,7 +22,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 /**
  * How far the identity backfill (#1294) got, recorded in `meta`. A store is
@@ -89,6 +90,10 @@ export interface StudioDb extends DBSchema {
     key: string;
     value: StoredScoreSnapshot;
     indexes: { "by-outcome": string };
+  feedback: {
+    key: string;
+    value: StoredFeedback;
+    indexes: { "by-message": string };
   };
 }
 
@@ -197,6 +202,13 @@ export const MIGRATIONS: Record<number, Migration> = {
     // `created_by` and `updated_by` onto the records every other store already
     // holds. `runIdentityBackfill` does that on the open connection, because a
     // read-then-write inside the upgrade transaction cannot await.
+  },
+  7: (db) => {
+    // A verdict on a reply is its own store so it survives a reload (#414).
+    // `by-message` lets the adapter find the verdict for one reply without
+    // reading every row.
+    const feedback = db.createObjectStore("feedback", { keyPath: "id" });
+    feedback.createIndex("by-message", "message_id");
   },
 };
 

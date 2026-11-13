@@ -488,6 +488,11 @@ export interface ChatMessage {
    * rather than an invented one.
    */
   createdAt?: string;
+  /**
+   * Assistant turns only: the local verdict this reply was given, so a reload
+   * restores the rating the person left. Absent means unrated — never assumed.
+   */
+  rating?: "positive" | "negative";
 }
 
 /**
@@ -760,6 +765,22 @@ export interface SettingsSummary {
   has_api_key: boolean;
   /** A form safe to render: enough to recognise the key, none of the key. */
   masked: string;
+}
+
+/** One person's verdict on one reply. Local only; never sent to a model. */
+export interface MessageFeedback {
+  id: string;
+  conversation_id: string;
+  message_id: string;
+  type: "positive" | "negative";
+  comment: string | null;
+  created_at: string;
+}
+
+/** Counts by verdict for the current month, computed from stored rows only. */
+export interface FeedbackSummary {
+  positive: number;
+  negative: number;
 }
 
 export interface CreateJobPayload {

@@ -562,7 +562,11 @@ function expectedSchema() {
       store: "interview_drafts",
       keyPath: "id",
       autoIncrement: false,
-      indexes: ["by-job", "by-updated"],
+      indexes: ["by-job", "by-updated"],,
+      store: "feedback",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-message"],
     },
     {
       store: "jobs",

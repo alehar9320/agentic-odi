@@ -10,6 +10,7 @@ import {
   type OutboxRecord,
   type StoredConversation,
   type StoredEvidence,
+  type StoredFeedback,
   type StoredJob,
   type StoredOutcome,
   type StoredScoreSnapshot,
@@ -30,6 +31,7 @@ export class MemoryLocalStore implements LocalStore {
   private readonly evidence = new Map<string, StoredEvidence>();
   private readonly observations = new Map<string, Observation>();
   private readonly conversations = new Map<string, StoredConversation>();
+  private readonly feedback = new Map<string, StoredFeedback>();
   private readonly turns: StoredTurn[] = [];
   private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
@@ -403,6 +405,18 @@ export class MemoryLocalStore implements LocalStore {
     });
   }
 
+  async listFeedback(): Promise<StoredFeedback[]> {
+    return [...this.feedback.values()];
+  }
+
+  async putFeedback(entry: StoredFeedback): Promise<void> {
+    this.feedback.set(entry.id, entry);
+  }
+
+  async deleteFeedback(id: string): Promise<void> {
+    this.feedback.delete(id);
+  }
+
   async snapshot(): Promise<WorkspaceSnapshot> {
     const jobs = await this.listJobs();
     const steps = await this.listSteps();
@@ -483,6 +497,7 @@ export class MemoryLocalStore implements LocalStore {
       this.conversations.clear();
       this.turns.length = 0;
       this.drafts.clear();
+      this.feedback.clear();
       this.outbox.clear();
       this.lease = null;
       this.seq = 0;
