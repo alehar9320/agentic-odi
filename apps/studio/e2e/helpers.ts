@@ -111,23 +111,22 @@ export function connectorSuggestion(page: Page) {
 }
 
 /**
- * Dismiss the connector suggestion if a fresh studio is offering one. That is
- * real product behavior, so it is dismissed the way a person would.
+ * Dismiss the connector suggestion modal when it opens.
+ *
+ * The modal is real product behavior on a Studio with no connectors, so a test
+ * that opens or reloads the page has to put it away the way a user would before
+ * it can reach the surface behind it.
  */
 export async function dismissConnectorSuggestion(page: Page): Promise<void> {
-  const suggestion = connectorSuggestion(page);
-  // One bounded wait, then one decision. `isVisible()` alone reads the DOM at
-  // whatever instant it is called and turns a slow boot into a dialog that
-  // opens over the next click.
-  const offered = await suggestion
-    .waitFor({ state: "visible", timeout: SUGGESTION_SETTLE_MS })
-    .then(
-      () => true,
-      () => false,
-    );
-  if (!offered) {
-    return;
+  const suggestion = page.getByRole("dialog", { name: "Connector suggestion" });
+  await suggestion.waitFor({ state: "visible", timeout: 2_000 }).catch(() => {});
+  if (await suggestion.isVisible()) {
+    await suggestion.getByRole("button", { name: "Not now" }).click();
+    await expect(suggestion).toBeHidden();
   }
+  await suggestion.getByRole("button", { name: "Not now" }).click();
+  await expect(suggestion).toBeHidden();
+}  }
   await suggestion.getByRole("button", { name: "Not now" }).click();
   await expect(suggestion).toBeHidden();
 }
@@ -256,6 +255,7 @@ export async function resetRepository(
 }
 
 /**
+/**
  * Forget the conversation the Studio restores on boot.
  *
  * The app opens the most recent thread, so a spec that leaves one behind
@@ -322,7 +322,22 @@ export async function resetStudioState(
   await resetSignals(request, toolUrl);
 }
 
-export interface SeededOutcome {
+/**
+ * Remove every conversation so a screen that lists recent threads starts
+ * empty. The visual harness captures the drawer, whose contents otherwise
+ * depend on whichever specs ran before it.
+ */
+export async function resetConversations(request: APIRequestContext): Promise<void> {
+  const response = await request.get("/api/conversations");
+  expect(response.ok()).toBeTruthy();
+  const body = (await response.json()) as { conversations: { id: string }[] };
+  for (const conversation of body.conversations) {
+    const deleted = await request.delete(
+      `/api/conversations/${encodeURIComponent(conversation.id)}`,
+    );
+    expect(deleted.ok()).toBeTruthy();
+  }
+}export interface SeededOutcome {
   statement: string;
   importance: number;
   satisfaction: number;
