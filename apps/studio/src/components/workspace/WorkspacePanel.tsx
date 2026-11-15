@@ -5,14 +5,13 @@ import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { buildRecords } from "../../lib/records";
 import { useStudio } from "../../state/StudioContext";
-import { useMediaQuery } from "../../lib/useMediaQuery";
+import { MOBILE_QUERY, useMediaQuery } from "../../lib/useMediaQuery";
 import { CloseIcon, ExpandIcon } from "../icons";
 import { PanelBoundary } from "./PanelBoundary";
 import type { WorkspacePanelId } from "../../types";
 import { stepContextLine } from "./panelContext";
 import { findPanel, WORKSPACE_PANELS, type PanelDefinition } from "./panels";
 
-const MOBILE_QUERY = "(max-width: 1023px)";
 
 /** The lens width the person last chose, so a reload reopens where they left it. */
 const LENS_WIDTH_KEY = "studio.lensWidth";

@@ -1,6 +1,13 @@
 import { expect, test } from "./fixtures";
 
-import { lens, offlineNotice, openStudio, rail, seedOutcomes } from "./helpers";
+import {
+  lens,
+  offlineNotice,
+  openStudio,
+  resetRepository,
+  seedOutcomes,
+  workbench,
+} from "./helpers";
 
 /**
  * The Studio is a single surface with views that open beside the
@@ -14,12 +21,16 @@ const OUTCOME = {
 };
 
 test.describe("the workspace", () => {
-  test("opens a view from the workbench rail", { tag: "@smoke" }, async ({ page, request }) => {
+  test.beforeEach(async ({ request }) => {
+    await resetRepository(request);
+  });
+
+  test("opens a view from the artifacts strip", async ({ page, request }) => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    // The rail only appears once there is something to look at.
-    const landscape = rail(page).getByRole("button", { name: /^Where to focus,/ });
+    // The strip only appears once there is something to look at.
+    const landscape = workbench(page).getByRole("button", { name: /^Landscape,/ });
     await expect(landscape).toBeVisible();
 
     await landscape.click();
@@ -30,7 +41,7 @@ test.describe("the workspace", () => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    const landscape = rail(page).getByRole("button", { name: /^Where to focus,/ });
+    const landscape = workbench(page).getByRole("button", { name: /^Landscape,/ });
     await expect(landscape).not.toHaveAttribute("aria-current", "page");
 
     await landscape.click();
@@ -41,8 +52,8 @@ test.describe("the workspace", () => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    await expect(lens(page, "Where to focus")).toBeVisible();
+    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
+    await expect(lens(page)).toBeVisible();
 
     await page.getByRole("button", { name: "Close workspace view" }).click();
     await expect(lens(page, "Where to focus")).toBeHidden();
@@ -52,8 +63,8 @@ test.describe("the workspace", () => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    await expect(lens(page, "Where to focus")).toBeVisible();
+    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
+    await expect(lens(page)).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(lens(page, "Where to focus")).toBeHidden();

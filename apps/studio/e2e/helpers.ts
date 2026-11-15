@@ -132,13 +132,21 @@ export async function dismissConnectorSuggestion(page: Page): Promise<void> {
   await expect(suggestion).toBeHidden();
 }
 
-/** The workbench rail — the list of views the user can open. */
+/**
+ * The left drawer — what you are working on. It deliberately keeps the
+ * accessible name the old workbench rail used, so this helper survived the
+ * region moving (#736).
+ */
 export function rail(page: Page) {
   return page.getByRole("navigation", { name: "Your work" });
 }
 
-/**
- * The docked view (the "lens") that a rail item opens, by its accessible name.
+/** The artifacts the thread has made, above the mainstage. */
+export function workbench(page: Page) {
+  return page.getByRole("navigation", { name: "What this thread made" });
+}
+
+/** The docked view (the "lens") that a rail item opens, by its accessible name.
  *
  * The docked lens is labelled with `aria-labelledby` and the mobile sheet with
  * `aria-label`; both resolve to the panel's title, so a role query is the one
