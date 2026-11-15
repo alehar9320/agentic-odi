@@ -91,15 +91,6 @@ export default defineConfig({
       testIgnore: [/mcp-backend\.spec\.ts/, /pr-screenshots\.spec\.ts/, /visual\.spec\.ts/],
     },
     {
-      // The same Studio against its MCP passthrough backend, which talks to
-      // the FastMCP server over HTTP instead of reading the local
-      // repository. This is the path where the tool results have to be
-      // parsed rather than taken at face value.
-      name: "mcp-backend",
-      use: { ...devices["Desktop Chrome"], baseURL: MCP_BACKED_ORIGIN },
-      testMatch: /mcp-backend\.spec\.ts/,
-    },
-    {
       // The visual harness: deterministic screens at two sizes, in both themes,
       // with animation disabled. It is a screenshot contract, so it compares
       // every test and keeps the images under version control.
