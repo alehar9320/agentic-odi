@@ -80,9 +80,11 @@ describe("attachmentRejection", () => {
 
     expect(rejection).toContain("deck.pptx");
     expect(rejection).toContain("Markdown");
+    // Every format the studio does read is named, including PDF (#698 D31).
+    expect(rejection).toContain("PDF");
     expect(rejection).toContain("20,000 characters");
+    expect(rejection).toContain(".docx and PDF files up to 25 MB");
     expect(rejection).toContain("5 MB");
-    expect(rejection).toContain("25 MB");
     expect(rejection).not.toBe("deck.pptx is not supported");
   });
 

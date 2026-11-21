@@ -116,8 +116,9 @@ export function attachmentRejection(file: File): string | null {
     return null;
   }
   // A refusal is an instruction, not a verdict: name what can be sent and the
-  // limits that apply, so the next attempt has somewhere to go (#698 D31).
-  return `${file.name} is not a file the studio can read. Send text, Markdown, CSV, JSON, YAML, a .docx, or an image — text up to ${textLimit()}, images up to ${imageLimit()}, Word files up to ${documentLimit()}.`;
+  // limits that apply, so the next attempt has somewhere to go (#698 D31). PDF
+  // is accepted, so it is named here alongside the other readable formats.
+  return `${file.name} is not a file the studio can read. Send text, Markdown, CSV, JSON, YAML, a .docx, a PDF, or an image — text up to ${textLimit()}, .docx and PDF files up to ${documentLimit()}, images up to ${imageLimit()}.`;
 }
 
 function imageLimit(): string {
