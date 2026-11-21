@@ -57,7 +57,9 @@ test.describe("the decision brief", () => {
     // The empty canvas collapses to its one capture action: no brief and no
     // share are offered, only "Capture an outcome".
     await expect(page.getByRole("button", { name: "Export brief" })).toBeHidden();
-    await expect(page.getByRole("button", { name: "Capture an outcome" })).toBeVisible();
+    await expect(
+      page.locator(".studio-empty").getByRole("button", { name: "Capture an outcome" }),
+    ).toBeVisible();
   });
 
   test("prints the document and nothing else", async ({ page, request }) => {
