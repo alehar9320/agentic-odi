@@ -1105,7 +1105,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_logging.py` | `packages/core/src/agentic_odi_core/logging.py` |
 | `packages/core/tests/test_messages.py` | `packages/core/src/agentic_odi_core/contract.py`<br>`packages/core/src/agentic_odi_core/messages.py` |
 | `packages/core/tests/test_migrations.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/intent_store.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
-| `packages/core/tests/test_models.py` | `packages/core/src/agentic_odi_core/models.py` |
+| `packages/core/tests/test_models.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_n_advisory.py` | `packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_opportunity_ranking.py` | `packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py` |
 | `packages/core/tests/test_opportunity_score.py` | `packages/core/src/agentic_odi_core/models.py` |
