@@ -1,6 +1,50 @@
 {
   "components": {
     "schemas": {
+      "AddAlternativeRequest": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "source_kind": {
+            "default": "manual",
+            "title": "Source Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "name",
+          "kind"
+        ],
+        "title": "AddAlternativeRequest",
+        "type": "object"
+      },
       "AddConnectorRequest": {
         "properties": {
           "marketplace_id": {
@@ -203,6 +247,18 @@
             ],
             "title": "Importance"
           },
+          "importance_n": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance N"
+          },
           "job_id": {
             "title": "Job Id",
             "type": "string"
@@ -210,6 +266,18 @@
           "mcp_url": {
             "title": "Mcp Url",
             "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "satisfaction": {
             "anyOf": [
@@ -223,6 +291,28 @@
               }
             ],
             "title": "Satisfaction"
+          },
+          "satisfaction_n": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction N"
+          },
+          "score_method": {
+            "default": "estimate",
+            "enum": [
+              "estimate",
+              "survey",
+              "import"
+            ],
+            "title": "Score Method",
+            "type": "string"
           },
           "statement": {
             "title": "Statement",
@@ -1183,6 +1273,51 @@
         "title": "LatestConversationResponse",
         "type": "object"
       },
+      "LinkAlternativeRequest": {
+        "properties": {
+          "adequacy": {
+            "title": "Adequacy",
+            "type": "number"
+          },
+          "alternative_id": {
+            "title": "Alternative Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "usage_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage N"
+          }
+        },
+        "required": [
+          "alternative_id",
+          "adequacy"
+        ],
+        "title": "LinkAlternativeRequest",
+        "type": "object"
+      },
       "LinkOutcomeRequest": {
         "description": "Link an outcome to one V2MOM method or measure.\n\n``text`` must match an entry the vision currently holds; unknown text is\nrefused rather than guessed.",
         "properties": {
@@ -1562,6 +1697,22 @@
           "artifact_id"
         ],
         "title": "MintShareRequest",
+        "type": "object"
+      },
+      "ModelKeyRequest": {
+        "additionalProperties": false,
+        "description": "A model key on its way to the sidecar's write-only store.\n\nThe value travels in the body and is never echoed back: the response to a\nwrite reports only whether a key is set and when it was set.",
+        "properties": {
+          "value": {
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "ModelKeyRequest",
         "type": "object"
       },
       "ModelListRequest": {
@@ -1972,6 +2123,35 @@
         "title": "RejectProposalRequest",
         "type": "object"
       },
+      "SaveConfigRequest": {
+        "description": "Persist LLM connection settings so the sidecar reads them on restart.\n\nThe same fields the GET /config endpoint returns as ``defaults``.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_url",
+          "model_name"
+        ],
+        "title": "SaveConfigRequest",
+        "type": "object"
+      },
       "ScheduleWorkRequest": {
         "properties": {
           "agent_id": {
@@ -2032,6 +2212,10 @@
             "title": "Id",
             "type": "string"
           },
+          "shareable": {
+            "title": "Shareable",
+            "type": "boolean"
+          },
           "token": {
             "title": "Token",
             "type": "string"
@@ -2045,7 +2229,8 @@
           "id",
           "token",
           "url",
-          "expires_at"
+          "expires_at",
+          "shareable"
         ],
         "title": "ShareMintResponse",
         "type": "object"
@@ -2438,10 +2623,34 @@
             ],
             "title": "Importance"
           },
+          "importance_n": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance N"
+          },
           "mcp_url": {
             "default": "",
             "title": "Mcp Url",
             "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "satisfaction": {
             "anyOf": [
@@ -2453,6 +2662,34 @@
               }
             ],
             "title": "Satisfaction"
+          },
+          "satisfaction_n": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction N"
+          },
+          "score_method": {
+            "anyOf": [
+              {
+                "enum": [
+                  "estimate",
+                  "survey",
+                  "import"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Method"
           },
           "statement": {
             "anyOf": [
@@ -2694,6 +2931,278 @@
         "summary": "Get Alignments"
       }
     },
+    "/api/alternative-links": {
+      "get": {
+        "description": "Every recorded alternative for one Job, with its outcome and link (M2-07.2).\n\nOne read for the whole Job so the landscape facet can compute a solution\nstate per outcome without a request per row.",
+        "operationId": "get_alternative_links_api_alternative_links_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Alternative Links Api Alternative Links Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Alternative Links"
+      }
+    },
+    "/api/alternatives": {
+      "get": {
+        "operationId": "get_alternatives_api_alternatives_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Alternatives Api Alternatives Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Alternatives"
+      },
+      "post": {
+        "operationId": "post_alternative_api_alternatives_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddAlternativeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Alternative Api Alternatives Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Alternative"
+      }
+    },
+    "/api/alternatives/{alternative_id}": {
+      "delete": {
+        "operationId": "delete_alternative_api_alternatives__alternative_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alternative_id",
+            "required": true,
+            "schema": {
+              "title": "Alternative Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Alternative Api Alternatives  Alternative Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Alternative"
+      },
+      "get": {
+        "operationId": "get_alternative_api_alternatives__alternative_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alternative_id",
+            "required": true,
+            "schema": {
+              "title": "Alternative Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Alternative Api Alternatives  Alternative Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Alternative"
+      }
+    },
     "/api/approvals/{approval_id}": {
       "post": {
         "description": "Answer a paused write. The paused turn resumes on its own stream.",
@@ -2869,6 +3378,7 @@
     },
     "/api/config": {
       "get": {
+        "description": "Defaults for the client. The model key is reported as a state, never a value.",
         "operationId": "get_config_api_config_get",
         "responses": {
           "200": {
@@ -2885,6 +3395,45 @@
           }
         },
         "summary": "Get Config"
+      },
+      "post": {
+        "description": "Persist LLM connection settings and invalidate the probe cache.\n\nThe probe cache is keyed on (endpoint, model, key_hash), so a credential\nrotation naturally misses the cache. This endpoint additionally clears the\ncache for base_url or model_name changes, which do not include the key.",
+        "operationId": "save_config_api_config_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Config Api Config Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Config"
       }
     },
     "/api/connectors": {
@@ -3490,6 +4039,27 @@
           }
         },
         "summary": "Patch Customer Outcome"
+      }
+    },
+    "/api/data/status": {
+      "get": {
+        "description": "Report the resolved paths and sizes of the sidecar's two SQLite stores.\n\nMetadata only: no entity rows, no credentials, no record counts. A store\nwhose file does not yet exist reports its resolved configuration path with\nunavailable size and modification time rather than inventing values.",
+        "operationId": "get_data_status_api_data_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Data Status Api Data Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Data Status"
       }
     },
     "/api/diagnostics": {
@@ -4901,6 +5471,483 @@
         "summary": "Delete Outcome Alignment"
       }
     },
+    "/api/outcomes/{outcome_id}/alternatives": {
+      "get": {
+        "operationId": "get_outcome_alternatives_api_outcomes__outcome_id__alternatives_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Outcome Alternatives Api Outcomes  Outcome Id  Alternatives Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Outcome Alternatives"
+      },
+      "post": {
+        "operationId": "link_alternative_api_outcomes__outcome_id__alternatives_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkAlternativeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Link Alternative Api Outcomes  Outcome Id  Alternatives Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Alternative"
+      }
+    },
+    "/api/outcomes/{outcome_id}/alternatives/{alternative_id}": {
+      "delete": {
+        "operationId": "unlink_alternative_api_outcomes__outcome_id__alternatives__alternative_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "alternative_id",
+            "required": true,
+            "schema": {
+              "title": "Alternative Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Unlink Alternative Api Outcomes  Outcome Id  Alternatives  Alternative Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlink Alternative"
+      }
+    },
+    "/api/outcomes/{outcome_id}/delta": {
+      "get": {
+        "description": "Return the signed change across an outcome's snapshots (B6.1).\n\n``since`` chooses the baseline (the last snapshot at or before it; the\nearliest when omitted). ``direction`` is the product's sign rule, so a\nconsumer never invents an \"improvement\" from a bare number.",
+        "operationId": "get_outcome_delta_api_outcomes__outcome_id__delta_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Outcome Delta Api Outcomes  Outcome Id  Delta Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Outcome Delta"
+      }
+    },
+    "/api/outcomes/{outcome_id}/existing-solution": {
+      "get": {
+        "operationId": "get_has_existing_solution_api_outcomes__outcome_id__existing_solution_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Has Existing Solution Api Outcomes  Outcome Id  Existing Solution Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Has Existing Solution"
+      }
+    },
+    "/api/outcomes/{outcome_id}/history": {
+      "get": {
+        "description": "Return an outcome's accepted score snapshots, oldest first.\n\nSnapshots carry the score and its sample/method companions. The signed delta\nis served separately at ``/outcomes/{id}/delta`` so this list shape stays\nidentical across the local and MCP backends.",
+        "operationId": "get_outcome_history_api_outcomes__outcome_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Outcome History Api Outcomes  Outcome Id  History Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Outcome History"
+      }
+    },
+    "/api/outcomes/{outcome_id}/inputs": {
+      "get": {
+        "description": "Return the paired survey inputs a stored band was reproduced from (B3.1).\n\n``inputs: null`` means no input set is retained — a legacy or aggregate-only\noutcome — which is a distinct state from a retained set and never an empty\nlist that would read as zero responses. Each input carries only an opaque\nper-pair token and the two numbers, so the read shape is de-identified.",
+        "operationId": "get_outcome_inputs_api_outcomes__outcome_id__inputs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Outcome Inputs Api Outcomes  Outcome Id  Inputs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Outcome Inputs"
+      }
+    },
+    "/api/outcomes/{outcome_id}/interval": {
+      "get": {
+        "description": "Return an outcome's stored band and its provenance (B3.2).\n\n``band: null`` means the score carries no band at all — an estimate or an\nunscored outcome — which is a distinct state from a zero-width band. A\nstored band reports the sample, seed, confidence level, method and\ncomputed-at it was recorded with, plus whether a later snapshot moved the\nscore it came from, so a consumer never presents a stale band as current.",
+        "operationId": "get_outcome_interval_api_outcomes__outcome_id__interval_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Outcome Interval Api Outcomes  Outcome Id  Interval Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Outcome Interval"
+      }
+    },
     "/api/proposals": {
       "get": {
         "description": "List outcome proposals, optionally filtered by status.",
@@ -5391,6 +6438,66 @@
           }
         },
         "summary": "Get Segments"
+      }
+    },
+    "/api/settings/model-key": {
+      "get": {
+        "description": "Whether a model key is set, and when -- the value is never returned.",
+        "operationId": "get_model_key_api_settings_model_key_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Model Key Api Settings Model Key Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Model Key"
+      },
+      "put": {
+        "description": "Store a model key once. The response reports its state, not its value.",
+        "operationId": "put_model_key_api_settings_model_key_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Model Key Api Settings Model Key Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Model Key"
       }
     },
     "/api/share": {
