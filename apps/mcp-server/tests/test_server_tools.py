@@ -8,6 +8,7 @@ import pytest
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect
 from agentic_odi_mcp_server import mcp, mcp_server
 from fastmcp import Client
+from mcp.types import TextContent
 from mcp_failures import failure, sentence
 
 
@@ -546,7 +547,7 @@ def test_links_list_is_a_read_tool():
     assert TOOL_SPECS["links_list"].effect is ToolEffect.READ
 
 
-async def _add_link(client: Client, **overrides) -> dict:
+async def _add_link(client: Client, **overrides):
     args = {
         "source_type": "evidence",
         "source_id": "ev-1",
@@ -556,7 +557,9 @@ async def _add_link(client: Client, **overrides) -> dict:
     }
     args.update(overrides)
     res = await client.call_tool("links_add", args)
-    return json.loads(res.content[0].text)
+    content = res.content[0]
+    assert isinstance(content, TextContent)
+    return json.loads(content.text)
 
 
 @pytest.mark.asyncio
