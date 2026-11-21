@@ -125,7 +125,9 @@ def migrate_legacy_config_files() -> list[Path]:
     An explicit ``XDG_CONFIG_HOME`` is a configuration the person chose, so it
     is left alone rather than guessed at.
     """
-    if os.environ.get("XDG_CONFIG_HOME"):
+    from agentic_odi_cli.paths import xdg_config_home
+
+    if xdg_config_home():
         return []
     legacy = _legacy_config_dir()
     current = config_dir()
