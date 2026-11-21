@@ -544,3 +544,147 @@ async def test_links_list_filters_by_relationship_type():
 
 def test_links_list_is_a_read_tool():
     assert TOOL_SPECS["links_list"].effect is ToolEffect.READ
+
+
+async def _add_link(client: Client, **overrides) -> dict:
+    args = {
+        "source_type": "evidence",
+        "source_id": "ev-1",
+        "target_type": "outcome",
+        "target_id": "out-1",
+        "relationship_type": "evidence_for",
+    }
+    args.update(overrides)
+    res = await client.call_tool("links_add", args)
+    return json.loads(res.content[0].text)
+
+
+@pytest.mark.asyncio
+async def test_links_traverse_outgoing_names_the_target():
+    async with Client(mcp) as client:
+        await _add_link(client)
+
+        res = await client.call_tool(
+            "links_traverse", {"source_type": "evidence", "source_id": "ev-1"}
+        )
+        rows = json.loads(res.content[0].text)
+
+    assert len(rows) == 1
+    assert rows[0]["entity_type"] == "outcome"
+    assert rows[0]["entity_id"] == "out-1"
+    assert rows[0]["direction"] == "outgoing"
+
+
+@pytest.mark.asyncio
+async def test_links_traverse_incoming_names_the_source():
+    async with Client(mcp) as client:
+        await _add_link(client)
+
+        res = await client.call_tool(
+            "links_traverse",
+            {"source_type": "outcome", "source_id": "out-1", "direction": "incoming"},
+        )
+        rows = json.loads(res.content[0].text)
+
+    assert len(rows) == 1
+    assert rows[0]["entity_type"] == "evidence"
+    assert rows[0]["entity_id"] == "ev-1"
+    assert rows[0]["direction"] == "incoming"
+
+
+@pytest.mark.asyncio
+async def test_links_traverse_relationship_filter_excludes_other_types():
+    async with Client(mcp) as client:
+        await _add_link(client, source_id="ev-1", target_id="out-1")
+        await _add_link(
+            client,
+            source_id="ev-2",
+            target_id="out-2",
+            relationship_type="relates_to",
+        )
+
+        res = await client.call_tool(
+            "links_traverse",
+            {
+                "source_type": "evidence",
+                "source_id": "ev-1",
+                "relationship_type": "evidence_for",
+            },
+        )
+        rows = json.loads(res.content[0].text)
+
+    assert [row["entity_id"] for row in rows] == ["out-1"]
+
+
+@pytest.mark.asyncio
+async def test_links_traverse_both_states_the_direction_of_each_row():
+    async with Client(mcp) as client:
+        await _add_link(client, source_id="ev-1", target_id="out-1")
+        await _add_link(
+            client,
+            source_type="outcome",
+            source_id="out-1",
+            target_type="evidence",
+            target_id="ev-9",
+            relationship_type="blocked_by",
+        )
+
+        res = await client.call_tool(
+            "links_traverse", {"source_type": "outcome", "source_id": "out-1"}
+        )
+        rows = json.loads(res.content[0].text)
+
+    by_direction = {row["direction"]: row for row in rows}
+    assert len(rows) == 2
+    assert by_direction["outgoing"]["entity_id"] == "ev-9"
+    assert by_direction["incoming"]["entity_id"] == "ev-1"
+
+
+@pytest.mark.asyncio
+async def test_links_traverse_rejects_an_unknown_direction():
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_traverse",
+            {
+                "source_type": "evidence",
+                "source_id": "ev-1",
+                "direction": "sideways",
+            },
+        )
+
+    assert failure(res.content[0].text).code.value == "validation"
+    message = sentence(res.content[0].text)
+    for accepted in ("outgoing", "incoming", "both"):
+        assert accepted in message
+
+
+@pytest.mark.asyncio
+async def test_links_traverse_bounds_both_directions_with_one_limit():
+    async with Client(mcp) as client:
+        for index in range(3):
+            await _add_link(
+                client,
+                source_id=f"ev-out-{index}",
+                target_id="out-1",
+                relationship_type="evidence_for",
+            )
+            await _add_link(
+                client,
+                source_type="outcome",
+                source_id="out-1",
+                target_type="evidence",
+                target_id=f"ev-in-{index}",
+                relationship_type="blocked_by",
+            )
+
+        res = await client.call_tool(
+            "links_traverse",
+            {"source_type": "outcome", "source_id": "out-1", "limit": 4},
+        )
+        rows = json.loads(res.content[0].text)
+
+    assert len(rows) == 4
+
+
+def test_links_traverse_is_a_read_tool():
+    assert TOOL_SPECS["links_traverse"].effect is ToolEffect.READ
