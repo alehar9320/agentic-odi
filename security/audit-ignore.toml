@@ -104,3 +104,9 @@ id = "RUSTSEC-2026-0594"
 package = "cookie"
 reason = "Private cookie nonces can repeat in forking processes (medium). The fix is a patch bump to >=0.18.3; deferred to the next dependency refresh. Accepted so the dependencies job stays green while that lands (#1288)."
 expires = "2027-01-15"
+
+[[ignore]]
+id = "RUSTSEC-2026-0592"
+package = "url"
+reason = "Stack overflow in Url::origin() on nested blob: URLs. Transitive dependency in the Tauri Cargo tree; not directly declared in Cargo.toml. Fix is `cargo update -p url` to >=2.5.9 in a lockfile PR; accepted with short expiry until cargo tooling is available in this environment (#1313)."
+expires = "2027-02-20"
