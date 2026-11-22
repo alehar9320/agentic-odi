@@ -26,15 +26,6 @@ class _RecordingSleep:
         self.calls.append(delay)
 
 
-async def _handler_429_then_200(request: httpx.Request) -> httpx.Response:
-    if not hasattr(_handler_429_then_200, "call_count"):
-        _handler_429_then_200.call_count = 0
-    _handler_429_then_200.call_count += 1
-    if _handler_429_then_200.call_count == 1:
-        return httpx.Response(429, headers={"Retry-After": "0"})
-    return httpx.Response(200, json={"ok": True})
-
-
 async def _handler_always_503(request: httpx.Request) -> httpx.Response:
     return httpx.Response(503)
 
@@ -49,9 +40,18 @@ async def _handler_transport_error(request: httpx.Request) -> httpx.Response:
 
 @pytest.mark.asyncio
 async def test_a_429_with_retry_after_is_retried() -> None:
+    call_count = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return httpx.Response(429, headers={"Retry-After": "0"})
+        return httpx.Response(200, json={"ok": True})
+
     sleep = _RecordingSleep()
     client = ConnectorHTTPClient(retries=3, sleep=sleep)
-    transport = httpx.MockTransport(_handler_429_then_200)
+    transport = httpx.MockTransport(handler)
     client.client = httpx.AsyncClient(transport=transport)
 
     try:
@@ -60,7 +60,7 @@ async def test_a_429_with_retry_after_is_retried() -> None:
         await client.aclose()
 
     assert response.status_code == 200
-    assert _handler_429_then_200.call_count == 2
+    assert call_count == 2
     assert len(sleep.calls) == 1
     assert sleep.calls[0] < 0.1
 

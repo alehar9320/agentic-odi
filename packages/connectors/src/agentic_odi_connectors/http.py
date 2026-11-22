@@ -110,34 +110,32 @@ class ConnectorHTTPClient:
         url: str,
         **kwargs: Any,
     ) -> httpx.Response:
-        last_response: httpx.Response | None = None
-        for attempt in range(self.retries + 1):
+        attempt = 0
+        while True:
             try:
                 response = await self.client.request(method, url, **kwargs)
             except httpx.TransportError:
-                if attempt == self.retries:
+                if attempt >= self.retries:
                     raise
-                delay = self._backoff(attempt)
-                await self._sleep(delay)
+                await self._sleep(self._backoff(attempt))
+                attempt += 1
                 continue
 
-            last_response = response
             if response.status_code in RETRY_STATUSES and attempt < self.retries:
                 retry_after_delay = self._retry_after(response)
-                delay = retry_after_delay if retry_after_delay is not None else self._backoff(attempt)
+                delay = (
+                    retry_after_delay if retry_after_delay is not None else self._backoff(attempt)
+                )
                 await self._sleep(delay)
+                attempt += 1
                 continue
 
             return response
 
-        # Should not be reached, but return last response for safety
-        assert last_response is not None
-        return last_response
-
     def _backoff(self, attempt: int) -> float:
-        delay = min(BACKOFF_CAP, BACKOFF_BASE * (2 ** attempt))
+        delay = min(BACKOFF_CAP, BACKOFF_BASE * (2**attempt))
         # Full jitter: random value in [0, delay]
-        return delay * random.random()
+        return delay * random.random()  # nosec B311 - jitter, not security-sensitive
 
     def _retry_after(self, response: httpx.Response) -> float | None:
         retry_after = response.headers.get("Retry-After")
