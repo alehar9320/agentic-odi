@@ -31,8 +31,9 @@ export function originOf(url: string | null | undefined): string | null {
 
 function directive(event: SecurityPolicyViolationLike): string {
   const raw = event.effectiveDirective || event.violatedDirective || "";
-  // `violatedDirective` can carry the full policy, e.g. `connect-src 'self'; img-src *`.
-  return raw.split(";")[0].trim().toLowerCase();
+  // `violatedDirective` can carry the whole policy, e.g. `connect-src 'self'; img-src *`,
+  // so take the first directive and its name only.
+  return raw.split(";")[0].trim().toLowerCase().split(/\s+/)[0] ?? "";
 }
 
 /**
