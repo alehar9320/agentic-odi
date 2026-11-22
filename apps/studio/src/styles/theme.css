@@ -1337,6 +1337,8 @@ a {
   color: var(--faint);
   font-size: 0.68rem;
   cursor: pointer;
+  min-width: 24px;
+  min-height: 24px;
 }
 
 .attach__remove:hover {
@@ -1614,6 +1616,7 @@ a {
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
+  min-height: 24px;
 }
 
 .composer__model-select:hover {
@@ -1803,6 +1806,7 @@ a {
   color: var(--faint);
   font-size: 0.74rem;
   cursor: pointer;
+  min-height: 24px;
 }
 
 .quiet-action:hover {
@@ -3669,12 +3673,6 @@ button.message__tag:hover {
 
   .before-after {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (hover: none) {
-  .message__actions {
-    opacity: 1;
   }
 }
 
@@ -6208,6 +6206,8 @@ details[open] summary {
   color: var(--muted);
   cursor: pointer;
   line-height: 1;
+  min-width: 24px;
+  min-height: 24px;
 }
 
 .branch-picker__step:hover:not(:disabled) {
@@ -6287,6 +6287,17 @@ details[open] summary {
 .message--user:hover .message__actions--user,
 .message__actions--user:focus-within {
   opacity: 1;
+}
+
+/* A finger has no hover. Declared after the rules that hide these rows, so
+   source order agrees with intent and the override cannot be beaten by a
+   later `opacity: 0`. */
+@media (hover: none) {
+  .message__actions,
+  .message__actions--user,
+  .message__time {
+    opacity: 1;
+  }
 }
 
 /* ------------------------------------------------------------------ */
