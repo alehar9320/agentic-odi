@@ -227,6 +227,24 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["interview_id", "text"],
                 "type": "object",
             },
+            "add_solution": {
+                "additionalProperties": False,
+                "properties": {
+                    "evidence_ids": {
+                        "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "hypothesis": {"type": "string"},
+                    "outcome_ids": {"items": {"type": "string"}, "type": "array"},
+                    "strategy_path": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "title": {"type": "string"},
+                },
+                "required": ["hypothesis", "outcome_ids", "title"],
+                "type": "object",
+            },
             "add_step": {
                 "additionalProperties": False,
                 "properties": {
