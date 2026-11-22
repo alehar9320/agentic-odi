@@ -252,7 +252,7 @@ describe("WorkbenchRail", () => {
     const chip = screen.getByRole("button", { name: "Where to focus, 1 opportunity" });
     fireEvent.focus(chip);
 
-    expect(screen.getByRole("tooltip")).toHaveTextContent(/every outcome scored/i);
+    expect((screen.getByRole("tooltip")).textContent).toMatch(/every outcome scored/i);
     expect(chip).toHaveAccessibleName("Where to focus, 1 opportunity");
 
     fireEvent.blur(chip);
@@ -266,7 +266,7 @@ describe("WorkbenchRail", () => {
 
     fireEvent.mouseEnter(screen.getByRole("button", { name: /^where to focus/i }));
 
-    expect(screen.getByRole("tooltip")).toHaveTextContent(/^Where to focus$/);
+    expect((screen.getByRole("tooltip")).textContent).toMatch(/^Where to focus$/);
   });
 
 });
