@@ -942,3 +942,35 @@ def render_candidate_list(items: Any, *, as_json: bool) -> str:
         ],
         empty="No outcome candidates found.",
     )
+
+
+def _link_endpoint(link: Any, side: str) -> str:
+    """Render one end of a link as ``type:id`` (with ``@system`` when external)."""
+    type_key = f"{side}_type"
+    id_key = f"{side}_id"
+    endpoint = f"{_cell(link, type_key)}:{_cell(link, id_key)}"
+    system = link.get("external_system") if side == "target" else None
+    if system:
+        endpoint = f"{endpoint}@{getattr(system, 'value', system)}"
+    return endpoint
+
+
+def render_link_list(items: Any, *, as_json: bool) -> str:
+    """Render typed links as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "source", "target", "relationship"),
+        [
+            (
+                _cell(item, "id"),
+                _link_endpoint(item, "source"),
+                _link_endpoint(item, "target"),
+                _cell(item, "relationship_type"),
+            )
+            for item in items
+        ],
+        empty="No links yet — add one with `odi links add`.",
+    )

@@ -726,6 +726,40 @@ is a `nothing` row, and `not yet inventoried — we have not asked` when there i
 no link at all. Only `yes` means a solution exists; an empty inventory is never
 rendered as "no solution".
 
+## Typed links
+
+A link is a first-class edge between two ODI entities — "this evidence supports
+that outcome" — rather than prose a reader has to interpret. The `links` group
+manages the link graph from the terminal, against the same local store the rest
+of the CLI writes.
+
+```bash
+# Link evidence to the outcome it supports
+agentic-odi links add --source-type evidence --source-id <evidence-id> \
+  --target-type outcome --target-id <outcome-id> --relationship-type evidence_for
+
+# Link an outcome to the step it belongs to
+agentic-odi links add --source-type outcome --source-id <outcome-id> \
+  --target-type step --target-id <step-id> --relationship-type outcome_of
+
+# Point at an external system (Jira, Linear, GitHub, …)
+agentic-odi links add --source-type outcome --source-id <outcome-id> \
+  --target-type outcome --target-id <outcome-id> --relationship-type relates_to \
+  --external-system jira --external-id ODI-123
+
+# List, filter, and remove
+agentic-odi links list
+agentic-odi links list --source-type evidence --json
+agentic-odi links list --relationship-type evidence_for
+agentic-odi links remove --link-id <link-id>
+```
+
+`--relationship-type` is one of `evidence_for`, `outcome_of`, `blocked_by`,
+`duplicates`, or `relates_to`; an external target is `relates_to` plus
+`--external-system` and `--external-id`, never a relationship value of its own.
+`links add` rejects a duplicate or an invalid pairing and exits non-zero, and
+`links remove` reports an unknown id rather than exiting silently.
+
 ## Schedule Work
 
 Schedule, inspect, cancel, and trigger background cloud agent work tasks:

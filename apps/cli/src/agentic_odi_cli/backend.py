@@ -1435,13 +1435,33 @@ class LocalBackend(Backend):
         return self.service.traceability_report().as_dict()
 
     def _links_add(self, args: dict[str, Any]) -> dict[str, Any]:
-        raise NotImplementedError("links_add is not yet implemented")
+        from agentic_odi_core.models import Link
+
+        link = Link(
+            source_type=args["source_type"],
+            source_id=args["source_id"],
+            target_type=args["target_type"],
+            target_id=args["target_id"],
+            relationship_type=args["relationship_type"],
+            external_system=args.get("external_system"),
+            external_id=args.get("external_id"),
+            preview=args.get("preview"),
+        )
+        return self.service.repo.add_link(link).model_dump(mode="json")
 
     def _links_list(self, args: dict[str, Any]) -> list[dict[str, Any]]:
-        raise NotImplementedError("links_list is not yet implemented")
+        kwargs: dict[str, Any] = {}
+        for key in ("source_type", "source_id", "target_type", "target_id", "relationship_type"):
+            if key in args and args[key] is not None:
+                kwargs[key] = args[key]
+        if "limit" in args and args["limit"] is not None:
+            kwargs["limit"] = args["limit"]
+        if "offset" in args and args["offset"] is not None:
+            kwargs["offset"] = args["offset"]
+        return [link.model_dump(mode="json") for link in self.service.repo.list_links(**kwargs)]
 
-    def _links_remove(self, args: dict[str, Any]) -> str:
-        raise NotImplementedError("links_remove is not yet implemented")
+    def _links_remove(self, args: dict[str, Any]) -> bool:
+        return self.service.repo.remove_link(args["link_id"])
 
     def _links_traverse(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         raise NotImplementedError("links_traverse is not yet implemented")
@@ -1610,6 +1630,7 @@ _LIST_TOOLS = frozenset(
         "list_evidence",
         "list_signals",
         "list_scheduled_work",
+        "links_list",
         "segment_market",
         "get_segments",
     }
