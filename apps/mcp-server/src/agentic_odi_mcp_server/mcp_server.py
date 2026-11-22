@@ -22,7 +22,6 @@ from agentic_odi_core import (
     AlternativeNotFoundError,
     CandidateAlreadyDecidedError,
     CandidateNotFoundError,
-    CandidateSolution,
     CandidateStatus,
     ClaimCheckError,
     ConflictError,
@@ -1396,93 +1395,6 @@ def delete_candidate(candidate_id: str) -> str:
     except CandidateNotFoundError:
         return _candidate_not_found(candidate_id)
     return f"Candidate deleted successfully: {candidate_id}"
-
-
-@mcp.tool
-def list_solutions(
-    status: str | None = None,
-    limit: int | None = None,
-    offset: int = 0,
-) -> str:
-    """List candidate solutions, optionally filtered by status."""
-    try:
-        resolved = CandidateStatus(status) if status is not None else None
-    except ValueError:
-        return _fail(ValueError(f"unknown candidate status: {status}"))
-    items = get_service().list_candidate_solutions()
-    if resolved is not None:
-        items = [item for item in items if item.status == resolved]
-    if limit is not None:
-        items = items[:limit]
-    if offset:
-        items = items[offset:]
-    return json.dumps([item.model_dump(mode="json") for item in items])
-
-
-@mcp.tool
-def update_solution(
-    candidate_id: str,
-    status: str | None = None,
-    title: str | None = None,
-    hypothesis: str | None = None,
-) -> str:
-    """Update a candidate solution's status or fields."""
-    updates: dict[str, Any] = {}
-    if status is not None:
-        try:
-            updates["status"] = CandidateStatus(status)
-        except ValueError:
-            return _fail(ValueError(f"unknown candidate status: {status}"))
-    if title is not None:
-        updates["title"] = title
-    if hypothesis is not None:
-        updates["hypothesis"] = hypothesis
-    try:
-        solution = get_service().update_candidate_solution(candidate_id, updates)
-    except CandidateNotFoundError:
-        return _candidate_not_found(candidate_id)
-    except (OdiError, ValueError) as exc:
-        return _fail(exc)
-    return solution.model_dump_json()
-
-
-@mcp.tool
-def list_solutions(
-    job_id: str | None = None,
-    status: str | None = None,
-    limit: int | None = None,
-    offset: int = 0,
-) -> str:
-    """List proposed solutions, optionally filtered by job or status."""
-    try:
-        resolved_status = CandidateStatus(status) if status is not None else None
-    except ValueError:
-        return _fail(CoreValidationError(f"unknown solution status: {status}"))
-    items = get_service().list_candidate_solutions(
-        job_id=job_id, status=resolved_status, limit=limit, offset=offset
-    )
-    return json.dumps([item.model_dump(mode="json") for item in items])
-
-
-@mcp.tool
-def update_solution(
-    solution_id: str,
-    status: str | None = None,
-) -> str:
-    """Transition a proposed solution's status (proposed → accepted / rejected / parked)."""
-    updates: dict = {}
-    if status is not None:
-        try:
-            updates["status"] = CandidateStatus(status)
-        except ValueError:
-            return _fail(CoreValidationError(f"unknown solution status: {status}"))
-    try:
-        solution = get_service().update_candidate_solution(solution_id, updates)
-    except CandidateNotFoundError:
-        return _candidate_not_found(solution_id)
-    except CoreValidationError as exc:
-        return _fail(exc)
-    return solution.model_dump_json()
 
 
 @mcp.tool

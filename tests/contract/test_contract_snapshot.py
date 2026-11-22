@@ -799,6 +799,16 @@ async def test_live_registry_snapshot() -> None:
                 },
                 "type": "object",
             },
+            "list_solutions": {
+                "additionalProperties": False,
+                "properties": {
+                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "offset": {"default": 0, "type": "integer"},
+                    "status": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                },
+                "type": "object",
+            },
             "list_studies": {
                 "additionalProperties": False,
                 "properties": {
@@ -1086,6 +1096,28 @@ async def test_live_registry_snapshot() -> None:
                     "step_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
                 },
                 "required": ["outcome_id"],
+                "type": "object",
+            },
+            "update_solution": {
+                "additionalProperties": False,
+                "properties": {
+                    "evidence_ids": {
+                        "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "hypothesis": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "solution_id": {"type": "string"},
+                    "status": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "strategy_path": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "title": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                },
+                "required": ["solution_id"],
                 "type": "object",
             },
             "update_step": {
@@ -1772,6 +1804,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "List signals the store recorded — real changes worth attention.",
             },
+            "list_solutions": {
+                "arguments": ["job_id", "limit", "offset", "status"],
+                "effect": "read",
+                "required": [],
+                "returns": "A list of CandidateSolutions.",
+                "stage": None,
+                "summary": "List proposed solutions, optionally filtered by job or status.",
+            },
             "list_studies": {
                 "arguments": ["job_id"],
                 "effect": "read",
@@ -1982,6 +2022,21 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The updated Outcome.",
                 "stage": "2",
                 "summary": "Update an Outcome's statement or scores.",
+            },
+            "update_solution": {
+                "arguments": [
+                    "evidence_ids",
+                    "hypothesis",
+                    "solution_id",
+                    "status",
+                    "strategy_path",
+                    "title",
+                ],
+                "effect": "write",
+                "required": ["solution_id"],
+                "returns": "The updated CandidateSolution.",
+                "stage": None,
+                "summary": "Update a CandidateSolution's status or other fields.",
             },
             "update_step": {
                 "arguments": ["name", "order", "step_id"],

@@ -43,9 +43,7 @@ async def _quote(client: Client) -> tuple[str, str]:
 
 async def _setup_job_and_outcome(client: Client) -> tuple[str, str]:
     """Create a job with an underserved outcome and return (job_id, outcome_id)."""
-    job_result = _json_after_prefix(
-        _text(await client.call_tool("add_job", {"name": "Job"}))
-    )
+    job_result = _json_after_prefix(_text(await client.call_tool("add_job", {"name": "Job"})))
     job_id = job_result["id"]
     outcome = _json_after_prefix(
         _text(
@@ -68,8 +66,9 @@ async def _create_solution(client: Client, job_id: str, outcome_id: str) -> str:
     """Create a CandidateSolution via the repo (since add_solution tool doesn't exist yet)."""
     # We need to create a solution directly via the repo for testing
     # This is a test helper - in production the add_solution tool would be used
-    from agentic_odi_mcp_server.mcp_server import get_repository
     from agentic_odi_core.models import CandidateSolution, CandidateStatus
+    from agentic_odi_mcp_server.mcp_server import get_repository
+
     repo = get_repository()
     sol = CandidateSolution(
         title="Test Solution",
@@ -116,8 +115,9 @@ async def test_list_solutions_filters_by_status() -> None:
         job_id, outcome_id = await _setup_job_and_outcome(client)
         sol1_id = await _create_solution(client, job_id, outcome_id)
         # Create second solution with different status
-        from agentic_odi_mcp_server.mcp_server import get_repository
         from agentic_odi_core.models import CandidateSolution, CandidateStatus
+        from agentic_odi_mcp_server.mcp_server import get_repository
+
         repo = get_repository()
         sol2 = CandidateSolution(
             title="Solution 2",

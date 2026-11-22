@@ -206,8 +206,8 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `get_candidate` | `read` | — | `candidate_id` | Fetch one proposed outcome by id. |
 | `update_candidate` | `write` | — | `candidate_id` | Update an outcome candidate's review state or statement. |
 | `delete_candidate` | `destructive` | — | `candidate_id` | Delete an OutcomeCandidate. |
-| `list_solutions` | `read` | — | — | See the MCP server source for details. |
-| `update_solution` | `write` | — | `candidate_id` | See the MCP server source for details. |
+| `list_solutions` | `read` | — | — | List proposed solutions, optionally filtered by job or status. |
+| `update_solution` | `write` | — | `solution_id` | Update a solution's status or other fields. |
 | `promote_evidence` | `write` | — | `evidence_id`, `target` | Promote a record into a Job, outcome, or customer outcome. |
 | `evaluate_outcome` | `read` | 2 | `statement` | Check a statement against the ODI format before saving it. |
 | `get_odi_schema` | `read` | — | — | Return the canonical JSON schema for every ODI entity. |
@@ -246,8 +246,6 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `get_traceability_report` | `read` | 6 | — | Report which outcomes trace to a method and which do not. |
 | `open_study` | `write` | — | `job_id`, `name`, `wave` | Open a named study pass over a Job at a given wave number. |
 | `list_studies` | `read` | — | — | List the studies opened for a Job. |
-| `list_solutions` | `read` | — | — | See the MCP server source for details. |
-| `update_solution` | `write` | — | `solution_id` | See the MCP server source for details. |
 | `links_add` | `write` | — | `source_type`, `source_id`, `target_type`, `target_id`, `relationship_type` | Create a typed link between two agentic-odi entities. |
 | `links_list` | `read` | — | — | List links, optionally filtered by source, target, or relationship type. |
 | `links_remove` | `write` | — | `link_id` | Remove a link by ID. |

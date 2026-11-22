@@ -1105,7 +1105,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         required=("solution_id",),
         returns="The updated CandidateSolution.",
     ),
-    ),
 }
 
 TOOL_NAMES: tuple[str, ...] = tuple(TOOL_SPECS)
