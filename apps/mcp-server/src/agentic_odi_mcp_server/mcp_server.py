@@ -1398,6 +1398,54 @@ def delete_candidate(candidate_id: str) -> str:
 
 
 @mcp.tool
+def list_solutions(
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List candidate solutions, optionally filtered by status."""
+    try:
+        resolved = CandidateStatus(status) if status is not None else None
+    except ValueError:
+        return _fail(ValueError(f"unknown candidate status: {status}"))
+    items = get_service().list_candidate_solutions()
+    if resolved is not None:
+        items = [item for item in items if item.status == resolved]
+    if limit is not None:
+        items = items[:limit]
+    if offset:
+        items = items[offset:]
+    return json.dumps([item.model_dump(mode="json") for item in items])
+
+
+@mcp.tool
+def update_solution(
+    candidate_id: str,
+    status: str | None = None,
+    title: str | None = None,
+    hypothesis: str | None = None,
+) -> str:
+    """Update a candidate solution's status or fields."""
+    updates: dict[str, Any] = {}
+    if status is not None:
+        try:
+            updates["status"] = CandidateStatus(status)
+        except ValueError:
+            return _fail(ValueError(f"unknown candidate status: {status}"))
+    if title is not None:
+        updates["title"] = title
+    if hypothesis is not None:
+        updates["hypothesis"] = hypothesis
+    try:
+        solution = get_service().update_candidate_solution(candidate_id, updates)
+    except CandidateNotFoundError:
+        return _candidate_not_found(candidate_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return solution.model_dump_json()
+
+
+@mcp.tool
 def promote_evidence(
     evidence_id: str,
     target: str,

@@ -653,3 +653,42 @@ def test_local_backend_rejects_an_unknown_proposal_status(tmp_path):
 
     with pytest.raises(BackendError, match="Invalid proposal status"):
         backend.call("list_proposals", {"status": "pending"})
+
+
+def test_local_backend_list_solutions(tmp_path):
+    from agentic_odi_core.models import CandidateSolution
+
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    backend.service.repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+    backend.service.repo.add_candidate(
+        CandidateSolution(title="Video tutorial", hypothesis="Self-serve onboarding")
+    )
+
+    listed = backend.call("list_solutions", {})
+    assert len(listed) == 2
+    titles = {item["title"] for item in listed}
+    assert titles == {"Guided setup", "Video tutorial"}
+
+
+def test_local_backend_update_solution(tmp_path):
+    from agentic_odi_core.models import CandidateSolution
+
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    created = backend.service.repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+
+    updated = backend.call(
+        "update_solution",
+        {"candidate_id": created.id, "status": "accepted"},
+    )
+    assert updated["status"] == "accepted"
+
+
+def test_local_backend_update_solution_unknown_raises(tmp_path):
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+
+    with pytest.raises(BackendError, match="not found"):
+        backend.call("update_solution", {"candidate_id": "missing", "status": "accepted"})

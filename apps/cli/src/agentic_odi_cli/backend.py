@@ -1110,6 +1110,38 @@ class LocalBackend(Backend):
             raise BackendError(candidate_not_found(args["candidate_id"])) from None
         return args["candidate_id"]
 
+    def _list_candidate_solutions(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        from agentic_odi_core import CandidateStatus
+
+        raw_status = args.get("status")
+        status = CandidateStatus(raw_status) if raw_status is not None else None
+        items = self.service.list_candidate_solutions()
+        if status is not None:
+            items = [item for item in items if item.status == status]
+        limit = args.get("limit")
+        offset = args.get("offset", 0)
+        if offset:
+            items = items[offset:]
+        if limit is not None:
+            items = items[:limit]
+        return [item.model_dump(mode="json") for item in items]
+
+    def _update_candidate_solution(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import CandidateNotFoundError, CandidateStatus, candidate_not_found
+
+        updates: dict[str, Any] = {}
+        if args.get("status") is not None:
+            updates["status"] = CandidateStatus(args["status"])
+        if args.get("title") is not None:
+            updates["title"] = args["title"]
+        if args.get("hypothesis") is not None:
+            updates["hypothesis"] = args["hypothesis"]
+        try:
+            solution = self.service.update_candidate_solution(args["candidate_id"], updates)
+        except CandidateNotFoundError:
+            raise BackendError(candidate_not_found(args["candidate_id"])) from None
+        return solution.model_dump(mode="json")
+
     def _evaluate_outcome(self, args: dict[str, Any]) -> str:
         from agentic_odi_core import job_not_found
         from agentic_odi_core.evaluation import (
@@ -1501,6 +1533,8 @@ _LOCAL_HANDLERS = {
     "list_candidates": LocalBackend._list_candidates,
     "update_candidate": LocalBackend._update_candidate,
     "delete_candidate": LocalBackend._delete_candidate,
+    "list_solutions": LocalBackend._list_candidate_solutions,
+    "update_solution": LocalBackend._update_candidate_solution,
     "promote_evidence": LocalBackend._promote_evidence,
     "propose_outcome": LocalBackend._propose_outcome,
     "list_proposals": LocalBackend._list_proposals,

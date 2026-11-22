@@ -120,3 +120,58 @@ async def test_list_candidates_rejects_unknown_status() -> None:
     payload = json.loads(_text(result))
     assert payload["message"] == "Error: unknown candidate status: nope"
     assert payload["error"] == error_envelope(ValueError("unknown candidate status: nope"))
+
+
+@pytest.mark.asyncio
+async def test_list_solutions_returns_empty_when_none() -> None:
+    async with Client(mcp) as client:
+        payload = json.loads(_text(await client.call_tool("list_solutions", {})))
+    assert payload == []
+
+
+@pytest.mark.asyncio
+async def test_list_solutions_returns_added() -> None:
+    from agentic_odi_core.models import CandidateSolution
+    from agentic_odi_mcp_server import get_service
+
+    get_service().repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+
+    async with Client(mcp) as client:
+        payload = json.loads(_text(await client.call_tool("list_solutions", {})))
+
+    assert len(payload) == 1
+    assert payload[0]["title"] == "Guided setup"
+
+
+@pytest.mark.asyncio
+async def test_update_solution_changes_status() -> None:
+    from agentic_odi_core.models import CandidateSolution
+    from agentic_odi_mcp_server import get_service
+
+    created = get_service().repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+
+    async with Client(mcp) as client:
+        updated = json.loads(
+            _text(
+                await client.call_tool(
+                    "update_solution",
+                    {"candidate_id": created.id, "status": "accepted"},
+                )
+            )
+        )
+
+    assert updated["status"] == "accepted"
+
+
+@pytest.mark.asyncio
+async def test_update_solution_unknown_reports_not_found() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "update_solution", {"candidate_id": "missing", "status": "accepted"}
+        )
+    text = _text(result)
+    assert text == "Error: Outcome candidate with ID missing not found."

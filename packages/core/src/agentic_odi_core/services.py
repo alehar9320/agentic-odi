@@ -38,6 +38,7 @@ from agentic_odi_core.models import (
     Alternative,
     AlternativeLink,
     BusinessValue,
+    CandidateSolution,
     CandidateStatus,
     ClaimCheck,
     ClaimSkip,
@@ -1663,6 +1664,17 @@ class ODIService:
     def delete_candidate(self, candidate_id: str) -> None:
         if not self.repo.delete_outcome_candidate(candidate_id):
             raise CandidateNotFoundError(candidate_id)
+
+    def list_candidate_solutions(self) -> list[CandidateSolution]:
+        return self.repo.list_candidates()
+
+    def update_candidate_solution(
+        self, candidate_id: str, updates: dict[str, Any]
+    ) -> CandidateSolution:
+        candidate = self.repo.update_candidate(candidate_id, updates)
+        if candidate is None:
+            raise CandidateNotFoundError(candidate_id)
+        return candidate
 
     def promote_evidence(
         self,

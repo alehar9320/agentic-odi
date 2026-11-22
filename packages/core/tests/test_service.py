@@ -601,3 +601,43 @@ def test_clearing_both_ratings_reads_the_same_as_never_having_scored(tmp_path) -
             None,
         )
         assert classify_opportunity(outcome.opportunity_score) == "unscored"
+
+
+def test_list_candidate_solutions_empty(service: ODIService) -> None:
+    assert service.list_candidate_solutions() == []
+
+
+def test_list_candidate_solutions_returns_added(service: ODIService) -> None:
+    from agentic_odi_core.models import CandidateSolution
+
+    service.repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+    service.repo.add_candidate(
+        CandidateSolution(title="Video tutorial", hypothesis="Self-serve onboarding")
+    )
+
+    solutions = service.list_candidate_solutions()
+    assert len(solutions) == 2
+    titles = {s.title for s in solutions}
+    assert titles == {"Guided setup", "Video tutorial"}
+
+
+def test_update_candidate_solution_changes_status(service: ODIService) -> None:
+    from agentic_odi_core.models import CandidateSolution, CandidateStatus
+
+    created = service.repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+
+    updated = service.update_candidate_solution(
+        created.id, {"status": CandidateStatus.ACCEPTED}
+    )
+    assert updated.status == CandidateStatus.ACCEPTED
+
+
+def test_update_candidate_solution_unknown_raises(service: ODIService) -> None:
+    from agentic_odi_core.services import CandidateNotFoundError
+
+    with pytest.raises(CandidateNotFoundError):
+        service.update_candidate_solution("missing", {"status": "accepted"})
