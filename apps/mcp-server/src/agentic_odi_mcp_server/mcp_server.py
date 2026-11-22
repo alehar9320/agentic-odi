@@ -22,6 +22,7 @@ from agentic_odi_core import (
     AlternativeNotFoundError,
     CandidateAlreadyDecidedError,
     CandidateNotFoundError,
+    CandidateSolution,
     CandidateStatus,
     ClaimCheckError,
     ConflictError,
@@ -1441,6 +1442,45 @@ def update_solution(
     except CandidateNotFoundError:
         return _candidate_not_found(candidate_id)
     except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return solution.model_dump_json()
+
+
+@mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List proposed solutions, optionally filtered by job or status."""
+    try:
+        resolved_status = CandidateStatus(status) if status is not None else None
+    except ValueError:
+        return _fail(CoreValidationError(f"unknown solution status: {status}"))
+    items = get_service().list_candidate_solutions(
+        job_id=job_id, status=resolved_status, limit=limit, offset=offset
+    )
+    return json.dumps([item.model_dump(mode="json") for item in items])
+
+
+@mcp.tool
+def update_solution(
+    solution_id: str,
+    status: str | None = None,
+) -> str:
+    """Transition a proposed solution's status (proposed → accepted / rejected / parked)."""
+    updates: dict = {}
+    if status is not None:
+        try:
+            updates["status"] = CandidateStatus(status)
+        except ValueError:
+            return _fail(CoreValidationError(f"unknown solution status: {status}"))
+    try:
+        solution = get_service().update_candidate_solution(solution_id, updates)
+    except CandidateNotFoundError:
+        return _candidate_not_found(solution_id)
+    except CoreValidationError as exc:
         return _fail(exc)
     return solution.model_dump_json()
 

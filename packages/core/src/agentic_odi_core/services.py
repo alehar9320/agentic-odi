@@ -40,6 +40,7 @@ from agentic_odi_core.models import (
     BusinessValue,
     CandidateSolution,
     CandidateStatus,
+    CandidateSolution,
     ClaimCheck,
     ClaimSkip,
     CustomerOutcome,
@@ -1657,6 +1658,55 @@ class ODIService:
 
     def update_candidate(self, candidate_id: str, updates: dict[str, Any]) -> OutcomeCandidate:
         candidate = self.repo.update_outcome_candidate(candidate_id, updates)
+        if candidate is None:
+            raise CandidateNotFoundError(candidate_id)
+        return candidate
+
+    def list_candidate_solutions(
+        self,
+        job_id: str | None = None,
+        status: CandidateStatus | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[CandidateSolution]:
+        if status is not None:
+            try:
+                status = CandidateStatus(status)
+            except ValueError as exc:
+                raise ValidationError(
+                    f"unknown candidate status: {status}; accepted: "
+                    f"{', '.join(s.value for s in CandidateStatus)}"
+                ) from exc
+        solutions = self.repo.list_candidates()
+        if job_id is not None:
+            outcome_ids = {o.id for o in self.get_outcomes(job_id=job_id)}
+            solutions = [
+                s for s in solutions if set(s.outcome_ids) & outcome_ids
+            ]
+        if status is not None:
+            solutions = [s for s in solutions if s.status is status]
+        if limit is not None:
+            solutions = solutions[:limit]
+        if offset:
+            solutions = solutions[offset:]
+        return solutions
+
+    def update_candidate_solution(
+        self,
+        candidate_id: str,
+        updates: dict[str, Any],
+    ) -> CandidateSolution:
+        if not updates:
+            raise ValidationError("update_solution requires at least one field to change")
+        if "status" in updates:
+            try:
+                updates["status"] = CandidateStatus(updates["status"])
+            except ValueError as exc:
+                raise ValidationError(
+                    f"unknown candidate status: {updates['status']}; accepted: "
+                    f"{', '.join(s.value for s in CandidateStatus)}"
+                ) from exc
+        candidate = self.repo.update_candidate(candidate_id, updates)
         if candidate is None:
             raise CandidateNotFoundError(candidate_id)
         return candidate
