@@ -1822,6 +1822,74 @@ def list_studies(job_id: str | None = None) -> str:
 
 
 @mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List proposed solutions, optionally filtered by job or status.
+
+    When ``job_id`` is given, only solutions linked to that job's outcomes
+    are returned. The link is derived from ``outcome_ids`` on the candidate.
+    """
+    resolved_status = None
+    if status is not None:
+        try:
+            resolved_status = CandidateStatus(status)
+        except ValueError:
+            return _fail(ValueError(f"unknown candidate solution status: {status}"))
+    try:
+        solutions = get_service().list_candidate_solutions(
+            job_id=job_id, status=resolved_status, limit=limit, offset=offset
+        )
+    except JobNotFoundError:
+        return _fail(JobNotFoundError(job_id or ""), job_not_found(job_id or ""))
+    return json.dumps([s.model_dump(mode="json") for s in solutions])
+
+
+@mcp.tool
+def update_solution(
+    solution_id: str,
+    status: str | None = None,
+    title: str | None = None,
+    hypothesis: str | None = None,
+    strategy_path: str | None = None,
+    evidence_ids: list[str] | None = None,
+) -> str:
+    """Update a CandidateSolution's status or other fields.
+
+    At least one field must be provided. An unknown status is rejected.
+    """
+    updates: dict[str, Any] = {}
+    if status is not None:
+        try:
+            updates["status"] = CandidateStatus(status)
+        except ValueError:
+            return _fail(ValueError(f"unknown candidate solution status: {status}"))
+    if title is not None:
+        updates["title"] = title
+    if hypothesis is not None:
+        updates["hypothesis"] = hypothesis
+    if strategy_path is not None:
+        updates["strategy_path"] = strategy_path
+    if evidence_ids is not None:
+        updates["evidence_ids"] = evidence_ids
+    if not updates:
+        return _fail(CoreValidationError("update_solution requires at least one field"))
+    try:
+        solution = get_service().update_candidate_solution(solution_id, updates)
+    except CandidateNotFoundError:
+        return _fail(
+            CandidateNotFoundError(solution_id),
+            f"Error: CandidateSolution with ID {solution_id} not found.",
+        )
+    except ValidationError as exc:
+        return _fail(exc)
+    return solution.model_dump_json()
+
+
+@mcp.tool
 def get_strategy() -> str:
     """The latest recorded strategy, or ``null`` when Stage 6 has not run."""
     strategy = get_service().get_strategy()

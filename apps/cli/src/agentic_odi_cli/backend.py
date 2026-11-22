@@ -1425,6 +1425,49 @@ class LocalBackend(Backend):
         studies = self.service.list_studies(job_id=args.get("job_id"))
         return [study.model_dump(mode="json") for study in studies]
 
+    def _list_solutions(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        from agentic_odi_core import CandidateStatus, JobNotFoundError, job_not_found
+
+        raw_status = args.get("status")
+        status = CandidateStatus(raw_status) if raw_status is not None else None
+        job_id = args.get("job_id")
+        try:
+            solutions = self.service.list_candidate_solutions(
+                job_id=job_id,
+                status=status,
+                limit=args.get("limit"),
+                offset=args.get("offset", 0),
+            )
+        except JobNotFoundError:
+            raise BackendError(job_not_found(job_id or "")) from None
+        return [s.model_dump(mode="json") for s in solutions]
+
+    def _update_solution(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import CandidateNotFoundError, CandidateStatus
+        from agentic_odi_core.errors import ValidationError
+
+        solution_id = args["solution_id"]
+        updates: dict[str, Any] = {}
+        if args.get("status") is not None:
+            updates["status"] = CandidateStatus(args["status"])
+        if args.get("title") is not None:
+            updates["title"] = args["title"]
+        if args.get("hypothesis") is not None:
+            updates["hypothesis"] = args["hypothesis"]
+        if args.get("strategy_path") is not None:
+            updates["strategy_path"] = args["strategy_path"]
+        if args.get("evidence_ids") is not None:
+            updates["evidence_ids"] = args["evidence_ids"]
+        if not updates:
+            raise BackendError("update_solution requires at least one field")
+        try:
+            solution = self.service.update_candidate_solution(solution_id, updates)
+        except CandidateNotFoundError:
+            raise BackendError(f"CandidateSolution with ID {solution_id} not found.") from None
+        except ValidationError as exc:
+            raise BackendError(str(exc)) from exc
+        return solution.model_dump(mode="json")
+
     def _get_strategy(self, args: dict[str, Any]) -> dict[str, Any] | None:
         strategy = self.service.get_strategy()
         return None if strategy is None else strategy.model_dump(mode="json")
@@ -1577,6 +1620,8 @@ _LOCAL_HANDLERS = {
     "links_remove": LocalBackend._links_remove,
     "links_traverse": LocalBackend._links_traverse,
     "get_health": LocalBackend._get_health,
+    "list_solutions": LocalBackend._list_solutions,
+    "update_solution": LocalBackend._update_solution,
 }
 
 

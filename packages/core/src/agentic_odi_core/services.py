@@ -1665,12 +1665,51 @@ class ODIService:
         if not self.repo.delete_outcome_candidate(candidate_id):
             raise CandidateNotFoundError(candidate_id)
 
-    def list_candidate_solutions(self) -> list[CandidateSolution]:
-        return self.repo.list_candidates()
+    def list_candidate_solutions(
+        self,
+        job_id: str | None = None,
+        status: CandidateStatus | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[CandidateSolution]:
+        """List CandidateSolutions, optionally filtered by job and status.
+
+        When ``job_id`` is given, only solutions linked to that job's outcomes
+        are returned. The link is derived from ``outcome_ids`` on the candidate.
+        """
+        candidates = self.repo.list_candidates()
+        if job_id is not None:
+            if self.repo.get_job(job_id) is None:
+                raise JobNotFoundError(job_id)
+            outcomes = self.repo.get_outcomes(job_id)
+            outcome_ids = {o.id for o in outcomes}
+            candidates = [c for c in candidates if set(c.outcome_ids) & outcome_ids]
+        if status is not None:
+            candidates = [c for c in candidates if c.status == status]
+        if offset:
+            candidates = candidates[offset:]
+        if limit is not None:
+            candidates = candidates[:limit]
+        return candidates
 
     def update_candidate_solution(
         self, candidate_id: str, updates: dict[str, Any]
     ) -> CandidateSolution:
+        """Update a CandidateSolution.
+
+        Raises ``ValidationError`` for an empty update or an unknown status.
+        Raises ``CandidateNotFoundError`` when the candidate does not exist.
+        """
+        if not updates:
+            raise ValidationError("update_candidate_solution requires at least one field")
+        if "status" in updates:
+            try:
+                updates["status"] = CandidateStatus(updates["status"])
+            except ValueError as exc:
+                raise ValidationError(
+                    f"unknown candidate solution status: {updates['status']}. "
+                    f"Valid values: {', '.join(s.value for s in CandidateStatus)}"
+                ) from exc
         candidate = self.repo.update_candidate(candidate_id, updates)
         if candidate is None:
             raise CandidateNotFoundError(candidate_id)
