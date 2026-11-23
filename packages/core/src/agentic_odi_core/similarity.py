@@ -67,6 +67,23 @@ def normalize(text: str) -> str:
     return _WHITESPACE.sub(" ", " ".join(tokens)).strip()
 
 
+def token_overlap(left: str, right: str) -> tuple[float, list[str]]:
+    """Return the Jaccard token overlap score and the sorted shared terms.
+
+    Both inputs are expected to be already normalised (lowercase, no punctuation,
+    no stopwords). The score is in ``[0, 1]``; when both token sets are empty
+    the score is ``1.0`` only if the raw strings are identical, otherwise ``0.0``.
+    """
+    left_tokens = set(left.split()) if left else set()
+    right_tokens = set(right.split()) if right else set()
+    union = left_tokens | right_tokens
+    if not union:
+        return (1.0 if left == right else 0.0, [])
+    intersection = left_tokens & right_tokens
+    score = len(intersection) / len(union)
+    return (score, sorted(intersection))
+
+
 def similar(left: str, right: str) -> float:
     """Return a similarity in ``[0, 1]`` between two statements.
 
@@ -87,9 +104,6 @@ def similar(left: str, right: str) -> float:
     if left_normalized == right_normalized:
         return 1.0
 
-    left_tokens = set(left_normalized.split())
-    right_tokens = set(right_normalized.split())
-    union = left_tokens | right_tokens
-    overlap = len(left_tokens & right_tokens) / len(union) if union else 0.0
+    overlap, _ = token_overlap(left_normalized, right_normalized)
     ratio = difflib.SequenceMatcher(None, left_normalized, right_normalized).ratio()
     return (overlap + ratio) / 2

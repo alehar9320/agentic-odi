@@ -247,6 +247,7 @@ from agentic_odi_core.spine_similarity import (
     normalisation_key,
     normalise,
 )
+from agentic_odi_core.similarity import normalize, token_overlap
 from agentic_odi_core.spine_stages import (
     SpineStageError,
     StoreBetTracker,
@@ -513,6 +514,8 @@ __all__ = [
     "evaluate_outcome_statement",
     "evidence_not_found",
     "format_opportunity_score_insight",
+    "normalize",
+    "token_overlap",
     "missing_stages",
     "error_envelope",
     "generate_steve_jobs_response",

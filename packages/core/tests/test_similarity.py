@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.similarity import normalize, similar
+from agentic_odi_core.similarity import normalize, similar, token_overlap
 
 
 def test_normalize_lowercases_and_drops_punctuation() -> None:
@@ -56,3 +56,26 @@ def test_similar_is_symmetric() -> None:
 
 def test_unrelated_statements_score_low() -> None:
     assert similar("Minimize the time to onboard", "Maximize revenue per account") < 0.5
+
+
+def test_token_overlap_identical_returns_one_and_all_terms() -> None:
+    score, shared = token_overlap("minimize time onboard", "minimize time onboard")
+    assert score == 1.0
+    assert shared == ["minimize", "onboard", "time"]
+
+
+def test_token_overlap_disjoint_returns_zero_and_empty() -> None:
+    score, shared = token_overlap("minimize time", "maximize cost")
+    assert score == 0.0
+    assert shared == []
+
+
+def test_token_overlap_partial_overlap_returns_score_and_shared_terms() -> None:
+    score, shared = token_overlap("minimize time to onboard", "minimize cost of support")
+    assert 0.0 < score < 1.0
+    assert shared == ["minimize"]
+
+
+def test_token_overlap_shared_terms_sorted() -> None:
+    score, shared = token_overlap("alpha beta gamma", "gamma alpha delta")
+    assert shared == ["alpha", "gamma"]
