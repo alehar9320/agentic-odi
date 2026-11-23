@@ -1435,13 +1435,46 @@ class LocalBackend(Backend):
         return self.service.traceability_report().as_dict()
 
     def _links_add(self, args: dict[str, Any]) -> dict[str, Any]:
-        raise NotImplementedError("links_add is not yet implemented")
+        from agentic_odi_core import Link
+        from agentic_odi_core.errors import ConflictError, ValidationError
+
+        try:
+            link = Link(
+                source_type=args["source_type"],
+                source_id=args["source_id"],
+                target_type=args["target_type"],
+                target_id=args["target_id"],
+                relationship_type=args["relationship_type"],
+                external_system=args.get("external_system"),
+                external_id=args.get("external_id"),
+                preview=args.get("preview"),
+            )
+        except ValidationError as exc:
+            raise BackendError(str(exc)) from exc
+        try:
+            created = self.service.repo.add_link(link)
+        except ConflictError as exc:
+            raise BackendError(str(exc)) from None
+        return created.model_dump(mode="json")
 
     def _links_list(self, args: dict[str, Any]) -> list[dict[str, Any]]:
-        raise NotImplementedError("links_list is not yet implemented")
+        links = self.service.repo.list_links(
+            source_type=args.get("source_type"),
+            source_id=args.get("source_id"),
+            target_type=args.get("target_type"),
+            target_id=args.get("target_id"),
+            relationship_type=args.get("relationship_type"),
+            limit=args.get("limit"),
+            offset=args.get("offset", 0),
+        )
+        return [link.model_dump(mode="json") for link in links]
 
     def _links_remove(self, args: dict[str, Any]) -> str:
-        raise NotImplementedError("links_remove is not yet implemented")
+        link_id = args["link_id"]
+        removed = self.service.repo.remove_link(link_id)
+        if not removed:
+            raise BackendError(f"no link with that id: {link_id}") from None
+        return link_id
 
     def _links_traverse(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         raise NotImplementedError("links_traverse is not yet implemented")
@@ -1612,6 +1645,7 @@ _LIST_TOOLS = frozenset(
         "list_scheduled_work",
         "segment_market",
         "get_segments",
+        "links_list",
     }
 )
 

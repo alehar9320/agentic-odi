@@ -24,6 +24,7 @@ from agentic_odi_cli.desired_outcomes import desired_outcomes_app
 from agentic_odi_cli.evidence import evidence_app
 from agentic_odi_cli.interviews import candidates_app, interviews_app
 from agentic_odi_cli.jobs import jobs_app
+from agentic_odi_cli.links import links_app
 from agentic_odi_cli.onboard import maybe_run_first_launch
 from agentic_odi_cli.profile import app as profile_app
 from agentic_odi_cli.profile import setup_wizard
@@ -93,6 +94,7 @@ app.add_typer(
     help="Alias for customer-outcomes.",
     hidden=True,
 )
+app.add_typer(links_app, name="links", help="Manage typed links between ODI entities.")
 app.command(name="score")(score)
 
 
