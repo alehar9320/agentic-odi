@@ -19,12 +19,13 @@ on:
     types: [opened, synchronize, reopened, closed]
 
 concurrency:
-  group: pr-screenshots-${{ github.ref }}
+  # Keyed by PR number, not `github.ref`: on a merged PR's `closed` event the
+  # ref is the base branch, which would let `cleanup` race the publisher.
+  group: pr-screenshots-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
   contents: read
-  pull-requests: write
 
 defaults:
   run:
@@ -35,14 +36,14 @@ jobs:
     name: Product screenshots
     if: ${{ github.event.action != 'closed' }}
     runs-on: ubuntu-latest
-    # `contents: write` pushes the screenshot branch the comment embeds.
-    permissions:
-      contents: write
-      pull-requests: write
     timeout-minutes: 15
     continue-on-error: true
+    # This job runs the PR's own code, so it holds a read-only token and
+    # hands the PNGs to `publish` as an artifact.
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
 
       - uses: actions/setup-node@v7
@@ -91,6 +92,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  # Writes happen here, in a job that never checks out or runs PR code.
+  publish:
+    name: Publish the screenshots
+    needs: screenshots
+    if: ${{ always() && github.event.action != 'closed' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Download the screenshots
+        if: ${{ ! github.event.pull_request.head.repo.fork }}
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-screenshots
+          path: pr-screenshots
+
       # A fork pull request gets a read-only token, so the comment cannot be
       # written. Say so instead of failing red on a PR we may not touch.
       - name: Note fork pull requests
@@ -103,7 +124,7 @@ jobs:
       # the branch at a single snapshot.
       - name: Publish the screenshots
         id: publish
-        if: ${{ always() && ! github.event.pull_request.head.repo.fork }}
+        if: ${{ ! github.event.pull_request.head.repo.fork }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -111,14 +132,14 @@ jobs:
           BRANCH: pr-screenshots/pr-${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if ! ls apps/studio/pr-screenshots/*.png >/dev/null 2>&1; then
+          if ! ls pr-screenshots/*.png >/dev/null 2>&1; then
             echo "No screenshots to publish."
             exit 0
           fi
           work="$RUNNER_TEMP/pr-screenshots-branch"
           rm -rf "$work"
           mkdir -p "$work"
-          cp apps/studio/pr-screenshots/*.png "$work/"
+          cp pr-screenshots/*.png "$work/"
           cd "$work"
           git init -q
           git checkout -q --orphan "$BRANCH"
@@ -131,7 +152,7 @@ jobs:
 
       # One comment, updated on re-run, so a reviewer never reads a stale set.
       - name: Post the screenshot comment
-        if: ${{ always() && ! github.event.pull_request.head.repo.fork }}
+        if: ${{ ! github.event.pull_request.head.repo.fork }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -142,7 +163,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           shopt -s nullglob
-          files=(apps/studio/pr-screenshots/*.png)
+          files=(pr-screenshots/*.png)
           shots="${#files[@]}"
           message="$RUNNER_TEMP/pr-screenshots.md"
           {
