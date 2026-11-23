@@ -62,3 +62,24 @@ describe("RecordsPanel export", () => {
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:records"));
   });
 });
+
+describe("RecordsPanel filter chip", () => {
+  it("names the parent, keeps its raw id in the title, and never prints the id", () => {
+    mockCanvas = canvas({
+      jobs: [{ id: "J-1", name: "Activation" }],
+      steps: [{ id: "S-1", job_id: "J-1", name: "Configure", order: 1 }],
+    });
+    render(<RecordsPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Configure/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Job Activation/ }));
+
+    const chip = screen.getByText("Activation", { selector: ".records__filter-label" });
+    expect(chip).toHaveAttribute("title", "J-1");
+    expect(screen.queryByText("J-1", { selector: ".records__filter-label" })).toBeNull();
+    expect(screen.getByRole("button", { name: /clear filter/i })).toHaveAttribute(
+      "aria-label",
+      "Clear filter J-1",
+    );
+  });
+});
