@@ -6,6 +6,7 @@
  * The provider is the thin persistence shell around these.
  */
 
+import { newId } from "../bff/id";
 import type { Notice, NoticeInput } from "./types";
 
 /** How many notices the history keeps. Older entries fall off the end. */
@@ -15,25 +16,6 @@ export const NOTICE_CAP = 200;
 export const NOTICE_DEDUPE_MS = 60_000;
 
 export const EMPTY_NOTICES: Notice[] = [];
-
-let counter = 0;
-
-/**
- * A reload-safe id.
- *
- * A counter that restarts at zero on every page load hands out ids the restored
- * history already holds, and two rows with one id means dismissing one removes
- * both. The random part is what survives the reload; the counter is only there
- * to keep ids apart on a platform with no `randomUUID`.
- */
-function newId(): string {
-  counter += 1;
-  const uuid = globalThis.crypto?.randomUUID?.();
-  if (uuid) {
-    return `notice-${uuid}`;
-  }
-  return `notice-${Date.now().toString(36)}-${counter}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 /**
  * Append a notice, newest first.
@@ -54,7 +36,10 @@ export function recordNotice(list: Notice[], input: NoticeInput): Notice[] {
   if (duplicate) {
     return list;
   }
-  const notice: Notice = { ...input, id: newId(), read: false };
+  // `newId` is the repository's id owner (`bff/id.ts`): it is random, so an id
+  // minted after a reload cannot collide with one the restored history already
+  // holds, which would make dismissing one row remove two.
+  const notice: Notice = { ...input, id: `notice-${newId()}`, read: false };
   const next = [notice, ...list];
   return next.length > NOTICE_CAP ? next.slice(0, NOTICE_CAP) : next;
 }
