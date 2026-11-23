@@ -203,6 +203,7 @@ from agentic_odi_core.services import (
     manual_claim_check,
     require_claim_check,
 )
+from agentic_odi_core.similarity import normalize, token_overlap
 from agentic_odi_core.spine import (
     DEMO_SEAM,
     SEAM_OWNERS,
@@ -247,7 +248,6 @@ from agentic_odi_core.spine_similarity import (
     normalisation_key,
     normalise,
 )
-from agentic_odi_core.similarity import normalize, token_overlap
 from agentic_odi_core.spine_stages import (
     SpineStageError,
     StoreBetTracker,

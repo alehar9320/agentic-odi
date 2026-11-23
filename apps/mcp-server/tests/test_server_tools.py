@@ -697,7 +697,9 @@ def test_links_traverse_is_a_read_tool():
 async def test_links_suggest_identical_statements_rank_first():
     async with Client(mcp) as client:
         # Create a job
-        job_res = await client.call_tool("add_job", {"name": "Test Job", "description": "A job for testing"})
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
         job_id = _extract_id(job_res.content[0].text)
         assert job_id is not None
 
@@ -759,12 +761,14 @@ async def test_links_suggest_identical_statements_rank_first():
 async def test_links_suggest_unrelated_text_below_threshold():
     async with Client(mcp) as client:
         # Create a job
-        job_res = await client.call_tool("add_job", {"name": "Test Job", "description": "A job for testing"})
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
         job_id = _extract_id(job_res.content[0].text)
         assert job_id is not None
 
         # Add an outcome about onboarding
-        outcome_res = await client.call_tool(
+        await client.call_tool(
             "add_outcome",
             {
                 "job_id": job_id,
@@ -812,7 +816,9 @@ async def test_links_suggest_unrelated_text_below_threshold():
 async def test_links_suggest_excludes_already_linked_pairs():
     async with Client(mcp) as client:
         # Create a job
-        job_res = await client.call_tool("add_job", {"name": "Test Job", "description": "A job for testing"})
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
         job_id = _extract_id(job_res.content[0].text)
         assert job_id is not None
 
@@ -882,7 +888,9 @@ async def test_links_suggest_excludes_already_linked_pairs():
 async def test_links_suggest_two_calls_return_same_order():
     async with Client(mcp) as client:
         # Create a job
-        job_res = await client.call_tool("add_job", {"name": "Test Job", "description": "A job for testing"})
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
         job_id = _extract_id(job_res.content[0].text)
         assert job_id is not None
 
@@ -952,7 +960,9 @@ async def test_links_suggest_two_calls_return_same_order():
 async def test_links_suggest_max_suggestions_clamped_to_20():
     async with Client(mcp) as client:
         # Create a job
-        job_res = await client.call_tool("add_job", {"name": "Test Job", "description": "A job for testing"})
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
         job_id = _extract_id(job_res.content[0].text)
         assert job_id is not None
 
