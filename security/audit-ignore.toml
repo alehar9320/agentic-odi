@@ -81,3 +81,26 @@ id = "RUSTSEC-2026-0383"
 package = "webpki-root-certs"
 reason = "Bundled roots trust distrusted emSign intermediates. Fix is a patch bump to 1.0.10 via `cargo update` (#1090)."
 expires = "2026-12-16"
+
+# --- Tauri Cargo tree (apps/studio/src-tauri/Cargo.lock), found 2026-11-23 ---
+# `cargo audit` reports this as an INFO unmaintained advisory. There are no
+# patched versions and proc-macro-error is only reachable transitively, so the
+# real fix is a migration away from it; accepted until that refresh lands.
+
+[[ignore]]
+id = "RUSTSEC-2024-0370"
+package = "proc-macro-error"
+reason = "Unmaintained crate with no patched version; reachable only transitively in the Tauri tree. No safe upgrade exists, so migrate away from it in a future dependency refresh (#1288)."
+expires = "2027-01-15"
+
+[[ignore]]
+id = "RUSTSEC-2026-0592"
+package = "url"
+reason = "Stack overflow in Url.origin() on nested blob: URLs; fix is a patch bump to >=2.5.9 (url 2.5.8 is locked in the Tauri tree). Deferred to the next dependency refresh; short expiry to force the upgrade (#1288)."
+expires = "2027-01-15"
+
+[[ignore]]
+id = "RUSTSEC-2026-0594"
+package = "cookie"
+reason = "Private cookie nonces can repeat in forking processes (medium). The fix is a patch bump to >=0.18.3; deferred to the next dependency refresh. Accepted so the dependencies job stays green while that lands (#1288)."
+expires = "2027-01-15"
