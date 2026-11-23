@@ -37,6 +37,35 @@ function directive(event: SecurityPolicyViolationLike): string {
 }
 
 /**
+ * Whether a curated `connect-src` list allows an origin.
+ *
+ * A source expression may carry a wildcard port (`http://localhost:*`), which a
+ * CSP matches for any port on that host, so a comparison against the origin
+ * string alone would report a supported local endpoint as refused.
+ */
+export function originAllowed(
+  origin: string | null | undefined,
+  sources: ReadonlyArray<string>,
+): boolean {
+  const resolved = originOf(origin);
+  if (resolved === null) {
+    return false;
+  }
+  const parsed = new URL(resolved);
+  const host = `${parsed.protocol}//${parsed.hostname}`;
+  return sources.some((source) => {
+    const candidate = source.trim();
+    if (!candidate) {
+      return false;
+    }
+    if (candidate === resolved) {
+      return true;
+    }
+    return candidate.endsWith(":*") && candidate.slice(0, -2) === host;
+  });
+}
+
+/**
  * Maps a content-security-policy violation to the capability it blocks, or
  * `null` when the violation says nothing about the configured model endpoint.
  *

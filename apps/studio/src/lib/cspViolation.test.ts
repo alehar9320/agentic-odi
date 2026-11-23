@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { hostPolicyBlockedReason } from "./blockedReason";
-import { hostPolicyBlock, originOf } from "./cspViolation";
+import { hostPolicyBlock, originAllowed, originOf } from "./cspViolation";
 
 const ENDPOINT = "https://example-llm.invalid/v1/chat/completions";
 
@@ -59,6 +59,21 @@ describe("hostPolicyBlock", () => {
     expect(originOf("https://example-llm.invalid/v1")).toBe("https://example-llm.invalid");
     expect(originOf("inline")).toBeNull();
     expect(originOf("")).toBeNull();
+  });
+
+  it("admits an origin the list names, including a wildcard port", () => {
+    const allowed = ["https://api.openai.com", "http://localhost:*"];
+    expect(originAllowed("https://api.openai.com", allowed)).toBe(true);
+    expect(originAllowed("https://api.openai.com/v1", allowed)).toBe(true);
+    expect(originAllowed("http://localhost:11434", allowed)).toBe(true);
+  });
+
+  it("refuses an origin the list does not name, and one that is not a URL", () => {
+    const allowed = ["https://api.openai.com", "http://localhost:*"];
+    expect(originAllowed("https://example-llm.invalid", allowed)).toBe(false);
+    expect(originAllowed("http://127.0.0.1:11434", allowed)).toBe(false);
+    expect(originAllowed(null, allowed)).toBe(false);
+    expect(originAllowed("https://api.openai.com", [])).toBe(false);
   });
 
   it("explains the block in one sentence naming the rejected origin", () => {
