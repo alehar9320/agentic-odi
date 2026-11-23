@@ -497,10 +497,13 @@ uv run pytest tests/scripts          # dev launcher
 ```
 
 `-n auto` is opt-in per invocation (pytest-xdist); it is not an `addopts`
-entry, so a small machine is never told to use more workers than it has. On a
-machine that shares its CPUs, or in a container whose quota is smaller than
-`nproc` reports, name the count instead: `uv run pytest -n 4`. The suite is
-in-memory and each xdist worker is its own process, so the seven `conftest.py`
+entry, so a plain `uv run pytest` still runs one worker. `auto` is one worker
+per visible CPU, which overstates a quota-limited container: `nproc` can
+report the host's cores while the cgroup allows a fraction of them. On a
+machine that shares its CPUs, or in such a container, name the count instead —
+`uv run pytest -n 4`, or `-n auto --maxprocesses 2` for a two-core quota. The
+suite is in-memory and each xdist worker is its own process, so the seven
+`conftest.py`
 files' module-level state and `monkeypatch` fixtures stay isolated. CI's `test`
 job runs with `-n auto` and keeps every `--cov*` flag; the measured serial and
 parallel wall clocks are in

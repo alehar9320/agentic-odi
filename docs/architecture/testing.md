@@ -45,9 +45,9 @@ uv run bandit -c pyproject.toml -r website/
 ```
 
 `-n auto` is an explicit, opt-in flag (pytest-xdist), never an `addopts`
-entry: a two-core laptop is not told to use sixteen workers. CI's `test` job
-runs the suite with `-n auto` and keeps every `--cov*` flag, so `coverage.xml`
-is still produced and uploaded.
+entry, so a plain `uv run pytest` still runs one worker. CI's `test` job runs
+the suite with `-n auto` and keeps every `--cov*` flag, so `coverage.xml` is
+still produced and uploaded.
 
 `auto` means one worker per visible CPU, which is the wrong number in a
 CPU-quota-limited container: `nproc` can report the host's cores while the
