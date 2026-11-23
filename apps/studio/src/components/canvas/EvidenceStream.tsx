@@ -328,7 +328,10 @@ export function EvidenceStream() {
                 {item.outcome_id ? (
                   <>
                     {" · "}
-                    Supports <b>{item.outcome_id}</b>
+                    Supports{" "}
+                    <b title={item.outcome_id}>
+                      {outcomeMap.get(item.outcome_id)?.statement ?? item.outcome_id}
+                    </b>
                     {outcomeMap.has(item.outcome_id) ? (
                       <>
                         {" "}

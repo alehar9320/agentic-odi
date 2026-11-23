@@ -96,6 +96,42 @@ describe("OpportunityLandscape Data Visualization", () => {
     expect(screen.getByText("Minimize risk of configuration drift")).toBeInTheDocument();
   });
 
+  it("hides the ID column from the table", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.queryByText("ID")).toBeNull();
+    expect(screen.queryByText("O-101")).toBeNull();
+    expect(screen.queryByText("O-102")).toBeNull();
+  });
+
+  it("puts the outcome id on the table row title attribute", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
+    expect(row).toHaveAttribute("title", "O-101");
+  });
+
+  it("shows Thesis caption instead of the outcome id on thesis cards", () => {
+    harness.state.theses = [
+      {
+        id: "T-1",
+        outcome_id: "O-101",
+        statement: "Test thesis",
+        importance: 8,
+        satisfaction: 6,
+        opportunity_score: 12,
+        rationale: "Test rationale",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    render(<OpportunityLandscape />);
+
+    expect(screen.getByText("Thesis")).toBeInTheDocument();
+    harness.state.theses = [];
+  });
+
   it("disables search and filters while the canvas loads", () => {
     harness.state.canvasState = { kind: "loading", data: null } as unknown as CanvasState;
     render(<OpportunityLandscape />);

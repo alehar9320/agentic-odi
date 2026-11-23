@@ -533,9 +533,9 @@ export function OpportunityLandscape() {
           </p>
           <div className="stack" style={{ marginTop: 12 }}>
             {theses.map((thesis) => (
-              <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`}>
+              <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`} title={thesis.outcome_id}>
                 <header className="card__head">
-                  <span className="card__id">{thesis.outcome_id}</span>
+                  <span className="card__caption">Thesis</span>
                   <span className="badge badge--blue">
                     Opportunity {formatOpportunityScore(thesis.opportunity_score)}
                   </span>
@@ -897,7 +897,7 @@ export function OpportunityPlot({
                     <title>{`${outcome.id} · ${formatSample(outcome)}`}</title>
                   </circle>
 
-                  {/* Node ID Label */}
+                  {/* Node Label */}
                   <text
                     x={cx}
                     y={cy - 12}
@@ -906,7 +906,7 @@ export function OpportunityPlot({
                     fontWeight={isSelected || isHovered ? "700" : "500"}
                     textAnchor="middle"
                   >
-                    {outcome.id}
+                    {outcome.statement ?? "Outcome"}
                   </text>
                 </g>
               );
@@ -1028,7 +1028,6 @@ function OpportunityTableView({
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem", textAlign: "left" }}>
         <thead>
           <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid var(--studio-border)", color: "var(--studio-muted)" }}>
-            <th style={{ padding: "10px 14px" }}>ID</th>
             <th style={{ padding: "10px 14px" }}>Desired Outcome Statement</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Importance</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Satisfaction</th>
@@ -1054,6 +1053,7 @@ function OpportunityTableView({
                 role="row"
                 tabIndex={0}
                 aria-selected={isSelected}
+                title={outcome.id ?? undefined}
                 onClick={() => outcome.id && onSelectOutcome(outcome.id)}
                 onKeyDown={(event) => {
                   if ((event.key === "Enter" || event.key === " ") && outcome.id) {
@@ -1072,9 +1072,6 @@ function OpportunityTableView({
                   transition: "background 0.15s ease",
                 }}
               >
-                <td style={{ padding: "10px 14px", fontWeight: 700, color: "var(--studio-indigo)" }}>
-                  {outcome.id}
-                </td>
                 <td style={{ padding: "10px 14px", color: "var(--studio-text)" }}>
                   {outcome.statement}
                 </td>

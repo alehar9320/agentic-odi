@@ -270,6 +270,33 @@ describe("EvidenceStream", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
+  it("shows the supported outcome statement instead of the id", () => {
+    const itemWithOutcome = { ...evidence[0], outcome_id: "o-1" };
+    vi.mocked(useStudio).mockReturnValue({
+      openPanel,
+      canvasState: {
+        kind: "ready",
+        data: {
+          jobs: [
+            { id: "j1", name: "Ship safely" },
+            { id: "j2", name: "Recover fast" },
+          ],
+          steps: [],
+          outcomes: [{ id: "o-1", statement: "Get to first value" }],
+          evidence: [itemWithOutcome],
+          source: "local",
+        },
+      },
+      promoteEvidence: vi.fn().mockResolvedValue(undefined),
+    } as unknown as StudioContextValue);
+    render(<EvidenceStream />);
+
+    expect(screen.getByText(/Supports/)).toBeInTheDocument();
+    const b = screen.getByText("Get to first value");
+    expect(b).toHaveAttribute("title", "o-1");
+    expect(screen.queryByText("o-1")).toBeNull();
+  });
+
   it("does not invent a link for a record captured by hand", () => {
     renderWith([evidence[2]]);
 
