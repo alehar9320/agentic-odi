@@ -289,7 +289,7 @@ describe("SettingsPanel capabilities", () => {
 
     const llmRow = screen.getByText(/sidecar model proxy/i).closest("li");
     expect(llmRow).toBeInTheDocument();
-    expect(llmRow).toHaveTextContent(/unavailable/);
+    expect(llmRow?.textContent).toMatch(/unavailable/);
   });
 
   it("says a configured endpoint is not checked instead of unavailable (#515)", () => {
@@ -309,8 +309,8 @@ describe("SettingsPanel capabilities", () => {
     renderPanel();
 
     const row = screen.getByText("Configured").closest("li");
-    expect(row).toHaveTextContent(/configured, not checked/i);
-    expect(row).not.toHaveTextContent(/unavailable/i);
+    expect(row?.textContent).toMatch(/configured, not checked/i);
+    expect(row?.textContent).not.toMatch(/unavailable/i);
   });
 });
 

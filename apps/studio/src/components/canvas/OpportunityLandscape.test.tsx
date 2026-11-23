@@ -174,8 +174,8 @@ describe("OpportunityLandscape accessibility", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("O-101");
-    expect(items[0]).toHaveTextContent(/Minimize time spent syncing secrets/);
-    expect(items[0]).toHaveTextContent(/underserved/i);
+    expect((items[0]).textContent).toMatch(/Minimize time spent syncing secrets/);
+    expect((items[0]).textContent).toMatch(/underserved/i);
   });
 
   it("labels the search field", () => {
