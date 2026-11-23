@@ -11,6 +11,7 @@ correct when none exists yet.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import sqlite3
@@ -273,6 +274,7 @@ def snapshot_database(db_path: str | Path, dest: str | Path) -> Path:
         finally:
             dst.close()
     except BaseException:
+        logging.exception("snapshot failed; removing partial destination %s", destination)
         with suppress(OSError):
             destination.unlink()
         raise

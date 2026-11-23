@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import sys
 import tempfile
@@ -479,6 +480,7 @@ def export_data(
             status_code=404,
         ) from exc
     except Exception:
+        logging.exception("export snapshot failed for store %r", store)
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise
     return FileResponse(
