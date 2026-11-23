@@ -28,6 +28,12 @@ package = "pdfjs-dist"
 reason = "Runtime PDF renderer. The only fix is pdfjs-dist 6.x, a breaking major that needs a Studio change; accepted until that upgrade is scheduled (#1090)."
 expires = "2027-01-15"
 
+[[ignore]]
+id = "RUSTSEC-2026-0592"
+package = "url"
+reason = "Stack overflow in Url::origin() on nested blob: URLs. Fix is a patch bump to url >=2.5.9; deferred to the next dependency refresh so this job lands as a CI change, not a lockfile change (#1090)."
+expires = "2027-01-15"
+
 # --- Tauri Cargo tree (apps/studio/src-tauri/Cargo.lock), found 2026-11-16 ---
 # `cargo audit` reports these as vulnerabilities. The zip ones are all fixed by
 # the same breaking major (4.6.1 -> 9.0.0); the two webpki ones are patch bumps.
