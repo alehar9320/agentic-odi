@@ -54,9 +54,13 @@ test.describe("the decision brief", () => {
     await page.getByRole("textbox", { name: COMPOSER }).fill("/landscape");
     await page.keyboard.press("Enter");
 
-    const exportBrief = page.getByRole("button", { name: "Export brief" });
-    await expect(exportBrief).toBeDisabled();
-    await expect(exportBrief).toHaveAttribute("title", "Nothing to brief yet");
+    // An empty canvas is one card, one sentence and one Capture action: the
+    // lens offers no brief, no share and no filters until a record exists.
+    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    await expect(landscape.getByRole("button", { name: "Capture an outcome" })).toBeVisible();
+    await expect(landscape.getByRole("button", { name: "Export brief" })).toHaveCount(0);
+    await expect(landscape.getByRole("button", { name: "Share" })).toHaveCount(0);
+    await expect(landscape.getByRole("textbox", { name: "Search outcomes" })).toHaveCount(0);
   });
 
   test("prints the document and nothing else", async ({ page, request }) => {
