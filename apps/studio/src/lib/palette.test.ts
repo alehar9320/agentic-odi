@@ -49,9 +49,46 @@ describe("palette items", () => {
     expect(buildPaletteItems("   ", sources)).toEqual([]);
   });
 
-  it("ranks an exact title before a prefix, and a prefix before a substring", () => {
+  it("ranks an exact title above a keyword-only hit", () => {
     const ids = buildPaletteItems("records", sources).map((item) => item.id);
     expect(ids).toEqual(["command:records", "command:landscape"]);
+  });
+
+  it("ranks an exact title, then a title prefix, then a substring", () => {
+    // Rank must outrank group order: the exact hit sits in the last group, the
+    // prefix hit in the second-to-last, and the substring hit in the first.
+    const ranks: PaletteSources = {
+      commands: [
+        {
+          id: "brief",
+          name: "/brief",
+          label: "Brief",
+          description: "",
+          category: "Studio",
+        },
+        {
+          id: "capture",
+          name: "/capture",
+          label: "Brief the team",
+          description: "",
+          category: "Act",
+        },
+        {
+          id: "help",
+          name: "/help",
+          label: "Help",
+          description: "Where the brief lives.",
+          category: "Start",
+        },
+      ],
+      panels: [],
+    };
+
+    expect(buildPaletteItems("brief", ranks).map((item) => item.id)).toEqual([
+      "command:brief",
+      "command:capture",
+      "command:help",
+    ]);
   });
 
   it("ignores case, surrounding space, and a leading slash", () => {
