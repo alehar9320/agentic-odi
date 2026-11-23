@@ -1,21 +1,41 @@
-"""ALH-53: the intent store carries a schema version and a migration registry."""
+"""ALH-53 / F1 — a schema version you can migrate.
+
+The store owns its own file format: ``PRAGMA user_version`` records it on open,
+an older file migrates forward through the shared ledger inside one
+transaction, and a file written by a newer build is refused before a byte of it
+is touched.
+"""
 
 from __future__ import annotations
 
-import os
+import shutil
 import sqlite3
 from pathlib import Path
 
 import pytest
-from agentic_odi_core import intent_store as intent_store_module
-from agentic_odi_core.errors import SchemaVersionError, StoreError, error_status
+from agentic_odi_core import intent_store
+from agentic_odi_core.errors import (
+    MigrationError,
+    SchemaVersionError,
+    StoreCorrupt,
+    StoreError,
+    error_status,
+)
 from agentic_odi_core.intent_store import CURRENT_SCHEMA_VERSION, IntentStore
+from agentic_odi_core.migrations import Migration
 
-FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures"
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def _make_legacy_db(path: Path) -> None:
-    """A v0 database: today's tables, no schema_meta, one event."""
+def _fresh(db: Path, dest: Path) -> Path:
+    """Copy a committed fixture into the test's tmp dir so it is never mutated."""
+    target = dest / db.name
+    shutil.copy(db, target)
+    return target
+
+
+def _create_legacy_db(path: Path) -> None:
+    """A pre-ledger store: events exist, ``user_version`` is still 0."""
     conn = sqlite3.connect(path)
     conn.execute(
         """
@@ -32,229 +52,183 @@ def _make_legacy_db(path: Path) -> None:
         """
     )
     conn.execute(
-        "INSERT INTO events (event_id, timestamp, event_type, payload) "
-        "VALUES ('ev-legacy', '2026-01-01T00:00:00+00:00', 'JOB_CREATED', '{}')"
-    )
-    conn.execute(
-        """
-        CREATE TABLE sync_state (
-            workspace_id TEXT PRIMARY KEY,
-            remote_url TEXT NOT NULL DEFAULT '',
-            last_server_seq INTEGER NOT NULL DEFAULT 0,
-            updated_at TEXT NOT NULL
-        )
-        """
+        "INSERT INTO events (event_id, timestamp, event_type, payload)"
+        " VALUES ('e1', '2026-01-01T00:00:00+00:00', 'JOB_CREATED', '{\"id\": \"j1\"}')"
     )
     conn.commit()
     conn.close()
 
 
-def _make_db_at_version(path: Path, version: int) -> None:
-    _make_legacy_db(path)
+def _create_future_db(path: Path, version: int) -> None:
     conn = sqlite3.connect(path)
-    conn.execute("CREATE TABLE schema_meta (version INTEGER NOT NULL, updated_at TEXT NOT NULL)")
-    conn.execute("INSERT INTO schema_meta (version, updated_at) VALUES (?, ?)", (version, "x"))
+    conn.execute(f"PRAGMA user_version = {int(version)}")
     conn.commit()
     conn.close()
 
 
-def _stored_versions(path: Path) -> list[tuple[object, object]]:
-    conn = sqlite3.connect(path)
+def _stored_version(db: Path) -> int:
+    conn = sqlite3.connect(db)
     try:
-        return conn.execute("SELECT version, updated_at FROM schema_meta").fetchall()
-    except sqlite3.OperationalError:
-        return []
+        return int(conn.execute("PRAGMA user_version").fetchone()[0])
     finally:
         conn.close()
 
 
-def _table_names(path: Path) -> set[str]:
-    conn = sqlite3.connect(path)
+def test_new_database_is_stamped_with_the_current_version(tmp_path: Path) -> None:
+    store = IntentStore(str(tmp_path / "odi.db"))
     try:
-        return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    finally:
-        conn.close()
-
-
-def test_fresh_store_opens_at_current_version(tmp_path) -> None:
-    db = tmp_path / "odi.db"
-    store = IntentStore(str(db))
-    try:
-        assert store.schema_version == CURRENT_SCHEMA_VERSION == 1
-    finally:
-        store.close()
-    assert [row[0] for row in _stored_versions(db)] == [1]
-
-
-def test_legacy_db_migrates_to_v1_and_keeps_events(tmp_path) -> None:
-    db = tmp_path / "legacy.db"
-    _make_legacy_db(db)
-
-    store = IntentStore(str(db))
-    try:
-        assert store.schema_version == CURRENT_SCHEMA_VERSION == 1
-        assert [event["event_id"] for event in store.get_stream()] == ["ev-legacy"]
+        assert _stored_version(tmp_path / "odi.db") == CURRENT_SCHEMA_VERSION
+        assert store.schema_version() == CURRENT_SCHEMA_VERSION
     finally:
         store.close()
 
-    assert [row[0] for row in _stored_versions(db)] == [1]
 
-
-def test_reopening_current_db_runs_no_migrations_and_writes_no_version(tmp_path) -> None:
+def test_reopening_a_current_database_does_not_rewrite_metadata(tmp_path: Path) -> None:
     db = tmp_path / "odi.db"
-    IntentStore(str(db)).close()
-    before = _stored_versions(db)
+    first = IntentStore(str(db))
+    first.close()
+    stamped = db.read_bytes()
 
-    calls: list[int] = []
+    second = IntentStore(str(db))
+    second.close()
 
-    def spy(step: int):
-        def run(_conn: sqlite3.Connection) -> None:
-            calls.append(step)
+    assert db.read_bytes() == stamped
 
-        return run
 
-    patched = {step: spy(step) for step in range(1, CURRENT_SCHEMA_VERSION + 5)}
-    original = intent_store_module.MIGRATIONS
-    intent_store_module.MIGRATIONS = patched
+def test_legacy_database_is_bootstrapped_exactly_once(tmp_path: Path) -> None:
+    db = _fresh(FIXTURES / "legacy_v0.db", tmp_path)
+
+    store = IntentStore(str(db))
     try:
-        IntentStore(str(db)).close()
+        assert _stored_version(db) == CURRENT_SCHEMA_VERSION
+        assert [e["type"] for e in store.get_stream()] == ["JOB_CREATED"]
     finally:
-        intent_store_module.MIGRATIONS = original
+        store.close()
+    stamped = db.read_bytes()
 
-    assert calls == [], "reopening a current-version db must not run any migration step"
-    assert _stored_versions(db) == before, "reopening must not rewrite schema_meta"
+    reopened = IntentStore(str(db))
+    reopened.close()
+
+    assert db.read_bytes() == stamped
 
 
-def test_future_version_db_is_refused_naming_both_versions(tmp_path) -> None:
+def test_future_version_is_refused_naming_both_versions(tmp_path: Path) -> None:
     db = tmp_path / "future.db"
-    _make_db_at_version(db, 99)
+    _create_future_db(db, 99)
+    before = db.read_bytes()
 
-    with pytest.raises(StoreError) as excinfo:
+    with pytest.raises(SchemaVersionError) as excinfo:
         IntentStore(str(db))
 
     message = str(excinfo.value)
-    assert "99" in message and str(CURRENT_SCHEMA_VERSION) in message
+    assert "99" in message
+    assert str(CURRENT_SCHEMA_VERSION) in message
     assert "odi update" in message
+    assert db.read_bytes() == before, "a refusal must not mutate the file"
 
 
-def test_v99_refusal_leaves_file_bytes_unchanged(tmp_path) -> None:
-    db = tmp_path / "copy.db"
-    db.write_bytes((FIXTURES / "schema_v99.db").read_bytes())
-    before = db.read_bytes()
+def test_a_newer_store_is_distinguishable_from_a_damaged_one() -> None:
+    """The refusal must read as "upgrade this build", not "your data is broken"."""
+    err = SchemaVersionError("the store was written by a newer build")
 
-    with pytest.raises(SchemaVersionError):
-        IntentStore(str(db))
+    assert isinstance(err, StoreError), "the HTTP mapping keeps it at 500"
+    assert not isinstance(err, StoreCorrupt)
+    assert not isinstance(err, MigrationError)
+    assert error_status(err) == 500
 
-    assert db.read_bytes() == before
 
-
-def test_legacy_fixture_migrates_to_v1(tmp_path) -> None:
-    db = tmp_path / "copy.db"
-    db.write_bytes((FIXTURES / "schema_legacy_v0.db").read_bytes())
-
+def test_injected_later_migration_failure_rolls_everything_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = tmp_path / "odi.db"
     store = IntentStore(str(db))
     try:
-        assert store.schema_version == 1 == CURRENT_SCHEMA_VERSION
+
+        def step_two(conn: sqlite3.Connection) -> None:
+            conn.execute("CREATE TABLE m2_marker (x INTEGER)")
+            conn.execute("INSERT INTO m2_marker VALUES (1)")
+
+        def step_three(conn: sqlite3.Connection) -> None:
+            raise RuntimeError("injected failure")
+
+        monkeypatch.setattr(
+            intent_store,
+            "MIGRATIONS",
+            (
+                Migration(1, "baseline", lambda conn: None),
+                Migration(2, "step two", step_two),
+                Migration(3, "step three", step_three),
+            ),
+        )
+
+        with pytest.raises(RuntimeError):
+            store.ensure_version()
+
+        assert _stored_version(db) == 1
+        tables = {
+            row[0]
+            for row in store.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        assert "m2_marker" not in tables
+    finally:
+        store.close()
+
+    # The original store is still openable by its compatible version: undo the
+    # synthetic migration registry, then reopen at the real baseline.
+    monkeypatch.undo()
+    reopened = IntentStore(str(db))
+    try:
+        assert _stored_version(db) == CURRENT_SCHEMA_VERSION
+        assert [e["type"] for e in reopened.get_stream()] == []
+    finally:
+        reopened.close()
+
+
+def test_missing_registry_step_fails_without_partial_mutation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = tmp_path / "odi.db"
+    store = IntentStore(str(db))
+    try:
+
+        def step_three(conn: sqlite3.Connection) -> None:
+            conn.execute("CREATE TABLE m3_marker (x INTEGER)")
+
+        monkeypatch.setattr(
+            intent_store,
+            "MIGRATIONS",
+            (
+                Migration(1, "baseline", lambda conn: None),
+                Migration(3, "step three", step_three),
+            ),
+        )
+
+        with pytest.raises(MigrationError) as excinfo:
+            store.ensure_version()
+
+        assert "2" in str(excinfo.value)
+        assert _stored_version(db) == 1
+        tables = {
+            row[0]
+            for row in store.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        assert "m3_marker" not in tables
     finally:
         store.close()
 
 
-def test_failing_migration_rolls_back_data_schema_and_version(tmp_path) -> None:
+def test_read_only_database_fails_with_an_actionable_message(tmp_path: Path) -> None:
     db = tmp_path / "odi.db"
-    store = IntentStore(str(db))
-    store.append("JOB_CREATED", {"id": "job-1"})
-    store.close()
-
-    def step_two(conn: sqlite3.Connection) -> None:
-        conn.execute("CREATE TABLE scratch (value TEXT)")
-        conn.execute("INSERT INTO scratch VALUES ('from-step-two')")
-
-    def step_three(conn: sqlite3.Connection) -> None:
-        conn.execute(
-            "INSERT INTO events (event_id, timestamp, event_type, payload) "
-            "VALUES ('ev-partial', '2026-01-01T00:00:00+00:00', 'NOPE', '{}')"
-        )
-        raise RuntimeError("injected failure")
-
-    original_registry = dict(intent_store_module.MIGRATIONS)
-    original_version = intent_store_module.CURRENT_SCHEMA_VERSION
-    intent_store_module.MIGRATIONS.update({2: step_two, 3: step_three})
-    intent_store_module.CURRENT_SCHEMA_VERSION = 3
-    try:
-        with pytest.raises(StoreError):
-            IntentStore(str(db))
-
-        assert [row[0] for row in _stored_versions(db)] == [1], (
-            "version must stay at the last good value"
-        )
-        assert "scratch" not in _table_names(db), "earlier migration schema must roll back"
-    finally:
-        intent_store_module.MIGRATIONS.clear()
-        intent_store_module.MIGRATIONS.update(original_registry)
-        intent_store_module.CURRENT_SCHEMA_VERSION = original_version
-
-    reopened = IntentStore(str(db))
-    try:
-        events = list(reopened.get_stream())
-    finally:
-        reopened.close()
-    assert "ev-partial" not in [event["event_id"] for event in events], (
-        "partial migration data must roll back"
-    )
-    assert "job-1" in [event["payload"]["id"] for event in events]
-
-
-def test_missing_registry_step_fails_with_actionable_message(tmp_path, monkeypatch) -> None:
-    db = tmp_path / "odi.db"
-    IntentStore(str(db)).close()
-
-    monkeypatch.setattr(intent_store_module, "CURRENT_SCHEMA_VERSION", 3)
-    with pytest.raises(SchemaVersionError) as excinfo:
-        IntentStore(str(db))
-    assert "2" in str(excinfo.value), "message must name the missing step"
-    assert [row[0] for row in _stored_versions(db)] == [1]
-
-
-@pytest.mark.parametrize(
-    "bad_rows",
-    [
-        [("0", "x")],
-        [(-3, "x")],
-        [("not-a-number", "x")],
-        [(1, "a"), (1, "b")],
-    ],
-    ids=["zero", "negative", "non-integer", "duplicate-rows"],
-)
-def test_malformed_and_duplicate_version_metadata_fail(tmp_path, bad_rows) -> None:
-    db = tmp_path / "bad.db"
-    _make_legacy_db(db)
-    conn = sqlite3.connect(db)
-    conn.execute("CREATE TABLE schema_meta (version INTEGER NOT NULL, updated_at TEXT NOT NULL)")
-    conn.executemany("INSERT INTO schema_meta VALUES (?, ?)", bad_rows)
-    conn.commit()
-    conn.close()
-
-    with pytest.raises(SchemaVersionError) as excinfo:
-        IntentStore(str(db))
-    assert str(excinfo.value).strip(), "refusal must explain itself, never a bare message"
-    # schema_meta has INTEGER affinity, so SQLite stores a numeric string as its int.
-    assert _stored_versions(db) == [
-        (int(row[0]) if str(row[0]).lstrip("-").isdigit() else row[0], row[1]) for row in bad_rows
-    ]
-
-
-def test_read_only_store_that_needs_migration_fails_actionably(tmp_path) -> None:
-    if hasattr(os, "geteuid") and os.geteuid() == 0:
-        pytest.skip("read-only permissions are not enforceable as root")
-    db = tmp_path / "odi.db"
-    _make_legacy_db(db)
+    _create_legacy_db(db)
     db.chmod(0o444)
-
-    with pytest.raises(StoreError) as excinfo:
-        IntentStore(str(db))
-    assert "read-only" in str(excinfo.value) or "permission" in str(excinfo.value)
-
-
-def test_schema_version_error_is_a_store_error() -> None:
-    assert isinstance(SchemaVersionError("x"), StoreError)
-    assert error_status(SchemaVersionError("x")) == 500
+    tmp_path.chmod(0o555)
+    try:
+        with pytest.raises(StoreError) as excinfo:
+            IntentStore(str(db))
+        assert "read" in str(excinfo.value).lower() or "writ" in str(excinfo.value).lower()
+    finally:
+        tmp_path.chmod(0o755)

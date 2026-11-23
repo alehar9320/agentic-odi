@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
@@ -21,36 +22,13 @@ from agentic_odi_core.events import (
     new_event_id,
 )
 from agentic_odi_core.integrity import IntegrityResult, ensure_intact
+from agentic_odi_core.migrations import CURRENT_VERSION, MIGRATIONS, current_version, migrate
 
-_COLUMNS = {
-    "event_id": "TEXT",
-    "workspace_id": "TEXT NOT NULL DEFAULT 'local'",
-    "device_id": "TEXT NOT NULL DEFAULT 'local'",
-    "server_seq": "INTEGER",
-}
+#: The store's own file format version, read from the one shared migration
+#: ledger in :mod:`agentic_odi_core.migrations`.
+CURRENT_SCHEMA_VERSION = CURRENT_VERSION
 
-CURRENT_SCHEMA_VERSION = 1
-
-Migration = Callable[[sqlite3.Connection], None]
-
-
-def _bootstrap_schema_meta(conn: sqlite3.Connection) -> None:
-    """v1: give the store a version table. Legacy databases are otherwise unchanged."""
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS schema_meta (
-            version INTEGER NOT NULL,
-            updated_at TEXT NOT NULL
-        )
-        """
-    )
-    conn.execute(
-        "INSERT OR IGNORE INTO schema_meta (version, updated_at) VALUES (?, ?)",
-        (1, datetime.now(timezone.utc).isoformat()),
-    )
-
-
-MIGRATIONS: dict[int, Migration] = {1: _bootstrap_schema_meta}
+_UPGRADE_COMMAND = "odi update"
 
 
 class IntentStore:
@@ -63,128 +41,62 @@ class IntentStore:
         *,
         label: str = "Your database",
     ) -> None:
+        self._db_path = db_path
         self.conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
         self._closed = False
-        self.schema_version = 0
         try:
             # Gate the boot before anything else touches the file. A pragma or a
             # migration on a damaged file raises a bare DatabaseError; the gate
             # turns that into an actionable StoreCorrupt that names the file.
             self.integrity: IntegrityResult = ensure_intact(self.conn, db_path, label=label)
-            # Wait for a held lock rather than failing on the first collision.
+            # Read the stamped version before any write. Switching to WAL would
+            # rewrite the file header, and a future-version refusal must leave the
+            # file byte-for-byte unchanged.
             self.conn.execute("PRAGMA busy_timeout=5000;")
-            # The version gate runs before any write, including the WAL pragma
-            # below (which rewrites the file header): a refusal must leave the
-            # store's bytes untouched.
-            self.ensure_version()
-            try:
-                # WAL lets readers and one writer work at once.
-                self.conn.execute("PRAGMA journal_mode=WAL;")
-            except sqlite3.OperationalError as err:
-                raise StoreError(
-                    f"store file is not writable ({err}); the store needs write access "
-                    "to its file and directory"
-                ) from err
+            self._refuse_future_version(current_version(self.conn))
+            # WAL lets readers and one writer work at once; the busy timeout makes
+            # a second writer wait for the lock (the CLI, the sidecar, and a test
+            # can all hold a connection to the same file) instead of raising
+            # "database is locked" the moment the lock is taken.
+            self.conn.execute("PRAGMA journal_mode=WAL;")
             self._init_db()
+        except sqlite3.OperationalError as exc:
+            self._close_quietly()
+            raise StoreError(self._unwritable_message(exc)) from exc
         except sqlite3.DatabaseError as exc:
-            self.conn.close()
-            self._closed = True
+            self._close_quietly()
             raise StoreCorrupt(db_path, [str(exc)], label=label) from exc
         except BaseException:
-            self.conn.close()
-            self._closed = True
+            self._close_quietly()
             raise
 
-    def ensure_version(self) -> int:
-        """Read, migrate, or refuse the on-disk schema version. Called on open."""
-        version = self._read_stored_version()
-        if version > CURRENT_SCHEMA_VERSION:
-            raise SchemaVersionError(
-                f"database schema version {version} is newer than this build supports "
-                f"(version {CURRENT_SCHEMA_VERSION}); run `odi update` to upgrade, then retry"
-            )
-        if version == CURRENT_SCHEMA_VERSION:
-            self.schema_version = version
-            return version
-
-        missing = [
-            step
-            for step in range(version + 1, CURRENT_SCHEMA_VERSION + 1)
-            if step not in MIGRATIONS
-        ]
-        if missing:
-            raise SchemaVersionError(
-                f"database schema version {version} cannot reach version "
-                f"{CURRENT_SCHEMA_VERSION}: no registered migration for step {missing[0]}. "
-                f"Steps {missing} are missing from the registry; reinstall a build that "
-                "registers them or `odi update`"
-            )
-        # Python's implicit transaction handling only opens a transaction before
-        # DML, so a migration's CREATE/ALTER TABLE would commit on its own and
-        # survive a later step's failure. Drive BEGIN/COMMIT/ROLLBACK explicitly.
-        self._run_migrations(version)
-        self.schema_version = self._read_stored_version()
-        return self.schema_version
-
-    def _run_migrations(self, version: int) -> None:
-        previous_isolation = self.conn.isolation_level
-        self.conn.isolation_level = None
-        try:
-            try:
-                self.conn.execute("BEGIN")
-                for step in range(version + 1, CURRENT_SCHEMA_VERSION + 1):
-                    MIGRATIONS[step](self.conn)
-            except Exception as err:
-                self.conn.execute("ROLLBACK")
-                raise self._migration_error(version, err) from err
-            else:
-                self.conn.execute("COMMIT")
-        finally:
-            self.conn.isolation_level = previous_isolation
-
-    def _migration_error(self, version: int, err: Exception) -> StoreError:
-        if isinstance(err, sqlite3.OperationalError):
-            return SchemaVersionError(
-                f"store at version {version} needs a migration to version "
-                f"{CURRENT_SCHEMA_VERSION}, but the database file is not writable "
-                f"({err}); grant write permission to the store file or its directory"
-            )
-        return StoreError(
-            f"migration to version {CURRENT_SCHEMA_VERSION} failed: {err}; "
-            f"the store is unchanged at version {version}"
+    def _unwritable_message(self, exc: sqlite3.OperationalError) -> str:
+        return (
+            f"the store at {self._db_path} could not be opened for writing: {exc}. "
+            "Make the file and its directory writable, or point AGENTIC_ODI_DB at "
+            "another path."
         )
 
-    def _read_stored_version(self) -> int:
-        """0 for a legacy store that predates schema_meta; otherwise the stored version."""
-        has_meta = self.conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_meta'"
-        ).fetchone()
-        if not has_meta:
-            return 0
-        rows = self.conn.execute("SELECT version FROM schema_meta").fetchall()
-        if not rows:
+    def _refuse_future_version(self, version: int | None) -> None:
+        """Stop on a store from a newer build, before anything writes to it.
+
+        The refusal is a :class:`SchemaVersionError` rather than a bare
+        ``StoreError`` so a caller can tell "this build is too old" apart from
+        "this file is damaged" and point at ``odi update`` accordingly.
+        """
+        if version is not None and version > CURRENT_SCHEMA_VERSION:
             raise SchemaVersionError(
-                "schema_meta table exists but records no version; the store is malformed. "
-                "Restore the database from a backup or open it with the version that created it"
+                f"the store at {self._db_path} was written by a newer build "
+                f"(schema v{version}); this build supports schema "
+                f"v{CURRENT_SCHEMA_VERSION}. Run `{_UPGRADE_COMMAND}` to upgrade, "
+                "or use the newer build."
             )
-        if len(rows) != 1:
-            raise SchemaVersionError(
-                f"schema_meta records {len(rows)} versions; exactly one row is expected. "
-                "The store is malformed; restore the database from a backup"
-            )
-        version = rows[0][0]
-        if not isinstance(version, int) or isinstance(version, bool):
-            raise SchemaVersionError(
-                f"schema_meta records a non-integer version {version!r}; the store is "
-                "malformed. Restore the database from a backup"
-            )
-        if version < 1:
-            raise SchemaVersionError(
-                f"schema_meta records version {version}, which is not a valid schema "
-                "version (versions start at 1); the store is malformed. Restore the "
-                "database from a backup"
-            )
-        return int(version)
+
+    def _close_quietly(self) -> None:
+        try:
+            self.conn.close()
+        except sqlite3.Error:
+            pass
 
     def _init_db(self) -> None:
         with self.conn:
@@ -202,7 +114,10 @@ class IntentStore:
                 )
                 """
             )
-            self._migrate_events_table()
+            # Numbered, recorded schema changes. A fresh file is already at the
+            # current shape, so the ladder is a no-op and user_version records
+            # which build wrote it; a legacy file upgrades in one transaction.
+            migrate(self.conn, MIGRATIONS, label="Your database")
             self.conn.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS events_event_id ON events(event_id)"
             )
@@ -223,23 +138,24 @@ class IntentStore:
                 """
             )
 
-    def _migrate_events_table(self) -> None:
-        existing = {row[1] for row in self.conn.execute("PRAGMA table_info(events)").fetchall()}
-        for column, definition in _COLUMNS.items():
-            if column not in existing:
-                self.conn.execute(f"ALTER TABLE events ADD COLUMN {column} {definition}")
+    def schema_version(self) -> int:
+        """The store's own file-format version, for a surface to report.
 
-        missing_ids = [
-            row[0]
-            for row in self.conn.execute(
-                "SELECT id FROM events WHERE event_id IS NULL OR event_id = ''"
-            ).fetchall()
-        ]
-        for row_id in missing_ids:
-            self.conn.execute(
-                "UPDATE events SET event_id = ? WHERE id = ?",
-                (new_event_id(), row_id),
-            )
+        Reads ``PRAGMA user_version`` without writing: a caller that only wants
+        to report the version must not trigger a migration.
+        """
+        return current_version(self.conn)
+
+    def ensure_version(self) -> int:
+        """Migrate the store to the current schema version and return it.
+
+        The shared ledger runs every step newer than the stamped version in one
+        transaction, so a failure leaves the version, the schema and the data
+        exactly as they were. A newer store is refused by name.
+        """
+        version = current_version(self.conn)
+        self._refuse_future_version(version)
+        return migrate(self.conn, MIGRATIONS, label="Your database")
 
     def append(
         self,
@@ -276,6 +192,25 @@ class IntentStore:
         if row[2] != workspace_id:
             raise ConflictError(f"event_id {resolved_id} already belongs to another workspace")
         return self._to_event(row)
+
+    @contextmanager
+    def write_transaction(self) -> Iterator[None]:
+        """Serialize a read-check-append sequence across connections.
+
+        ``BEGIN IMMEDIATE`` takes the database write lock before the first read,
+        so a caller that replays the snapshot, decides, and appends cannot be
+        overtaken by another connection between the read and the append.
+        ``append`` commits the transaction it runs inside, which is what
+        releases the lock.
+        """
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            self.conn.commit()
+        except BaseException:
+            if self.conn.in_transaction:
+                self.conn.rollback()
+            raise
 
     def get_stream(
         self,

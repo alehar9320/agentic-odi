@@ -73,16 +73,30 @@ class ConsentRequired(OdiError):
     """The agent tried to act on the workspace before the PM agreed to it."""
 
 
+class ConfigurationError(OdiError):
+    """An environment variable could not be turned into a setting.
+
+    Raised while reading the process environment, so a mistyped or malformed
+    value stops the process with the variable's name and the form it accepts
+    instead of quietly becoming the default. It is deliberately *not* a
+    :class:`ValueError`: a ``ValueError`` raised inside a Pydantic validator is
+    swallowed into a generic ``ValidationError``, which would hide the variable
+    the message is about.
+    """
+
+
 class StoreError(OdiError):
     """The persistence layer could not complete the operation."""
 
 
 class SchemaVersionError(StoreError):
-    """The store's schema version is incompatible with this build.
+    """The store was written by a newer build than this one.
 
-    Always names both versions (on disk and supported) and the supported
-    upgrade path, so the refusal is actionable rather than a bare
-    "incompatible".
+    A caller can tell this apart from a damaged store (:class:`StoreCorrupt`) or
+    a migration that failed (:class:`MigrationError`), so a surface can say
+    "upgrade this build" instead of "your data is broken". The message always
+    names the stored version, the version this build supports, and
+    ``odi update``.
     """
 
 
@@ -112,6 +126,15 @@ class StoreCorrupt(StoreError):
         if count:
             summary = f"{summary} ({count} problem{'s' if count != 1 else ''} found)"
         super().__init__(summary)
+
+
+class MigrationError(StoreError):
+    """A schema migration could not be applied.
+
+    Raised when the registry has a gap (a version with no step) or when a step
+    fails. It names the version so the failure points at the ledger entry that
+    is wrong, not at the line that happened to raise.
+    """
 
 
 class SerializationError(OdiError):

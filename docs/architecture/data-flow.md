@@ -59,17 +59,6 @@ The detail is below; this is the shape the rest of the document explains.
 | `apps/studio` | Presentation state, the visible conversation path, optimistic canvas updates; the conversation runtime is assistant-ui | IndexedDB (`agentic-odi-studio`) plus named `localStorage` keys — see Storage facts below |
 | `apps/cli` | Terminal rendering, local/remote backend selection | SQLite directly for `local`, no local writes for `mcp` |
 
-## Store Version Gate
-
-`IntentStore` owns its file format: `schema_meta(version, updated_at)` is read on
-every open by `ensure_version()`, which applies `MIGRATIONS` (a `dict[int, Callable]`)
-in order inside one explicit transaction, so a step that raises leaves both the
-schema and the recorded version at the last good value. A database written by a
-newer build is refused rather than silently downgraded, and the refusal names the
-stored version, the version this build supports (`CURRENT_SCHEMA_VERSION`), and
-`odi update`. A store already at the current version runs no migration and writes
-nothing.
-
 ## Storage facts
 
 `apps/studio/src/bff/storageFacts.ts` answers "where does my data live and how
@@ -133,7 +122,7 @@ MCP client / Studio MCP mode / CLI --backend mcp
   -> configured Repository
 ```
 
-`apps/mcp-server` builds its repository once at import time with `build_repository()`. Production uses SQLite; tests set `AGENTIC_ODI_DB=:memory:` (the root test suite does this in `tests/conftest.py`).
+`apps/mcp-server` builds its repository in `main()` through the composition root `configure()`, not at import: importing the module has no side effects. Production uses SQLite; tests call `configure(InMemoryRepository())` and never depend on import order.
 
 ### Studio API
 
@@ -165,6 +154,36 @@ server is a normal state the picker explains.
 
 The studio memory is a separate SQLite file, not an ODI repository. It never
 feeds the canvas; it only supplies bounded context to the next chat turn.
+
+### Schema migrations
+
+A schema change is a new numbered migration, never an edit to an old one. Both
+stores run the same ledger, `agentic_odi_core.migrations`: an ordered tuple of
+`Migration(version, description, apply)` steps, `PRAGMA user_version` as the
+record of what has run, and a runner that applies every step newer than the
+stored version in one transaction and writes the new version in that same
+transaction. A crash leaves the file at its previous version, not
+half-migrated, and a database already at the target version is a no-op.
+`odi.db` uses `migrations.MIGRATIONS`; `studio.db` uses
+`studio.memory.STUDIO_MIGRATIONS`. `tests/scripts/test_migrations_registry.py`
+fails when the current version is raised without a registered step, and
+`packages/core/tests/test_migrations.py` opens a pre-change fixture and asserts
+its rows survive.
+
+A store written by a newer build is refused on open rather than migrated down:
+`IntentStore` raises `SchemaVersionError` (a `StoreError`, so the HTTP mapping
+keeps it at 500) naming the stored version, the version this build supports, and
+`odi update`. The gate runs before the `journal_mode=WAL` pragma, because that
+pragma rewrites the file header and a refusal must leave the file byte-for-byte
+unchanged. `SchemaVersionError` is distinct from `StoreCorrupt` and
+`MigrationError`, so a surface can say "upgrade this build" rather than "your
+data is broken".
+
+This replaced an older shape where each store compared `PRAGMA table_info`
+against a column list on every open and ran `ALTER TABLE` for each missing one.
+That could only express an additive column, and it left no record of what had
+already run. Only additive steps live in the ledger today; the first destructive
+migration (a backfill, a table rebuild, a dropped column) is its own change.
 
 ### Store open and close
 
@@ -246,11 +265,17 @@ GET   /api/conversations                       -> every thread, last touch first
 GET   /api/conversations/latest                -> thread + turns (resume)
 GET   /api/conversations/{id}/tree             -> branch tree + head
 PATCH /api/conversations/{id} {"head_id"}      -> record the visible branch
+DELETE /api/conversations/{id}                 -> drop the thread and its turns
 ```
 
 A conversation written before ids existed has none, so the tree endpoint
 synthesises a linear chain and old threads still open. `apps/studio` never
 invents a branch the sidecar cannot reproduce.
+
+A delete removes the thread and its turns in one transaction, and an unknown
+id answers 404 rather than a silent success. The SPA asks before it sends the
+request and clears the stage when the thread it was reading is the one that
+went.
 
 ## Read Paths
 
@@ -276,6 +301,7 @@ the demo seed only in `mcp` mode when MCP is unreachable or returns no jobs. `lo
 | `AGENTIC_ODI_MCP_KEEPALIVE` | MCP session keepalive interval | `15` seconds (`0` disables) |
 | `AGENTIC_ODI_STUDIO_DB` | Studio API memory | `~/.agentic-odi/studio.db` |
 | `AGENTIC_ODI_BACKUP_DIR` | core recovery, boot failure message | `~/.agentic-odi/backups` |
+| `AGENTIC_ODI_BACKUP_KEEP` | core recovery retention, applied after a verified backup | `14` |
 | `AGENTIC_ODI_CHECKPOINT_SECONDS` | Studio API idle checkpoint interval | `60` seconds (`0` disables) |
 | `AGENTIC_ODI_CONNECTORS_CONFIG` | connectors registry (CLI, Studio, MCP) | `~/.config/agentic-odi/connectors.json` |
 | `AGENTIC_ODI_CONNECTOR_TIMEOUT` | connector health/ingest calls | `30` seconds |
