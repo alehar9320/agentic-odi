@@ -2160,6 +2160,75 @@ def links_remove(link_id: str) -> str:
     return json.dumps(removed)
 
 
+#: The directions ``links_traverse`` accepts, in the order it reports them.
+TRAVERSE_DIRECTIONS: tuple[str, ...] = ("outgoing", "incoming", "both")
+
+
+@mcp.tool
+def links_traverse(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    direction: str = "both",
+    limit: int | None = 50,
+) -> str:
+    """List the links touching one entity, naming the other endpoint on each row.
+
+    One hop only. ``outgoing`` means the entity is the link's source, so the
+    row names the target; ``incoming`` means it is the target, so the row names
+    the source; ``both`` is the union and every row says which it is. Ordering
+    is newest ``created_at`` first, then ``id``, so two identical calls agree.
+    ``limit`` bounds the whole answer, never each direction.
+    """
+    if direction not in TRAVERSE_DIRECTIONS:
+        return _fail(
+            CoreValidationError(
+                f"direction must be one of {', '.join(TRAVERSE_DIRECTIONS)}: got {direction!r}"
+            )
+        )
+
+    repository = get_repository()
+    hits: list[tuple[str, Link]] = []
+    if direction in ("outgoing", "both"):
+        for link in repository.list_links(
+            source_type=source_type,
+            source_id=source_id,
+            relationship_type=relationship_type,
+            limit=limit,
+        ):
+            hits.append(("outgoing", link))
+    if direction in ("incoming", "both"):
+        for link in repository.list_links(
+            target_type=source_type,
+            target_id=source_id,
+            relationship_type=relationship_type,
+            limit=limit,
+        ):
+            hits.append(("incoming", link))
+
+    hits.sort(key=lambda hit: hit[1].id)
+    hits.sort(key=lambda hit: hit[1].created_at, reverse=True)
+
+    rows: list[dict[str, Any]] = []
+    for walked, link in hits:
+        if walked == "outgoing":
+            entity_type, entity_id = link.target_type, link.target_id
+        else:
+            entity_type, entity_id = link.source_type, link.source_id
+        row: dict[str, Any] = {
+            "entity_type": entity_type.value,
+            "entity_id": entity_id,
+            "relationship_type": link.relationship_type.value,
+            "direction": walked,
+        }
+        if link.preview is not None:
+            row["preview"] = link.preview
+        rows.append(row)
+        if limit is not None and len(rows) >= limit:
+            break
+    return json.dumps(rows)
+
+
 @mcp.tool
 def get_outcome_alignments(outcome_id: str | None = None) -> str:
     """List the V2MOM links recorded on Outcomes, optionally for one outcome."""

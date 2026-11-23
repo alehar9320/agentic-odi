@@ -54,9 +54,12 @@ test.describe("the decision brief", () => {
     await page.getByRole("textbox", { name: COMPOSER }).fill("/landscape");
     await page.keyboard.press("Enter");
 
-    const exportBrief = page.getByRole("button", { name: "Export brief" });
-    await expect(exportBrief).toBeDisabled();
-    await expect(exportBrief).toHaveAttribute("title", "Nothing to brief yet");
+    // The empty canvas collapses to its one capture action: no brief and no
+    // share are offered, only "Capture an outcome".
+    await expect(page.getByRole("button", { name: "Export brief" })).toBeHidden();
+    await expect(
+      page.locator(".studio-empty").getByRole("button", { name: "Capture an outcome" }),
+    ).toBeVisible();
   });
 
   test("prints the document and nothing else", async ({ page, request }) => {
