@@ -38,7 +38,6 @@ from agentic_odi_core import (
     JobStage,
     LINK_PAIR_RULES,
     Link,
-    LINK_PAIR_RULES,
     OdiError,
     ODIService,
     Outcome,
@@ -71,8 +70,7 @@ from agentic_odi_core import (
     scheduled_work_not_found,
     token_overlap,
 )
-from agentic_odi_core.models import EntityType
-from agentic_odi_core.similarity import normalize, token_overlap
+
 from agentic_odi_core import (
     accept_candidate as accept_candidate_impl,
 )
@@ -86,7 +84,7 @@ from agentic_odi_core import (
     reject_candidate as reject_candidate_impl,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
-from agentic_odi_core.similarity import token_overlap
+
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ResourceError
@@ -121,7 +119,9 @@ ENTITY_LIST_METHODS: dict[EntityType, str] = {
 }
 
 # Entity types whose list method requires a job_id parameter.
-ENTITIES_REQUIRING_JOB_ID: frozenset[EntityType] = frozenset({EntityType.OUTCOME, EntityType.STEP, EntityType.SEGMENT})
+ENTITIES_REQUIRING_JOB_ID: frozenset[EntityType] = frozenset(
+    {EntityType.OUTCOME, EntityType.STEP, EntityType.SEGMENT}
+)
 
 log = logging.getLogger(__name__)
 
@@ -2601,7 +2601,7 @@ def links_suggest(
     repository = get_repository()
     try:
         src_entity_type = EntityType(source_type)
-    except ValueError as exc:
+    except ValueError:
         return _fail(CoreValidationError(f"Invalid source_type: {source_type!r}"))
 
     # Get source entity text for scoring
@@ -2623,7 +2623,7 @@ def links_suggest(
     if relationship_type:
         try:
             rel_type = RelationshipType(relationship_type)
-        except ValueError as exc:
+        except ValueError:
             return _fail(
                 CoreValidationError(f"Invalid relationship_type: {relationship_type!r}"),
                 f"Error: Invalid relationship_type: {relationship_type!r}",
@@ -2647,10 +2647,16 @@ def links_suggest(
 
     # Get existing links to exclude already-linked pairs (both directions)
     existing_links = repository.list_links()
-    linked_pairs: set[tuple[str, str, str, str]] = set()  # (source_type, source_id, target_type, target_id)
+    linked_pairs: set[tuple[str, str, str, str]] = (
+        set()
+    )  # (source_type, source_id, target_type, target_id)
     for link in existing_links:
-        linked_pairs.add((link.source_type.value, link.source_id, link.target_type.value, link.target_id))
-        linked_pairs.add((link.target_type.value, link.target_id, link.source_type.value, link.source_id))
+        linked_pairs.add(
+            (link.source_type.value, link.source_id, link.target_type.value, link.target_id)
+        )
+        linked_pairs.add(
+            (link.target_type.value, link.target_id, link.source_type.value, link.source_id)
+        )
 
     # Build source text from ENTITY_TEXT_FIELDS
     source_fields = ENTITY_TEXT_FIELDS.get(src_entity_type, ())
@@ -2717,7 +2723,11 @@ def links_suggest(
                         break
             if rel_for_candidate is None:
                 continue
-            reason = f"shared terms: {', '.join(shared_terms[:3])}" if shared_terms else "shared terms: —"
+            reason = (
+                f"shared terms: {', '.join(shared_terms[:3])}"
+                if shared_terms
+                else "shared terms: —"
+            )
             suggestions.append(
                 {
                     "target_type": target_type.value,
