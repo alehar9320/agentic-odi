@@ -65,6 +65,13 @@ test.describe("a host policy that refuses the configured provider", () => {
     await baseUrl.press("Tab");
     await expect(baseUrl).toHaveValue(ENDPOINT);
 
+    // Settings opens on Model, where the field above lives; the capability rows
+    // are in Connections, one click away through the index.
+    await page
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name: "Connections", exact: true })
+      .click();
+
     // The request the chat would make to that endpoint. The policy refuses it
     // before the network and the browser reports the violation.
     await page.evaluate(async (endpoint) => {
