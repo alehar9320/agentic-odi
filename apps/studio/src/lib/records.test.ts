@@ -44,7 +44,7 @@ describe("buildRecords", () => {
     const rows = buildRecords(canvas({ steps: [{ name: "Onboarding" }, { name: "Activation" }] }));
     expect(rows).toHaveLength(2);
     expect(rows[0].id).toBeNull();
-    expect(rows[0].cells[3]).toBe("—");
+    expect(rows[0].cells[2]).toBe("—");
     expect(new Set(rows.map((row) => row.rowKey)).size).toBe(2);
   });
 
@@ -54,13 +54,64 @@ describe("buildRecords", () => {
     );
     expect(row.parentId).toBe("O-1");
   });
+
+  it("step row labels the job foreign key and carries the id in cellTitles", () => {
+    const rows = buildRecords(
+      canvas({
+        jobs: [{ id: "J-1", name: "Activation" }],
+        steps: [{ id: "S-1", job_id: "J-1", name: "Configure", order: 1 }],
+      }),
+    );
+    const step = rows.find((row) => row.kind === "step")!;
+    expect(step.cells).toEqual(["1", "Configure", "Activation"]);
+    expect(step.cellTitles).toEqual([null, null, "J-1"]);
+  });
+
+  it("dangling foreign key shows em dash with the id in cellTitles", () => {
+    const rows = buildRecords(
+      canvas({
+        steps: [{ id: "S-1", job_id: "J-9", name: "Configure", order: 1 }],
+      }),
+    );
+    const step = rows.find((row) => row.kind === "step")!;
+    expect(step.cells[2]).toBe("—");
+    expect(step.cellTitles[2]).toBe("J-9");
+  });
+
+  it("record without an id has no cell title for its own id", () => {
+    const rows = buildRecords(canvas({ steps: [{ name: "Onboarding" }] }));
+    const step = rows[0];
+    expect(step.id).toBeNull();
+    expect(step.cellTitles).toEqual([null, null, null]);
+  });
 });
 
 describe("RECORD_SECTIONS", () => {
-  it("ends every section with the id column", () => {
+  it("screen columns have no Id column", () => {
     for (const section of RECORD_SECTIONS) {
-      expect(section.columns[section.columns.length - 1]).toBe("Id");
+      expect(section.columns.some((column) => column === "Id")).toBe(false);
     }
+  });
+
+  it("export columns keep the Id column for CSV", () => {
+    expect(RECORD_SECTIONS[0].exportColumns).toEqual(["Name", "Description", "Id"]);
+    expect(RECORD_SECTIONS[1].exportColumns).toEqual(["Order", "Name", "Job", "Id"]);
+    expect(RECORD_SECTIONS[2].exportColumns).toEqual([
+      "Statement",
+      "Importance",
+      "Satisfaction",
+      "Score",
+      "Job",
+      "Id",
+    ]);
+    expect(RECORD_SECTIONS[3].exportColumns).toEqual([
+      "Source",
+      "Kind",
+      "Type",
+      "Name",
+      "Outcome",
+      "Id",
+    ]);
   });
 });
 
@@ -72,6 +123,8 @@ describe("toCsv", () => {
       id: null,
       parentId: null,
       cells,
+      cellTitles: cells.map(() => null),
+      exportCells: cells,
       record: { id: "J-1" },
     };
   }
