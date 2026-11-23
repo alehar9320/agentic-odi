@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 import pytest
+from agentic_odi_core import RESOURCE_SPECS
 from agentic_odi_mcp_server.mcp_server import get_service, mcp
 from fastmcp import Client
 
@@ -136,3 +137,25 @@ async def test_landscape_caps_the_rows_but_counts_every_outcome() -> None:
     # 105 outcomes scored 8/4 sit at 12.0, above the underserved line.
     assert document["counts"] == {"jobs": 1, "outcomes": 105, "underserved": 105}
     assert len(document["outcomes"]) == 100
+
+
+@pytest.mark.asyncio
+async def test_unknown_records_raise_the_same_sentences_the_tools_use() -> None:
+    async with Client(mcp) as client:
+        with pytest.raises(Exception) as outcome_exc:
+            await client.read_resource("odi://outcomes/missing")
+        with pytest.raises(Exception) as evidence_exc:
+            await client.read_resource("odi://evidence/missing")
+
+    assert "Outcome not found: missing" in str(outcome_exc.value)
+    assert "Evidence not found: missing" in str(evidence_exc.value)
+    # A tool's JSON result envelope is not a resource error message.
+    assert '"error"' not in str(outcome_exc.value)
+    assert '"error"' not in str(evidence_exc.value)
+
+
+def test_only_the_evidence_list_claims_pagination() -> None:
+    paged = {spec.uri for spec in RESOURCE_SPECS.values() if spec.paginated}
+    # The landscape documents cap their rows and report whole-store counts;
+    # they do not return a {items, page} envelope, so they must not claim one.
+    assert paged == {"odi://evidence{?job_id,outcome_id,limit,offset}"}

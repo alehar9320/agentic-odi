@@ -1122,9 +1122,8 @@ RESOURCE_SPECS: dict[str, ResourceSpec] = {
     ResourceName.LANDSCAPE.value: ResourceSpec(
         name="landscape",
         uri="odi://landscape",
-        summary="Every job and its ranked outcomes, with counts.",
+        summary="Every job and its ranked outcomes, capped at 100 per job, with whole-store counts.",
         mime_type="application/json",
-        paginated=True,
     ),
     ResourceName.VISION.value: ResourceSpec(
         name="vision",
@@ -1143,11 +1142,10 @@ RESOURCE_SPECS: dict[str, ResourceSpec] = {
     ResourceName.JOB_LANDSCAPE.value: ResourceSpec(
         name="job_landscape",
         uri="odi://jobs/{job_id}/landscape",
-        summary="One job's outcomes, ranked, with counts.",
+        summary="One job's outcomes, ranked, capped at 100, with whole-store counts.",
         mime_type="application/json",
         arguments=("job_id",),
         required=("job_id",),
-        paginated=True,
     ),
     ResourceName.OUTCOME.value: ResourceSpec(
         name="outcome",

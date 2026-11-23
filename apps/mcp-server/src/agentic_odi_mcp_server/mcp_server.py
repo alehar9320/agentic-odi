@@ -57,9 +57,11 @@ from agentic_odi_core import (
     configure_logging,
     error_envelope,
     evaluate_outcome_statement,
+    evidence_not_found,
     invalid_strategy_request,
     job_not_found,
     odi_schema,
+    outcome_not_found,
     scheduled_work_not_found,
 )
 from agentic_odi_core import (
@@ -453,7 +455,7 @@ def job_landscape_resource(job_id: str) -> dict[str, Any]:
 def outcome_resource(outcome_id: str) -> dict[str, Any]:
     outcome = get_service().get_outcome(outcome_id)
     if outcome is None:
-        raise ResourceError(_outcome_not_found(outcome_id))
+        raise ResourceError(outcome_not_found(outcome_id))
     return outcome.model_dump(mode="json")
 
 
@@ -465,7 +467,7 @@ def outcome_resource(outcome_id: str) -> dict[str, Any]:
 def evidence_resource(evidence_id: str) -> dict[str, Any]:
     evidence = get_service().get_evidence(evidence_id)
     if evidence is None:
-        raise ResourceError(_evidence_not_found(evidence_id))
+        raise ResourceError(evidence_not_found(evidence_id))
     return evidence.model_dump(mode="json")
 
 
