@@ -3,7 +3,11 @@ name: PR screenshots
 # Advisory, self-hosted visual review. Every pull request gets one comment
 # showing screenshots of the *running product* — the built Studio driven
 # against a live MCP server and sidecar — so a reviewer sees the real result
-# without cloning or building. It reuses the `e2e` job's build/start pattern and
+# without cloning or building. The PNGs are pushed to a per-PR branch
+# (`pr-screenshots/pr-<number>`) and embedded inline in the comment, so the
+# reviewer never has to open the workflow run. The branch is force-pushed as a
+# single orphan commit on every run and deleted when the PR closes, so it never
+# accumulates history. It reuses the `e2e` job's build/start pattern and
 # `playwright.config.ts`'s `webServer`; it adds no vendor and no baseline.
 #
 # `continue-on-error: true` and no membership in `ci-green`'s `needs` mean a
@@ -12,7 +16,7 @@ name: PR screenshots
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, closed]
 
 concurrency:
   group: pr-screenshots-${{ github.ref }}
@@ -29,7 +33,12 @@ defaults:
 jobs:
   screenshots:
     name: Product screenshots
+    if: ${{ github.event.action != 'closed' }}
     runs-on: ubuntu-latest
+    # `contents: write` pushes the screenshot branch the comment embeds.
+    permissions:
+      contents: write
+      pull-requests: write
     timeout-minutes: 15
     continue-on-error: true
     steps:
@@ -88,30 +97,76 @@ jobs:
         if: ${{ github.event.pull_request.head.repo.fork }}
         run: echo "::notice::Skipping the screenshot comment for a fork pull request (read-only token)."
 
+      # GitHub has no API to attach an image to a comment, so the PNGs are
+      # committed to a per-PR orphan branch and embedded by commit SHA (which
+      # also defeats image caching across runs). Force-pushing one commit keeps
+      # the branch at a single snapshot.
+      - name: Publish the screenshots
+        id: publish
+        if: ${{ always() && ! github.event.pull_request.head.repo.fork }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BRANCH: pr-screenshots/pr-${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ! ls apps/studio/pr-screenshots/*.png >/dev/null 2>&1; then
+            echo "No screenshots to publish."
+            exit 0
+          fi
+          work="$RUNNER_TEMP/pr-screenshots-branch"
+          rm -rf "$work"
+          mkdir -p "$work"
+          cp apps/studio/pr-screenshots/*.png "$work/"
+          cd "$work"
+          git init -q
+          git checkout -q --orphan "$BRANCH"
+          git add -- *.png
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "PR screenshots for $HEAD_SHA"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$BRANCH"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       # One comment, updated on re-run, so a reviewer never reads a stale set.
-      # The artifact link is used rather than inline images: the artifact is
-      # short-lived and the comment body stays small.
       - name: Post the screenshot comment
-        if: ${{ ! github.event.pull_request.head.repo.fork }}
+        if: ${{ always() && ! github.event.pull_request.head.repo.fork }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SHOTS_SHA: ${{ steps.publish.outputs.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          shots="$(ls apps/studio/pr-screenshots/*.png 2>/dev/null | wc -l | tr -d ' ')"
+          shopt -s nullglob
+          files=(apps/studio/pr-screenshots/*.png)
+          shots="${#files[@]}"
           message="$RUNNER_TEMP/pr-screenshots.md"
           {
             echo "## Product screenshots"
             echo
-            if [ "$shots" -gt 0 ]; then
-              echo "Screenshots of the running product for this pull request ($shots captured)."
+            if [ "$shots" -gt 0 ] && [ -n "$SHOTS_SHA" ]; then
+              echo "Screenshots of the running product at ${HEAD_SHA:0:7} ($shots captured)."
+              echo
+              for file in "${files[@]}"; do
+                name="$(basename "$file")"
+                echo "<details open><summary><code>${name%.png}</code></summary>"
+                echo
+                echo "![${name%.png}](https://raw.githubusercontent.com/$REPO/$SHOTS_SHA/$name)"
+                echo
+                echo "</details>"
+                echo
+              done
+            elif [ "$shots" -gt 0 ]; then
+              echo "$shots screenshots were captured but could not be published inline; download the \`pr-screenshots\` artifact from the [workflow run]($RUN_URL) (retained for one day)."
             else
               echo "No screenshots were captured on this run; see the [workflow run]($RUN_URL) log."
             fi
             echo
-            echo "Download the \`pr-screenshots\` artifact from the [workflow run]($RUN_URL) (retained for one day)."
+            echo "[Workflow run]($RUN_URL) (Playwright report in the \`pr-screenshots-report\` artifact)."
             echo
             echo "_This comment was created by an AI agent (OpenHands) on behalf of the pull request author._"
           } > "$message"
@@ -124,4 +179,27 @@ jobs:
               -F body=@"$message" >/dev/null
           else
             gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file "$message"
+          fi
+
+  # The screenshot branch only serves the open PR's comment; drop it on close
+  # so `pr-screenshots/*` branches never pile up.
+  cleanup:
+    name: Delete the screenshot branch
+    if: ${{ github.event.action == 'closed' && ! github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - name: Delete the branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BRANCH: pr-screenshots/pr-${{ github.event.pull_request.number }}
+        run: |
+          if gh api "repos/$REPO/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
+            gh api --method DELETE "repos/$REPO/git/refs/heads/$BRANCH"
+          else
+            echo "No screenshot branch to delete."
           fi
