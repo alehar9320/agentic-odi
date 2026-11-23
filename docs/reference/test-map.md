@@ -136,6 +136,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_probes.py` | Tests for endpoint probing and LLM health classification. |
 | `apps/studio-api/tests/test_studio_proposals.py` | The proposal routes: mine evidence, review it, approve or reject it. |
 | `apps/studio-api/tests/test_studio_router.py` | Tests for successful passthrough responses from the Studio router. |
+| `apps/studio-api/tests/test_studio_schedule_retry.py` | The schedule route tells the truth about a failed run, not just its status. |
 | `apps/studio-api/tests/test_studio_secrets.py` | The model key leaves the browser for the sidecar's write-only store. |
 | `apps/studio-api/tests/test_studio_segments.py` | Stages 5 and 6 through the sidecar: the same records under both backends. |
 | `apps/studio-api/tests/test_studio_sharing.py` | The scoped share token: one artifact, read-only, expiring, revocable. |
@@ -176,6 +177,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
+| `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
 | `apps/studio/src/bff/index.test.ts` | The records are the caller's to show now. |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
 | `apps/studio/src/bff/outbox.test.ts` | A LockManager that grants `ifAvailable` requests and refuses otherwise. */ |
@@ -206,7 +208,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/canvas/OutcomeCardBand.test.tsx` | — |
 | `apps/studio/src/components/canvas/OutcomeCardNote.test.tsx` | The note is a value, so it must never be parsed as markup. |
 | `apps/studio/src/components/canvas/OutcomeCardSample.test.tsx` | — |
-| `apps/studio/src/components/canvas/SchedulePanel.test.tsx` | — |
+| `apps/studio/src/components/canvas/SchedulePanel.test.tsx` | The retry time is formatted from the record, never computed here. |
 | `apps/studio/src/components/canvas/ScorePopover.test.tsx` | A consistent record: 8.6 + max(8.6 − 7.2, 0) = 10.0, right on the line. |
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The unscored member still appears, with no invented score. |
 | `apps/studio/src/components/canvas/ThesisAction.test.tsx` | The card lists the records captured against its outcome; give it an |
@@ -271,6 +273,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/canvasProvenance.test.ts` | — |
 | `apps/studio/src/lib/changelogRead.test.ts` | — |
 | `apps/studio/src/lib/commands.test.ts` | — |
+| `apps/studio/src/lib/cspViolation.test.ts` | — |
 | `apps/studio/src/lib/dashboard.test.ts` | The days really held zero signals, so a flat zero line is honest here — |
 | `apps/studio/src/lib/download.test.ts` | The download helper defers blob-URL revocation (issue #1134). |
 | `apps/studio/src/lib/export.test.ts` | The list item lost its terminal punctuation, so the claim cannot be |
@@ -283,6 +286,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/odi.test.ts` | The fixture is the contract between the Python service and the TypeScript |
 | `apps/studio/src/lib/offlinePage.test.ts` | #546: the offline shell is a page, not a React route, so the only way to keep |
 | `apps/studio/src/lib/onlineStatus.test.tsx` | jsdom's `navigator.onLine` is a plain property; redefine it per test and put |
+| `apps/studio/src/lib/palette.test.ts` | — |
 | `apps/studio/src/lib/records.test.ts` | The shape the person opening the file in a spreadsheet sees: one header, then each |
 | `apps/studio/src/lib/relativeTime.test.ts` | — |
 | `apps/studio/src/lib/sampleLoop.test.ts` | Bundled sample data, never the person's live canvas. |

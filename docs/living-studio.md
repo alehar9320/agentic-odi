@@ -394,6 +394,8 @@ showing the built-in demonstration because the MCP server could not be reached.
 The sidecar says this in the payload (`provenance.kind`, `provenance.reason`,
 and record counts); it never dresses the prototype up as your data.
 
+An empty canvas is one card, one sentence, and one Capture action: the lens shows no view switcher, export, share or filters until there is a record to act on.
+
 The studio repeats that label where a person can see it: the rail shows a
 **DEMO** or **OFFLINE** chip, the Opportunity Landscape shows a sample-data
 notice, and an impact simulation must carry `provenance: live | simulated` before
@@ -669,6 +671,22 @@ turns, and continues with the same `conversation_id` on the next message. **New
 conversation** starts a fresh one without touching the memory; **Forget
 everything** removes both. The composer stays usable while the restore is in
 flight, and a restore failure simply leaves the room empty.
+
+### Scheduled work says what happened
+
+The canvas can record background work to run on a schedule, and the schedule
+panel lists each item with the outcome of its last run. A run that fails is
+recorded as failed — never as completed — with the exception's type and message,
+a consecutive-attempt count, and the time of the next attempt. The first failure
+retries in two minutes, the second in four, and the delay is capped at thirty
+minutes. After three consecutive failures the item stops being scheduled and is
+marked **needs attention**, so a permanent failure does not retry forever. A run
+that succeeds resets the counter and clears the error.
+
+All of the timing arithmetic lives in `packages/core` (`run_scheduled_work`,
+`retry_delay_minutes`); the panel only formats the values the record carries. A
+turn with no outcome yet shows no run line rather than a plausible-looking
+default.
 
 The history list is also where a thread gets its name. **Rename** on any row swaps
 the row into a field holding the current name: Enter or leaving the field commits

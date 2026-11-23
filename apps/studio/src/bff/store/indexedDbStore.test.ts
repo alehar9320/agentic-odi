@@ -213,6 +213,17 @@ describe("IndexedDbLocalStore", () => {
       updated_at: "2026-01-01T00:00:00Z",
       head_id: null,
     });
+    await first.putScoreSnapshot({
+      id: "s-1",
+      outcome_id: "o-1",
+      at: "2026-01-01T00:00:00Z",
+      importance: 8,
+      satisfaction: 3,
+      opportunity_score: 13,
+      importance_n: null,
+      satisfaction_n: null,
+      note: null,
+    });
     await first.appendTurn({
       conversation_id: "c-1",
       role: "user",
@@ -235,6 +246,8 @@ describe("IndexedDbLocalStore", () => {
     expect(conversations).toHaveLength(1);
     const tree = await second.conversationTree("c-1");
     expect(tree.messages.map((m) => m.message_id)).toEqual(["m-1"]);
+    const history = await second.listScoreSnapshots("o-1");
+    expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
     second.close();
   });
 
@@ -254,6 +267,7 @@ describe("IndexedDbLocalStore", () => {
     expect(after.outbox).toEqual([]);
     expect(after.evidence).toEqual([]);
     expect(after.interview_drafts).toEqual([]);
+    expect(after.score_snapshots).toEqual([]);
     store.close();
 
     // The migrated schema equals a fresh database: same stores, key paths,
@@ -553,6 +567,12 @@ function expectedSchema() {
       keyPath: "id",
       autoIncrement: false,
       indexes: ["by-job", "by-seq"],
+    },
+    {
+      store: "score_snapshots",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-outcome"],
     },
     {
       store: "steps",

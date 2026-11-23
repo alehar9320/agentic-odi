@@ -18,8 +18,11 @@ export function BlockedReasonNote({
 }) {
   const generatedId = useId();
   const noteId = id ?? generatedId;
-  const reason = blockedReason(capability);
-  const { closeCustomize, openPanel, openSetup, recheckConnections } = useStudio();
+  const { closeCustomize, openPanel, openSetup, recheckConnections, hostPolicyReason } = useStudio();
+  // A refused endpoint has its own sentence because it names the rejected
+  // origin; every other capability keeps the one-vocabulary wording.
+  const reason =
+    capability === "endpoint-model" && hostPolicyReason ? hostPolicyReason : blockedReason(capability);
 
   function run(kind: BlockedActionKind) {
     switch (kind) {

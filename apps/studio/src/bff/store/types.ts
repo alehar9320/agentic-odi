@@ -5,6 +5,7 @@ import type {
   Job,
   Observation,
   Outcome,
+  ScoreSnapshot,
   Step,
 } from "../../types";
 
@@ -45,6 +46,15 @@ export interface StoredEvidence extends Evidence {
   seq: number;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * One accepted score state, with the monotonic `seq` that keeps two snapshots
+ * taken in the same millisecond in the order they were accepted. `ScoreSnapshot`
+ * is the domain shape; `seq` is storage ordering only.
+ */
+export interface StoredScoreSnapshot extends ScoreSnapshot {
+  seq: number;
 }
 
 export interface StoredConversation extends Conversation {
@@ -122,6 +132,8 @@ export interface WorkspaceSnapshot {
   observations: Observation[];
   conversations: StoredConversation[];
   turns: StoredTurn[];
+  /** Accepted score snapshots, oldest first. Optional so older exports import. */
+  score_snapshots?: StoredScoreSnapshot[];
 }
 
 /**
@@ -157,6 +169,12 @@ export interface LocalStore {
   getOutcome(id: string): Promise<StoredOutcome | undefined>;
   putOutcome(outcome: StoredOutcome): Promise<void>;
   deleteOutcome(id: string): Promise<void>;
+  /** Append one accepted score snapshot; the store assigns its ordering `seq`. */
+  putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void>;
+  /** A single outcome's snapshots oldest-first, or every snapshot when omitted. */
+  listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]>;
+  /** Drop every snapshot for an outcome, matching the outcome delete cascade. */
+  deleteScoreSnapshots(outcomeId: string): Promise<void>;
   listEvidence(jobId?: string): Promise<StoredEvidence[]>;
   getEvidence(id: string): Promise<StoredEvidence | undefined>;
   putEvidence(evidence: StoredEvidence): Promise<void>;
