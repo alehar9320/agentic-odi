@@ -557,15 +557,18 @@ def _aged_backup(folder, name: str, age_seconds: int, *, now: float) -> None:
 def test_prune_keeps_the_newest_n(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("AGENTIC_ODI_BACKUP_KEEP", raising=False)
     backups = tmp_path / "backups"
-    now = time.time()
+    # Pin the clock: the backup ages below are minutes apart, so using wall-clock
+    # time would straddle midnight when the suite runs just after UTC 00:00 and
+    # the per-day protection would keep an extra file.
+    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
     names = [f"odi-2026010{i}T000000Z.db" for i in range(10)]
     names += [f"odi-2026011{i}T000000Z.db" for i in range(10)]
     for index, name in enumerate(names):
-        _aged_backup(backups, name, age_seconds=(len(names) - index) * 60, now=now)
+        _aged_backup(backups, name, age_seconds=(len(names) - index) * 60, now=now.timestamp())
     newest_five = {path.name for path in sorted(backups.glob("odi-*.db"))[-5:]}
 
     removed = recovery.prune_backups(
-        "/home/me/.agentic-odi/odi.db", keep=5, directory=backups, now=datetime.now(timezone.utc)
+        "/home/me/.agentic-odi/odi.db", keep=5, directory=backups, now=now
     )
 
     remaining = {path.name for path in backups.glob("odi-*.db")}
