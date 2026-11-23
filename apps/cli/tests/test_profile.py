@@ -502,12 +502,16 @@ def test_a_legacy_llm_profile_is_moved_into_the_config_directory(monkeypatch, tm
     assert not (legacy / "llm_profile.json").exists()
 
 
-def test_an_explicit_xdg_root_is_not_guessed_at(monkeypatch, tmp_path):
+def test_a_legacy_baseline_moves_into_an_explicit_xdg_root(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("HOME", str(tmp_path))
     legacy = tmp_path / "agentic-odi"
     legacy.mkdir()
     (legacy / "baseline.json").write_text('{"product_name": "Legacy"}', encoding="utf-8")
 
-    assert profile.migrate_legacy_config_files() == []
-    assert (legacy / "baseline.json").exists()
+    moved = profile.migrate_legacy_config_files()
+
+    target = tmp_path / "cfg" / "agentic-odi" / "baseline.json"
+    assert moved == [target]
+    assert target.exists()
+    assert not (legacy / "baseline.json").exists()

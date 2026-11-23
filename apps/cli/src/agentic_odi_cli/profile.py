@@ -122,13 +122,9 @@ def migrate_legacy_config_files() -> list[Path]:
     that is already there — keeps a person's answers from being abandoned.
     Returns the paths that were moved; a no-op when there is nothing to move.
 
-    An explicit ``XDG_CONFIG_HOME`` is a configuration the person chose, so it
-    is left alone rather than guessed at.
+    The move runs wherever :func:`config_dir` resolves to — including under an
+    explicit ``XDG_CONFIG_HOME`` — so an older profile is never left behind.
     """
-    from agentic_odi_cli.paths import xdg_config_home
-
-    if xdg_config_home():
-        return []
     legacy = _legacy_config_dir()
     current = config_dir()
     if legacy == current:
