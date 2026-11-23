@@ -55,11 +55,11 @@ cgroup allows a fraction of them, and oversubscribing makes the run slower than
 serial. Name the count instead — `uv run pytest -n 4` — when the machine is
 shared, and keep `-n auto` for CI's dedicated runner.
 
-Measured here on 8 vCPU with 3,741 tests: serial 190 s, `-n 4` 72–74 s and
-`-n auto` 56 s, with identical counts on every repeated run (`3,741 passed,
-1 xfailed`). The same run with CI's five `--cov*` flags and `-n auto` combined
-correctly to `89.79%` — above the `fail_under = 89` floor — and wrote
-`coverage.xml`, because pytest-cov merges the per-worker data files.
+Measured here on 8 vCPU with 3,741 tests: serial 186 s, `-n 4` 76 s and
+`-n auto` 57–65 s across repeated runs, with identical counts every time
+(`3,741 passed, 1 xfailed`). The same suite with CI's five `--cov*` flags and
+`-n auto` combined correctly to `89.79%` — above the `fail_under = 89` floor —
+and wrote `coverage.xml`, because pytest-cov merges the per-worker data files.
 
 Two real order dependencies surfaced when the suite first ran distributed, and
 both were fixed rather than pinned to one worker:
