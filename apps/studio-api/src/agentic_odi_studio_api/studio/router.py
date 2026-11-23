@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
@@ -39,10 +41,12 @@ from agentic_odi_core import (
     manual_claim_check,
 )
 from agentic_odi_core.funnel import count_reset, read_counts
+from agentic_odi_core.recovery import snapshot_database
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
+from starlette.background import BackgroundTask
 
 from agentic_odi_studio_api.studio.approvals import (
     ApprovalDecision,
@@ -427,6 +431,62 @@ def get_data_status(request: Request) -> dict[str, Any]:
             {"id": "studio", **store_status(memory.db_path)},
         ]
     }
+
+
+#: The media type an exported store is served under. SQLite's snapshot is a
+#: database file, not JSON, so the browser downloads it rather than rendering it.
+SQLITE_MEDIA_TYPE = "application/vnd.sqlite3"
+
+
+@router.get("/data/export")
+def export_data(
+    request: Request,
+    store: str = Query(..., description="Which sidecar store to snapshot: odi or studio."),
+) -> FileResponse:
+    """Stream a consistent SQLite snapshot of one sidecar store.
+
+    The copy is taken through SQLite's online backup API, so the live database
+    stays usable while it is written. The download is a real SQLite file named
+    ``<store>.db``. An unknown store or a missing database is a concise error
+    and leaves no partial file behind.
+    """
+    if store not in ("odi", "studio"):
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message=f"unknown store: {store}",
+                suggestion="Use 'odi' or 'studio'.",
+            ),
+            status_code=400,
+        )
+    if store == "odi":
+        db_path = getattr(_service(request).repo, "db_path", None)
+    else:
+        db_path = _memory(request).db_path
+    if not db_path:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message="no database to export"),
+            status_code=404,
+        )
+    tmp_dir = Path(tempfile.mkdtemp(prefix=f"odi-{store}-export-"))
+    destination = tmp_dir / f"{store}.db"
+    try:
+        snapshot_database(db_path, destination)
+    except FileNotFoundError as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message=str(exc)),
+            status_code=404,
+        ) from exc
+    except Exception:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+    return FileResponse(
+        destination,
+        media_type=SQLITE_MEDIA_TYPE,
+        filename=f"{store}.db",
+        background=BackgroundTask(shutil.rmtree, tmp_dir, ignore_errors=True),
+    )
 
 
 @router.get("/stats")

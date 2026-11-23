@@ -9,6 +9,7 @@ credentials, or exports data — it only reports resolved paths.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import typer
 
@@ -53,6 +54,49 @@ def path_cmd(
 
     typer.echo(f"ODI database:   {odi}")
     typer.echo(f"Studio memory:  {studio}")
+
+
+@data_app.command(name="export")
+def export_cmd(
+    store: str = typer.Option(  # noqa: B008
+        ...,
+        "--store",
+        help="Which sidecar store to snapshot: odi or studio.",
+    ),
+    out: Path = typer.Option(  # noqa: B008
+        ...,
+        "--out",
+        help="Destination file for the snapshot.",
+    ),
+) -> None:
+    """Write a consistent SQLite snapshot of the ODI or Studio store.
+
+    The snapshot is taken through SQLite's online backup API, so the live
+    database stays usable while it is written. An existing destination is
+    refused and left untouched; no overwrite flag is offered.
+    """
+    # Imported lazily so ``agentic-odi --version`` and ``--help`` stay
+    # lightweight: the CLI entrypoint must not pull in the core package at
+    # module load time (see test_startup_perf.py).
+    from agentic_odi_core.paths import default_odi_db_path, default_studio_db_path
+    from agentic_odi_core.recovery import snapshot_database
+
+    if store not in ("odi", "studio"):
+        raise typer.BadParameter(f"unknown store: {store}", param_hint="--store")
+
+    source = default_odi_db_path() if store == "odi" else default_studio_db_path()
+    try:
+        snapshot_database(source, out)
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    except FileExistsError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    except RuntimeError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Exported {store} snapshot to {out}")
 
 
 @data_app.callback(invoke_without_command=True)
