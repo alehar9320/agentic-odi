@@ -100,12 +100,6 @@ reason = "Unmaintained crate with no patched version; reachable only transitivel
 expires = "2027-01-15"
 
 [[ignore]]
-id = "RUSTSEC-2026-0592"
-package = "url"
-reason = "Stack overflow in Url.origin() on nested blob: URLs; fix is a patch bump to >=2.5.9 (url 2.5.8 is locked in the Tauri tree). Deferred to the next dependency refresh; short expiry to force the upgrade (#1288)."
-expires = "2027-01-15"
-
-[[ignore]]
 id = "RUSTSEC-2026-0594"
 package = "cookie"
 reason = "Private cookie nonces can repeat in forking processes (medium). The fix is a patch bump to >=0.18.3; deferred to the next dependency refresh. Accepted so the dependencies job stays green while that lands (#1288)."
