@@ -196,6 +196,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/ShareSheet.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
 | `apps/studio/src/components/SharedArtifact.test.tsx` | An ISO timestamp `ms` from now, so the expiry wording is stable in the test. */ |
 | `apps/studio/src/components/brief/BriefLens.test.tsx` | The brief sheet is the one place the document is read, so these tests hold it |
+| `apps/studio/src/components/canvas/CanvasSurfaces.visual.test.tsx` | The build table would otherwise name these after the file rather than the |
 | `apps/studio/src/components/canvas/Dashboard.test.tsx` | A signal from a month ago is in "All time" but not in "This week". |
 | `apps/studio/src/components/canvas/DirectCapture.test.tsx` | The capture form is where a score is born, and it showed two decimals while |
 | `apps/studio/src/components/canvas/EvidenceStream.test.tsx` | A workspace with jobs, and one with nothing but evidence — the second is the |
