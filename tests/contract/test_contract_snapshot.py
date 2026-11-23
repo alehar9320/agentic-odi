@@ -19,9 +19,11 @@ defaults, required fields and types are preserved exactly.
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from typing import Any
 
 import pytest
+from agentic_odi_core import InMemoryRepository
 from agentic_odi_core.contract import TOOL_SPECS
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.schema import odi_schema
@@ -64,15 +66,15 @@ def declared_tool_surface() -> dict[str, Any]:
     )
 
 
-async def live_tool_surface() -> dict[str, Any]:
+async def live_tool_surface(configured_server: None) -> dict[str, Any]:
     async with Client(mcp) as client:
         tools = await client.list_tools()
     return _normalize({tool.name: tool.input_schema for tool in tools})
 
 
 @pytest.mark.asyncio
-async def test_live_registry_snapshot() -> None:
-    assert await live_tool_surface() == snapshot(
+async def test_live_registry_snapshot(configured_server: None) -> None:
+    assert await live_tool_surface(configured_server) == snapshot(
         {
             "accept_candidate": {
                 "additionalProperties": False,
@@ -1184,9 +1186,9 @@ async def test_live_registry_snapshot() -> None:
 
 
 @pytest.mark.asyncio
-async def test_live_registry_agrees_with_the_declared_contract() -> None:
+async def test_live_registry_agrees_with_the_declared_contract(configured_server: None) -> None:
     """The declaration and the server must not disagree, independent of the snapshot."""
-    live = await live_tool_surface()
+    live = await live_tool_surface(configured_server)
 
     assert set(live) == set(TOOL_SPECS)
     for name, spec in TOOL_SPECS.items():

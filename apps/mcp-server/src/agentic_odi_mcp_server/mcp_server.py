@@ -38,6 +38,7 @@ from agentic_odi_core import (
     JobStage,
     LINK_PAIR_RULES,
     Link,
+    LINK_PAIR_RULES,
     OdiError,
     ODIService,
     Outcome,
@@ -64,10 +65,13 @@ from agentic_odi_core import (
     evidence_not_found,
     invalid_strategy_request,
     job_not_found,
+    normalize,
     odi_schema,
     outcome_not_found,
     scheduled_work_not_found,
+    token_overlap,
 )
+from agentic_odi_core.models import EntityType
 from agentic_odi_core.similarity import normalize, token_overlap
 from agentic_odi_core import (
     accept_candidate as accept_candidate_impl,
@@ -91,6 +95,33 @@ from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 TOKEN_PATH_ENV = "AGENTIC_ODI_STUDIO_TOKEN"  # nosec B105 - env var name, not a secret
+
+# Map each entity type to the text fields used for similarity scoring.
+# Only entities with meaningful text content are included; an entity not in this
+# map will not be considered as a link candidate.
+ENTITY_TEXT_FIELDS: dict[EntityType, tuple[str, ...]] = {
+    EntityType.JOB: ("name", "description"),
+    EntityType.STEP: ("name",),
+    EntityType.OUTCOME: ("statement",),
+    EntityType.EVIDENCE: ("name", "content"),
+    EntityType.SEGMENT: ("name", "people", "job_statement", "rationale"),
+    EntityType.STRATEGY: ("thesis",),
+}
+
+# Map each entity type to its repository list method name.
+# The naming convention is not uniform (e.g., "outcome" uses "get_outcomes"),
+# so we declare it explicitly.
+ENTITY_LIST_METHODS: dict[EntityType, str] = {
+    EntityType.JOB: "list_jobs",
+    EntityType.STEP: "list_steps",
+    EntityType.OUTCOME: "get_outcomes",
+    EntityType.EVIDENCE: "list_evidence",
+    EntityType.SEGMENT: "list_segments",
+    EntityType.STRATEGY: "list_strategies",
+}
+
+# Entity types whose list method requires a job_id parameter.
+ENTITIES_REQUIRING_JOB_ID: frozenset[EntityType] = frozenset({EntityType.OUTCOME, EntityType.STEP, EntityType.SEGMENT})
 
 log = logging.getLogger(__name__)
 
@@ -2545,6 +2576,165 @@ def links_suggest(
     suggestions.sort(key=lambda item: (-item["confidence"], item["target_id"]))
     limit = min(max(max_suggestions, 1), _SUGGEST_MAX)
     return json.dumps(suggestions[:limit])
+
+
+@mcp.tool
+def links_suggest(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    max_suggestions: int = 5,
+) -> str:
+    """Propose the most likely typed links for one entity, ranked by token overlap.
+
+    Candidates come from LINK_PAIR_RULES: with a relationship given, its allowed
+    target types; with none, every rule whose allowed source set contains
+    source_type. Score is Jaccard overlap of normalised tokens in [0, 1]; a
+    candidate below 0.35 is not returned. Ordering is (-score, target_id) so
+    equal scores are stable. Pairs that already have a link in either direction
+    are excluded. Nothing is written.
+    """
+    # Validate and clamp max_suggestions
+    max_suggestions = max(1, min(max_suggestions, 20))
+
+    # Load source entity
+    repository = get_repository()
+    try:
+        src_entity_type = EntityType(source_type)
+    except ValueError as exc:
+        return _fail(CoreValidationError(f"Invalid source_type: {source_type!r}"))
+
+    # Get source entity text for scoring
+    source_getter = getattr(repository, f"get_{source_type}", None)
+    if source_getter is None:
+        return _fail(
+            CoreValidationError(f"No getter for entity type: {source_type}"),
+            f"Error: No getter for entity type: {source_type}",
+        )
+    source_entity = source_getter(source_id)
+    if source_entity is None:
+        return _fail(
+            CoreValidationError(f"Source entity {source_type} {source_id} not found."),
+            f"Error: Source entity {source_type} {source_id} not found.",
+        )
+
+    # Resolve allowed target types from LINK_PAIR_RULES
+    allowed_target_types: set[EntityType] = set()
+    if relationship_type:
+        try:
+            rel_type = RelationshipType(relationship_type)
+        except ValueError as exc:
+            return _fail(
+                CoreValidationError(f"Invalid relationship_type: {relationship_type!r}"),
+                f"Error: Invalid relationship_type: {relationship_type!r}",
+            )
+        allowed_sources, allowed_targets = LINK_PAIR_RULES[rel_type]
+        if src_entity_type not in allowed_sources:
+            return _fail(
+                CoreValidationError(
+                    f"{relationship_type} cannot link from {source_type}; "
+                    f"allowed sources are: {', '.join(sorted(s.value for s in allowed_sources))}"
+                ),
+                f"Error: {relationship_type} cannot link from {source_type}; "
+                f"allowed sources are: {', '.join(sorted(s.value for s in allowed_sources))}",
+            )
+        allowed_target_types = allowed_targets
+    else:
+        # No relationship specified: collect all target types from rules where source_type is allowed
+        for allowed_sources, allowed_targets in LINK_PAIR_RULES.values():
+            if src_entity_type in allowed_sources:
+                allowed_target_types |= allowed_targets
+
+    # Get existing links to exclude already-linked pairs (both directions)
+    existing_links = repository.list_links()
+    linked_pairs: set[tuple[str, str, str, str]] = set()  # (source_type, source_id, target_type, target_id)
+    for link in existing_links:
+        linked_pairs.add((link.source_type.value, link.source_id, link.target_type.value, link.target_id))
+        linked_pairs.add((link.target_type.value, link.target_id, link.source_type.value, link.source_id))
+
+    # Build source text from ENTITY_TEXT_FIELDS
+    source_fields = ENTITY_TEXT_FIELDS.get(src_entity_type, ())
+    source_text_parts = []
+    for field in source_fields:
+        value = getattr(source_entity, field, None)
+        if value:
+            if isinstance(value, list):
+                source_text_parts.extend(str(v) for v in value)
+            else:
+                source_text_parts.append(str(value))
+    source_text = " ".join(source_text_parts)
+    source_normalized = normalize(source_text)
+
+    # Enumerate candidates and score
+    suggestions: list[dict[str, Any]] = []
+    # Get job_id from source entity if available (for filtering outcomes/steps by job)
+    source_job_id = getattr(source_entity, "job_id", None)
+    for target_type in allowed_target_types:
+        if target_type not in ENTITY_TEXT_FIELDS:
+            continue
+        list_method_name = ENTITY_LIST_METHODS.get(target_type)
+        if list_method_name is None:
+            continue
+        list_method = getattr(repository, list_method_name, None)
+        if list_method is None:
+            continue
+        # Some list methods require a job_id parameter
+        try:
+            if target_type in ENTITIES_REQUIRING_JOB_ID and source_job_id:
+                candidates = list_method(job_id=source_job_id)
+            else:
+                candidates = list_method()
+        except TypeError:
+            # If the method requires arguments we can't provide, skip this entity type
+            continue
+        target_fields = ENTITY_TEXT_FIELDS[target_type]
+        for candidate in candidates:
+            # Skip if already linked in either direction
+            if (source_type, source_id, target_type.value, candidate.id) in linked_pairs:
+                continue
+            # Build candidate text
+            candidate_text_parts = []
+            for field in target_fields:
+                value = getattr(candidate, field, None)
+                if value:
+                    if isinstance(value, list):
+                        candidate_text_parts.extend(str(v) for v in value)
+                    else:
+                        candidate_text_parts.append(str(value))
+            candidate_text = " ".join(candidate_text_parts)
+            candidate_normalized = normalize(candidate_text)
+            # Score with token_overlap
+            score, shared_terms = token_overlap(source_normalized, candidate_normalized)
+            if score < 0.35:
+                continue
+            # Determine relationship type for this candidate
+            rel_for_candidate = relationship_type
+            if rel_for_candidate is None:
+                # Find a relationship type that allows this pair
+                for rel, (allowed_sources, allowed_targets) in LINK_PAIR_RULES.items():
+                    if src_entity_type in allowed_sources and target_type in allowed_targets:
+                        rel_for_candidate = rel.value
+                        break
+            if rel_for_candidate is None:
+                continue
+            reason = f"shared terms: {', '.join(shared_terms[:3])}" if shared_terms else "shared terms: —"
+            suggestions.append(
+                {
+                    "target_type": target_type.value,
+                    "target_id": candidate.id,
+                    "relationship_type": rel_for_candidate,
+                    "confidence": round(score, 2),
+                    "reason": reason,
+                }
+            )
+
+    # Sort by (-score, target_id)
+    suggestions.sort(key=lambda s: (-s["confidence"], s["target_id"]))
+
+    # Clamp to max_suggestions
+    suggestions = suggestions[:max_suggestions]
+
+    return json.dumps(suggestions)
 
 
 @mcp.tool

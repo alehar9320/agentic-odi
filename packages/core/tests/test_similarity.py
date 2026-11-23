@@ -99,6 +99,17 @@ def test_token_overlap_is_symmetric() -> None:
     assert token_overlap(left, right) == token_overlap(right, left)
 
 
+def test_token_overlap_partial_overlap_returns_score_and_shared_terms() -> None:
+    score, shared = token_overlap("minimize time to onboard", "minimize cost of support")
+    assert 0.0 < score < 1.0
+    assert shared == ["minimize"]
+
+
+def test_token_overlap_shared_terms_sorted() -> None:
+    score, shared = token_overlap("alpha beta gamma", "gamma alpha delta")
+    assert shared == ["alpha", "gamma"]
+
+
 class _Candidate:
     """The two attributes duplicate detection reads."""
 
