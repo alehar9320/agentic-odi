@@ -977,9 +977,11 @@ describe("the canvas stage", () => {
     // Selecting the plotted outcome opens the peek drawer (canvas mode only).
     fireEvent.click(screen.getByRole("button", { name: /O-1, Minimize the time/ }));
 
-    expect(
-      await screen.findByRole("region", { name: /Peek detail/i }),
-    ).toBeInTheDocument();
+    const drawer = await screen.findByRole("region", { name: /Peek detail/i });
+    expect(drawer).toBeInTheDocument();
+    // The drawer takes focus when it opens, so Escape and the close control act
+    // on it rather than on the composer behind it.
+    expect(drawer).toHaveFocus();
     // The drawer overlays; it does not shrink the canvas.
     expect(document.querySelector(".stage__canvas")).not.toBeNull();
 
