@@ -1663,6 +1663,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "Remove a link by ID.",
             },
+            "links_suggest": {
+                "arguments": ["max_suggestions", "relationship_type", "source_id", "source_type"],
+                "effect": "read",
+                "required": ["source_id", "source_type"],
+                "returns": "A JSON list of {target_type, target_id, relationship_type, confidence, reason} objects, ordered by descending score then target_id.",
+                "stage": None,
+                "summary": "Suggest the most likely typed links for one entity, ranked by a deterministic lexical score.",
+            },
             "list_alternative_links": {
                 "arguments": ["job_id"],
                 "effect": "read",

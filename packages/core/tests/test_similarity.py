@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.similarity import normalize, similar
+from agentic_odi_core.similarity import normalize, similar, token_overlap
 
 
 def test_normalize_lowercases_and_drops_punctuation() -> None:
@@ -56,3 +56,50 @@ def test_similar_is_symmetric() -> None:
 
 def test_unrelated_statements_score_low() -> None:
     assert similar("Minimize the time to onboard", "Maximize revenue per account") < 0.5
+
+
+def test_token_overlap_identical_statements_share_every_term() -> None:
+    score, shared = token_overlap("Minimize the time to onboard", "Minimize the time to onboard")
+    assert score == 1.0
+    assert shared == ["minimize", "onboard", "time"]
+
+
+def test_token_overlap_disjoint_text_scores_zero() -> None:
+    score, shared = token_overlap("Minimize the time to onboard", "Maximize revenue per account")
+    assert score == 0.0
+    assert shared == []
+
+
+def test_token_overlap_partial_overlap_is_jaccard() -> None:
+    score, shared = token_overlap("Minimize the time to onboard", "Minimize the cost of support")
+    assert 0.0 < score < 1.0
+    assert shared == ["minimize"]
+
+
+def test_token_overlap_stopword_only_strings_score_zero() -> None:
+    score, shared = token_overlap("the and", "of to")
+    assert score == 0.0
+    assert shared == []
+
+
+def test_token_overlap_identical_stopword_only_strings_score_one() -> None:
+    score, shared = token_overlap("the and", " the and ")
+    assert score == 1.0
+    assert shared == []
+
+
+def test_token_overlap_is_symmetric() -> None:
+    left = "Minimize the time it takes to onboard a new hire"
+    right = "Minimize onboarding time for new hires"
+    assert token_overlap(left, right) == token_overlap(right, left)
+
+
+def test_token_overlap_is_the_single_jaccard_implementation() -> None:
+    """``similar()`` is the mean of ``token_overlap`` and a sequence ratio.
+
+    For two statements whose token sets are identical, the overlap is 1.0 and
+    the sequence ratio is also 1.0, so the two agree. For disjoint text the
+    overlap is 0.0 and the sequence ratio is small, so both stay near zero.
+    """
+    assert similar("Minimize the time to onboard", "Minimize the time to onboard") == 1.0
+    assert token_overlap("Minimize the time to onboard", "Minimize the time to onboard")[0] == 1.0

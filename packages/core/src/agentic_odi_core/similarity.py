@@ -78,18 +78,38 @@ def similar(left: str, right: str) -> float:
     the score is ``1.0`` only when the raw strings are identical and ``0.0``
     otherwise — two different stopword-only strings are not "the same".
     """
+    score, _shared = token_overlap(left, right)
+    if score == 1.0:
+        return 1.0
+    if score == 0.0:
+        return 0.0
+
+    left_normalized = normalize(left)
+    right_normalized = normalize(right)
+    ratio = difflib.SequenceMatcher(None, left_normalized, right_normalized).ratio()
+    return (score + ratio) / 2
+
+
+def token_overlap(left: str, right: str) -> tuple[float, list[str]]:
+    """Return the Jaccard score and the shared tokens between two strings.
+
+    The score is ``|intersection| / |union|`` of the normalised token sets, in
+    ``[0, 1]``. Two statements that normalise to empty share no tokens and score
+    ``0.0`` unless their raw forms are identical, in which case they score
+    ``1.0`` — the same rule :func:`similar` applies, so the two cannot drift
+    apart. The shared tokens are returned sorted and are the input to a
+    human-readable reason.
+    """
     left_normalized = normalize(left)
     right_normalized = normalize(right)
     if not left_normalized or not right_normalized:
         if left.strip() == right.strip():
-            return 1.0
-        return 0.0
-    if left_normalized == right_normalized:
-        return 1.0
+            return 1.0, []
+        return 0.0, []
 
     left_tokens = set(left_normalized.split())
     right_tokens = set(right_normalized.split())
+    shared = sorted(left_tokens & right_tokens)
     union = left_tokens | right_tokens
-    overlap = len(left_tokens & right_tokens) / len(union) if union else 0.0
-    ratio = difflib.SequenceMatcher(None, left_normalized, right_normalized).ratio()
-    return (overlap + ratio) / 2
+    score = len(shared) / len(union) if union else 0.0
+    return score, shared

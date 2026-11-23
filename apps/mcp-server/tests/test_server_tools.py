@@ -544,3 +544,151 @@ async def test_links_list_filters_by_relationship_type():
 
 def test_links_list_is_a_read_tool():
     assert TOOL_SPECS["links_list"].effect is ToolEffect.READ
+
+
+def test_links_suggest_is_a_read_tool():
+    assert TOOL_SPECS["links_suggest"].effect is ToolEffect.READ
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_identical_statements_rank_first():
+    async with Client(mcp) as client:
+        await client.call_tool(
+            "add_job", {"name": "Onboard new hires", "description": "Cut the time it takes to onboard"}
+        )
+        await client.call_tool(
+            "add_outcome", {"statement": "Onboard new hires in under a week", "importance": 9, "satisfaction": 2}
+        )
+        res = await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": "job-1"}
+        )
+        items = json.loads(res.content[0].text)
+        assert items
+        assert items[0]["target_type"] == "outcome"
+        assert items[0]["confidence"] == 1.0
+        assert "onboard" in items[0]["reason"]
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_unrelated_text_is_absent_below_threshold():
+    async with Client(mcp) as client:
+        await client.call_tool(
+            "add_job", {"name": "Onboard new hires", "description": "Cut the time it takes to onboard"}
+        )
+        await client.call_tool(
+            "add_outcome", {"statement": "Maximize revenue per account", "importance": 9, "satisfaction": 2}
+        )
+        res = await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": "job-1"}
+        )
+        assert json.loads(res.content[0].text) == []
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_excludes_already_linked_pairs():
+    async with Client(mcp) as client:
+        await client.call_tool(
+            "add_job", {"name": "Onboard new hires", "description": "Cut the time it takes to onboard"}
+        )
+        await client.call_tool(
+            "add_outcome", {"statement": "Onboard new hires in under a week", "importance": 9, "satisfaction": 2}
+        )
+        await client.call_tool(
+            "links_add",
+            {
+                "source_type": "job",
+                "source_id": "job-1",
+                "target_type": "outcome",
+                "target_id": "outcome-1",
+                "relationship_type": "outcome_of",
+            },
+        )
+        res = await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": "job-1"}
+        )
+        assert json.loads(res.content[0].text) == []
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_is_deterministic():
+    async with Client(mcp) as client:
+        await client.call_tool(
+            "add_job", {"name": "Onboard new hires", "description": "Cut the time it takes to onboard"}
+        )
+        await client.call_tool(
+            "add_outcome", {"statement": "Onboard new hires in under a week", "importance": 9, "satisfaction": 2}
+        )
+        first = await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": "job-1"}
+        )
+        second = await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": "job-1"}
+        )
+        assert first.content[0].text == second.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_clamps_max_suggestions():
+    async with Client(mcp) as client:
+        for index in range(25):
+            await client.call_tool(
+                "add_outcome",
+                {
+                    "statement": f"Onboard cohort {index} in under a week",
+                    "importance": 9,
+                    "satisfaction": 2,
+                },
+            )
+        await client.call_tool(
+            "add_job", {"name": "Onboard new hires", "description": "Cut the time it takes to onboard"}
+        )
+        res = await client.call_tool(
+            "links_suggest",
+            {"source_type": "job", "source_id": "job-1", "max_suggestions": 50},
+        )
+        assert len(json.loads(res.content[0].text)) <= 20
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_missing_source_returns_error():
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": "nope"}
+        )
+        text = res.content[0].text
+        assert "not found" in text.lower()
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_unknown_entity_type_returns_error():
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_suggest", {"source_type": "candidate", "source_id": "x"}
+        )
+        assert "Unknown entity type" in res.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_unknown_relationship_returns_error():
+    async with Client(mcp) as client:
+        await client.call_tool(
+            "add_job", {"name": "Onboard new hires", "description": "Cut the time it takes to onboard"}
+        )
+        res = await client.call_tool(
+            "links_suggest",
+            {"source_type": "job", "source_id": "job-1", "relationship_type": "serves"},
+        )
+        assert "Unknown relationship type" in res.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_performs_no_write():
+    async with Client(mcp) as client:
+        await client.call_tool(
+            "add_job", {"name": "Onboard new hires", "description": "Cut the time it takes to onboard"}
+        )
+        await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": "job-1"}
+        )
+        links = json.loads((await client.call_tool("links_list", {})).content[0].text)
+        assert links == []

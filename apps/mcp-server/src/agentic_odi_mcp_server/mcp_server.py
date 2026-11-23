@@ -26,15 +26,18 @@ from agentic_odi_core import (
     ClaimCheckError,
     ConflictError,
     CustomerOutcomeNotFoundError,
+    EntityType,
     EvidenceItemType,
     EvidenceNotFoundError,
     InterviewNotFoundError,
     InvalidOutcomeStatementError,
     JobNotFoundError,
     JobStage,
+    LINK_PAIR_RULES,
     Link,
     OdiError,
     ODIService,
+    RelationshipType,
     OutcomeNotFoundError,
     OutcomeStatementError,
     ProposalStatus,
@@ -42,9 +45,13 @@ from agentic_odi_core import (
     Repository,
     ScheduledWorkNotFoundError,
     ScoreMethod,
+    Segment,
+    SegmentNotFoundError,
     SignalNotFoundError,
     SnapshotNoteError,
     StepNotFoundError,
+    Strategy,
+    StrategyNotFoundError,
     ToolName,
     ValueOutOfRangeError,
     build_repository,
@@ -78,7 +85,29 @@ from fastmcp.server.middleware import Middleware
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from agentic_odi_core.similarity import token_overlap
+
 TOKEN_PATH_ENV = "AGENTIC_ODI_STUDIO_TOKEN"  # nosec B105 - env var name, not a secret
+
+#: The text fields that carry the words a suggestion score is computed over.
+#:
+#: ``links_suggest`` is pure computation over text the store already holds, so it
+#: needs one mapping from entity type to the fields that hold its name. A type
+#: with no useful text is left out of the mapping and out of candidacy rather
+#: than guessing a field. ``Segment`` carries ``name`` and ``people``; ``Strategy``
+#: carries ``thesis`` and ``bets``.
+ENTITY_TEXT_FIELDS: dict[EntityType, tuple[str, ...]] = {
+    EntityType.JOB: ("name", "description"),
+    EntityType.STEP: ("name",),
+    EntityType.OUTCOME: ("statement",),
+    EntityType.EVIDENCE: ("name", "content"),
+    EntityType.SEGMENT: ("name", "people"),
+    EntityType.STRATEGY: ("thesis", "bets"),
+}
+
+#: Suggestions below this score are not returned. Pinned so the threshold is one
+#: place and two consumers (the handler and its tests) cannot disagree.
+SUGGESTION_MIN_SCORE = 0.35
 
 log = logging.getLogger(__name__)
 
@@ -1959,6 +1988,192 @@ def links_remove(link_id: str) -> str:
     """Remove a link by ID."""
     removed = get_repository().remove_link(link_id)
     return json.dumps(removed)
+
+
+@mcp.tool
+def links_suggest(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    max_suggestions: int = 5,
+) -> str:
+    """Suggest the most likely typed links for one entity.
+
+    Pure computation over the text the store already holds: no model, no
+    embeddings, no writes. Candidates come from ``LINK_PAIR_RULES``, are scored
+    by Jaccard token overlap, and pairs that already have a link — in either
+    direction — are excluded.
+    """
+    try:
+        src_type = EntityType(source_type)
+    except ValueError:
+        return _fail(
+            OdiError(f"Unknown entity type: {source_type!r}"),
+            f"Unknown entity type: {source_type!r}",
+        )
+
+    repo = get_repository()
+    source = _load_source(repo, src_type, source_id)
+    if source is None:
+        return _fail(
+            OdiError(f"{src_type.value} {source_id} not found"),
+            f"{src_type.value} {source_id} not found",
+        )
+
+    try:
+        rel = RelationshipType(relationship_type) if relationship_type else None
+    except ValueError:
+        return _fail(
+            OdiError(f"Unknown relationship type: {relationship_type!r}"),
+            f"Unknown relationship type: {relationship_type!r}",
+        )
+
+    target_types = _allowed_target_types(src_type, rel)
+    if not target_types:
+        return json.dumps([])
+
+    existing = _existing_pairs(repo, src_type, source_id)
+    candidates = _collect_candidates(repo, source, src_type, target_types, existing)
+    candidates.sort(key=lambda item: (-item["score"], item["target_id"]))
+    limit = max(1, min(20, max_suggestions))
+    suggestions = [
+        {
+            "target_type": item["target_type"],
+            "target_id": item["target_id"],
+            "relationship_type": item["relationship_type"],
+            "confidence": round(item["score"], 2),
+            "reason": _reason(item["shared"]),
+        }
+        for item in candidates[:limit]
+        if item["score"] >= SUGGESTION_MIN_SCORE
+    ]
+    return json.dumps(suggestions)
+
+
+def _load_source(
+    repo: Repository, src_type: EntityType, source_id: str
+) -> Any:
+    """Load the source entity, or ``None`` when it is missing."""
+    loaders: dict[EntityType, Any] = {
+        EntityType.JOB: repo.get_job,
+        EntityType.STEP: repo.get_step,
+        EntityType.OUTCOME: repo.get_outcome,
+        EntityType.EVIDENCE: repo.get_evidence,
+        EntityType.SEGMENT: repo.get_segment,
+        EntityType.STRATEGY: repo.get_strategy,
+    }
+    return loaders[src_type](source_id)
+
+
+def _allowed_target_types(
+    src_type: EntityType, rel: RelationshipType | None
+) -> set[EntityType]:
+    """The target types a suggestion may point at, for this source and query."""
+    if rel is not None:
+        return set(LINK_PAIR_RULES[rel][1])
+    return {
+        target_type
+        for allowed_sources, allowed_targets in LINK_PAIR_RULES.values()
+        if src_type in allowed_sources
+        for target_type in allowed_targets
+    }
+
+
+def _existing_pairs(
+    repo: Repository, src_type: EntityType, source_id: str
+) -> set[tuple[EntityType, str]]:
+    """Every (target_type, target_id) already linked to the source, either way."""
+    links = repo.list_links(
+        source_type=src_type,
+        source_id=source_id,
+        limit=None,
+        offset=0,
+    )
+    forward = {(link.target_type, link.target_id) for link in links}
+    backward_links = repo.list_links(
+        target_type=src_type,
+        target_id=source_id,
+        limit=None,
+        offset=0,
+    )
+    backward = {(link.source_type, link.source_id) for link in backward_links}
+    return forward | backward
+
+
+def _collect_candidates(
+    repo: Repository,
+    source: Any,
+    src_type: EntityType,
+    target_types: set[EntityType],
+    existing: set[tuple[EntityType, str]],
+) -> list[dict[str, Any]]:
+    """Enumerate and score every candidate pair the rules permit."""
+    source_text = _entity_text(source, src_type)
+    if not source_text:
+        return []
+
+    candidates: list[dict[str, Any]] = []
+    for target_type in sorted(target_types, key=lambda item: item.value):
+        for entity in _list_entities(repo, target_type):
+            target_id = getattr(entity, "id", None)
+            if target_id is None or (target_type, target_id) in existing:
+                continue
+            target_text = _entity_text(entity, target_type)
+            if not target_text:
+                continue
+            score, shared = token_overlap(source_text, target_text)
+            if score < SUGGESTION_MIN_SCORE:
+                continue
+            relationship_type = _relationship_for(src_type=src_type, target_type=target_type)
+            candidates.append(
+                {
+                    "target_type": target_type.value,
+                    "target_id": target_id,
+                    "relationship_type": relationship_type,
+                    "score": score,
+                    "shared": shared,
+                }
+            )
+    return candidates
+
+
+def _list_entities(repo: Repository, target_type: EntityType) -> list[Any]:
+    """Every entity of ``target_type`` the store holds."""
+    listers: dict[EntityType, Any] = {
+        EntityType.JOB: repo.get_jobs,
+        EntityType.STEP: repo.list_steps,
+        EntityType.OUTCOME: repo.get_outcomes,
+        EntityType.EVIDENCE: repo.list_evidence,
+        EntityType.SEGMENT: repo.list_segments,
+        EntityType.STRATEGY: repo.list_strategies,
+    }
+    return listers[target_type]()
+
+
+def _entity_text(entity: Any, entity_type: EntityType) -> str:
+    """The text behind an entity, joined for scoring."""
+    fields = ENTITY_TEXT_FIELDS.get(entity_type)
+    if not fields:
+        return ""
+    return " ".join(
+        str(getattr(entity, field, "") or "")
+        for field in fields
+    ).strip()
+
+
+def _relationship_for(src_type: EntityType, target_type: EntityType) -> str:
+    """The relationship that permits this (source, target) pair."""
+    for relationship, (allowed_sources, allowed_targets) in LINK_PAIR_RULES.items():
+        if src_type in allowed_sources and target_type in allowed_targets:
+            return relationship.value
+    return RelationshipType.RELATES_TO.value
+
+
+def _reason(shared: list[str]) -> str:
+    """A short human-readable reason naming at most three shared terms."""
+    if not shared:
+        return "no shared terms"
+    return "shared terms: " + ", ".join(shared[:3])
 
 
 @mcp.tool

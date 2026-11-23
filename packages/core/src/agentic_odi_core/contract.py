@@ -107,6 +107,7 @@ class ToolName(str, Enum):
     LINKS_ADD = "links_add"
     LINKS_LIST = "links_list"
     LINKS_REMOVE = "links_remove"
+    LINKS_SUGGEST = "links_suggest"
 
 
 class ToolEffect(str, Enum):
@@ -1031,6 +1032,14 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("link_id",),
         required=("link_id",),
         returns="True if the link was removed, False if not found.",
+    ),
+    ToolName.LINKS_SUGGEST.value: ToolSpec(
+        name="links_suggest",
+        summary="Suggest the most likely typed links for one entity, ranked by a deterministic lexical score.",
+        effect=ToolEffect.READ,
+        arguments=("source_type", "source_id", "relationship_type", "max_suggestions"),
+        required=("source_type", "source_id"),
+        returns="A JSON list of {target_type, target_id, relationship_type, confidence, reason} objects, ordered by descending score then target_id.",
     ),
 }
 
