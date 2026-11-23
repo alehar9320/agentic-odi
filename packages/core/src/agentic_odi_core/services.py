@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -103,6 +104,9 @@ from agentic_odi_core.trust import (
 
 #: The two artifacts that carry a derivation stamp and a read-time ``stale`` flag.
 _Artifact = TypeVar("_Artifact", Segment, Strategy)
+
+
+log = logging.getLogger(__name__)
 
 
 class JobNotFoundError(NotFoundError):
@@ -1985,6 +1989,7 @@ class ODIService:
         except Exception as exc:  # noqa: BLE001 - any failure is a failed run
             attempts = work.attempts + 1
             error = _describe_run_error(exc)
+            log.warning("scheduled work %s failed: %s", work_id, error)
             if attempts >= MAX_RETRY_ATTEMPTS:
                 next_str = None
                 summary = (
