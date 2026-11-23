@@ -634,9 +634,7 @@ def test_update_candidate_solution_changes_status(service: ODIService) -> None:
         CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
     )
 
-    updated = service.update_candidate_solution(
-        created.id, {"status": CandidateStatus.ACCEPTED}
-    )
+    updated = service.update_candidate_solution(created.id, {"status": CandidateStatus.ACCEPTED})
     assert updated.status == CandidateStatus.ACCEPTED
 
 
