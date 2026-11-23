@@ -497,10 +497,14 @@ uv run pytest tests/scripts          # dev launcher
 ```
 
 `-n auto` is opt-in per invocation (pytest-xdist); it is not an `addopts`
-entry, so a small machine is never told to use more workers than it has. The
-suite is in-memory and each xdist worker is its own process, so the six
-`conftest.py` files' module-level state and `monkeypatch` fixtures stay
-isolated. CI's `test` job runs with `-n auto` and keeps every `--cov*` flag.
+entry, so a small machine is never told to use more workers than it has. On a
+machine that shares its CPUs, or in a container whose quota is smaller than
+`nproc` reports, name the count instead: `uv run pytest -n 4`. The suite is
+in-memory and each xdist worker is its own process, so the seven `conftest.py`
+files' module-level state and `monkeypatch` fixtures stay isolated. CI's `test`
+job runs with `-n auto` and keeps every `--cov*` flag; the measured serial and
+parallel wall clocks are in
+[the testing notes](architecture/testing.md#commands-reference).
 
 Tests use **pytest** with **pytest-asyncio** (strict mode) and run entirely
 in-memory — no running server required. Tests live next to the package they

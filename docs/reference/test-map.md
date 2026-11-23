@@ -423,6 +423,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_trust_seams.py` | The trust surfaces behave per their named provisional conventions. |
 | `packages/core/tests/test_trust_service.py` | The trust read/write service paths: survey import, ranking and staleness. |
 | `tests/conftest.py` | Shared test configuration for cross-package tests. |
+| `tests/contract/conftest.py` | Name a store for every contract test that drives the live MCP registry. |
 | `tests/contract/test_cli_contract.py` | The CLI's local backend must stay aligned with the core contract. |
 | `tests/contract/test_contract_snapshot.py` | ALH-61 / H1 — pin the contract, fail on drift. |
 | `tests/contract/test_contract_snapshot_drift.py` | ALH-61 / H1 — the snapshot gate must actually fail on each kind of drift. |

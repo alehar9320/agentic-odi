@@ -12,6 +12,7 @@ correct when none exists yet.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -38,6 +39,9 @@ BACKUP_DAILY_DAYS = 7
 #: The prefix a database's backups share, keyed by the database file's stem.
 _BACKUP_PREFIXES = {"odi": "odi", "studio": "studio"}
 
+#: The stamp in a backup's name, plus the ``-N`` suffix a same-second collision adds.
+_BACKUP_STAMP = re.compile(r"(?P<stamp>\d{8}T\d{6}Z)(?:-(?P<collision>\d+))?$")
+
 
 def backups_dir() -> Path:
     """Resolve the directory backups are written to."""
@@ -57,19 +61,34 @@ def backup_prefix(db_path: str) -> str:
     return _BACKUP_PREFIXES.get(stem, stem)
 
 
+def _newest_first_key(path: Path) -> tuple[int, str, int]:
+    """Order by the file's own mtime, then its stamp, then its collision suffix.
+
+    The filename stamp has one-second resolution, so two writes in the same
+    second share it and differ only by the ``-N`` suffix, which means "written
+    after" and therefore has to be read as a number. Sorting the whole name as
+    text would put ``odi-<stamp>.db`` above ``odi-<stamp>-1.db`` (``.`` sorts
+    after ``-``) and call the older snapshot the newer one.
+    """
+    match = _BACKUP_STAMP.search(path.stem)
+    stamp = match.group("stamp") if match else ""
+    collision = match.group("collision") if match else None
+    return (path.stat().st_mtime_ns, stamp, int(collision) if collision else 0)
+
+
 def _backups_newest_first(db_path: str, folder: Path) -> list[Path]:
     """Every backup of ``db_path`` under ``folder``, newest first.
 
     Newest is by modification time, with the filename as a tiebreaker. The
-    filename stamp has one-second resolution, so a pair written in the same
-    second differ only by their collision suffix and the clock cannot order
-    them; the file's own mtime can.
+    filename stamp has one-second resolution, and a filesystem may stamp two
+    writes with the same mtime, so the stamp and its collision suffix are what
+    break the tie: the suffix is the only evidence of which came second.
     """
     if not folder.is_dir():
         return []
     prefix = backup_prefix(db_path)
     candidates = [path for path in folder.glob(f"{prefix}-*.db") if path.is_file()]
-    return sorted(candidates, key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True)
+    return sorted(candidates, key=_newest_first_key, reverse=True)
 
 
 def latest_backup(db_path: str, *, directory: Path | None = None) -> Path | None:

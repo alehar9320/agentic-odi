@@ -49,11 +49,35 @@ entry: a two-core laptop is not told to use sixteen workers. CI's `test` job
 runs the suite with `-n auto` and keeps every `--cov*` flag, so `coverage.xml`
 is still produced and uploaded.
 
-Measured on a 4-core runner with 2,270 tests: serial ≈ 73 s, `-n auto` ≈ 35 s,
-with identical collected/pass/skip counts (2,270 passed, 1 xfailed) across
-three consecutive parallel runs. The suite is in-memory and each worker is its
-own process, so the six `conftest.py` files' module-level state and
-`monkeypatch` fixtures stay isolated.
+`auto` means one worker per visible CPU, which is the wrong number in a
+CPU-quota-limited container: `nproc` can report the host's cores while the
+cgroup allows a fraction of them, and oversubscribing makes the run slower than
+serial. Name the count instead — `uv run pytest -n 4` — when the machine is
+shared, and keep `-n auto` for CI's dedicated runner.
+
+Measured here on 8 vCPU with 3,700 tests: serial 194 s, `-n auto` 52–57 s across
+three consecutive runs, with identical counts every time (`3,700 passed,
+1 xfailed`). The same three runs with CI's five `--cov*` flags and `-n auto`
+combined correctly to `89.53%` — above the `fail_under = 89` floor — and wrote
+`coverage.xml`, because pytest-cov merges the per-worker data files.
+
+Two real order dependencies surfaced when the suite first ran distributed, and
+both were fixed rather than pinned to one worker:
+
+- `recovery._backups_newest_first` broke a same-second tie by comparing the
+  whole filename, which ranks `odi-<stamp>.db` above its own `odi-<stamp>-1.db`
+  collision sibling (`.` sorts after `-`). A filesystem can stamp both writes
+  with the same mtime, so `prune_backups` could delete the snapshot the backup
+  had just written. The tie now breaks on the stamp and the collision suffix
+  read as a number.
+- The live-registry contract tests depended on `test_mcp_contract.py` having
+  called `mcp_server.configure()` in the same process. `tests/contract/conftest.py`
+  now names a store for every test in that directory, so the dependency no
+  longer rests on collection order or worker assignment.
+
+The suite is in-memory and each xdist worker is its own process, so the seven
+`conftest.py` files' module-level state and `monkeypatch` fixtures stay
+isolated.
 
 The root `pyproject.toml` owns pytest, coverage, ruff, mypy, and bandit configuration. There is no per-package test configuration to keep in sync. Coverage floor is enforced in CI (`fail_under = 89`).
 
