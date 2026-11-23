@@ -235,6 +235,7 @@ function StudioShell() {
               <ThreadComposer
                 onCommand={runCommand}
                 onSlashCommand={submitCommand}
+                suggestions={false}
               />
             </div>
             <div className="stage__thread--hidden" aria-hidden="true">

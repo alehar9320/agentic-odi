@@ -138,6 +138,7 @@ function ComposerBody({
   onFiles,
   placeholder,
   autoFocus = false,
+  suggestions = true,
   attachmentRefusal,
   onClearAttachmentRefusal,
 }: {
@@ -146,6 +147,7 @@ function ComposerBody({
   onFiles: (files: File[]) => void;
   placeholder?: string;
   autoFocus?: boolean;
+  suggestions?: boolean;
   attachmentRefusal: string | null;
   onClearAttachmentRefusal: () => void;
 }) {
@@ -287,7 +289,7 @@ function ComposerBody({
       <p className="sr-only" role="status">
         {recall}
       </p>
-      <SuggestionPills />
+      {suggestions ? <SuggestionPills /> : null}
       <CommandPalette
         id={paletteId}
         open={open}
@@ -436,6 +438,12 @@ export function ThreadComposer(props: {
   onSlashCommand?: (text: string) => boolean;
   placeholder?: string;
   autoFocus?: boolean;
+  /**
+   * The "what to say next" starters. Off in the canvas dock, where they would
+   * open over the lens and take clicks meant for it: the canvas is the thing to
+   * act on there, and the lens header already offers the other views.
+   */
+  suggestions?: boolean;
 }) {
   const aui = useAui();
   const { pushToast } = useStudio();
