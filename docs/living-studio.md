@@ -80,7 +80,9 @@ A banner and a toast are statements about the present: they fade, they are
 dismissed, and a reload wipes them. The **Activity** control in the bar opens the
 **activity centre**, the durable half of the same system (#406). Every banner and
 toast the studio raises is also written down as a notice — what happened, when,
-how bad — and the history outlives the banner that produced it.
+how bad — and the history outlives the banner that produced it. The update offer
+is the one exception: it is an offer about the app, not a statement about the
+workspace, so #406 keeps it out of the history.
 
 | Piece | Role |
 |---|---|
@@ -93,8 +95,14 @@ how bad — and the history outlives the banner that produced it.
 The history is capped at 200 entries, newest first, and a repeat of the same
 `(severity, title, detail)` inside a minute is one entry, so a retry loop cannot
 flood it. Dismissing a row removes it permanently and the removal is persisted;
-`Mark all read` clears the unread count without deleting anything. The centre is
-a dialog: `Escape` and the scrim close it without touching a row. Each row names
+`Mark all read` clears the unread count without deleting anything. A dismissal is
+a delete of that one row and every other change is an upsert by id, so a second
+tab writing what it knows cannot erase a row it never saw; a tab that hears the
+history change re-reads it rather than keep a stale copy, and a notice raised
+before the stored history finishes loading is merged with it, never dropped. The
+centre is a dialog: `Escape` and the backdrop close it without touching a row,
+and dismissing a row moves focus to the next row's **Dismiss**, or to the close
+button when the list is now empty. Each row names
 its severity in words — *Critical*, *Warning*, *Info*, *Done* — so severity never
 depends on colour alone. With no history it says so: *Nothing has happened yet in
 this workspace.* A failure to persist never blocks a banner: the list still works

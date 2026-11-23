@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ActivityCentre } from "./ActivityCentre";
@@ -16,6 +17,22 @@ function notice(overrides: Partial<Notice> = {}): Notice {
     read: false,
     ...overrides,
   };
+}
+
+/**
+ * A centre whose api really removes the row it dismisses, so focus behaviour
+ * after the removal can be observed. A `vi.fn()` api never changes the list.
+ */
+function LiveCentre({ initial }: { initial: Notice[] }) {
+  const [notices, setNotices] = useState(initial);
+  const api: ActivityApi = {
+    notices,
+    unread: notices.filter((row) => !row.read).length,
+    record: vi.fn(),
+    dismiss: (id) => setNotices((current) => current.filter((row) => row.id !== id)),
+    markAllRead: vi.fn(),
+  };
+  return <ActivityCentre open onClose={() => {}} api={api} />;
 }
 
 function makeApi(notices: Notice[]): ActivityApi {
@@ -86,6 +103,46 @@ describe("ActivityCentre", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Dismiss" }));
 
     expect(api.dismiss).toHaveBeenCalledWith("n-1");
+  });
+
+  it("moves focus to the neighbour's Dismiss button after a dismissal", () => {
+    render(<LiveCentre initial={[notice({ id: "n-1", title: "First" }), notice({ id: "n-2", title: "Second", at: Date.now() - 1000 })]} />);
+
+    const row = screen.getByText("First").closest("li") as HTMLElement;
+    const button = within(row).getByRole("button", { name: "Dismiss" });
+    button.focus();
+    fireEvent.click(button);
+
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-dismiss-id="n-2"]'),
+    );
+  });
+
+  it("moves focus to the close button when the last row is dismissed", () => {
+    render(<LiveCentre initial={[notice({ id: "n-1", title: "Only" })]} />);
+
+    const row = screen.getByText("Only").closest("li") as HTMLElement;
+    const button = within(row).getByRole("button", { name: "Dismiss" });
+    button.focus();
+    fireEvent.click(button);
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Close activity centre" }),
+    );
+  });
+
+  it("closes on a backdrop click without adding a second close button", () => {
+    const onClose = vi.fn();
+    render(<ActivityCentre open onClose={onClose} api={makeApi([notice()])} />);
+
+    // The backdrop is presentational: the dialog's own close button is the one
+    // in the tab order and the one assistive technology announces.
+    expect(screen.getAllByRole("button", { name: "Close activity centre" })).toHaveLength(1);
+
+    const scrim = document.querySelector(".activity-scrim") as HTMLElement;
+    fireEvent.click(scrim);
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("clears the unread count without removing rows", () => {

@@ -335,7 +335,15 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putNotices(notices: Notice[]): Promise<void> {
-    this.notices = [...notices];
+    const byId = new Map(this.notices.map((notice) => [notice.id, notice]));
+    for (const notice of notices) {
+      byId.set(notice.id, notice);
+    }
+    this.notices = [...byId.values()];
+  }
+
+  async deleteNotice(id: string): Promise<void> {
+    this.notices = this.notices.filter((notice) => notice.id !== id);
   }
 
   async snapshot(): Promise<WorkspaceSnapshot> {

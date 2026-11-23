@@ -414,10 +414,15 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putNotices(notices: Notice[]): Promise<void> {
+    // Upsert by id, never clear first: the list is one tab's view of the
+    // history, and another tab may have written a row this one has not seen.
     const tx = this.db.transaction("notices", "readwrite");
-    await tx.store.clear();
     await Promise.all(notices.map((notice) => tx.store.put(notice)));
     await tx.done;
+  }
+
+  async deleteNotice(id: string): Promise<void> {
+    await this.db.delete("notices", id);
   }
 
   async snapshot(): Promise<WorkspaceSnapshot> {
@@ -449,7 +454,10 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
-    await this.clearAll();
+    // A snapshot is the ODI workspace, not the notice log: importing one
+    // replaces the workspace and leaves the history alone, which is what the
+    // in-memory store already does.
+    await this.clearWorkspace();
     const tx = this.db.transaction(
       [
         "jobs",
@@ -485,6 +493,12 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async clearAll(): Promise<void> {
+    await this.clearWorkspace();
+    await this.db.clear("notices");
+  }
+
+  /** Every workspace store, leaving the notice history untouched. */
+  private async clearWorkspace(): Promise<void> {
     const tx = this.db.transaction(
       [
         "meta",
@@ -498,7 +512,6 @@ export class IndexedDbLocalStore implements LocalStore {
         "turns",
         "interview_drafts",
         "score_snapshots",
-        "notices",
       ],
       "readwrite",
     );
@@ -514,7 +527,6 @@ export class IndexedDbLocalStore implements LocalStore {
       tx.objectStore("turns").clear(),
       tx.objectStore("interview_drafts").clear(),
       tx.objectStore("score_snapshots").clear(),
-      tx.objectStore("notices").clear(),
     ]);
     await tx.done;
   }

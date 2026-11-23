@@ -18,9 +18,21 @@ export const EMPTY_NOTICES: Notice[] = [];
 
 let counter = 0;
 
+/**
+ * A reload-safe id.
+ *
+ * A counter that restarts at zero on every page load hands out ids the restored
+ * history already holds, and two rows with one id means dismissing one removes
+ * both. The random part is what survives the reload; the counter is only there
+ * to keep ids apart on a platform with no `randomUUID`.
+ */
 function newId(): string {
   counter += 1;
-  return `notice-${counter}`;
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (uuid) {
+    return `notice-${uuid}`;
+  }
+  return `notice-${Date.now().toString(36)}-${counter}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 /**
@@ -45,6 +57,32 @@ export function recordNotice(list: Notice[], input: NoticeInput): Notice[] {
   const notice: Notice = { ...input, id: newId(), read: false };
   const next = [notice, ...list];
   return next.length > NOTICE_CAP ? next.slice(0, NOTICE_CAP) : next;
+}
+
+/**
+ * Merge notices recorded before the stored history finished loading with that
+ * history.
+ *
+ * The read is asynchronous and the first banner is not: a notice can be raised
+ * while `listNotices()` is still in flight. Neither side may win that race —
+ * dropping the startup notice loses what just happened, and taking the stored
+ * list verbatim loses it just the same. Rows are keyed by id, so a notice that
+ * appears on both sides is still one row; the result is newest first and capped
+ * like any other list.
+ */
+export function mergeNotices(current: Notice[], stored: Notice[]): Notice[] {
+  if (stored.length === 0) {
+    return current;
+  }
+  const byId = new Map<string, Notice>();
+  for (const notice of [...current, ...stored]) {
+    if (!byId.has(notice.id)) {
+      byId.set(notice.id, notice);
+    }
+  }
+  return [...byId.values()]
+    .sort((left, right) => right.at - left.at)
+    .slice(0, NOTICE_CAP);
 }
 
 /** Dismiss one row, permanently. */

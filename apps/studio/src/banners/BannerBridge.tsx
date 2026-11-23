@@ -59,11 +59,14 @@ export function BannerBridge() {
     // streaming the offer waits, so activating the new worker cannot reload the
     // page under a reply that is still arriving.
     if (appUpdate.ready && !appUpdate.dismissed && !streaming) {
-      raiseAndRecord({ kind: "app-update-ready" });
+      // Deliberately not recorded: #406 excludes the update offer from the
+      // history, because it is an offer about the app, not a statement about
+      // the workspace. It is raised and resolved like the others, nothing more.
+      raise({ kind: "app-update-ready" });
     } else {
       resolve("app-update-ready");
     }
-  }, [appUpdate.ready, appUpdate.dismissed, streaming, raiseAndRecord, resolve]);
+  }, [appUpdate.ready, appUpdate.dismissed, streaming, raise, resolve]);
 
   useEffect(() => {
     // Same reason as the sidecar strip: the offline line says what still works.

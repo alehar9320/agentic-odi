@@ -5,6 +5,7 @@ import {
   dismissNotice,
   groupNoticesByDay,
   markAllRead,
+  mergeNotices,
   recordNotice,
   unreadCount,
 } from "./recorder";
@@ -68,6 +69,103 @@ describe("recordNotice", () => {
     expect(list).toHaveLength(NOTICE_CAP);
     expect(list[0].title).toBe(`Notice ${NOTICE_CAP + 4}`);
     expect(list.some((notice) => notice.title === "Notice 0")).toBe(false);
+  });
+});
+
+describe("recordNotice ids", () => {
+  it("never reuses a restored id after a reload", () => {
+    // A counter that restarts at zero on every page load would hand out
+    // `notice-1` again while the restored history still holds it, and one id
+    // shared by two rows means dismissing one removes both.
+    const restored: Notice[] = [
+      {
+        id: "notice-1",
+        severity: "info",
+        title: "Restored",
+        detail: "",
+        context: "Banner: offline",
+        at: 1_000,
+        read: true,
+      },
+    ];
+
+    const next = recordNotice(restored, input({ at: 2_000 }));
+
+    expect(next[0].id).not.toBe("notice-1");
+    expect(next[0].id).not.toMatch(/^notice-\d+$/);
+  });
+
+  it("gives two notices raised in the same millisecond distinct ids", () => {
+    let list: Notice[] = [];
+    list = recordNotice(list, input({ title: "A", at: 1_000 }));
+    list = recordNotice(list, input({ title: "B", at: 1_000 }));
+
+    expect(list[0].id).not.toBe(list[1].id);
+  });
+});
+
+describe("mergeNotices", () => {
+  it("keeps a startup notice and the history it raced", () => {
+    const startup = recordNotice([], input({ title: "Sidecar down", at: 2_000 }));
+    const stored: Notice[] = [
+      {
+        id: "n-stored",
+        severity: "warning",
+        title: "Model unreachable",
+        detail: "Retrying.",
+        context: "Banner: model-offline",
+        at: 1_000,
+        read: false,
+      },
+    ];
+
+    expect(mergeNotices(startup, stored).map((notice) => notice.title)).toEqual([
+      "Sidecar down",
+      "Model unreachable",
+    ]);
+  });
+
+  it("keeps one row when the same id arrives from both sides", () => {
+    const stored: Notice[] = [
+      {
+        id: "n-1",
+        severity: "info",
+        title: "Once",
+        detail: "",
+        context: "Banner: offline",
+        at: 1_000,
+        read: false,
+      },
+    ];
+
+    const merged = mergeNotices(stored, stored);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0].title).toBe("Once");
+  });
+
+  it("caps the merged history and keeps the newest", () => {
+    const stored: Notice[] = Array.from({ length: NOTICE_CAP }, (_, index) => ({
+      id: `stored-${index}`,
+      severity: "info" as const,
+      title: `Stored ${index}`,
+      detail: "",
+      context: "Banner: offline",
+      at: 1_000 + index,
+      read: false,
+    }));
+    const startup = recordNotice([], input({ title: "Newest", at: 999_999 }));
+
+    const merged = mergeNotices(startup, stored);
+
+    expect(merged).toHaveLength(NOTICE_CAP);
+    expect(merged[0].title).toBe("Newest");
+  });
+
+  it("returns the current list untouched when nothing was stored", () => {
+    const startup = recordNotice([], input({ title: "Only", at: 1_000 }));
+
+    expect(mergeNotices(startup, [])).toBe(startup);
   });
 });
 

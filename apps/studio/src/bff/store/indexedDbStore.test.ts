@@ -406,13 +406,61 @@ describe("IndexedDbLocalStore", () => {
     const second = await makeStore();
     const notices = await second.listNotices();
     expect(notices.map((notice) => notice.id)).toEqual(["n-new", "n-old"]);
-    // A dismissal is a rewrite of the whole list, so it must survive a reopen.
-    await second.putNotices(notices.filter((notice) => notice.id !== "n-new"));
+    // A dismissal is a delete of one row, so it must survive a reopen.
+    await second.deleteNotice("n-new");
     second.close();
 
     const third = await makeStore();
     expect((await third.listNotices()).map((notice) => notice.id)).toEqual(["n-old"]);
     third.close();
+  });
+
+  it("upserts notices without removing a row it was not given", async () => {
+    const store = await makeStore();
+    await store.putNotices([
+      { id: "n-old", severity: "info", title: "Old", detail: "", context: "c", at: 1_000, read: false },
+      { id: "n-new", severity: "critical", title: "New", detail: "", context: "c", at: 2_000, read: false },
+    ]);
+
+    // A second tab only knows about one row and writes it back read; that write
+    // must not erase the row it never saw.
+    await store.putNotices([
+      { id: "n-new", severity: "critical", title: "New", detail: "", context: "c", at: 2_000, read: true },
+    ]);
+
+    const after = await store.listNotices();
+    expect(after.map((notice) => notice.id)).toEqual(["n-new", "n-old"]);
+    expect(after.find((notice) => notice.id === "n-new")?.read).toBe(true);
+    store.close();
+  });
+
+  it("deletes one notice and leaves its neighbours", async () => {
+    const store = await makeStore();
+    await store.putNotices([
+      { id: "n-a", severity: "info", title: "A", detail: "", context: "c", at: 1_000, read: false },
+      { id: "n-b", severity: "info", title: "B", detail: "", context: "c", at: 2_000, read: false },
+    ]);
+
+    await store.deleteNotice("n-a");
+
+    expect((await store.listNotices()).map((notice) => notice.id)).toEqual(["n-b"]);
+    store.close();
+  });
+
+  it("restores a workspace without clearing the notice history", async () => {
+    const store = await makeStore();
+    await store.putNotices([
+      { id: "n-keep", severity: "info", title: "Kept", detail: "", context: "c", at: 1_000, read: true },
+    ]);
+    const snapshot = await store.snapshot();
+
+    await store.restore(snapshot);
+
+    expect((await store.listNotices()).map((notice) => notice.id)).toEqual(["n-keep"]);
+    // A full reset is still a full reset: it is the one path that clears them.
+    await store.clearAll();
+    expect(await store.listNotices()).toEqual([]);
+    store.close();
   });
 
   it("orders notices the same way the in-memory store does", async () => {

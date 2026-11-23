@@ -60,11 +60,32 @@ function ActivityCentreInner({
   api: ActivityApi;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [announced, setAnnounced] = useState("");
   useFocusTrap(dialogRef, true, true);
 
   const groups = useMemo(() => groupNoticesByDay(api.notices), [api.notices]);
+
+  // Where focus belongs once the row being dismissed is gone. `undefined` means
+  // no dismissal is in flight; `null` means the list became empty, so focus goes
+  // to the close button; a string is the neighbouring row's Dismiss button.
+  const focusAfterDismiss = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (focusAfterDismiss.current === undefined) {
+      return;
+    }
+    const target = focusAfterDismiss.current;
+    focusAfterDismiss.current = undefined;
+    if (target === null) {
+      closeRef.current?.focus();
+      return;
+    }
+    dialogRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-dismiss-id="${target}"]`)
+      ?.focus();
+  }, [api.notices]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -89,6 +110,13 @@ function ActivityCentreInner({
   }
 
   function dismiss(notice: Notice) {
+    // The row takes its own Dismiss button with it, so focus has to be sent
+    // somewhere that still exists: a keyboard user left on <body> has no way
+    // back into the dialog.
+    const rows = groups.flatMap((group) => group.items);
+    const index = rows.findIndex((row) => row.id === notice.id);
+    const neighbour = rows[index + 1] ?? rows[index - 1] ?? null;
+    focusAfterDismiss.current = neighbour ? neighbour.id : null;
     api.dismiss(notice.id);
     setAnnounced(`${notice.title || notice.detail} dismissed.`);
   }
@@ -103,10 +131,13 @@ function ActivityCentreInner({
   // can be made inert without inerting the dialog too.
   return createPortal(
     <div className="activity-overlay">
+      {/* A pointer path only: hidden from assistive technology and out of the
+          tab order, so the labelled close control inside the dialog is the one
+          control that is announced and reachable. */}
       <button
         type="button"
         className="activity-scrim"
-        aria-label="Close activity centre"
+        aria-hidden="true"
         tabIndex={-1}
         onClick={onClose}
       />
@@ -138,6 +169,7 @@ function ActivityCentreInner({
               Mark all read
             </button>
             <button
+              ref={closeRef}
               type="button"
               className="activity-centre__close"
               onClick={onClose}
@@ -188,6 +220,7 @@ function ActivityCentreInner({
                           <button
                             type="button"
                             className="activity-row__dismiss"
+                            data-dismiss-id={notice.id}
                             onClick={() => dismiss(notice)}
                           >
                             Dismiss

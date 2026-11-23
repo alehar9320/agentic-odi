@@ -229,7 +229,14 @@ export interface LocalStore {
    * `WorkspaceSnapshot`, which is the ODI workspace, not the notice log.
    */
   listNotices(): Promise<Notice[]>;
+  /**
+   * Insert or replace these notices by id. It never removes a row it was not
+   * given: a list is what one tab knows, not the whole truth about the store,
+   * so a whole-list write would let a stale tab erase another tab's rows.
+   */
   putNotices(notices: Notice[]): Promise<void>;
+  /** Remove one notice, permanently. */
+  deleteNotice(id: string): Promise<void>;
   /** Serialize every stored workspace record for export. */
   snapshot(): Promise<WorkspaceSnapshot>;
   /** Replace every stored workspace record with the imported snapshot. */

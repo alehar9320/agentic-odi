@@ -50,7 +50,7 @@ describe("ActivityProvider", () => {
   beforeEach(async () => {
     await resetStudioBffForTests();
     const bff = await getStudioBff();
-    await bff.store.putNotices([]);
+    await bff.store.clearAll();
   });
 
   afterEach(async () => {
@@ -101,6 +101,44 @@ describe("ActivityProvider", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("titles").textContent).toBe("Model unreachable");
+    });
+  });
+
+  it("keeps a notice recorded while the stored history was still loading", async () => {
+    const bff = await getStudioBff();
+    await bff.store.putNotices([
+      {
+        id: "n-stored",
+        severity: "warning",
+        title: "Model unreachable",
+        detail: "Retrying.",
+        context: "Banner: model-offline",
+        at: 5_000,
+        read: false,
+      },
+    ]);
+
+    render(
+      <ActivityProvider>
+        <Probe />
+      </ActivityProvider>,
+    );
+    // A banner can be raised before the read resolves: neither side may win.
+    await act(async () => {
+      screen.getByRole("button", { name: "record" }).click();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("titles").textContent).toBe(
+        "Sidecar down,Model unreachable",
+      );
+    });
+    // The merged history is what was persisted, not one half of the race.
+    await waitFor(async () => {
+      expect((await bff.store.listNotices()).map((notice) => notice.title)).toEqual([
+        "Sidecar down",
+        "Model unreachable",
+      ]);
     });
   });
 
