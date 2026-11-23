@@ -56,14 +56,14 @@ describe("RecordsTable", () => {
       canvas({ outcomes: [{ id: "O-1", job_id: "J-1", statement: "Get to first value" }] }),
     );
     render(<RecordsTable rows={rows} />);
-    const row = screen.getByRole("row", { name: /Get to first value/ });
+    const row = screen.getByRole("button", { name: /Get to first value/ });
     expect(row).toHaveAttribute("title", "O-1");
   });
 
   it("omits the title attribute when the record has no id", () => {
     const rows = buildRecords(canvas({ steps: [{ name: "Onboarding", order: 1 }] }));
     render(<RecordsTable rows={rows} />);
-    const row = screen.getByRole("row", { name: /Onboarding/ });
+    const row = screen.getByRole("button", { name: /Onboarding/ });
     expect(row).not.toHaveAttribute("title");
   });
 
@@ -74,7 +74,7 @@ describe("RecordsTable", () => {
       }),
     );
     render(<RecordsTable rows={rows} />);
-    const row = screen.getByRole("row", { name: /Configure/ });
+    const row = screen.getByRole("button", { name: /Configure/ });
     const cells = row.querySelectorAll("td");
     expect(cells[2]).toHaveTextContent("—");
     expect(cells[2]).toHaveAttribute("title", "J-9");
@@ -87,12 +87,10 @@ describe("RecordsTable", () => {
       }),
     );
     render(<RecordsTable rows={rows} />);
-    const rowsEls = screen.getAllByRole("row");
-    // One header row + two data rows
-    expect(rowsEls).toHaveLength(3);
-    const dataRows = rowsEls.slice(1);
-    expect(dataRows[0]).toHaveAttribute("title", "J-1");
-    expect(dataRows[1]).toHaveAttribute("title", "J-2");
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveAttribute("title", "J-1");
+    expect(buttons[1]).toHaveAttribute("title", "J-2");
   });
 
   it("caps a section at 200 rows and says how many it hid", () => {
