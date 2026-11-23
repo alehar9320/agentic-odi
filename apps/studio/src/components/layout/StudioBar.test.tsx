@@ -218,6 +218,7 @@ describe("StudioBar", () => {
   });
 
   it("exports the conversation as Markdown from the overflow menu", () => {
+    vi.useFakeTimers();
     const createObjectURL = vi.fn(() => "blob:conversation");
     const revokeObjectURL = vi.fn();
     Object.defineProperty(URL, "createObjectURL", {
@@ -245,8 +246,10 @@ describe("StudioBar", () => {
 
     expect(createObjectURL).toHaveBeenCalledOnce();
     expect(click).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(0);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:conversation");
     click.mockRestore();
+    vi.useRealTimers();
   });
 
   it("puts the unread count in the bell's accessible name and opens the inbox", () => {
@@ -258,7 +261,7 @@ describe("StudioBar", () => {
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
 
-    const bell = getByRole("button", { name: "Signal inbox: 3 unread" });
+    const bell = getByRole("button", { name: "What changed: 3 unread" });
     expect(bell.textContent).toContain("3");
     expect(bell.querySelector(".bell-badge")?.getAttribute("aria-hidden")).toBeNull();
     fireEvent.click(bell);
@@ -270,7 +273,7 @@ describe("StudioBar", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext({ unreadSignalCount: 0 }) as never);
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
 
-    const bell = screen.getByRole("button", { name: "Signal inbox: no unread signals" });
+    const bell = screen.getByRole("button", { name: "What changed: no unread signals" });
     expect(bell.querySelector(".bell-badge")).toBeNull();
   });
 
