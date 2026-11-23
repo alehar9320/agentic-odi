@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { chromaticPlugin } from "@chromatic-com/vitest/plugin";
 import { playwright } from "@vitest/browser-playwright";
 import react from "@vitejs/plugin-react";
@@ -23,6 +25,13 @@ export default defineConfig({
       pauseAnimationAtEnd: true,
     }),
   ],
+  // The same `@` alias as `vite.config.ts`: copied components import
+  // `@/components/ui/…`, and a capture that renders one cannot load without it.
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
+    },
+  },
   test: {
     include: ["src/**/*.visual.test.tsx"],
     browser: {

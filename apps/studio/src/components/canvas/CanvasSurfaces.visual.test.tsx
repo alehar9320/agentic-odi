@@ -42,6 +42,10 @@ const canvasData: CanvasData = {
 const harness = vi.hoisted(() => ({
   state: {
     canvasState: { kind: "loading", data: null } as CanvasState,
+    // Both are read on the canvas path: `canvasCached` decides whether a saved
+    // copy is captioned, and `settings.mcp_url` addresses the alternatives read.
+    canvasCached: false,
+    settings: { mcp_url: "http://mcp.visual.test/mcp" },
     refreshCanvas: vi.fn(),
     openPanel: vi.fn(),
     sendMessage: vi.fn(),
@@ -65,6 +69,19 @@ const harness = vi.hoisted(() => ({
 
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
+}));
+
+// The canvas reads per-outcome supporting context (history, band, alternatives)
+// and the share action mints a link. Pinning them empty keeps the capture about
+// the paint and free of a live sidecar; the shapes match
+// `OutcomeCard.test.tsx`'s mock so the two cannot drift.
+vi.mock("../../api/studioApi", () => ({
+  fetchOutcomeHistory: vi.fn().mockResolvedValue([]),
+  fetchOutcomeInterval: vi.fn().mockResolvedValue({ outcome_id: "", band: null }),
+  fetchOutcomeAlternatives: vi.fn().mockResolvedValue([]),
+  fetchExistingSolution: vi.fn().mockResolvedValue("no_link_at_all"),
+  fetchAlternativeLinks: vi.fn().mockResolvedValue([]),
+  createShareLink: vi.fn(),
 }));
 
 /**
@@ -135,7 +152,7 @@ it("gives the landscape's empty state a surface", async () => {
   themed("light");
   const screen = await render(<OpportunityLandscape />);
 
-  await expect.element(screen.getByText("No saved copy on this device")).toBeVisible();
+  await expect.element(screen.getByText("Nothing captured yet")).toBeVisible();
 
   const empty = painted(screen.container, ".studio-empty");
   expect(empty.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");

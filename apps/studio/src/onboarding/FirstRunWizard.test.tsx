@@ -164,8 +164,8 @@ describe("FirstRunWizard", () => {
     );
     expect(studio.openPanel).not.toHaveBeenCalled();
     expect(studio.openSetup).not.toHaveBeenCalled();
-    // The wizard persists its final state in an effect that lands after the
-    // dialog closes, so wait for the write instead of reading it on that tick.
+    // The provider persists on an effect after the dialog closes, so read the
+    // stored record once it has flushed instead of racing it.
     await waitFor(() =>
       expect(stored()).toMatchObject({
         status: "done",
