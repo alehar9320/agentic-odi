@@ -1414,7 +1414,7 @@ class LocalBackend(Backend):
         from agentic_odi_core import CandidateNotFoundError, CandidateStatus
         from agentic_odi_core.errors import ValidationError
 
-        solution_id = args["solution_id"]
+        solution_id = args.get("candidate_id") or args.get("solution_id")
         updates: dict[str, Any] = {}
         if args.get("status") is not None:
             updates["status"] = CandidateStatus(args["status"])

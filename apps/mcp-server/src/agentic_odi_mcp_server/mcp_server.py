@@ -180,7 +180,10 @@ def shutdown_store() -> None:
     if _shutdown_complete:
         return
     _shutdown_complete = True
-    repo = get_repository()
+    try:
+        repo = get_repository()
+    except RuntimeError:
+        return
     try:
         repo.commit()
     finally:
