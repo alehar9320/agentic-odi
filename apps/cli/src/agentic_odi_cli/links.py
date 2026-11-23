@@ -22,6 +22,7 @@ links_app = typer.Typer(help="Manage typed links between ODI entities.")
 
 JSON_OPTION = typer.Option(False, "--json", help="Emit machine-readable JSON.")
 
+
 #: The five relationship kinds the store accepts, as plain strings so the CLI
 #: never imports an enum that is not there. Built into a Typer ``Enum`` so the
 #: help text lists the valid values.
@@ -40,9 +41,17 @@ def _fail(message: str) -> None:
 
 @links_app.command("add")
 def add(
-    source_type: str = typer.Option(..., "--source-type", help="Type of the source entity (job|step|outcome|evidence|segment|strategy)"),
+    source_type: str = typer.Option(
+        ...,
+        "--source-type",
+        help="Type of the source entity (job|step|outcome|evidence|segment|strategy)",
+    ),
     source_id: str = typer.Option(..., "--source-id", help="ID of the source entity"),
-    target_type: str = typer.Option(..., "--target-type", help="Type of the target entity (job|step|outcome|evidence|segment|strategy)"),
+    target_type: str = typer.Option(
+        ...,
+        "--target-type",
+        help="Type of the target entity (job|step|outcome|evidence|segment|strategy)",
+    ),
     target_id: str = typer.Option(..., "--target-id", help="ID of the target entity"),
     relationship_type: RelationshipType = typer.Option(  # noqa: B008
         RelationshipType.RELATES_TO,
@@ -81,7 +90,9 @@ def add(
             _fail(f"--preview is not valid JSON: {exc}")
     created = run_tool("links_add", args)
     if not isinstance(created, dict):
-        typer.echo(json.dumps(created, indent=2, ensure_ascii=False) if json_output else str(created))
+        typer.echo(
+            json.dumps(created, indent=2, ensure_ascii=False) if json_output else str(created)
+        )
         return
     if json_output:
         typer.echo(json.dumps(created, indent=2, ensure_ascii=False))

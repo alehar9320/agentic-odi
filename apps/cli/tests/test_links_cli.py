@@ -296,8 +296,24 @@ def test_links_resolve_through_the_backend_seam(monkeypatch) -> None:
 
     monkeypatch.setattr(backend_module, "require_backend", lambda: _FakeBackend())
 
-    assert runner.invoke(app, ["links", "add", "--source-type", "evidence", "--source-id", "E-1",
-                               "--target-type", "outcome", "--target-id", "O-1"]).exit_code == 0
+    assert (
+        runner.invoke(
+            app,
+            [
+                "links",
+                "add",
+                "--source-type",
+                "evidence",
+                "--source-id",
+                "E-1",
+                "--target-type",
+                "outcome",
+                "--target-id",
+                "O-1",
+            ],
+        ).exit_code
+        == 0
+    )
     assert runner.invoke(app, ["links", "list"]).exit_code == 0
     assert runner.invoke(app, ["links", "remove", "L-1", "--yes"]).exit_code == 0
 
