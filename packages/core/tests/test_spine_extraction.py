@@ -150,3 +150,9 @@ def test_fixture_extractor_splits_sentences() -> None:
     extractor = FixtureStatementExtractor()
     proposals = _run(extractor.propose("First sentence. Second sentence!"))
     assert [p.statement for p in proposals] == ["First sentence.", "Second sentence!"]
+
+
+def test_fixture_extractor_does_not_split_after_abbreviation() -> None:
+    extractor = FixtureStatementExtractor()
+    proposals = _run(extractor.propose("Acme Ltd. Co. is a customer."))
+    assert [p.statement for p in proposals] == ["Acme Ltd. Co. is a customer."]

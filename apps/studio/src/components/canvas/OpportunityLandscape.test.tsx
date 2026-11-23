@@ -174,8 +174,8 @@ describe("OpportunityLandscape accessibility", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("O-101");
-    expect(items[0]).toHaveTextContent(/Minimize time spent syncing secrets/);
-    expect(items[0]).toHaveTextContent(/underserved/i);
+    expect((items[0]).textContent).toMatch(/Minimize time spent syncing secrets/);
+    expect((items[0]).textContent).toMatch(/underserved/i);
   });
 
   it("labels the search field", () => {
@@ -322,6 +322,7 @@ describe("OpportunityLandscape canvas states", () => {
 
     render(<OpportunityLandscape />);
 
+expect(screen.getByText("Nothing captured yet")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Capture an outcome" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Export brief" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Search outcomes" })).toBeNull();
@@ -329,6 +330,18 @@ describe("OpportunityLandscape canvas states", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Capture an outcome" }));
     expect(harness.state.openPanel).toHaveBeenCalledWith("capture");
+  });
+
+  it("counts the empty instruction once", () => {
+    harness.state.canvasState = {
+      kind: "empty",
+      data: { jobs: [], steps: [], outcomes: [], source: "local" },
+    } as unknown as CanvasState;
+
+    render(<OpportunityLandscape />);
+
+    expect(screen.getAllByText(/capture an outcome/i)).toHaveLength(2);
+    expect(screen.queryByText("Capture an outcome to see it here.")).toBeNull();
   });
 
   it("shows why the seed board is standing in when the canvas says so", () => {
@@ -938,6 +951,7 @@ describe("OpportunityLandscape underserved boundary", () => {
 
     expect(screen.queryByRole("button", { name: "Export brief" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Capture an outcome" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Capture an outcome" }));
     expect(harness.state.openPanel).toHaveBeenCalledWith("capture");
@@ -954,7 +968,6 @@ describe("OpportunityLandscape underserved boundary", () => {
     expect(screen.getAllByText(/capture an outcome/i)).toHaveLength(2);
     expect(screen.queryByText("Capture an outcome to see it here.")).toBeNull();
   });
-
   it("renders the Band and Sample columns in the table view", () => {
     harness.state.canvasState = {
       kind: "ready",

@@ -72,6 +72,7 @@ import { textOf } from "../assistant/convert";
 import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
+import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
 import { isOnline } from "../lib/onlineStatus";
 import {
@@ -362,6 +363,12 @@ export interface StudioContextValue {
   canvasError: StudioError | null;
   refreshCanvas: () => Promise<void>;
   llmHealth: { healthy: boolean | null; message: string };
+  /**
+   * The sentence naming a model endpoint this page's own policy refused, when
+   * the browser reported one (#1295). `null` while the configured endpoint is
+   * allowed, unconfigured, or has not been refused.
+   */
+  hostPolicyReason: BlockedReason | null;
   /**
    * What the probe breaker is doing (#536): `state` is `closed`, `open`,
    * `half-open`, or `degraded`, and `retryInMs` is how long until the next
@@ -796,6 +803,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [connectorsLoading, setConnectorsLoading] = useState(false);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [capabilitiesCheckedAt, setCapabilitiesCheckedAt] = useState<string | null>(null);
+  const [hostPolicyOrigin, setHostPolicyOrigin] = useState<string | null>(() =>
+    capabilityRegistry.hostPolicyOrigin(),
+  );
   const [connectorSuggestions, setConnectorSuggestions] = useState<string[]>([]);
   const [serverSignals, setServerSignals] = useState<Signal[]>([]);
   const [unreadSignalCount, setUnreadSignalCount] = useState(0);
@@ -1062,6 +1072,20 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setCapabilities([]);
     }
   }, [settings]);
+
+  /**
+   * A policy refusal is reported by the browser, not by a probe, so the panels
+   * subscribe to the registry that hears it. The capability list is re-probed
+   * because the same refusal changes what `endpoint-model` answers.
+   */
+  useEffect(
+    () =>
+      capabilityRegistry.onHostPolicyChange((origin) => {
+        setHostPolicyOrigin(origin);
+        void refreshCapabilities();
+      }),
+    [refreshCapabilities, setHostPolicyOrigin],
+  );
 
   /**
    * Ask the configured endpoint what it serves. A provider that will not list
@@ -3066,6 +3090,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [capabilities, capabilitiesCheckedAt],
   );
 
+  /** The one sentence for an endpoint the page's policy refused (#1295). */
+  const hostPolicyReason = useMemo(
+    () => (hostPolicyOrigin ? hostPolicyBlockedReason(hostPolicyOrigin) : null),
+    [hostPolicyOrigin],
+  );
+
   const value = useMemo<StudioCompositeValue>(
     () => ({
       settings,
@@ -3134,6 +3164,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       connectorsLoading,
       capabilities,
       deviceStatus,
+      hostPolicyReason,
       presets,
       presetError,
       presetsLoading,
@@ -3254,6 +3285,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       connectorsLoading,
       capabilities,
       deviceStatus,
+      hostPolicyReason,
       presets,
       presetError,
       presetsLoading,

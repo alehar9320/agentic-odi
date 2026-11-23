@@ -22,16 +22,18 @@ const APP = "/?flags=firstRunWizard:off";
  * precached the shell.
  *
  * A freshly registered worker does not control the page that registered it until
- * it activates and claims clients, so the reload makes control certain before the
- * network is cut. The cache wait makes the precache certain too — a navigation
- * that lands before the install finished would be answered by the network, not
- * the shell.
+ * it activates and claims clients. `registration.active` is set when activation
+ * starts, so reloading on that alone races the claim: the reload can land while
+ * the worker is still activating and stay uncontrolled forever. Wait for the
+ * claim itself, then the reload makes control certain before the network is cut.
+ * The cache wait makes the precache certain too — a navigation that lands before
+ * the install finished would be answered by the network, not the shell.
  */
 async function openStudioWithWorker(page: import("@playwright/test").Page) {
   await page.goto(APP);
   await page.waitForFunction(async () => {
     const registration = await navigator.serviceWorker.getRegistration();
-    return Boolean(registration?.active);
+    return Boolean(registration?.active && navigator.serviceWorker.controller);
   });
   await page.reload();
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));

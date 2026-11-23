@@ -107,7 +107,26 @@ service.
 
 ## Supported platforms
 
-Grab a prebuilt archive for your machine — each one clicks straight to
+### Living Studio (Desktop App)
+
+Download the Living Studio desktop app for your platform — each badge links to the
+latest release asset:
+
+[![Download macOS (Universal .dmg)](https://img.shields.io/badge/Download-macOS%20Universal%20.dmg-F38020?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x86_64.dmg)
+[![Download Windows (.exe)](https://img.shields.io/badge/Download-Windows%20.exe-F38020?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x64-setup.exe)
+[![Download Linux (.AppImage)](https://img.shields.io/badge/Download-Linux%20.AppImage-F38020?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x86_64.AppImage)
+[![Download Linux (.deb)](https://img.shields.io/badge/Download-Linux%20.deb-F38020?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_amd64.deb)
+
+> The desktop app self-updates in place via the Tauri updater. macOS may quarantine
+> the app bundle (`xattr -d -r com.apple.quarantine '/Applications/Agentic ODI Living Studio.app'`
+> if needed); Windows SmartScreen may warn for unsigned builds — choose
+> "More info → Run anyway" if you trust the release.
+
+---
+
+### Developer CLI (Terminal Only)
+
+Grab a prebuilt CLI archive for your machine — each one clicks straight to
 `releases/latest/download/<asset>`:
 
 [![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_linux_x86_64.tar.gz)
@@ -117,14 +136,14 @@ Grab a prebuilt archive for your machine — each one clicks straight to
 
 ## Install
 
-**One line, Linux and macOS.** Both installers verify the download against
+**One line, Linux and macOS (recommended for CLI).** Both installers verify the download against
 `checksums.txt`.
 
 ```bash
 curl -fsSL https://github.com/alehar9320/agentic-odi/releases/latest/download/install.sh | sh
 ```
 
-**One line, Windows (PowerShell).**
+**One line, Windows (PowerShell) (recommended for CLI).**
 
 ```powershell
 iex (Invoke-WebRequest -Uri https://github.com/alehar9320/agentic-odi/releases/latest/download/install.ps1 -UseBasicParsing)
@@ -369,7 +388,7 @@ drift from the workspace. The distributions are:
 | Path | Distribution | Description |
 |---|---|---|
 | **`packages/connectors/`** | `agentic-odi-connectors` | External system connectors for Agentic ODI, including an MCP client ingest connector, REST item previews, and delivery write-back to Linear, GitHub, and Jira. |
-| **`packages/core/`** | `agentic-odi-core` | Core domain models, services, and repositories for Agentic ODI; includes candidate proposal extraction, approval, and rejection. |
+| **`packages/core/`** | `agentic-odi-core` | Core domain models, services, and repositories for Agentic ODI; includes candidate proposal extraction and review, plus Stage 6 candidate solutions linked to the outcomes they serve. |
 | **`apps/cli/`** | `agentic-odi-cli` | Command-line interface for Agentic ODI. |
 | **`apps/mcp-server/`** | `agentic-odi-mcp-server` | FastMCP server for Agentic ODI. |
 | **`apps/studio-api/`** | `agentic-odi-studio-api` | FastAPI sidecar for the Agentic ODI Living Studio. |

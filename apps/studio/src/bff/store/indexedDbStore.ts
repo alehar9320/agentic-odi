@@ -1,6 +1,6 @@
 import { openDB, type IDBPDatabase } from "idb";
 
-import type { Observation } from "../../types";
+import type { Observation, ScoreSnapshot } from "../../types";
 import { nowIso } from "../id";
 import {
   DB_NAME,
@@ -143,6 +143,25 @@ export class IndexedDbLocalStore implements LocalStore {
 
   async deleteOutcome(id: string): Promise<void> {
     await this.db.delete("outcomes", id);
+  }
+
+  async putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void> {
+    const seq = await this.nextSeq();
+    await this.db.put("score_snapshots", { ...snapshot, seq });
+  }
+
+  async listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]> {
+    const snapshots = outcomeId
+      ? await this.db.getAllFromIndex("score_snapshots", "by-outcome", outcomeId)
+      : await this.db.getAll("score_snapshots");
+    return snapshots.sort((left, right) => left.seq - right.seq);
+  }
+
+  async deleteScoreSnapshots(outcomeId: string): Promise<void> {
+    const tx = this.db.transaction("score_snapshots", "readwrite");
+    const keys = await tx.store.index("by-outcome").getAllKeys(outcomeId);
+    await Promise.all(keys.map((key) => tx.store.delete(key)));
+    await tx.done;
   }
 
   async listEvidence(jobId?: string): Promise<StoredEvidence[]> {
@@ -389,7 +408,7 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async snapshot(): Promise<WorkspaceSnapshot> {
-    const [jobs, steps, outcomes, evidence, observations, conversations] =
+    const [jobs, steps, outcomes, evidence, observations, conversations, scoreSnapshots] =
       await Promise.all([
         this.listJobs(),
         this.listSteps(),
@@ -397,6 +416,7 @@ export class IndexedDbLocalStore implements LocalStore {
         this.listEvidence(),
         this.listObservations(),
         this.listConversations(),
+        this.db.getAll("score_snapshots"),
       ]);
     const turnLists = await Promise.all(
       conversations.map((conversation) => this.listTurns(conversation.id)),
@@ -411,6 +431,7 @@ export class IndexedDbLocalStore implements LocalStore {
       observations,
       conversations,
       turns,
+      score_snapshots: scoreSnapshots.sort((left, right) => left.seq - right.seq),
     };
   }
 
@@ -425,6 +446,7 @@ export class IndexedDbLocalStore implements LocalStore {
         "observations",
         "conversations",
         "turns",
+        "score_snapshots",
       ],
       "readwrite",
     );
@@ -442,6 +464,9 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("conversations").put(conversation),
       ),
       ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
+      ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
+        tx.objectStore("score_snapshots").put(scoreSnapshot),
+      ),
     ]);
     await tx.done;
   }
@@ -459,6 +484,7 @@ export class IndexedDbLocalStore implements LocalStore {
         "conversations",
         "turns",
         "interview_drafts",
+        "score_snapshots",
       ],
       "readwrite",
     );
@@ -473,6 +499,7 @@ export class IndexedDbLocalStore implements LocalStore {
       tx.objectStore("conversations").clear(),
       tx.objectStore("turns").clear(),
       tx.objectStore("interview_drafts").clear(),
+      tx.objectStore("score_snapshots").clear(),
     ]);
     await tx.done;
   }

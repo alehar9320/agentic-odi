@@ -116,7 +116,7 @@ describe("EvidenceStream", () => {
     renderWith(undefined, { canvasState: { kind: "loading", data: null } });
 
     expect(screen.queryByText(/No evidence captured yet/)).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent(/loading evidence/i);
+    expect((screen.getByRole("status")).textContent).toMatch(/loading evidence/i);
     expect(screen.queryByRole("listitem")).toBeNull();
   });
 
@@ -128,7 +128,7 @@ describe("EvidenceStream", () => {
     });
 
     expect(screen.queryByText(/No evidence captured yet/)).toBeNull();
-    expect(screen.getByRole("alert")).toHaveTextContent(/could not reach the MCP server/);
+    expect((screen.getByRole("alert")).textContent).toMatch(/could not reach the MCP server/);
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     expect(refreshCanvas).toHaveBeenCalled();
   });
@@ -140,7 +140,7 @@ describe("EvidenceStream", () => {
     });
 
     expect(screen.getByRole("listitem", { name: /Call with Ada/ })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(/could not reach the MCP server/);
+    expect((screen.getByRole("alert")).textContent).toMatch(/could not reach the MCP server/);
     expect(screen.getByText(/Saved copy on this device/)).toBeInTheDocument();
     expect(screen.queryByText(/No evidence captured yet/)).toBeNull();
   });

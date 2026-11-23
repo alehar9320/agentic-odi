@@ -456,6 +456,7 @@ TOOL_PURPOSES: dict[str, str] = {
     "links_add": "Create a typed link between two agentic-odi entities.",
     "links_list": "List links, optionally filtered by source, target, or relationship type.",
     "links_remove": "Remove a link by ID.",
+    "links_traverse": "List the links touching one entity, naming the other endpoint on each row.",
     "add_job": "Create a Job-to-be-Done.",
     "get_jobs": "List Jobs, one page at a time.",
     "get_job": "Fetch one Job by id.",

@@ -130,7 +130,7 @@ describe("Settings saves per field", () => {
     fireEvent.blur(baseUrl);
 
     expect(saveSettings).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent(/not saved/i);
+    expect((screen.getByRole("alert")).textContent).toMatch(/not saved/i);
     // The section does not claim success while a field is refused.
     expect(screen.queryByText("Saved")).toBeNull();
   });
@@ -146,7 +146,7 @@ describe("Settings saves per field", () => {
     fireEvent.blur(mcpUrl);
 
     expect(saveSettings).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent(/not saved/i);
+    expect((screen.getByRole("alert")).textContent).toMatch(/not saved/i);
   });
 
   it("saves the bridge URL on blur, once", () => {
