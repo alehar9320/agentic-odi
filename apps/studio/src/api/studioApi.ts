@@ -4,6 +4,8 @@ import type {
   AddConnectorPayload,
   AddOutcomePayload,
   AddStepPayload,
+  Alternative,
+  AlternativeLink,
   CanvasData,
   ChangelogData,
   ChatStreamRequest,
@@ -15,6 +17,7 @@ import type {
   ConversationSummary,
   ConversationTree,
   CreateJobPayload,
+  ExistingSolution,
   Job,
   LatestConversation,
   LlmHealth,
@@ -24,17 +27,26 @@ import type {
   Observation,
   ObservationKind,
   ObservationStatus,
+  ObservationSubjectType,
   Outcome,
+  OutcomeAlternative,
+  OutcomeAlternativeLink,
+  OutcomeInterval,
+  OutcomeInputs,
+  ScoreSnapshot,
   Segment,
   Signal,
   Step,
   Strategy,
   StudioConfig,
+  SharedArtifactPayload,
+  ShareLink,
   StudioError,
   Study,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
+import { applyPendingWrites } from "../bff/pending";
 
 /** A failure the sidecar reported, kept whole so the UI can show it. */
 export class StudioApiError extends Error {
@@ -55,6 +67,11 @@ export class StudioApiError extends Error {
 /** Network or sidecar-proxy failures are transport failures; application errors are not. */
 export function isTransportFailure(error: unknown): boolean {
   if (error instanceof StudioApiError) {
+    // A Worker-generated failure says so with `origin: "proxy"`; a sidecar's
+    // own structured 502 keeps `fromSidecar` and stays an application error.
+    if (error.error.origin === "proxy") {
+      return true;
+    }
     return (
       (error.status === 502 || error.status === 503 || error.status === 504) &&
       !error.fromSidecar
@@ -85,7 +102,7 @@ function codeForStatus(status: number): string {
 }
 
 const MESSAGE_FOR_CODE: Partial<Record<string, string>> = {
-  mcp_unreachable: "The studio sidecar isn't reachable.",
+  mcp_unreachable: "The local Studio service isn't responding.",
   not_found: "That resource wasn't found.",
   validation: "The request was invalid.",
   conflict: "That conflicts with the current state.",
@@ -95,7 +112,7 @@ const MESSAGE_FOR_CODE: Partial<Record<string, string>> = {
 
 const SUGGESTION_FOR_CODE: Partial<Record<string, string>> = {
   mcp_unreachable:
-    "Start the studio sidecar with `python scripts/dev.py` (or `npm --prefix apps/studio run dev:full`), then click Recheck.",
+    "Start it with  uv run python scripts/dev.py  and try again.",
   not_found: "Check the identifier and try again.",
   validation: "Fix the input and try again.",
   conflict: "Reload and try again.",
@@ -134,7 +151,7 @@ export function asStudioError(error: unknown): StudioError {
   if (error instanceof TypeError || (error instanceof Error && /fetch failed|network error/i.test(error.message))) {
     return {
       code: "mcp_unreachable",
-      message: MESSAGE_FOR_CODE.mcp_unreachable ?? "The studio sidecar isn't reachable.",
+      message: MESSAGE_FOR_CODE.mcp_unreachable ?? "The local Studio service isn't responding.",
       suggestion: SUGGESTION_FOR_CODE.mcp_unreachable,
       retryable: RETRYABLE_FOR_CODE.mcp_unreachable ?? true,
     };
@@ -151,6 +168,22 @@ export function asStudioError(error: unknown): StudioError {
     message: "Something went wrong.",
     retryable: false,
   };
+}
+
+/** The per-install sidecar token, shared with the sidecar and the MCP server. */
+const STUDIO_TOKEN_KEY = "studio.token";
+
+export function getStudioToken(): string | null {
+  if (typeof localStorage === "undefined") {
+    return null;
+  }
+  return localStorage.getItem(STUDIO_TOKEN_KEY);
+}
+
+/** Headers attaching the bearer token to every sidecar call. */
+export function authHeaders(): HeadersInit {
+  const token = getStudioToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 async function studioError(response: Response): Promise<StudioApiError> {
@@ -189,9 +222,24 @@ async function studioError(response: Response): Promise<StudioApiError> {
   return new StudioApiError(described, response.status, false);
 }
 
+/**
+ * A static host answers an unknown `/api` route with the SPA shell and status
+ * 200, so `response.ok` alone cannot tell a payload from an HTML document.
+ * Anything that came back as HTML is transport, not an answer: throwing a
+ * `TypeError` sends it down the same fallback path as a dropped connection.
+ * A missing content type is accepted, because only an explicit HTML header
+ * proves the response was not the API's.
+ */
+function ensureApiPayload(response: Response): void {
+  const contentType = response.headers.get("Content-Type");
+  if (contentType && contentType.toLowerCase().includes("text/html")) {
+    throw new TypeError(`Expected an API payload, got ${contentType}`);
+  }
+}
+
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(apiUrl(path), {
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...authHeaders() },
     ...(signal ? { signal } : {}),
   });
   if (!response.ok) {
@@ -199,13 +247,14 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
     recordStudioError(error.error, path);
     throw error;
   }
+  ensureApiPayload(response);
   return (await response.json()) as T;
 }
 
 async function sendJson<T>(method: "POST" | "PATCH", path: string, body: unknown): Promise<T> {
   const response = await fetch(apiUrl(path), {
     method,
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders() },
     body: JSON.stringify(body),
   });
   if (!response.ok) {
@@ -213,6 +262,7 @@ async function sendJson<T>(method: "POST" | "PATCH", path: string, body: unknown
     recordStudioError(error.error, path);
     throw error;
   }
+  ensureApiPayload(response);
   return (await response.json()) as T;
 }
 
@@ -223,13 +273,14 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
 async function deleteJson<T>(path: string): Promise<T> {
   const response = await fetch(apiUrl(path), {
     method: "DELETE",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...authHeaders() },
   });
   if (!response.ok) {
     const error = await studioError(response);
     recordStudioError(error.error, path);
     throw error;
   }
+  ensureApiPayload(response);
   return (await response.json()) as T;
 }
 
@@ -250,6 +301,40 @@ async function withLocal<T>(
   }
 }
 
+/**
+ * A write that goes to the sidecar when it answers and to the local store, plus
+ * the outbox, when it does not.
+ *
+ * The returned record carries `pending: true` when the write was queued rather
+ * than acknowledged, so the caller can show a receipt that says where the change
+ * lives. A sidecar that answers with an application error (400/401/409) is a real
+ * failure and is rethrown untouched — the fallback is for a sidecar that is not
+ * there, not for one that refused.
+ */
+async function queuedWrite<T>(
+  sidecar: () => Promise<T>,
+  local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
+): Promise<T> {
+  try {
+    return await sidecar();
+  } catch (error) {
+    if (!isTransportFailure(error)) {
+      throw error;
+    }
+    const bff = await getStudioBff();
+    const record = await local(bff);
+    // `pending` rides along on the record so the caller's receipt can say where
+    // the change lives; it is not part of the entity the sidecar returns.
+    return { ...record, pending: true } as T;
+  }
+}
+
+/** Overlay the writes still queued on this device onto a canvas read. */
+async function overlayPending(canvas: CanvasData): Promise<CanvasData> {
+  const bff = await getStudioBff();
+  return applyPendingWrites(canvas, await bff.listOutbox());
+}
+
 export async function fetchConfig(): Promise<StudioConfig> {
   // Configuration is a convenience, not a gate: a proxy that accepts the
   // connection and never answers must not hold the first screen. Bound it and
@@ -262,6 +347,32 @@ export async function fetchConfig(): Promise<StudioConfig> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Whether the sidecar holds a model key, and when it was set. Never the value. */
+export interface ModelKeyStatus {
+  configured: boolean;
+  set_at: string | null;
+}
+
+export function fetchModelKeyStatus(): Promise<ModelKeyStatus> {
+  return getJson<ModelKeyStatus>("/api/settings/model-key");
+}
+
+/** Store a model key once. The response reports its state, not its value. */
+export async function saveModelKey(value: string): Promise<ModelKeyStatus> {
+  const response = await fetch(apiUrl("/api/settings/model-key"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders() },
+    body: JSON.stringify({ value }),
+  });
+  if (!response.ok) {
+    const error = await studioError(response);
+    recordStudioError(error.error, "/api/settings/model-key");
+    throw error;
+  }
+  ensureApiPayload(response);
+  return (await response.json()) as ModelKeyStatus;
 }
 
 export interface SidecarDiagnostics {
@@ -289,10 +400,13 @@ export function fetchChangelog(): Promise<ChangelogData> {
 }
 
 export async function fetchCanvas(mcpUrl: string): Promise<CanvasData> {
-  return withLocal(
+  const canvas = await withLocal(
     () => getJson<CanvasData>(`/api/canvas?mcp_url=${encodeURIComponent(mcpUrl)}`),
     (bff) => bff.data.fetchCanvas(),
   );
+  // A queued write has not reached the sidecar, so a read that answered from it
+  // would erase the optimistic edit. Overlay the outbox on every read path.
+  return overlayPending(canvas);
 }
 
 export function healthMcp(mcpUrl: string): Promise<McpHealth> {
@@ -321,27 +435,50 @@ export function fetchModels(config: {
 }
 
 export function addStep(payload: AddStepPayload): Promise<Step> {
-  return postJson<Step>("/api/steps", payload);
+  return queuedWrite<Step>(
+    () => postJson<Step>("/api/steps", payload),
+    (bff) =>
+      bff.addStep({ job_id: payload.job_id, name: payload.name, order: payload.order }),
+  );
 }
 
 export function addOutcome(payload: AddOutcomePayload): Promise<Outcome> {
-  return postJson<Outcome>("/api/outcomes", payload);
+  return queuedWrite<Outcome>(
+    () => postJson<Outcome>("/api/outcomes", payload),
+    (bff) =>
+      bff.addOutcome({
+        job_id: payload.job_id,
+        statement: payload.statement,
+        importance: payload.importance,
+        satisfaction: payload.satisfaction,
+      }),
+  );
 }
 
 export function createJob(payload: CreateJobPayload): Promise<Job> {
-  return postJson<Job>("/api/jobs", payload);
+  return queuedWrite<Job>(
+    () => postJson<Job>("/api/jobs", payload),
+    (bff) => bff.createJob({ name: payload.name, description: payload.description }),
+  );
 }
 
 export function updateJob(
   jobId: string,
   payload: { name?: string; description?: string; mcp_url: string },
 ): Promise<Job> {
-  return sendJson<Job>("PATCH", `/api/jobs/${encodeURIComponent(jobId)}`, payload);
+  return queuedWrite<Job>(
+    () => sendJson<Job>("PATCH", `/api/jobs/${encodeURIComponent(jobId)}`, payload),
+    (bff) => bff.updateJob(jobId, { name: payload.name, description: payload.description }),
+  );
 }
 
 export function deleteJob(jobId: string, mcpUrl: string): Promise<{ deleted: string }> {
-  return deleteJson<{ deleted: string }>(
-    `/api/jobs/${encodeURIComponent(jobId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite<{ deleted: string }>(
+    () =>
+      deleteJson<{ deleted: string }>(
+        `/api/jobs/${encodeURIComponent(jobId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    (bff) => bff.deleteJob(jobId),
   );
 }
 
@@ -349,29 +486,191 @@ export function updateStep(
   stepId: string,
   payload: { name?: string; order?: number; mcp_url: string },
 ): Promise<Step> {
-  return sendJson<Step>("PATCH", `/api/steps/${encodeURIComponent(stepId)}`, payload);
+  return queuedWrite<Step>(
+    () => sendJson<Step>("PATCH", `/api/steps/${encodeURIComponent(stepId)}`, payload),
+    (bff) => bff.updateStep(stepId, { name: payload.name, order: payload.order }),
+  );
 }
 
 export function deleteStep(stepId: string, mcpUrl: string): Promise<{ deleted: string }> {
-  return deleteJson<{ deleted: string }>(
-    `/api/steps/${encodeURIComponent(stepId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite<{ deleted: string }>(
+    () =>
+      deleteJson<{ deleted: string }>(
+        `/api/steps/${encodeURIComponent(stepId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    (bff) => bff.deleteStep(stepId),
   );
 }
 
 export function updateOutcome(
   outcomeId: string,
-  payload: { statement?: string; importance?: number; satisfaction?: number; mcp_url: string },
+  payload: {
+    statement?: string;
+    importance?: number;
+    satisfaction?: number;
+    importance_n?: number | null;
+    satisfaction_n?: number | null;
+    score_method?: "estimate" | "survey" | "import";
+    note?: string | null;
+    mcp_url: string;
+  },
 ): Promise<Outcome> {
-  return sendJson<Outcome>(
-    "PATCH",
-    `/api/outcomes/${encodeURIComponent(outcomeId)}`,
-    payload,
+  return queuedWrite<Outcome>(
+    () =>
+      sendJson<Outcome>(
+        "PATCH",
+        `/api/outcomes/${encodeURIComponent(outcomeId)}`,
+        payload,
+      ),
+    (bff) =>
+      bff.updateOutcome(outcomeId, {
+        statement: payload.statement,
+        importance: payload.importance,
+        satisfaction: payload.satisfaction,
+        note: payload.note,
+        importance_n: payload.importance_n,
+        satisfaction_n: payload.satisfaction_n,
+        score_method: payload.score_method,
+      }),
   );
 }
 
+export function fetchOutcomeHistory(
+  outcomeId: string,
+  mcpUrl: string,
+): Promise<ScoreSnapshot[]> {
+  return withLocal(
+    () =>
+      getJson<{ result: ScoreSnapshot[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/history?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.data.listScoreHistory(outcomeId),
+  );
+}
+
+/**
+ * Fetch an outcome's stored band and its provenance. `band` is null when the
+ * score carries no band at all — an estimate or an unscored outcome — which is
+ * a distinct state from a zero-width band, so the caller must not treat null as
+ * a tight band.
+ *
+ * A browser-only Studio records no survey band, so the local branch returns the
+ * no-band value rather than fabricating an interval (#1288).
+ */
+export function fetchOutcomeInterval(
+  outcomeId: string,
+  mcpUrl: string,
+): Promise<OutcomeInterval> {
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeInterval }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/interval?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    () => Promise.resolve<OutcomeInterval>({ outcome_id: outcomeId, band: null }),
+  );
+}
+
+/**
+ * Fetch the paired survey inputs a stored band was reproduced from (B3.1).
+ * `inputs` is null when no input set is retained — a legacy or aggregate-only
+ * outcome — which is a distinct state from a retained set, so the caller must
+ * not treat null as an empty response set.
+ */
+export function fetchOutcomeInputs(
+  outcomeId: string,
+  mcpUrl: string,
+): Promise<OutcomeInputs> {
+  return getJson<{ result: OutcomeInputs }>(
+    `/api/outcomes/${encodeURIComponent(outcomeId)}/inputs?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  ).then((body) => body.result);
+}
+
+/** Fetch the alternatives recorded for a job (M2-07). */
+export function fetchAlternatives(jobId: string, mcpUrl: string): Promise<Alternative[]> {
+  return getJson<{ result: Alternative[] }>(
+    `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+  ).then((body) => body.result);
+}
+
+/** Record what a customer uses today for one job (M2-07). */
+export function addAlternative(
+  input: { job_id: string; name: string; kind: string; notes?: string; source_kind?: string },
+  mcpUrl: string,
+): Promise<Alternative> {
+  return postJson<{ result: Alternative }>("/api/alternatives", {
+    ...input,
+    mcp_url: mcpUrl,
+  }).then((body) => body.result);
+}
+
+export function deleteAlternative(
+  alternativeId: string,
+  mcpUrl: string,
+): Promise<{ ok: boolean }> {
+  return deleteJson<{ ok: boolean }>(
+    `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  );
+}
+
+/** Rate one alternative against one outcome with the customer's adequacy (M2-07). */
+export function linkAlternative(
+  outcomeId: string,
+  input: { alternative_id: string; adequacy: number; usage_n?: number; note?: string },
+  mcpUrl: string,
+): Promise<AlternativeLink> {
+  return postJson<{ result: AlternativeLink }>(
+    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
+    { ...input, mcp_url: mcpUrl },
+  ).then((body) => body.result);
+}
+
+export function unlinkAlternative(
+  outcomeId: string,
+  alternativeId: string,
+  mcpUrl: string,
+): Promise<{ ok: boolean }> {
+  return deleteJson<{ ok: boolean }>(
+    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  );
+}
+
+/** The alternatives recorded for one outcome, each with its adequacy link (M2-07). */
+export function fetchOutcomeAlternatives(
+  outcomeId: string,
+  mcpUrl: string,
+): Promise<OutcomeAlternative[]> {
+  return getJson<{ result: OutcomeAlternative[] }>(
+    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  ).then((body) => body.result);
+}
+
+/** Whether an existing solution is recorded for an outcome (M2-07). */
+export function fetchExistingSolution(
+  outcomeId: string,
+  mcpUrl: string,
+): Promise<ExistingSolution> {
+  return getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
+    `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  ).then((body) => body.result.existing_solution);
+}
+
+/** Every recorded alternative for one job, with its outcome and link (M2-07.2). */
+export function fetchAlternativeLinks(
+  jobId: string,
+  mcpUrl: string,
+): Promise<OutcomeAlternativeLink[]> {
+  return getJson<{ result: OutcomeAlternativeLink[] }>(
+    `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+  ).then((body) => body.result);
+}
+
 export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ deleted: string }> {
-  return deleteJson<{ deleted: string }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite<{ deleted: string }>(
+    () =>
+      deleteJson<{ deleted: string }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    (bff) => bff.deleteOutcome(outcomeId),
   );
 }
 
@@ -432,7 +731,7 @@ export function addConnector(payload: AddConnectorPayload): Promise<ConnectorOpe
 export async function deleteConnector(name: string): Promise<ConnectorOperationResponse> {
   const response = await fetch(apiUrl(`/api/connectors/${encodeURIComponent(name)}`), {
     method: "DELETE",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...authHeaders() },
   });
   if (!response.ok) {
     const error = await studioError(response);
@@ -455,7 +754,11 @@ export async function streamChat(
   try {
     const response = await fetch(apiUrl("/api/chat"), {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+        ...authHeaders(),
+      },
       body: JSON.stringify({
         ...request,
         messages: request.messages.reduce<{
@@ -490,6 +793,8 @@ export async function streamChat(
     if (!response.ok || !response.body) {
       throw await studioError(response);
     }
+
+    ensureApiPayload(response);
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -585,13 +890,24 @@ export async function proposeStrategy(mcpUrl: string, jobId?: string): Promise<S
 }
 
 
-export async function fetchMemory(): Promise<Observation[]> {
+export async function fetchMemory(subject?: {
+  subject_type?: string;
+  subject_id?: string;
+}): Promise<Observation[]> {
+  const query = new URLSearchParams();
+  if (subject?.subject_type) {
+    query.set("subject_type", subject.subject_type);
+  }
+  if (subject?.subject_id) {
+    query.set("subject_id", subject.subject_id);
+  }
+  const suffix = query.toString() ? `?${query.toString()}` : "";
   return withLocal(
     () =>
-      getJson<{ observations: Observation[] }>("/api/memory/observations").then(
-        (body) => body.observations,
-      ),
-    (bff) => bff.memory.listObservations(),
+      getJson<{ observations: Observation[] }>(
+        `/api/memory/observations${suffix}`,
+      ).then((body) => body.observations),
+    (bff) => bff.memory.listObservations(false, subject),
   );
 }
 
@@ -601,6 +917,8 @@ export interface AddObservationPayload {
   data?: Record<string, unknown>;
   confidence?: number;
   confirmed?: boolean;
+  subject_type?: ObservationSubjectType | null;
+  subject_id?: string | null;
 }
 
 export async function addObservation(payload: AddObservationPayload): Promise<Observation> {
@@ -710,6 +1028,39 @@ export async function setConversationHead(
   );
 }
 
+/**
+ * Give a thread a new name. Falls through to the local store, so a rename still
+ * lands when the sidecar is down. The sidecar caps the title at 200 characters.
+ */
+export function renameConversation(
+  conversationId: string,
+  title: string,
+): Promise<Conversation> {
+  return withLocal(
+    () =>
+      sendJson<{ conversation: Conversation }>(
+        "PATCH",
+        `/api/conversations/${encodeURIComponent(conversationId)}`,
+        { title },
+      ).then((body) => body.conversation),
+    (bff) => bff.memory.renameConversation(conversationId, title),
+  );
+}
+
+/**
+ * Remove one thread and its turns. Falls through to the local store, so a
+ * delete still lands when the sidecar is down.
+ */
+export function deleteConversation(conversationId: string): Promise<{ ok: boolean }> {
+  return withLocal(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/conversations/${encodeURIComponent(conversationId)}`,
+      ),
+    (bff) => bff.memory.deleteConversation(conversationId),
+  );
+}
+
 /** Answer one paused write. The turn resumes on the stream it came from. */
 export async function resolveApproval(
   approvalId: string,
@@ -774,12 +1125,32 @@ export function addEvidence(payload: {
   outcome_id?: string;
   mcp_url: string;
 }): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>("/api/evidence", payload);
+  return queuedWrite<{ ok: boolean }>(
+    () => postJson<{ ok: boolean }>("/api/evidence", payload),
+    (bff) =>
+      bff
+        .addEvidence({
+          source_name: payload.source_name,
+          source_kind: payload.source_kind,
+          item_type: payload.item_type,
+          name: payload.name,
+          content: payload.content,
+          url: payload.url,
+          job_id: payload.job_id,
+          step_id: payload.step_id,
+          outcome_id: payload.outcome_id,
+        })
+        .then(() => ({ ok: true })),
+  );
 }
 
 export function deleteEvidence(evidenceId: string, mcpUrl: string): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/evidence/${encodeURIComponent(evidenceId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite<{ ok: boolean }>(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/evidence/${encodeURIComponent(evidenceId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    (bff) => bff.deleteEvidence(evidenceId).then(() => ({ ok: true })),
   );
 }
 
@@ -799,4 +1170,73 @@ export function promoteEvidence(
     `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
     payload,
   );
+}
+
+
+/**
+ * The one artifact a share token names.
+ *
+ * Unlike every other read, this does not fall through to the browser BFF: a
+ * shared payload exists only where the token was minted, and there is no local
+ * copy to invent. A token the sidecar refuses is a real failure, not a reason to
+ * serve something else.
+ */
+export function fetchSharedArtifact(token: string): Promise<SharedArtifactPayload> {
+  return getJson<SharedArtifactPayload>(`/api/share/${encodeURIComponent(token)}`);
+}
+
+/**
+ * Mint a read-only link for one artifact. The returned token is shown once;
+ * the store keeps only its hash.
+ */
+export function createShareLink(payload: {
+  kind: SharedArtifactPayload["kind"];
+  expires_in_days?: number;
+  mcp_url?: string;
+}): Promise<ShareLink> {
+  return postJson<ShareLink>("/api/share", payload);
+}
+
+export interface StorageFacts {
+  kind: "sidecar" | "browser";
+  path?: string;
+  bytes?: number;
+  lastWrittenAt?: string;
+}
+
+export async function getStorageFacts(): Promise<StorageFacts> {
+  const bff = await getStudioBff();
+  const facts = await bff.storageFacts();
+  return {
+    kind: facts.engine === "indexeddb" ? "sidecar" : "browser",
+    path: facts.database ?? undefined,
+    bytes: facts.bytes === "unknown" ? undefined : facts.bytes,
+    lastWrittenAt: facts.lastWrite ?? undefined,
+  };
+}
+
+export interface DataStoreStatus {
+  id: "odi" | "studio";
+  path: string;
+  bytes: number | null;
+  lastModified: string | null;
+}
+
+export interface DataStatus {
+  stores: DataStoreStatus[];
+}
+
+/** Resolved paths and sizes for the sidecar's ODI and Studio SQLite stores. */
+export async function getDataStatus(): Promise<DataStatus> {
+  return getJson<DataStatus>("/api/data/status");
+}
+
+export async function exportWorkspace(): Promise<string> {
+  const bff = await getStudioBff();
+  return bff.exportWorkspace();
+}
+
+export async function importWorkspace(json: string): Promise<void> {
+  const bff = await getStudioBff();
+  await bff.importWorkspace(json);
 }

@@ -45,6 +45,15 @@ export const BANNER_CATALOG: Record<BannerKind, BannerDefaults> = {
     body: "The Studio still opens, and your canvas, conversations, and settings are on this device. Answers come from what is stored here until a connection is back.",
     dismissible: true,
   },
+  "app-update-ready": {
+    severity: "info",
+    life: "persistent",
+    dock: "top",
+    title: "A new version of the Studio is ready.",
+    body: "Reload to use it. Your conversation is saved on this device.",
+    dismissible: true,
+    actions: [{ label: "Reload for the new version", action: "reload-app", tone: "primary" }],
+  },
   "update-available": {
     severity: "info",
     life: "persistent",
@@ -69,6 +78,14 @@ export const BANNER_CATALOG: Record<BannerKind, BannerDefaults> = {
     dock: "top",
     title: "That write was rejected.",
     body: "The change was not saved. Nothing was written to your ODI repository.",
+    dismissible: true,
+  },
+  "model-key-unsaved": {
+    severity: "warning",
+    life: "persistent",
+    dock: "top",
+    title: "Your saved API key could not be moved to the sidecar.",
+    body: "The key is still on this device and nothing was lost. Retry once the sidecar is running.",
     dismissible: true,
   },
   info: {

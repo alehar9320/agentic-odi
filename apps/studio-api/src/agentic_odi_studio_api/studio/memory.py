@@ -12,7 +12,6 @@ The store is deliberately small and boring: stdlib ``sqlite3``, one file under
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import threading
 import uuid
@@ -23,6 +22,8 @@ from typing import Any
 
 from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.integrity import ensure_intact
+from agentic_odi_core.migrations import Migration, migrate
+from agentic_odi_core.paths import default_studio_db_path
 
 from agentic_odi_studio_api.studio.claims import (
     Claim,
@@ -42,6 +43,9 @@ OBSERVATION_KINDS: frozenset[str] = frozenset(
     }
 )
 OBSERVATION_STATUSES: frozenset[str] = frozenset({"suggested", "confirmed", "dismissed"})
+#: What an observation may be about. An observation with no subject is legal:
+#: it is a note about the person or the work as a whole.
+OBSERVATION_SUBJECT_TYPES: frozenset[str] = frozenset({"job", "step", "outcome", "evidence"})
 TURN_ROLES: frozenset[str] = frozenset({"user", "assistant", "system", "tool"})
 
 MAX_TEXT = 2_000
@@ -84,10 +88,12 @@ def _json_values(raw: Any) -> list[str]:
 
 
 def default_db_path() -> Path:
-    configured = os.environ.get("AGENTIC_ODI_STUDIO_DB")
-    if configured:
-        return Path(configured)
-    return Path.home() / ".agentic-odi" / "studio.db"
+    """Resolve the default path for the Studio memory database.
+
+    Honors ``AGENTIC_ODI_STUDIO_DB`` and falls back to the canonical
+    ``~/.agentic-odi/studio.db`` from :mod:`agentic_odi_core.paths`.
+    """
+    return default_studio_db_path()
 
 
 @dataclass
@@ -182,6 +188,8 @@ class Observation:
     status: str = "suggested"
     confidence: float = 0.5
     source_turn: int | None = None
+    subject_type: str | None = None
+    subject_id: str | None = None
     created_at: str = ""
     updated_at: str = ""
 
@@ -194,8 +202,39 @@ class Observation:
             "status": self.status,
             "confidence": self.confidence,
             "source_turn": self.source_turn,
+            "subject_type": self.subject_type,
+            "subject_id": self.subject_id,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
+        }
+
+
+@dataclass
+class Share:
+    """One scoped, expiring, read-only capability.
+
+    The raw token is never here: only its SHA-256 hash is stored, so a reader of
+    the database cannot reconstruct the link.
+    """
+
+    id: str
+    token_hash: str
+    artifact_kind: str
+    artifact_id: str
+    created_at: str
+    expires_at: str
+    revoked_at: str | None = None
+    last_read_at: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "artifact_kind": self.artifact_kind,
+            "artifact_id": self.artifact_id,
+            "created_at": self.created_at,
+            "expires_at": self.expires_at,
+            "revoked_at": self.revoked_at,
+            "last_read_at": self.last_read_at,
         }
 
 
@@ -239,33 +278,65 @@ CREATE TABLE IF NOT EXISTS observations (
     status TEXT NOT NULL DEFAULT 'suggested',
     confidence REAL NOT NULL DEFAULT 0.5,
     source_turn INTEGER,
+    subject_type TEXT,
+    subject_id TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS observations_by_status ON observations(status);
+
+CREATE TABLE IF NOT EXISTS shares (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    artifact_kind TEXT NOT NULL,
+    artifact_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT,
+    last_read_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS shares_by_hash ON shares(token_hash);
 """
 
 
-#: Columns added after the first release. A database created by an older build
-#: is upgraded in place: nothing is dropped and no data is rewritten.
-_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
+#: Columns added after the first release, as migration 1. A database created by
+#: an older build is upgraded in place: nothing is dropped and no data is
+#: rewritten. The index on the message id is migration 2, kept separate so a
+#: step that only adds an index is its own entry rather than a re-run on open.
+_ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("conversations", "head_id", "TEXT"),
     ("turns", "message_id", "TEXT"),
     ("turns", "parent_id", "TEXT"),
+    ("observations", "subject_type", "TEXT"),
+    ("observations", "subject_id", "TEXT"),
 )
 
 
-def _migrate(connection: sqlite3.Connection) -> None:
-    for table, column, kind in _MIGRATIONS:
-        columns = {
-            row["name"] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
-        }
+def _studio_migration_1(connection: sqlite3.Connection) -> None:
+    """Add the columns the first release shipped without."""
+    for table, column, kind in _ADDED_COLUMNS:
+        columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()}
         if column not in columns:
             connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+
+def _studio_migration_2(connection: sqlite3.Connection) -> None:
+    """Index a turn by the message id a branch is rebuilt from."""
     connection.execute(
         "CREATE INDEX IF NOT EXISTS turns_by_message ON turns(conversation_id, message_id)"
     )
+
+
+#: Every step for ``studio.db``, keyed by the version it produces. The runner in
+#: ``agentic_odi_core.migrations`` applies the steps newer than the file records.
+STUDIO_MIGRATIONS: tuple[Migration, ...] = (
+    Migration(
+        1, "Add head_id, message_id, parent_id, and observation subjects.", _studio_migration_1
+    ),
+    Migration(2, "Index turns by conversation and message id.", _studio_migration_2),
+)
 
 
 def _validate_text(text: str) -> str:
@@ -304,6 +375,21 @@ def _validate_data(data: dict[str, Any] | None) -> dict[str, Any]:
     return data
 
 
+def _validate_subject(
+    subject_type: str | None, subject_id: str | None
+) -> tuple[str | None, str | None]:
+    """An observation is either unattached or attached to a real record."""
+    if subject_type is None and subject_id is None:
+        return None, None
+    if subject_type is None:
+        raise MemoryError("a subject_id requires a subject_type")
+    if subject_type not in OBSERVATION_SUBJECT_TYPES:
+        raise MemoryError(f"unknown observation subject type: {subject_type}")
+    if subject_id is None or not str(subject_id).strip():
+        raise MemoryError("a subject_type requires a non-empty subject_id")
+    return subject_type, str(subject_id).strip()
+
+
 class StudioMemory:
     """A small SQLite store for conversations, turns, and observations."""
 
@@ -335,7 +421,7 @@ class StudioMemory:
                 self._connection.execute("PRAGMA busy_timeout = 5000")
             with self._connection:
                 self._connection.executescript(_SCHEMA)
-                _migrate(self._connection)
+                migrate(self._connection, STUDIO_MIGRATIONS, label="Your Studio memory")
         except sqlite3.DatabaseError as exc:
             self._connection.close()
             raise StoreCorrupt(str(self.db_path), [str(exc)], label="Your Studio memory") from exc
@@ -583,6 +669,22 @@ class StudioMemory:
             )
         return self._updated_conversation(conversation_id)
 
+    def delete_conversation(self, conversation_id: str) -> None:
+        """Remove a conversation and everything hanging off it, in one transaction.
+
+        ``turns`` and ``turn_citations`` reference their parents with
+        ``ON DELETE CASCADE`` and ``PRAGMA foreign_keys`` is on, so the single
+        delete takes the turns and their citations with it. An unknown id is a
+        not-found, not a silent success: the caller asked to destroy something
+        that was not there.
+        """
+        with self._lock, self._connection:
+            cursor = self._connection.execute(
+                "DELETE FROM conversations WHERE id = ?", (conversation_id,)
+            )
+            if cursor.rowcount == 0:
+                raise ConversationNotFoundError(conversation_id)
+
     def _updated_conversation(self, conversation_id: str) -> Conversation:
         """Read back a row this instance just wrote.
 
@@ -613,15 +715,29 @@ class StudioMemory:
 
     # -- observations ------------------------------------------------------
 
-    def list_observations(self, include_dismissed: bool = False) -> list[Observation]:
-        query = "SELECT * FROM observations"
-        params: tuple[Any, ...] = ()
+    def list_observations(
+        self,
+        include_dismissed: bool = False,
+        subject_type: str | None = None,
+        subject_id: str | None = None,
+    ) -> list[Observation]:
+        clauses: list[str] = []
+        params: list[Any] = []
         if not include_dismissed:
-            query += " WHERE status != ?"
-            params = ("dismissed",)
+            clauses.append("status != ?")
+            params.append("dismissed")
+        if subject_type is not None:
+            clauses.append("subject_type = ?")
+            params.append(subject_type)
+        if subject_id is not None:
+            clauses.append("subject_id = ?")
+            params.append(subject_id)
+        query = "SELECT * FROM observations"
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
         query += " ORDER BY created_at ASC, rowid ASC"
         with self._lock:
-            rows = self._connection.execute(query, params).fetchall()
+            rows = self._connection.execute(query, tuple(params)).fetchall()
         return [self._observation_from_row(row) for row in rows]
 
     def add_observation(
@@ -632,8 +748,11 @@ class StudioMemory:
         status: str = "suggested",
         confidence: float = 0.5,
         source_turn: int | None = None,
+        subject_type: str | None = None,
+        subject_id: str | None = None,
     ) -> Observation:
         now = _now()
+        clean_subject_type, clean_subject_id = _validate_subject(subject_type, subject_id)
         observation = Observation(
             id=uuid.uuid4().hex,
             kind=_validate_kind(kind),
@@ -642,14 +761,31 @@ class StudioMemory:
             status=_validate_status(status),
             confidence=_validate_confidence(confidence),
             source_turn=source_turn,
+            subject_type=clean_subject_type,
+            subject_id=clean_subject_id,
             created_at=now,
             updated_at=now,
         )
         with self._lock, self._connection:
+            existing = self._find_observation(
+                observation.subject_type, observation.subject_id, observation.text
+            )
+            if existing is not None:
+                # The same claim about the same subject is one row: refresh the
+                # confidence and the timestamp instead of duplicating it.
+                self._connection.execute(
+                    "UPDATE observations SET confidence = ?, updated_at = ? WHERE id = ?",
+                    (observation.confidence, observation.updated_at, existing.id),
+                )
+                row = self._connection.execute(
+                    "SELECT * FROM observations WHERE id = ?", (existing.id,)
+                ).fetchone()
+                return self._observation_from_row(row)
             self._connection.execute(
                 "INSERT INTO observations "
-                "(id, kind, text, data, status, confidence, source_turn, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(id, kind, text, data, status, confidence, source_turn, "
+                "subject_type, subject_id, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     observation.id,
                     observation.kind,
@@ -658,11 +794,27 @@ class StudioMemory:
                     observation.status,
                     observation.confidence,
                     observation.source_turn,
+                    observation.subject_type,
+                    observation.subject_id,
                     observation.created_at,
                     observation.updated_at,
                 ),
             )
         return observation
+
+    def _find_observation(
+        self, subject_type: str | None, subject_id: str | None, text: str
+    ) -> Observation | None:
+        """The row already carrying this exact claim about this exact subject."""
+        if subject_type is None and subject_id is None:
+            query = "SELECT * FROM observations WHERE subject_type IS NULL AND subject_id IS NULL"
+            params: tuple[Any, ...] = ()
+        else:
+            query = "SELECT * FROM observations WHERE subject_type = ? AND subject_id = ?"
+            params = (subject_type, subject_id)
+        query += " AND text = ? ORDER BY created_at ASC, rowid ASC LIMIT 1"
+        row = self._connection.execute(query, (*params, text)).fetchone()
+        return self._observation_from_row(row) if row is not None else None
 
     def update_observation(
         self,
@@ -718,6 +870,84 @@ class StudioMemory:
             self._connection.execute("DELETE FROM observations")
             self._connection.execute("DELETE FROM conversations")
 
+    # -- shares ------------------------------------------------------------
+
+    def create_share(
+        self,
+        *,
+        token_hash: str,
+        artifact_kind: str,
+        artifact_id: str,
+        expires_at: str,
+    ) -> Share:
+        share = Share(
+            id=f"shr_{uuid.uuid4().hex[:12]}",
+            token_hash=token_hash,
+            artifact_kind=artifact_kind,
+            artifact_id=artifact_id,
+            created_at=_now(),
+            expires_at=expires_at,
+        )
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT INTO shares "
+                "(id, token_hash, artifact_kind, artifact_id, created_at, expires_at, "
+                " revoked_at, last_read_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
+                (
+                    share.id,
+                    share.token_hash,
+                    share.artifact_kind,
+                    share.artifact_id,
+                    share.created_at,
+                    share.expires_at,
+                ),
+            )
+        return share
+
+    def get_share(self, share_id: str) -> Share | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM shares WHERE id = ?", (share_id,)
+            ).fetchone()
+        return None if row is None else self._share_from_row(row)
+
+    def get_share_by_token_hash(self, token_hash: str) -> Share | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM shares WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
+        return None if row is None else self._share_from_row(row)
+
+    def list_shares(self) -> list[Share]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM shares ORDER BY created_at DESC, rowid DESC"
+            ).fetchall()
+        return [self._share_from_row(row) for row in rows]
+
+    def revoke_share(self, share_id: str) -> bool:
+        """Set ``revoked_at`` once. Idempotent: a second call changes nothing."""
+        with self._lock, self._connection:
+            cursor = self._connection.execute(
+                "UPDATE shares SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+                (_now(), share_id),
+            )
+            if cursor.rowcount:
+                return True
+            exists = self._connection.execute(
+                "SELECT 1 FROM shares WHERE id = ?", (share_id,)
+            ).fetchone()
+        return exists is not None
+
+    def record_share_read(self, share_id: str) -> None:
+        """Record that the owner's link was read. No reader identity is stored."""
+        with self._lock, self._connection:
+            self._connection.execute(
+                "UPDATE shares SET last_read_at = ? WHERE id = ?",
+                (_now(), share_id),
+            )
+
     # -- prompt context ----------------------------------------------------
 
     def memory_context(self) -> str:
@@ -731,7 +961,12 @@ class StudioMemory:
         lines: list[str] = []
         for item in [*confirmed, *suggested]:
             text = item.text[:MAX_CONTEXT_TEXT]
-            lines.append(f"- ({item.status}) [{item.kind}] {text}")
+            subject = (
+                f" [{item.subject_type} {item.subject_id}]"
+                if item.subject_type and item.subject_id
+                else ""
+            )
+            lines.append(f"- ({item.status}) [{item.kind}]{subject} {text}")
 
         if not lines:
             return ""
@@ -793,11 +1028,26 @@ class StudioMemory:
         )
 
     @staticmethod
+    def _share_from_row(row: sqlite3.Row) -> Share:
+        keys = row.keys()
+        return Share(
+            id=row["id"],
+            token_hash=row["token_hash"],
+            artifact_kind=row["artifact_kind"],
+            artifact_id=row["artifact_id"],
+            created_at=row["created_at"],
+            expires_at=row["expires_at"],
+            revoked_at=row["revoked_at"] if "revoked_at" in keys else None,
+            last_read_at=row["last_read_at"] if "last_read_at" in keys else None,
+        )
+
+    @staticmethod
     def _observation_from_row(row: sqlite3.Row) -> Observation:
         try:
             data = json.loads(row["data"])
         except (TypeError, json.JSONDecodeError):
             data = {}
+        keys = row.keys()
         return Observation(
             id=row["id"],
             kind=row["kind"],
@@ -806,6 +1056,8 @@ class StudioMemory:
             status=row["status"],
             confidence=row["confidence"],
             source_turn=row["source_turn"],
+            subject_type=row["subject_type"] if "subject_type" in keys else None,
+            subject_id=row["subject_id"] if "subject_id" in keys else None,
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -817,11 +1069,13 @@ __all__ = [
     "MAX_SUGGESTED_IN_CONTEXT",
     "OBSERVATION_KINDS",
     "OBSERVATION_STATUSES",
+    "OBSERVATION_SUBJECT_TYPES",
     "Conversation",
     "ConversationNotFoundError",
     "MemoryError",
     "Observation",
     "ObservationNotFoundError",
+    "Share",
     "StudioMemory",
     "Turn",
     "TurnCitation",

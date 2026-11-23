@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 
+import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { LogicalSize } from "@tauri-apps/api/dpi";
 import { BannerBridge, useBannerActionDispatcher } from "./banners/BannerBridge";
 import { BannerProvider, useBanner } from "./banners/BannerProvider";
 import { BannerStack } from "./banners/BannerStack";
@@ -10,13 +13,19 @@ import { ChatStage } from "./components/chat/ChatStage";
 import { ConnectorSuggestionModal } from "./components/customize/ConnectorSuggestionModal";
 import { CustomizePage } from "./components/customize/CustomizePage";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { SharedArtifact } from "./components/SharedArtifact";
 import { StudioBar } from "./components/layout/StudioBar";
 import { WorkbenchRail } from "./components/workspace/WorkbenchRail";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
+import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
+import { isEditableTarget } from "./lib/commands";
+import { sharedTokenFromPath } from "./lib/share";
+import { isTauri } from "./bridge/desktopBridge";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
 import { StudioRuntimeProvider } from "./assistant/StudioRuntime";
 import { StudioProvider, useStudio } from "./state/StudioContext";
 import { UpdateBanner, UpdateProvider } from "./updater";
+import { initInstall } from "./install";
 
 /**
  * One room, one intelligence.
@@ -28,47 +37,156 @@ import { UpdateBanner, UpdateProvider } from "./updater";
  */
 function StudioShell() {
   const {
+    activePanel,
     closePanel,
-    clearChat,
     closeSetup,
     customizeOpen,
     closeCustomize,
+    startNewThread,
     streaming,
     stopStreaming,
     bootError,
     recheckBoot,
+    migrationError,
+    retryLegacyMigration,
   } = useStudio();
-  const { view } = useBanner();
+  const { view, raise, resolve } = useBanner();
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
   const [showChangelog, setShowChangelog] = useState(false);
 
   function goHome() {
-    clearChat();
+    // Home closes what is open and leaves the thread alone. Discarding it is
+    // the other control's job, and only after asking what is being lost.
     closePanel();
     closeSetup();
     closeCustomize();
   }
 
-  function newConversation() {
-    clearChat();
+  function newThread(options?: { stop?: boolean }) {
+    startNewThread(options);
     closePanel();
     closeSetup();
     closeCustomize();
   }
 
+  // One listener for the keys the whole room shares. The composer registers
+  // how to take the caret (lib/composerFocus), so this is installed once for
+  // the shell instead of once per composer.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      const modifier = event.metaKey || event.ctrlKey;
+
+      if (modifier && !event.altKey && event.key.toLowerCase() === "k") {
+        if (dialogOpen()) {
+          return;
+        }
+        if (focusComposer()) {
+          event.preventDefault();
+        }
+        return;
+      }
+
+      // `/` is a command only where it cannot be a character: inside a field
+      // the slash belongs to what the person is typing.
+      if (event.key === "/" && !modifier && !event.altKey) {
+        if (dialogOpen() || isEditableTarget(event.target)) {
+          return;
+        }
+        if (startComposerCommand()) {
+          event.preventDefault();
+        }
+        return;
+      }
+
       if (event.key === "Escape") {
+        // A dialog owns its Escape. Closing it must not also stop the reply
+        // behind it or move the caret out from under the person.
+        if (dialogOpen()) {
+          return;
+        }
         if (streaming) {
           stopStreaming();
           return;
         }
-        closePanel();
+        if (activePanel) {
+          closePanel();
+          return;
+        }
+        // Nothing is open, so Escape does the one thing it can: it takes you
+        // back to the place where you can type.
+        focusComposer();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closePanel, streaming, stopStreaming]);
+  }, [activePanel, closePanel, streaming, stopStreaming]);
+
+  // Capture the install prompt as early as possible so the browser's
+  // beforeinstallprompt event is not missed before Settings is opened.
+  useEffect(() => {
+    initInstall();
+  }, []);
+
+  // Remember the window size across desktop sessions so the app reopens at the
+  // size the person last chose, like Linear / Copilot. No-op in the browser
+  // and in tests (isTauri is false there).
+  useEffect(() => {
+    if (!isTauri()) return;
+    const win = getCurrentWebviewWindow();
+    let unlisten: (() => void) | undefined;
+
+    const save = () => {
+      win.innerSize().then(({ width, height }) => {
+        try {
+          localStorage.setItem("studio:window-size", JSON.stringify({ width, height }));
+        } catch { /* ignored: storage may be unavailable or quota-full */ }
+      }).catch(() => {});
+    };
+
+    (async () => {
+      try {
+        const raw = localStorage.getItem("studio:window-size");
+        if (raw) {
+          const { width, height } = JSON.parse(raw);
+          await win.setSize(new LogicalSize(width, height));
+        }
+      } catch { /* ignored: malformed stored size or tauri unavailable */ }
+      const un = await win.listen("tauri://resize", () => save());
+      unlisten = un;
+    })();
+
+    window.addEventListener("beforeunload", save);
+
+    return () => {
+      unlisten?.();
+      window.removeEventListener("beforeunload", save);
+    };
+  }, []);
+
+  // A legacy key that could not be moved to the sidecar's write-only store is
+  // a warning, not a wall. The browser copy is kept, so nothing is lost, and
+  // the Studio stays usable: an unreachable sidecar is exactly the state that
+  // fails the migration, and taking the shell away there would lock the person
+  // out of work that never depended on the key.
+  useEffect(() => {
+    if (!migrationError) {
+      return;
+    }
+    raise({
+      kind: "model-key-unsaved",
+      body: [migrationError.message, migrationError.suggestion].filter(Boolean).join(" "),
+      actions: [
+        {
+          label: "Retry",
+          run: () => {
+            void retryLegacyMigration();
+          },
+          tone: "primary",
+        },
+      ],
+    });
+    return () => resolve("model-key-unsaved");
+  }, [migrationError, raise, resolve, retryLegacyMigration]);
 
   // A damaged database is not a broken screen: the file is intact on disk and
   // the only honest thing to show is that failure, not a zeroed-out studio.
@@ -93,7 +211,7 @@ function StudioShell() {
       />
       <StudioBar
         onHome={goHome}
-        onNew={newConversation}
+        onNew={newThread}
         onChangelog={() => setShowChangelog(true)}
       />
       <UpdateBanner />
@@ -102,11 +220,13 @@ function StudioShell() {
           <CustomizePage />
         ) : (
           <div className="stage__split">
-            <div className="stage__thread">
-              <WorkbenchRail />
-              <ChatStage />
-            </div>
-            <WorkspacePanel />
+            <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
+              <ResizablePanel className="stage__thread" minSize="40%">
+                <WorkbenchRail />
+                <ChatStage />
+              </ResizablePanel>
+              <WorkspacePanel />
+            </ResizablePanelGroup>
           </div>
         )}
       </main>
@@ -119,6 +239,20 @@ function StudioShell() {
 export { StudioShell };
 
 export default function App() {
+  // A shared link opens one artifact and nothing else. It must render without
+  // the workspace boot — no canvas fetch, no rail, no composer, no sidecar
+  // config — so it is decided before any provider mounts.
+  const sharedToken =
+    typeof window === "undefined" ? null : sharedTokenFromPath(window.location.pathname);
+
+  if (sharedToken) {
+    return (
+      <ErrorBoundary>
+        <SharedArtifact token={sharedToken} />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <UpdateProvider>

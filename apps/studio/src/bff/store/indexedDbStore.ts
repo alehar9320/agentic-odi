@@ -1,14 +1,23 @@
-import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { openDB, type IDBPDatabase } from "idb";
 
-import type { Observation } from "../../types";
+import type { Observation, ScoreSnapshot } from "../../types";
 import { nowIso } from "../id";
+import {
+  DB_NAME,
+  DB_VERSION,
+  migrationSteps,
+  type MetaValue,
+  type StudioDb,
+} from "./migrations";
 import {
   byCreated,
   bySeq,
   type DrainLease,
+  type InterviewDraft,
   type LocalStore,
   type OutboxRecord,
   type StoredConversation,
+  type StoredEvidence,
   type StoredJob,
   type StoredOutcome,
   type StoredStep,
@@ -16,90 +25,60 @@ import {
   type WorkspaceSnapshot,
 } from "./types";
 
-export const DB_NAME = "agentic-odi-studio";
-const DB_VERSION = 2;
+export { DB_NAME };
+
 const DRAIN_LEASE_KEY = "drain_lease";
-
-type MetaValue = number | DrainLease;
-
-interface StudioDb extends DBSchema {
-  meta: { key: string; value: { key: string; value: MetaValue } };
-  jobs: { key: string; value: StoredJob; indexes: { "by-seq": number } };
-  steps: {
-    key: string;
-    value: StoredStep;
-    indexes: { "by-job": string; "by-seq": number };
-  };
-  outcomes: {
-    key: string;
-    value: StoredOutcome;
-    indexes: { "by-job": string; "by-seq": number };
-  };
-  observations: {
-    key: string;
-    value: Observation;
-    indexes: { "by-created": string };
-  };
-  outbox: {
-    key: string;
-    value: OutboxRecord;
-    indexes: { "by-state": string; "by-created": string };
-  };
-  conversations: {
-    key: string;
-    value: StoredConversation;
-    indexes: { "by-updated": string };
-  };
-  turns: {
-    key: number;
-    value: StoredTurn;
-    indexes: { "by-conversation": string };
-  };
-}
 
 export class IndexedDbLocalStore implements LocalStore {
   readonly durable = true;
   private readonly db: IDBPDatabase<StudioDb>;
+  private reloadNeeded = false;
+  private readonly reloadListeners = new Set<(needsReload: boolean) => void>();
 
   private constructor(db: IDBPDatabase<StudioDb>) {
     this.db = db;
+    // Another tab upgrading to a newer schema asks this connection to move
+    // aside; the browser also drops the connection on its own (`close`). Either
+    // way this page holds a dead handle and must reload before it writes again.
+    db.addEventListener("versionchange", () => this.markNeedsReload());
+    db.addEventListener("close", () => this.markNeedsReload());
   }
 
   static async open(): Promise<IndexedDbLocalStore> {
     const db = await openDB<StudioDb>(DB_NAME, DB_VERSION, {
-      upgrade(database, oldVersion) {
-        if (oldVersion < 1) {
-          database.createObjectStore("meta", { keyPath: "key" });
-          const jobs = database.createObjectStore("jobs", { keyPath: "id" });
-          jobs.createIndex("by-seq", "seq");
-          const steps = database.createObjectStore("steps", { keyPath: "id" });
-          steps.createIndex("by-job", "job_id");
-          steps.createIndex("by-seq", "seq");
-          const outcomes = database.createObjectStore("outcomes", { keyPath: "id" });
-          outcomes.createIndex("by-job", "job_id");
-          outcomes.createIndex("by-seq", "seq");
-          const observations = database.createObjectStore("observations", {
-            keyPath: "id",
-          });
-          observations.createIndex("by-created", "created_at");
-          const conversations = database.createObjectStore("conversations", {
-            keyPath: "id",
-          });
-          conversations.createIndex("by-updated", "updated_at");
-          const turns = database.createObjectStore("turns", {
-            keyPath: "id",
-            autoIncrement: true,
-          });
-          turns.createIndex("by-conversation", "conversation_id");
-        }
-        if (oldVersion < 2) {
-          const outbox = database.createObjectStore("outbox", { keyPath: "id" });
-          outbox.createIndex("by-state", "state");
-          outbox.createIndex("by-created", "created_at");
+      upgrade(database, oldVersion, newVersion) {
+        // Run the registered ladder from the version the person has up to the
+        // one this build ships. A v1 database runs only `MIGRATIONS[2]`; a fresh
+        // one runs 1 then 2. `migrationSteps` throws by name if a version has no
+        // registered step, so a bump without a migration fails loudly here.
+        for (const step of migrationSteps(oldVersion, newVersion ?? DB_VERSION)) {
+          step(database);
         }
       },
     });
     return new IndexedDbLocalStore(db);
+  }
+
+  get needsReload(): boolean {
+    return this.reloadNeeded;
+  }
+
+  onVersionChange(listener: (needsReload: boolean) => void): () => void {
+    this.reloadListeners.add(listener);
+    return () => {
+      this.reloadListeners.delete(listener);
+    };
+  }
+
+  private markNeedsReload(): void {
+    if (this.reloadNeeded) {
+      return;
+    }
+    this.reloadNeeded = true;
+    this.db.close();
+    for (const listener of this.reloadListeners) {
+      listener(true);
+    }
   }
 
   async nextSeq(): Promise<number> {
@@ -164,6 +143,44 @@ export class IndexedDbLocalStore implements LocalStore {
 
   async deleteOutcome(id: string): Promise<void> {
     await this.db.delete("outcomes", id);
+  }
+
+  async putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void> {
+    const seq = await this.nextSeq();
+    await this.db.put("score_snapshots", { ...snapshot, seq });
+  }
+
+  async listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]> {
+    const snapshots = outcomeId
+      ? await this.db.getAllFromIndex("score_snapshots", "by-outcome", outcomeId)
+      : await this.db.getAll("score_snapshots");
+    return snapshots.sort((left, right) => left.seq - right.seq);
+  }
+
+  async deleteScoreSnapshots(outcomeId: string): Promise<void> {
+    const tx = this.db.transaction("score_snapshots", "readwrite");
+    const keys = await tx.store.index("by-outcome").getAllKeys(outcomeId);
+    await Promise.all(keys.map((key) => tx.store.delete(key)));
+    await tx.done;
+  }
+
+  async listEvidence(jobId?: string): Promise<StoredEvidence[]> {
+    const evidence = jobId
+      ? await this.db.getAllFromIndex("evidence", "by-job", jobId)
+      : await this.db.getAll("evidence");
+    return evidence.sort(bySeq);
+  }
+
+  async getEvidence(id: string): Promise<StoredEvidence | undefined> {
+    return this.db.get("evidence", id);
+  }
+
+  async putEvidence(evidence: StoredEvidence): Promise<void> {
+    await this.db.put("evidence", evidence);
+  }
+
+  async deleteEvidence(id: string): Promise<void> {
+    await this.db.delete("evidence", id);
   }
 
   async listObservations(): Promise<Observation[]> {
@@ -299,6 +316,20 @@ export class IndexedDbLocalStore implements LocalStore {
     return next;
   }
 
+  async renameConversation(id: string, title: string): Promise<StoredConversation> {
+    const conversation = await this.db.get("conversations", id);
+    if (!conversation) {
+      throw new Error(`Conversation ${id} not found`);
+    }
+    const next: StoredConversation = {
+      ...conversation,
+      title,
+      updated_at: nowIso(),
+    };
+    await this.db.put("conversations", next);
+    return next;
+  }
+
   async listTurns(conversationId: string): Promise<StoredTurn[]> {
     return this.db.getAllFromIndex("turns", "by-conversation", conversationId);
   }
@@ -345,14 +376,48 @@ export class IndexedDbLocalStore implements LocalStore {
     await tx.done;
   }
 
-  async snapshot(): Promise<WorkspaceSnapshot> {
-    const [jobs, steps, outcomes, observations, conversations] = await Promise.all([
-      this.listJobs(),
-      this.listSteps(),
-      this.listOutcomes(),
-      this.listObservations(),
-      this.listConversations(),
+  async deleteConversation(id: string): Promise<void> {
+    // One transaction, so a conversation and its turns never diverge: a delete
+    // that removed the row but left its turns behind would resurrect them.
+    const tx = this.db.transaction(["conversations", "turns"], "readwrite");
+    const keys = await tx.objectStore("turns").index("by-conversation").getAllKeys(id);
+    await Promise.all([
+      tx.objectStore("conversations").delete(id),
+      ...keys.map((key) => tx.objectStore("turns").delete(key)),
     ]);
+    await tx.done;
+  }
+
+  async listInterviewDrafts(jobId?: string): Promise<InterviewDraft[]> {
+    const drafts = jobId
+      ? await this.db.getAllFromIndex("interview_drafts", "by-job", jobId)
+      : await this.db.getAll("interview_drafts");
+    return drafts.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  }
+
+  async getInterviewDraft(id: string): Promise<InterviewDraft | undefined> {
+    return this.db.get("interview_drafts", id);
+  }
+
+  async putInterviewDraft(draft: InterviewDraft): Promise<void> {
+    await this.db.put("interview_drafts", draft);
+  }
+
+  async deleteInterviewDraft(id: string): Promise<void> {
+    await this.db.delete("interview_drafts", id);
+  }
+
+  async snapshot(): Promise<WorkspaceSnapshot> {
+    const [jobs, steps, outcomes, evidence, observations, conversations, scoreSnapshots] =
+      await Promise.all([
+        this.listJobs(),
+        this.listSteps(),
+        this.listOutcomes(),
+        this.listEvidence(),
+        this.listObservations(),
+        this.listConversations(),
+        this.db.getAll("score_snapshots"),
+      ]);
     const turnLists = await Promise.all(
       conversations.map((conversation) => this.listTurns(conversation.id)),
     );
@@ -362,9 +427,11 @@ export class IndexedDbLocalStore implements LocalStore {
       jobs,
       steps,
       outcomes,
+      evidence,
       observations,
       conversations,
       turns,
+      score_snapshots: scoreSnapshots.sort((left, right) => left.seq - right.seq),
     };
   }
 
@@ -375,9 +442,11 @@ export class IndexedDbLocalStore implements LocalStore {
         "jobs",
         "steps",
         "outcomes",
+        "evidence",
         "observations",
         "conversations",
         "turns",
+        "score_snapshots",
       ],
       "readwrite",
     );
@@ -385,6 +454,9 @@ export class IndexedDbLocalStore implements LocalStore {
       ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
       ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
       ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
+      ...(snapshot.evidence ?? []).map((record) =>
+        tx.objectStore("evidence").put(record),
+      ),
       ...snapshot.observations.map((observation) =>
         tx.objectStore("observations").put(observation),
       ),
@@ -392,6 +464,9 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("conversations").put(conversation),
       ),
       ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
+      ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
+        tx.objectStore("score_snapshots").put(scoreSnapshot),
+      ),
     ]);
     await tx.done;
   }
@@ -403,10 +478,13 @@ export class IndexedDbLocalStore implements LocalStore {
         "jobs",
         "steps",
         "outcomes",
+        "evidence",
         "observations",
         "outbox",
         "conversations",
         "turns",
+        "interview_drafts",
+        "score_snapshots",
       ],
       "readwrite",
     );
@@ -415,10 +493,13 @@ export class IndexedDbLocalStore implements LocalStore {
       tx.objectStore("jobs").clear(),
       tx.objectStore("steps").clear(),
       tx.objectStore("outcomes").clear(),
+      tx.objectStore("evidence").clear(),
       tx.objectStore("observations").clear(),
       tx.objectStore("outbox").clear(),
       tx.objectStore("conversations").clear(),
       tx.objectStore("turns").clear(),
+      tx.objectStore("interview_drafts").clear(),
+      tx.objectStore("score_snapshots").clear(),
     ]);
     await tx.done;
   }

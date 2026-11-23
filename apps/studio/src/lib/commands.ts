@@ -74,33 +74,49 @@ export const STUDIO_COMMANDS: StudioCommand[] = [
     id: "jobs",
     name: "/jobs",
     label: "Jobs",
-    description: "What the studio knows about, then open the job map.",
+    description: "What the studio knows about, then open the steps in the job.",
     category: "Explore",
     keywords: ["summary", "list"],
   },
   {
+    id: "dashboard",
+    name: "/dashboard",
+    label: "Dashboard",
+    description: "Headline numbers and how they moved over a date range.",
+    category: "Explore",
+    keywords: ["metrics", "trends", "overview", "attention"],
+  },
+  {
     id: "landscape",
     name: "/landscape",
-    label: "Opportunity landscape",
+    label: "Where to focus",
     description: "Every outcome scored; anything above 10 is underserved.",
     category: "Explore",
-    keywords: ["outcomes", "scores", "opportunity"],
+    keywords: ["outcomes", "scores", "opportunity", "landscape"],
   },
   {
     id: "jobmap",
     name: "/jobmap",
-    label: "Job map",
+    label: "Steps in the job",
     description: "The eight phases, and the steps already captured.",
     category: "Explore",
-    keywords: ["steps", "phases"],
+    keywords: ["steps", "phases", "job", "job map"],
   },
   {
     id: "segments",
     name: "/segments",
-    label: "Segments and the bet",
+    label: "Who this is for",
     description: "Who the scored outcomes point at, and the strategy they imply.",
     category: "Explore",
-    keywords: ["markets", "verdict", "strategy", "who is this for"],
+    keywords: ["markets", "verdict", "strategy", "who is this for", "segments"],
+  },
+  {
+    id: "brief",
+    name: "/brief",
+    label: "Decision brief",
+    description: "The document a review reads, ready to download or print.",
+    category: "Act",
+    keywords: ["export", "document", "review", "print", "pdf"],
   },
   {
     id: "impact",
@@ -113,10 +129,10 @@ export const STUDIO_COMMANDS: StudioCommand[] = [
   {
     id: "evidence",
     name: "/evidence",
-    label: "Evidence",
+    label: "What customers said",
     description: "The customer signals behind each outcome.",
     category: "Explore",
-    keywords: ["signals", "quotes"],
+    keywords: ["signals", "quotes", "evidence"],
   },
   {
     id: "records",
@@ -129,10 +145,10 @@ export const STUDIO_COMMANDS: StudioCommand[] = [
   {
     id: "capture",
     name: "/capture",
-    label: "Capture an outcome",
+    label: "Add what you heard",
     description: "Tell the studio what you heard. Falls back to the offline form.",
     category: "Act",
-    keywords: ["add", "outcome", "manual"],
+    keywords: ["add", "outcome", "manual", "capture"],
   },
   {
     id: "settings",
@@ -167,6 +183,26 @@ export function isCommandDraft(draft: string): boolean {
 
 export function isSlashCommand(text: string): boolean {
   return text.trim().startsWith("/");
+}
+
+/**
+ * Whether a keystroke belongs to the field it was typed in.
+ *
+ * A shortcut that turns `/` into "open the palette" must never eat a slash the
+ * person meant to type, so the shell asks this before it acts.
+ */
+export function isEditableTarget(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null;
+  if (!element || typeof element.tagName !== "string") {
+    return false;
+  }
+  const tag = element.tagName.toLowerCase();
+  return (
+    tag === "input" ||
+    tag === "textarea" ||
+    tag === "select" ||
+    element.isContentEditable === true
+  );
 }
 
 /**

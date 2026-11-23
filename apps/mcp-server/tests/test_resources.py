@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 import pytest
-from agentic_odi_mcp_server.mcp_server import mcp, service
+from agentic_odi_mcp_server.mcp_server import get_service, mcp
 from fastmcp import Client
 
 # The in-memory client wraps a handler's ResourceError in the protocol error,
@@ -16,6 +16,7 @@ def _document(contents: list[Any]) -> dict[str, Any]:
 
 
 def _seed() -> tuple[str, list[str]]:
+    service = get_service()
     job = service.add_job(name="Plan a trip")
     outcomes = [
         service.add_outcome(
@@ -114,3 +115,24 @@ async def test_vision_raises_naming_the_missing_store() -> None:
     async with Client(mcp) as client:
         with pytest.raises(Exception, match="no brief store exists"):
             await client.read_resource("odi://vision")
+
+
+@pytest.mark.asyncio
+async def test_landscape_caps_the_rows_but_counts_every_outcome() -> None:
+    service = get_service()
+    job = service.add_job(name="Grow revenue")
+    for index in range(105):
+        service.add_outcome(
+            job_id=job.id,
+            statement=f"Minimize the time it takes to close deal {index} when the quarter ends",
+            importance=8.0,
+            satisfaction=4.0,
+            validate_statement=False,
+        )
+
+    async with Client(mcp) as client:
+        document = _document(await client.read_resource("odi://landscape"))
+
+    # 105 outcomes scored 8/4 sit at 12.0, above the underserved line.
+    assert document["counts"] == {"jobs": 1, "outcomes": 105, "underserved": 105}
+    assert len(document["outcomes"]) == 100

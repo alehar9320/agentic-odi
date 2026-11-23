@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from agentic_odi_core.evaluation import classify_opportunity
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -21,6 +22,7 @@ from agentic_odi_core.services import (
     StepNotFoundError,
     ValueOutOfRangeError,
 )
+from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 
 @pytest.fixture
@@ -143,6 +145,68 @@ def test_add_outcome_rejects_out_of_range_scores(
             importance=importance,
             satisfaction=satisfaction,
         )
+
+
+def test_add_outcome_rejects_an_estimate_with_a_count(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    with pytest.raises(ValueOutOfRangeError):
+        service.add_outcome(
+            job.id,
+            "Minimize the time to onboard a customer when they sign up",
+            importance=8.0,
+            satisfaction=6.0,
+            importance_n=40,
+        )
+
+
+def test_add_outcome_accepts_a_survey_with_counts(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=8.0,
+        satisfaction=6.0,
+        importance_n=40,
+        satisfaction_n=40,
+        score_method="survey",
+    )
+    assert outcome.importance_n == 40
+    assert outcome.satisfaction_n == 40
+    assert outcome.score_method == "survey"
+
+
+def test_update_switching_survey_to_estimate_validates_the_whole_record(
+    service: ODIService,
+) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=8.0,
+        satisfaction=6.0,
+        importance_n=40,
+        satisfaction_n=40,
+        score_method="survey",
+    )
+    with pytest.raises(ValueOutOfRangeError):
+        service.update_outcome(outcome.id, {"score_method": "estimate"})
+
+
+def test_update_clearing_a_count_keeps_the_method(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=8.0,
+        satisfaction=6.0,
+        importance_n=40,
+        satisfaction_n=40,
+        score_method="survey",
+    )
+    updated = service.update_outcome(outcome.id, {"importance_n": None})
+    assert updated.importance_n is None
+    assert updated.satisfaction_n == 40
+    assert updated.score_method == "survey"
 
 
 def test_get_outcomes_defaults_to_the_biggest_opportunities_first(service: ODIService) -> None:
@@ -361,6 +425,7 @@ def test_evidence_delete_and_promote(service: ODIService) -> None:
         item_type="tool_result",
         name="quote",
         content="Lost 2 hours on deploy",
+        confidence="verified",
     )
 
     job = service.promote_evidence(evidence.id, "job")
@@ -487,3 +552,52 @@ def test_delete_outcome_unlinks_evidence(service: ODIService) -> None:
     stored = service.get_evidence(evidence.id)
     assert stored is not None
     assert stored.outcome_id is None
+
+
+def test_an_unscored_outcome_is_still_unscored_after_reopening_the_store(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    service = ODIService(SQLiteRepository(db_path=db))
+    job = service.add_job("Rotate a leaked secret")
+    captured = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to rotate the secret when it leaks",
+    )
+
+    reopened = ODIService(SQLiteRepository(db_path=db))
+    outcome = reopened.get_outcome(captured.id)
+
+    assert outcome is not None
+    assert outcome.importance is None
+    assert outcome.satisfaction is None
+    assert outcome.opportunity_score is None
+    assert classify_opportunity(outcome.opportunity_score) == "unscored"
+
+
+def test_clearing_both_ratings_reads_the_same_as_never_having_scored(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    service = ODIService(SQLiteRepository(db_path=db))
+    job = service.add_job("Rotate a leaked secret")
+    never = service.add_outcome(
+        job.id,
+        "Minimize the number of missed values after rotation",
+    )
+    cleared = service.update_outcome(
+        service.add_outcome(
+            job.id,
+            "Minimize the time it takes to verify the new value when deploying",
+            importance=9.0,
+            satisfaction=2.0,
+        ).id,
+        {"importance": None, "satisfaction": None},
+    )
+
+    reopened = ODIService(SQLiteRepository(db_path=db))
+    for outcome_id in (never.id, cleared.id):
+        outcome = reopened.get_outcome(outcome_id)
+        assert outcome is not None
+        assert (outcome.importance, outcome.satisfaction, outcome.opportunity_score) == (
+            None,
+            None,
+            None,
+        )
+        assert classify_opportunity(outcome.opportunity_score) == "unscored"

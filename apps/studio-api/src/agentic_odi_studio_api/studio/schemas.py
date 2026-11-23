@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agentic_odi_core import BusinessValue, ClaimCheck, CustomerValue
 from agentic_odi_core.models import JobStage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
     from agentic_odi_connectors.marketplace import MarketplaceListing
@@ -31,12 +31,43 @@ class LlmHealthRequest(BaseModel):
     model: str = ""
 
 
+class LlmHealthResponse(BaseModel):
+    healthy: bool
+    message: str
+    checked_at: str  # ISO 8601 UTC when the probe last ran
+    cached: bool  # whether the answer was served from the TTL cache
+
+
+class SaveConfigRequest(BaseModel):
+    """Persist LLM connection settings so the sidecar reads them on restart.
+
+    The same fields the GET /config endpoint returns as ``defaults``.
+    """
+
+    base_url: str
+    api_key: str = ""
+    model_name: str
+    mcp_url: str = ""
+
+
 class ModelListRequest(BaseModel):
     """Which backend to ask for its model ids. The key travels in the body, not
     the query string, so it never lands in a URL or an access log."""
 
     base_url: str
     api_key: str = ""
+
+
+class ModelKeyRequest(BaseModel):
+    """A model key on its way to the sidecar's write-only store.
+
+    The value travels in the body and is never echoed back: the response to a
+    write reports only whether a key is set and when it was set.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(min_length=1)
 
 
 class AddStepRequest(BaseModel):
@@ -55,8 +86,13 @@ class AddOutcomeRequest(BaseModel):
     importance: float | None = Field(default=None, ge=1.0, le=10.0)
     satisfaction: float | None = Field(default=None, ge=1.0, le=10.0)
     #: The questions behind the score. Required when either score is set; a
-    #: score without it is refused by the MCP tool.
+    #: score without it is refused by the MCP tool, and the by-hand HTTP path
+    #: records it as an unverified check rather than an interrogated one.
     claim_check: ClaimCheck | None = None
+    importance_n: int | None = Field(default=None, ge=1)
+    satisfaction_n: int | None = Field(default=None, ge=1)
+    score_method: Literal["estimate", "survey", "import"] = "estimate"
+    note: str | None = Field(default=None, max_length=500)
 
 
 class CreateJobRequest(BaseModel):
@@ -83,6 +119,10 @@ class UpdateOutcomeRequest(BaseModel):
     statement: str | None = None
     importance: float | None = None
     satisfaction: float | None = None
+    importance_n: int | None = Field(default=None, ge=1)
+    satisfaction_n: int | None = Field(default=None, ge=1)
+    score_method: Literal["estimate", "survey", "import"] | None = None
+    note: str | None = Field(default=None, max_length=500)
     mcp_url: str = ""
 
 
@@ -117,6 +157,29 @@ class V2MOM(BaseModel):
     measures: list[str] = Field(default_factory=list)
 
 
+class LinkOutcomeRequest(BaseModel):
+    """Link an outcome to one V2MOM method or measure.
+
+    ``text`` must match an entry the vision currently holds; unknown text is
+    refused rather than guessed.
+    """
+
+    field: Literal["method", "measure"]
+    text: str = Field(min_length=1)
+    mcp_url: str = ""
+
+
+class TraceabilityReportResponse(BaseModel):
+    """The three failures: orphans, unfunded objectives, and drift."""
+
+    objectives_defined: bool
+    message: str | None = None
+    orphans: list[str] = Field(default_factory=list)
+    unfunded: list[dict[str, str]] = Field(default_factory=list)
+    drift: list[dict[str, str]] = Field(default_factory=list)
+    counts: dict[str, int] = Field(default_factory=dict)
+
+
 class AddCustomerOutcomeRequest(BaseModel):
     mcp_url: str = ""
     job_id: str
@@ -132,6 +195,23 @@ class UpdateCustomerOutcomeRequest(BaseModel):
     customer_value: CustomerValue | None = None
     business_value: BusinessValue | None = None
     step_id: str | None = None
+
+
+class AddAlternativeRequest(BaseModel):
+    mcp_url: str = ""
+    job_id: str
+    name: str
+    kind: str
+    notes: str | None = None
+    source_kind: str = "manual"
+
+
+class LinkAlternativeRequest(BaseModel):
+    mcp_url: str = ""
+    alternative_id: str
+    adequacy: float
+    usage_n: int | None = None
+    note: str | None = None
 
 
 class StudioBrief(BaseModel):
@@ -167,6 +247,19 @@ class AttachmentRef(BaseModel):
     data_url: str | None = Field(default=None, max_length=8_000_000)
 
 
+class FocusRef(BaseModel):
+    """Which record the person is looking at, as a pointer and nothing more.
+
+    The client names the id; only the store has the words. Extra keys are
+    rejected so a browser cannot slip its own label into the prompt.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["job", "step", "outcome", "evidence"]
+    id: str = Field(min_length=1, max_length=64)
+
+
 class ChatRequest(BaseModel):
     base_url: str
     api_key: str = ""
@@ -184,6 +277,8 @@ class ChatRequest(BaseModel):
     #: The id the client is streaming this reply under, so the persisted branch
     #: tree matches the one on screen.
     assistant_id: str | None = None
+    #: The record the person has selected on screen, if any.
+    focus: FocusRef | None = None
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -262,6 +357,7 @@ ObservationKind = Literal[
     "preference",
 ]
 ObservationStatus = Literal["suggested", "confirmed", "dismissed"]
+ObservationSubjectType = Literal["job", "step", "outcome", "evidence"]
 
 
 class ObservationModel(BaseModel):
@@ -272,6 +368,8 @@ class ObservationModel(BaseModel):
     status: str
     confidence: float
     source_turn: int | None = None
+    subject_type: str | None = None
+    subject_id: str | None = None
     created_at: str
     updated_at: str
 
@@ -290,6 +388,8 @@ class ObservationCreateRequest(BaseModel):
     data: dict[str, Any] | None = None
     confidence: float = Field(default=0.6, ge=0, le=1)
     confirmed: bool = False
+    subject_type: ObservationSubjectType | None = None
+    subject_id: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class ObservationUpdateRequest(BaseModel):
@@ -437,6 +537,7 @@ class PromoteEvidenceRequest(BaseModel):
     name: str | None = None
     importance: float | None = None
     satisfaction: float | None = None
+    force: bool = False
     mcp_url: str = ""
 
 
@@ -482,3 +583,30 @@ class ProposalOut(BaseModel):
     source_name: str
     status: str
     created_at: str
+
+
+class MintShareRequest(BaseModel):
+    """Mint one scoped, expiring, read-only link for one artifact."""
+
+    artifact_kind: Literal["outcome", "segment", "strategy"]
+    artifact_id: str = Field(min_length=1)
+    #: Days until the link expires. Omitted means 7; the range is 1–30.
+    ttl_days: int | None = Field(default=None, ge=1, le=30)
+
+
+class ShareMintResponse(BaseModel):
+    """The one time the raw token is shown. Only its hash is stored."""
+
+    id: str
+    token: str
+    url: str
+    expires_at: str
+    shareable: bool
+
+
+class SharedArtifactResponse(BaseModel):
+    """Exactly the named artifact and its own evidence. Nothing else."""
+
+    artifact_kind: str
+    artifact: dict[str, Any]
+    evidence: list[dict[str, Any]] = Field(default_factory=list)

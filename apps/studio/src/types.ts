@@ -1,9 +1,12 @@
+import type { RecordKind } from "./lib/records";
 import type { UiCatalogManifest, UiNode } from "./ui/protocol";
 
 export interface Job {
   id: string;
   name?: string;
   description?: string;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
 
 export interface Step {
@@ -11,6 +14,35 @@ export interface Step {
   job_id?: string;
   name?: string;
   order?: number;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
+}
+
+/** A question put to the person that they did not answer, and why not. */
+export interface ClaimSkip {
+  question: string;
+  reason?: string;
+}
+
+/**
+ * The questions behind a score. `verified` arrives derived from the core model —
+ * a check is verified when at least one question was answered — so a card must
+ * read it rather than compare the lists itself.
+ */
+export interface ClaimCheck {
+  asked?: string[];
+  answers?: string[];
+  skips?: ClaimSkip[];
+  verified?: boolean;
+}
+
+export interface OutcomeAlignment {
+  /** Which V2MOM list the objective lives in: "method" or "measure". */
+  field: string;
+  /** Frozen content key for the objective text, computed when the link was made. */
+  key: string;
+  /** The objective text as it read when the link was made. */
+  text: string;
 }
 
 export interface Outcome {
@@ -20,9 +52,106 @@ export interface Outcome {
   importance?: number | null;
   satisfaction?: number | null;
   opportunity_score?: number | null;
+  importance_n?: number | null;
+  satisfaction_n?: number | null;
+  score_method?: "estimate" | "survey" | "import";
+  opportunity_low?: number | null;
+  opportunity_high?: number | null;
+  interval_n?: number | null;
+  interval_seed?: number | null;
+  interval_confidence_level?: number | null;
+  interval_computed_at?: string | null;
+  claim_check?: ClaimCheck | null;
   evidence?: string;
   telemetry?: string;
+  /** The V2MOM methods and measures this outcome advances. Empty means the outcome is unlinked. */
+  trace?: OutcomeAlignment[];
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
+
+/**
+ * A stored band and the provenance it was recorded with (B3.2). `band` is null
+ * when the score carries no band at all — an estimate or an unscored outcome —
+ * which is a distinct state from a zero-width band. `stale` marks a band whose
+ * score a later snapshot moved, so a consumer never presents it as current.
+ */
+export interface OutcomeInterval {
+  outcome_id: string;
+  band: {
+    low: number;
+    high: number;
+    n: number;
+    confidence_level: number;
+    seed: number | null;
+    method: string;
+    computed_at: string;
+    stale: boolean;
+  } | null;
+}
+
+/**
+ * The paired survey inputs a stored band was reproduced from (B3.1). `inputs`
+ * is null when no input set is retained — a legacy or aggregate-only outcome —
+ * which is a distinct state from a retained set and never an empty list that
+ * would read as zero responses. Each entry carries only an opaque per-pair
+ * token and the two numbers, so the shape is de-identified.
+ */
+export interface OutcomeInputs {
+  outcome_id: string;
+  inputs: {
+    respondent_id: string;
+    importance: number;
+    satisfaction: number;
+  }[] | null;
+}
+
+/**
+ * What a customer uses today for one Job (M2-07). `kind` is one of product,
+ * service, workaround, manual, nothing — a `nothing` row is real evidence for a
+ * new-market bet, not an absent record.
+ */
+export interface Alternative {
+  id?: string;
+  job_id?: string;
+  name?: string;
+  kind?: "product" | "service" | "workaround" | "manual" | "nothing";
+  notes?: string | null;
+  source_kind?: string;
+}
+
+/** A customer's own adequacy rating of one alternative against one outcome (M2-07). */
+export interface AlternativeLink {
+  outcome_id: string;
+  alternative_id: string;
+  adequacy: number;
+  usage_n?: number | null;
+  note?: string | null;
+}
+
+/** An alternative paired with the adequacy link that rates it for one outcome. */
+export interface OutcomeAlternative {
+  alternative: Alternative;
+  link: AlternativeLink;
+}
+
+/**
+ * One recorded alternative with the outcome it rates (M2-07.2). The landscape
+ * facet reads a whole job in one call rather than one request per outcome.
+ */
+export interface OutcomeAlternativeLink {
+  outcome_id: string;
+  alternative: Alternative;
+  link: AlternativeLink;
+}
+
+/**
+ * Whether an existing solution is recorded for an outcome (M2-07). `yes` means
+ * a solution is recorded; `no_linked_nothing` means we asked and the customer
+ * uses nothing today; `no_link_at_all` means we have not asked. Only `yes`
+ * means a solution exists — an empty inventory is never evidence.
+ */
+export type ExistingSolution = "yes" | "no_linked_nothing" | "no_link_at_all";
 
 export interface Evidence {
   id: string;
@@ -36,6 +165,8 @@ export interface Evidence {
   job_id?: string | null;
   step_id?: string | null;
   outcome_id?: string | null;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
 
 export interface Thesis {
@@ -57,6 +188,11 @@ export type SegmentVerdict = "underserved" | "overserved" | "appropriately_serve
  * job and evidenced by outcomes. `verdict` is null when an outcome in the group
  * has no score — the studio reports that as "not enough signal" rather than
  * guessing. No demographic field exists here by design.
+ *
+ * `people_inferred` is the provenance of the group itself: true when `people`
+ * was derived from the outcomes rather than supplied, which the board words as
+ * a candidate segment. The `basis` field (#475) will name the derivation more
+ * precisely; it is deliberately not added here.
  */
 export interface Segment {
   id: string;
@@ -128,6 +264,11 @@ export interface CanvasProvenance {
     outcomes: number;
     evidence: number;
   };
+  /**
+   * True when at least one write on this canvas was kept by the browser store
+   * because the sidecar was unreachable, so the board says who holds the record.
+   */
+  kept_by_browser?: boolean;
 }
 
 export interface CanvasData {
@@ -166,6 +307,47 @@ export interface StudioError {
   suggestion?: string | null;
   retryable: boolean;
   request_id?: string | null;
+  /**
+   * Set to `"proxy"` when the Worker, not the sidecar, produced the body. A
+   * Worker-generated 502 is a transport failure even though it arrives
+   * structured, so the client falls back to the local BFF for it.
+   */
+  origin?: "proxy";
+  /** The input field that failed, when the failure names one. Omitted when the
+   * failure is not field-specific — a client can tell "no field" from "the
+   * field is the whole form" rather than guessing at a default. */
+  field?: string | null;
+
+}
+
+/** The one artifact a shared link carries. More kinds are additive. */
+export type SharedArtifactKind = "landscape" | "vision";
+
+/**
+ * The scoped payload a share token returns: exactly one artifact, its own
+ * evidence, and the expiry. It never carries the canvas, memory, conversations,
+ * connector settings, or the brief — the page renders only what is here.
+ */
+export interface SharedArtifactPayload {
+  kind: SharedArtifactKind;
+  expires_at: string;
+  generated_at: string;
+  source: "local" | "mcp" | "seed";
+  /** The job context a landscape names; absent for a vision. */
+  jobs?: Job[];
+  outcomes?: Outcome[];
+  evidence?: Evidence[];
+  /** The person's own words, when the artifact is a vision. */
+  vision?: string;
+}
+
+/** What a mint call returns: the raw token is shown once and never again. */
+export interface ShareLink {
+  id: string;
+  token: string;
+  url: string;
+  expires_at: string;
+  shareable: boolean;
 }
 
 export type StudioTheme = "light" | "dark";
@@ -221,6 +403,8 @@ export interface Claim {
 export interface ToolApproval {
   id: string;
   prompt: string;
+  /** The arguments the model supplied, so the gate can show what will run. */
+  arguments?: Record<string, unknown>;
 }
 
 /** What goes on the wire with a turn: the sidecar's snake-case shape. */
@@ -251,6 +435,12 @@ export type ChatPart =
       name: string;
       status: ToolStatus;
       preview?: string;
+      /**
+       * Epoch milliseconds the store recorded when the running call arrived, so
+       * a pending row can show a real elapsed time without inventing one. Absent
+       * on a turn restored from history, where the store never saw it start.
+       */
+      startedAt?: number;
       /** Present while the runtime is waiting for the user's answer. */
       approval?: ToolApproval;
     }
@@ -290,6 +480,12 @@ export interface ChatMessage {
   error?: StudioError;
   /** The question this turn answered, kept so a failed turn can be retried. */
   retryText?: string;
+  /**
+   * When the turn was written, ISO 8601. Optional because a thread saved before
+   * this field existed replays without it: the transcript then shows no clock
+   * rather than an invented one.
+   */
+  createdAt?: string;
 }
 
 /**
@@ -331,6 +527,7 @@ export interface StudioBrief {
 export type WorkspacePanelId =
   | "records"
   | "landscape"
+  | "brief"
   | "jobmap"
   | "segments"
   | "evidence"
@@ -338,6 +535,7 @@ export type WorkspacePanelId =
   | "memory"
   | "catchup"
   | "schedule"
+  | "dashboard"
   | "settings";
 
 /**
@@ -365,6 +563,23 @@ export type SignalSubjectKind =
   | "agent_work"
   | "segment"
   | "strategy";
+
+/** A selected record on screen, whatever kind it is. */
+export interface FocusSubject {
+  kind: SignalSubjectKind;
+  id: string;
+}
+
+/**
+ * A record the sidecar can read back from its own store.
+ *
+ * The kinds are the ones `lib/records.ts` already enumerates: a pointer may
+ * only name a record the store is able to show.
+ */
+export type FocusPointer = {
+  kind: RecordKind;
+  id: string;
+};
 
 export interface Signal {
   id: string;
@@ -399,6 +614,8 @@ export interface ChatStreamRequest {
   approvals?: boolean;
   /** The id this client is streaming the reply under. */
   assistant_id?: string | null;
+  /** The record the person has selected, as a pointer and nothing more. */
+  focus?: FocusPointer | null;
 }
 
 /** One turn in a persisted conversation, as the branch tree exposes it. */
@@ -429,6 +646,9 @@ export type ObservationKind =
 
 export type ObservationStatus = "suggested" | "confirmed" | "dismissed";
 
+/** What an observation may be about. A note may also be unattached. */
+export type ObservationSubjectType = "job" | "step" | "outcome" | "evidence";
+
 /** One thing the agent believes about the PM, shown for correction. */
 export interface Observation {
   id: string;
@@ -438,6 +658,9 @@ export interface Observation {
   status: ObservationStatus;
   confidence: number;
   source_turn: number | null;
+  /** The record this note is about, when it is attached to one. */
+  subject_type?: ObservationSubjectType | null;
+  subject_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -494,6 +717,23 @@ export interface AddOutcomePayload {
   statement: string;
   importance: number;
   satisfaction: number;
+  importance_n?: number | null;
+  satisfaction_n?: number | null;
+  score_method?: "estimate" | "survey" | "import";
+  note?: string | null;
+}
+
+export interface ScoreSnapshot {
+  id: string;
+  outcome_id: string;
+  at: string;
+  importance?: number | null;
+  satisfaction?: number | null;
+  opportunity_score?: number | null;
+  importance_n?: number | null;
+  satisfaction_n?: number | null;
+  method?: "estimate" | "survey" | "import";
+  note?: string | null;
 }
 
 export interface ConnectorPreset {

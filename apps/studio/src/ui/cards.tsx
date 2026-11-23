@@ -1,10 +1,15 @@
+import { isSimulatedCanvas } from "../lib/canvasProvenance";
 import {
+  formatMemberMean,
   formatOpportunityScore,
   isUnderserved,
   opportunityScore,
+  segmentBasisLine,
+  summarizeMemberScores,
 } from "../lib/odi";
+import { useStudio } from "../state/StudioContext";
 import { readActions } from "./actions";
-import { ActionRow, MeterBar, ScorePill, type NodeProps } from "./primitives";
+import { ActionRow, MeterBar, ScorePill, StatValue, type NodeProps } from "./primitives";
 import { num, str, type Tone } from "./props";
 import { Markdown } from "../components/chat/Markdown";
 
@@ -24,6 +29,44 @@ function stringList(value: unknown): string[] {
 
 function recordList(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.map(record) : [];
+}
+
+/** One member outcome as the board resolved it: id, statement, stored score. */
+interface SegmentMember {
+  id: string;
+  statement: string;
+  opportunityScore: number | null;
+}
+
+/**
+ * Read the resolved member list defensively. The catalog guarantees the shape;
+ * this keeps a hand-built node from crashing the card. A missing score stays
+ * `null` — it is never coerced to a number here.
+ */
+function memberList(value: unknown): SegmentMember[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const members: SegmentMember[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) {
+      continue;
+    }
+    const candidate = entry as Record<string, unknown>;
+    if (typeof candidate.id !== "string" || candidate.id === "") {
+      continue;
+    }
+    const score = candidate.opportunityScore;
+    members.push({
+      id: candidate.id,
+      statement:
+        typeof candidate.statement === "string" && candidate.statement !== ""
+          ? candidate.statement
+          : candidate.id,
+      opportunityScore: typeof score === "number" && Number.isFinite(score) ? score : null,
+    });
+  }
+  return members;
 }
 
 function scoreOf(source: Record<string, unknown>): number | null {
@@ -458,6 +501,18 @@ export function SegmentCard({ node }: NodeProps) {
   const outcomeIds = stringList(node.props.outcomeIds);
   const unclustered = stringList(node.props.unclustered);
   const inferred = node.props.peopleInferred === true;
+  const members = memberList(node.props.members);
+  const missingMembers = num(node.props, "missingMembers", 0);
+  const scoreSummary = summarizeMemberScores(members.map((member) => member.opportunityScore));
+  const { focusSubject, openPanel } = useStudio();
+
+  function openMember(outcomeId: string) {
+    // The same focus path the landscape's own table uses, then the lens that
+    // shows it. The board keeps its place: reopening the segments lens draws it
+    // from the store, unchanged.
+    focusSubject("outcome", outcomeId);
+    openPanel("landscape");
+  }
 
   return (
     <article className="ui-card ui-card--segment" aria-label={`Segment: ${name}`}>
@@ -499,6 +554,52 @@ export function SegmentCard({ node }: NodeProps) {
           </div>
         ) : null}
       </dl>
+
+      {members.length > 0 ? (
+        <div className="ui-members">
+          <p className="ui-members__label">Member outcomes</p>
+          <ul className="ui-members__list">
+            {members.map((member) => (
+              <li key={member.id}>
+                <button
+                  type="button"
+                  className="ui-member"
+                  onClick={() => openMember(member.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      // Handle the activation ourselves and stop the native
+                      // click, so Enter fires exactly one focus, not two.
+                      event.preventDefault();
+                      openMember(member.id);
+                    }
+                  }}
+                  aria-label={`Open ${member.id}: ${member.statement}`}
+                >
+                  <span className="ui-member__id">{member.id}</span>
+                  <span className="ui-member__statement">{member.statement}</span>
+                  <span
+                    className={`ui-member__score${
+                      isUnderserved(member.opportunityScore) ? " ui-member__score--underserved" : ""
+                    }`}
+                  >
+                    {formatOpportunityScore(member.opportunityScore)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="ui-members__mean">{formatMemberMean(scoreSummary)}</p>
+          {missingMembers > 0 ? (
+            <p className="ui-caption">
+              {`${missingMembers} member outcome(s) are not on the canvas and are not shown.`}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* The group's provenance is never left implicit: an inferred group is a
+          candidate, not a researched market. */}
+      <p className="ui-basis">{segmentBasisLine(inferred)}</p>
 
       {unclustered.length > 0 ? (
         <p className="ui-caption">
@@ -574,6 +675,95 @@ export function StrategyCard({ node }: NodeProps) {
           );
         })}
       </div>
+
+      <ActionRow actions={readActions(node.props)} />
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* finding-card                                                        */
+/* ------------------------------------------------------------------ */
+
+const FINDING_KIND: Record<string, { label: string; tone: Tone }> = {
+  key_finding: { label: "Key finding", tone: "warning" },
+  risk: { label: "Risk", tone: "critical" },
+  opportunity: { label: "Opportunity", tone: "positive" },
+};
+
+const IMPACT_BAND: Record<string, { label: string; tone: Tone }> = {
+  high: { label: "High impact", tone: "critical" },
+  medium: { label: "Medium impact", tone: "warning" },
+  low: { label: "Low impact", tone: "info" },
+};
+
+/**
+ * One finding, as the agent stands behind it.
+ *
+ * Every number is a prop the agent supplied from real canvas data: the card
+ * computes nothing, so it cannot turn an opinion into a measurement. The step
+ * is the one thing read back from the canvas — a named step must be a real
+ * `Step.name`, and an unknown name is omitted rather than drawn as if the job
+ * contained it.
+ */
+export function FindingCard({ node }: NodeProps) {
+  const { canvasState } = useStudio();
+  const canvas = canvasState.data;
+  const kind = FINDING_KIND[str(node.props, "kind", "key_finding")] ?? FINDING_KIND.key_finding;
+  const headline = str(node.props, "headline");
+  const impact = IMPACT_BAND[str(node.props, "impact")];
+  const detail = str(node.props, "detail");
+  const metric = record(node.props.metric);
+  const metricLabel = str(metric, "label", "Impact");
+  const metricValue = str(metric, "value");
+  const metricDelta = str(metric, "delta");
+  const stepName = str(node.props, "step");
+  const steps = canvas?.steps ?? [];
+  const step = stepName ? steps.find((candidate) => candidate.name === stepName) : undefined;
+  // `order` counts within a job, so the total has to come from the same job: a
+  // canvas with three jobs would otherwise caption every step "of 24".
+  const siblings = step?.job_id
+    ? steps.filter((candidate) => candidate.job_id === step.job_id)
+    : steps;
+  const stepPosition =
+    step && typeof step.order === "number" && step.order > 0
+      ? `Step ${step.order} of ${siblings.length}`
+      : "Step";
+  const sample = isSimulatedCanvas(canvas);
+
+  return (
+    <article
+      className="ui-card ui-card--finding"
+      aria-label={headline ? `Finding: ${headline}` : "Finding"}
+    >
+      <header className="ui-card__head">
+        <span className="ui-card__id">{kind.label}</span>
+        {sample ? (
+          <span className="badge badge--amber" title="This is bundled sample data, not yours.">
+            Sample
+          </span>
+        ) : null}
+        {impact ? <ScorePill tone={impact.tone}>{impact.label}</ScorePill> : null}
+      </header>
+
+      <h4 className="ui-card__title">{headline}</h4>
+
+      {step ? <p className="ui-caption">{`${stepPosition} · ${step.name}`}</p> : null}
+
+      {metricValue ? (
+        <StatValue
+          label={metricLabel}
+          value={metricValue}
+          {...(metricDelta ? { delta: metricDelta } : {})}
+          tone={impact?.tone ?? "neutral"}
+        />
+      ) : null}
+
+      {detail ? (
+        <div className="ui-text">
+          <Markdown source={detail} />
+        </div>
+      ) : null}
 
       <ActionRow actions={readActions(node.props)} />
     </article>

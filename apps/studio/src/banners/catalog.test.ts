@@ -7,9 +7,11 @@ const ALL_KINDS: BannerKind[] = [
   "sidecar-down",
   "model-offline",
   "offline",
+  "app-update-ready",
   "update-available",
   "update-ready",
   "write-rejected",
+  "model-key-unsaved",
   "info",
   "success",
   "error",
@@ -28,6 +30,14 @@ describe("BANNER_CATALOG", () => {
       expect(entry.life, kind).toMatch(/^(persistent|transient)$/);
       expect(entry.dock, kind).toMatch(/^(top|corner)$/);
     }
+  });
+
+  it("warns about an unsaved model key without blocking the studio", () => {
+    const entry = BANNER_CATALOG["model-key-unsaved"];
+    expect(entry.severity).toBe("warning");
+    expect(entry.life).toBe("persistent");
+    expect(entry.dock).toBe("top");
+    expect(entry.dismissible).toBe(true);
   });
 
   it("treats the sidecar being down as a critical, persistent, top strip", () => {
@@ -62,6 +72,20 @@ describe("BANNER_CATALOG", () => {
       expect(BANNER_CATALOG[kind].life).toBe("transient");
       expect(BANNER_CATALOG[kind].dock).toBe("corner");
     }
+  });
+
+  it("offers a reload, never a forced one, when a new build is staged", () => {
+    const entry = BANNER_CATALOG["app-update-ready"];
+    expect(entry.severity).toBe("info");
+    expect(entry.life).toBe("persistent");
+    expect(entry.dock).toBe("top");
+    // The copy names the version and the action is an explicit reload, so the
+    // update never swaps code on its own.
+    expect(`${entry.title} ${entry.body}`).toMatch(/new version/i);
+    expect(entry.actions?.[0]).toMatchObject({
+      label: "Reload for the new version",
+      action: "reload-app",
+    });
   });
 });
 
