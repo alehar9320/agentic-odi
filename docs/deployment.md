@@ -213,8 +213,9 @@ Groq, Azure, a self-hosted gateway) is not left guessing: the Studio says the
 hosted page cannot call that origin, names it, and points at the model settings.
 
 ```bash
-# Allow a provider the curated list does not cover (comma or space separated)
-npx wrangler secret put LLM_ORIGINS   # e.g. https://api.myprovider.com
+# Allow a provider the curated list does not cover. The value is the provider's
+# origin — scheme and host, no path — comma or space separated.
+npx wrangler secret put LLM_ORIGINS
 npx wrangler deploy
 ```
 
