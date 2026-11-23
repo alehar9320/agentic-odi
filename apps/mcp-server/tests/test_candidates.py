@@ -314,7 +314,7 @@ async def test_update_solution_changes_status() -> None:
             _text(
                 await client.call_tool(
                     "update_solution",
-                    {"candidate_id": created.id, "status": "accepted"},
+                    {"solution_id": created.id, "status": "accepted"},
                 )
             )
         )
@@ -326,7 +326,8 @@ async def test_update_solution_changes_status() -> None:
 async def test_update_solution_unknown_reports_not_found() -> None:
     async with Client(mcp) as client:
         result = await client.call_tool(
-            "update_solution", {"candidate_id": "missing", "status": "accepted"}
+            "update_solution", {"solution_id": "missing", "status": "accepted"}
         )
     text = _text(result)
-    assert text == "Error: Outcome candidate with ID missing not found."
+    payload = json.loads(text)
+    assert payload["message"] == "Error: CandidateSolution with ID missing not found."

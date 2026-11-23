@@ -106,8 +106,6 @@ class ToolName(str, Enum):
     GET_TRACEABILITY_REPORT = "get_traceability_report"
     OPEN_STUDY = "open_study"
     LIST_STUDIES = "list_studies"
-    LIST_SOLUTIONS = "list_solutions"
-    UPDATE_SOLUTION = "update_solution"
     LINKS_ADD = "links_add"
     LINKS_LIST = "links_list"
     LINKS_REMOVE = "links_remove"
@@ -674,21 +672,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("candidate_id",),
         required=("candidate_id",),
         returns="The deleted candidate ID.",
-    ),
-    ToolName.LIST_SOLUTIONS.value: ToolSpec(
-        name="list_solutions",
-        summary="List candidate solutions.",
-        effect=_derive_effect("list_solutions"),
-        arguments=("status", "limit", "offset"),
-        returns="A list of candidate solutions.",
-    ),
-    ToolName.UPDATE_SOLUTION.value: ToolSpec(
-        name="update_solution",
-        summary="Update a candidate solution's status or fields.",
-        effect=_derive_effect("update_solution"),
-        arguments=("candidate_id", "status", "title", "hypothesis"),
-        required=("candidate_id",),
-        returns="The updated candidate solution.",
     ),
     ToolName.PROMOTE_EVIDENCE.value: ToolSpec(
         name="promote_evidence",

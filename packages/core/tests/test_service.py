@@ -708,7 +708,7 @@ def test_list_candidate_solutions_filters_by_status(service: ODIService) -> None
             status=CandidateStatus.PROPOSED,
         )
     )
-    sol2 = service.repo.add_candidate(
+    service.repo.add_candidate(
         CandidateSolution(
             title="Solution 2",
             hypothesis="Hypothesis 2",
