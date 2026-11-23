@@ -323,6 +323,100 @@ describe("impact simulation provenance", () => {
       expect(result.ok).toBe(false);
     }
   });
+
+  describe("card id visibility", () => {
+    it("hides the outcome id and exposes it via title", () => {
+      renderSpec({
+        type: "outcome-card",
+        props: { id: "O-1", statement: "Minimize propagation time", importance: 9, satisfaction: 3 },
+      });
+
+      expect(screen.queryByText("O-1")).toBeNull();
+      const card = screen.getByLabelText("Outcome O-1");
+      expect(card).toHaveAttribute("title", "O-1");
+      expect(screen.getByText("Outcome")).toBeInTheDocument();
+    });
+
+    it("hides the segment id and exposes it via title", () => {
+      renderSpec({
+        type: "segment-card",
+        props: {
+          id: "SEG-2",
+          name: "Finance leads",
+          people: "Finance leads",
+          peopleInferred: false,
+          jobStatement: "Reconcile invoices",
+          verdict: "underserved",
+          confidence: 0.8,
+          outcomeIds: [],
+          rationale: "",
+          unclustered: [],
+        },
+      });
+
+      expect(screen.queryByText("SEG-2")).toBeNull();
+      const card = screen.getByLabelText("Segment: Finance leads");
+      expect(card).toHaveAttribute("title", "SEG-2");
+      expect(screen.getByText("Segment")).toBeInTheDocument();
+    });
+
+    it("hides the impact simulation outcome id and exposes it via title", () => {
+      renderSpec({
+        type: "impact-simulation",
+        props: {
+          outcome: { id: "O-1", statement: "Minimize propagation time" },
+          bet: "Automate secret sync",
+          provenance: "simulated",
+          before: ["Copy-paste into CI"],
+          after: ["One command"],
+        },
+      });
+
+      expect(screen.queryByText("O-1")).toBeNull();
+      const card = screen.getByLabelText("Impact simulation for O-1");
+      expect(card).toHaveAttribute("title", "O-1");
+      expect(screen.getByText("Outcome")).toBeInTheDocument();
+    });
+
+    it("shows 'an outcome' instead of the id in decision record Serves", () => {
+      renderSpec({
+        type: "decision-record",
+        props: {
+          title: "Go with option A",
+          bet: "Build it",
+          rationale: "It's the best option",
+          outcomeId: "O-1",
+          status: "proposed",
+        },
+      });
+
+      expect(screen.queryByText("O-1")).toBeNull();
+      expect(screen.getByText("an outcome")).toBeInTheDocument();
+      const dd = screen.getByText("an outcome").closest("dd");
+      expect(dd).toHaveAttribute("title", "O-1");
+    });
+
+    it("shows 'a segment' instead of the id in strategy card", () => {
+      renderSpec({
+        type: "strategy-card",
+        props: {
+          kind: "differentiated",
+          thesis: "We differentiate on X",
+          segmentId: "SEG-1",
+          bets: ["Bet 1"],
+          rejected: [
+            { kind: "differentiated", why: "Too expensive" },
+            { kind: "disruptive", why: "Too risky" },
+          ],
+        },
+      });
+
+      expect(screen.queryByText("SEG-1")).toBeNull();
+      expect(screen.getByText("for a segment")).toBeInTheDocument();
+      const span = screen.getByText("for a segment");
+      expect(span).toHaveAttribute("title", "SEG-1");
+    });
+  });
 });
 
 describe("finding card", () => {
