@@ -1512,6 +1512,35 @@ def import_transcript(
 
 
 @mcp.tool
+def add_solution(
+    title: str,
+    hypothesis: str,
+    outcome_ids: list[str],
+    strategy_path: str | None = None,
+    evidence_ids: list[str] | None = None,
+) -> str:
+    """Propose a solution for at least one genuinely underserved outcome.
+
+    Refused with a validation error when none of the linked outcomes is
+    underserved (opportunity score > 10), so the store cannot fill with
+    solutions to problems nobody has.
+    """
+    try:
+        candidate = get_service().add_candidate_solution(
+            title=title,
+            hypothesis=hypothesis,
+            outcome_ids=outcome_ids,
+            strategy_path=strategy_path,
+            evidence_ids=evidence_ids,
+        )
+    except OutcomeNotFoundError as exc:
+        return _fail(exc, f"Error: Outcome with ID {exc.outcome_id} not found.")
+    except CoreValidationError as exc:
+        return _fail(exc)
+    return candidate.model_dump_json()
+
+
+@mcp.tool
 async def extract_candidates(
     quote_id: str,
     stage_hint: str | None = None,

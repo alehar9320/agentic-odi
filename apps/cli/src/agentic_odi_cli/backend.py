@@ -1069,6 +1069,24 @@ class LocalBackend(Backend):
             raise BackendError(str(exc)) from exc
         return [candidate.model_dump(mode="json") for candidate in candidates]
 
+    def _add_solution(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import OutcomeNotFoundError, outcome_not_found
+        from agentic_odi_core.errors import ValidationError as OdiValidationError
+
+        try:
+            candidate = self.service.add_candidate_solution(
+                title=args["title"],
+                hypothesis=args["hypothesis"],
+                outcome_ids=args["outcome_ids"],
+                strategy_path=args.get("strategy_path"),
+                evidence_ids=args.get("evidence_ids"),
+            )
+        except OutcomeNotFoundError as exc:
+            raise BackendError(outcome_not_found(exc.outcome_id)) from None
+        except OdiValidationError as exc:
+            raise BackendError(str(exc)) from None
+        return candidate.model_dump(mode="json")
+
     def _get_candidate(self, args: dict[str, Any]) -> dict[str, Any]:
         from agentic_odi_core import candidate_not_found
 
@@ -1611,6 +1629,7 @@ _LOCAL_HANDLERS = {
     "list_quotes": LocalBackend._list_quotes,
     "import_transcript": LocalBackend._import_transcript,
     "extract_candidates": LocalBackend._extract_candidates,
+    "add_solution": LocalBackend._add_solution,
     "get_candidate": LocalBackend._get_candidate,
     "list_candidates": LocalBackend._list_candidates,
     "update_candidate": LocalBackend._update_candidate,

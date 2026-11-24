@@ -237,3 +237,90 @@ async def test_solution_lifecycle_over_mcp() -> None:
     assert updated["status"] == "accepted"
     assert [item["id"] for item in accepted] == [solution.id]
     assert "shipped" in _text(refused)
+
+
+@pytest.mark.asyncio
+async def test_add_solution_requires_underserved_outcome() -> None:
+    async with Client(mcp) as client:
+        await client.call_tool("add_job", {"name": "Onboard", "description": "Improve onboarding"})
+        jobs = json.loads(_text(await client.call_tool("get_jobs", {})))
+        job_id = jobs[0]["id"]
+        served = _json_after_prefix(
+            _text(
+                await client.call_tool(
+                    "add_outcome",
+                    {
+                        "job_id": job_id,
+                        "statement": "Minimize the time it takes to read the handbook when onboarding",
+                        "importance": 5.0,
+                        "satisfaction": 5.0,
+                        "claim_check": {
+                            "asked": ["How often does this happen?"],
+                            "answers": ["Weekly"],
+                        },
+                    },
+                )
+            )
+        )
+        result = await client.call_tool(
+            "add_solution",
+            {
+                "title": "Guided onboarding",
+                "hypothesis": "A checklist would serve the outcome",
+                "outcome_ids": [served["id"]],
+            },
+        )
+    payload = json.loads(_text(result))
+    assert "underserved outcome" in payload["message"]
+
+
+@pytest.mark.asyncio
+async def test_add_solution_accepts_one_underserved_outcome() -> None:
+    async with Client(mcp) as client:
+        await client.call_tool("add_job", {"name": "Onboard", "description": "Improve onboarding"})
+        jobs = json.loads(_text(await client.call_tool("get_jobs", {})))
+        job_id = jobs[0]["id"]
+        underserved = _json_after_prefix(
+            _text(
+                await client.call_tool(
+                    "add_outcome",
+                    {
+                        "job_id": job_id,
+                        "statement": "Minimize the time it takes to onboard a new hire when they sign up",
+                        "importance": 9.0,
+                        "satisfaction": 2.0,
+                        "claim_check": {
+                            "asked": ["How often does this happen?"],
+                            "answers": ["Weekly"],
+                        },
+                    },
+                )
+            )
+        )
+        result = await client.call_tool(
+            "add_solution",
+            {
+                "title": "Guided onboarding",
+                "hypothesis": "A guided checklist serves the underserved outcome",
+                "outcome_ids": [underserved["id"]],
+            },
+        )
+    candidate = json.loads(_text(result))
+    assert candidate["title"] == "Guided onboarding"
+    assert candidate["outcome_ids"] == [underserved["id"]]
+    assert candidate["status"] == "proposed"
+
+
+@pytest.mark.asyncio
+async def test_add_solution_rejects_unknown_outcome() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "add_solution",
+            {
+                "title": "Guided onboarding",
+                "hypothesis": "A guided checklist",
+                "outcome_ids": ["missing-outcome"],
+            },
+        )
+    payload = json.loads(_text(result))
+    assert "not found" in payload["message"]

@@ -515,7 +515,10 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     ),
     ToolName.ADD_SOLUTION.value: ToolSpec(
         name="add_solution",
-        summary="Propose a solution for one or more underserved outcomes (Stage 6).",
+        summary=(
+            "Propose a solution, refused unless it serves at least one "
+            "underserved outcome (opportunity score > 10)."
+        ),
         effect=_derive_effect("add_solution"),
         arguments=("title", "hypothesis", "outcome_ids", "evidence_ids", "strategy_path"),
         required=("title", "hypothesis", "outcome_ids"),
