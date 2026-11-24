@@ -7,7 +7,6 @@ describe("buildPaletteItems", () => {
   it("returns all commands for an empty query without recents", () => {
     const items = buildPaletteItems("");
     expect(items.length).toBeGreaterThan(0);
-    // Should include all commands when no recents
     const ids = items.map((item) => item.id);
     expect(ids).toContain("help");
     expect(ids).toContain("landscape");
@@ -123,7 +122,6 @@ describe("buildPaletteItems", () => {
   it("recents group appears first when present with query results", () => {
     const items = buildPaletteItems("land", ["landscape", "records"]);
     const groups = items.map((item) => item.group);
-    // Recents should come first, then Start, Explore, etc.
     const recentsIndex = groups.indexOf("Recents");
     const exploreIndex = groups.indexOf("Explore");
     expect(recentsIndex).toBeLessThan(exploreIndex);
