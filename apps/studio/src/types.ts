@@ -872,6 +872,63 @@ export interface ChangelogData {
   releases: ChangelogRelease[];
 }
 
+/**
+ * The kinds of ODI entity a link can point at. Closed on purpose: an open
+ * string lets one writer say ``serves`` and another ``implements`` for the same
+ * meaning, and the graph stops being queryable. Mirrors the server's
+ * ``EntityType`` enum as a string union so the Studio can stay dependency-free.
+ */
+export type EntityType =
+  | "job"
+  | "step"
+  | "outcome"
+  | "evidence"
+  | "segment"
+  | "strategy";
+
+/**
+ * The closed vocabulary of typed edges between two ODI entities. Five values,
+ * no more. An external target (a Jira ticket, a Linear issue) is ``relates_to``
+ * plus ``external_system`` and ``external_id``, not a relationship value of its
+ * own. Mirrors the server's ``RelationshipType`` enum.
+ */
+export type RelationshipType =
+  | "evidence_for"
+  | "outcome_of"
+  | "blocked_by"
+  | "duplicates"
+  | "relates_to";
+
+/** A system outside Agentic ODI that a link can point at. */
+export type ExternalSystem =
+  | "jira"
+  | "linear"
+  | "jpd"
+  | "github"
+  | "notion";
+
+/**
+ * A first-class typed edge between two ODI entities.
+ *
+ * A link says "this evidence supports that outcome" or "this outcome is a
+ * step of that job" as structured data a query can answer, instead of prose a
+ * reader has to interpret. The Studio mirrors the server model here so a
+ * component can be props-only; the source of truth lives in
+ * ``packages/core/src/agentic_odi_core/models.py``.
+ */
+export interface Link {
+  id: string;
+  source_type: EntityType;
+  source_id: string;
+  target_type: EntityType;
+  target_id: string;
+  relationship_type: RelationshipType;
+  external_system?: ExternalSystem | null;
+  external_id?: string | null;
+  preview?: { title?: string; url?: string } | null;
+  created_at: string;
+}
+
 export interface ScheduledWork {
   id: string;
   name: string;

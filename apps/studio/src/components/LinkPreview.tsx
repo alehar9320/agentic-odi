@@ -1,7 +1,11 @@
-import type { Link } from "../types";
-import { RouteIcon } from "./icons";
+import type { ExternalSystem, Link, RelationshipType } from "../types";
 
-const RELATIONSHIP_LABELS: Record<string, string> = {
+/**
+ * The prose for each relationship kind. A new value never renders as raw
+ * snake_case: the fallback de-snake-cases whatever the server sent, so a
+ * future relationship lands as readable words instead of ``some_new_kind``.
+ */
+export const RELATIONSHIP_LABELS: Record<string, string> = {
   evidence_for: "evidence for",
   outcome_of: "outcome of",
   blocked_by: "blocked by",
@@ -9,50 +13,56 @@ const RELATIONSHIP_LABELS: Record<string, string> = {
   relates_to: "relates to",
 };
 
-function relationshipLabel(type: string): string {
-  const label = RELATIONSHIP_LABELS[type];
-  return label ?? type.replaceAll(/_/g, " ");
+/** A short prefix of an id is enough to tell two records apart. */
+const ID_PREFIX_LENGTH = 8;
+
+function relationshipLabel(type: RelationshipType): string {
+  return RELATIONSHIP_LABELS[type] ?? type.replace(/_/g, " ");
 }
 
 function shortId(id: string): string {
-  return id.length > 12 ? `${id.slice(0, 12)}…` : id;
+  return id.length > ID_PREFIX_LENGTH ? `${id.slice(0, ID_PREFIX_LENGTH)}…` : id;
+}
+
+function externalBadge(system: ExternalSystem, externalId: string): string {
+  return `${system} · ${externalId}`;
 }
 
 /**
- * A presentational chip that makes a stored link readable. It is a pure
- * function of its props: no fetching, no app state, no new dependency.
+ * One chip that makes a stored link readable: "evidence for → outcome · 3f2a…",
+ * with a "jira · PROJ-456" badge when the link points at an external system.
+ *
+ * This is a presentation leaf: it takes a link and returns markup. It does not
+ * fetch, it does not read app state, and it adds no dependency. A screen that
+ * has link data can render it; until then nothing calls this component.
  */
 export function LinkPreview({ link }: { link: Link }) {
-  const {
-    relationship_type,
-    target_type,
-    target_id,
-    external_system,
-    external_id,
-    preview,
-  } = link;
-  const label = relationshipLabel(relationship_type);
-  const target = preview?.title ?? shortId(target_id);
-  const badge = `${external_system} · ${external_id ?? ""}`;
+  const label = relationshipLabel(link.relationship_type);
+  const target = link.preview?.title ?? shortId(link.target_id);
+  const external =
+    link.external_system && link.external_id
+      ? externalBadge(link.external_system, link.external_id)
+      : null;
 
   return (
-    <span className="link-preview" aria-label={label}>
-      <RouteIcon size={14} />
-      <span className="link-preview__relationship">{label}</span>
-      <span className="link-preview__target">
-        <span className="link-preview__type">{target_type}</span>{" · "}
+    <span className="link-preview" role="note">
+      <span className="link-preview__relation">
+        {label} → {link.target_type}{" "}
         <span className="link-preview__id">{target}</span>
       </span>
-      {external_system ? (
-        <span className="link-preview__badge">
-          {preview && preview.url ? (
-            <a href={preview.url} className="link-preview__badgeLink">
-              {badge}
-            </a>
-          ) : (
-            badge
-          )}
-        </span>
+      {external ? (
+        link.preview?.url ? (
+          <a
+            className="link-preview__external"
+            href={link.preview.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {external}
+          </a>
+        ) : (
+          <span className="link-preview__external">{external}</span>
+        )
       ) : null}
     </span>
   );
