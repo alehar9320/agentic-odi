@@ -324,6 +324,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/styles/theme.test.ts` | Colour and token guards for the theme. |
 | `apps/studio/src/styles/tokens.test.ts` | The typographic and scalar foundation, asserted from the stylesheet source |
 | `apps/studio/src/test/a11y.test.tsx` | The accessibility gate for every surface that ships. |
+| `apps/studio/src/test/buttonType.test.ts` | Every `<button>` states its `type`. |
 | `apps/studio/src/test/contrast.test.ts` | The walker's own tests (issue #543, parent #331). |
 | `apps/studio/src/test/e2eQuarantine.test.ts` | The ratchet on `apps/studio/e2e/quarantine.ts` (#1118, from #1092). |
 | `apps/studio/src/test/keyboard.test.tsx` | The children keep one control each, so the tab order asserted below is the |
@@ -348,6 +349,7 @@ isolation, and coverage rules stay in
 | `packages/connectors/tests/test_factory.py` | — |
 | `packages/connectors/tests/test_http_client.py` | — |
 | `packages/connectors/tests/test_http_client_lifecycle.py` | The HTTP client factory owns nothing; its callers own the client. |
+| `packages/connectors/tests/test_http_retries.py` | Tests for status-aware retries in ConnectorHTTPClient. |
 | `packages/connectors/tests/test_mapping.py` | — |
 | `packages/connectors/tests/test_marketplace.py` | Marketplace normalization, trust matching, caching, and fallback. |
 | `packages/connectors/tests/test_mcp_connector.py` | — |
