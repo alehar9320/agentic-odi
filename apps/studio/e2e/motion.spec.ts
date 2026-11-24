@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+import type { Page } from "@playwright/test";
 
 import { openStudio } from "./helpers";
 
@@ -14,16 +15,18 @@ import { openStudio } from "./helpers";
 /**
  * The offline banner, which is the studio's most animated surface.
  *
- * It replaces this spec's earlier "Working by hand" notice: #507 removed that
- * strip because a browser-only studio is a supported state, not an outage. The
+ * It replaces this spec's earlier "Working by hand" strip: #507 removed that
+ * notice because a browser-only studio is a supported state, not an outage. The
  * `offline` banner is still raised when the browser loses its network, and it is
  * persistent and top-docked, so it measures the same thing.
  */
 async function offlineBanner(page: Page) {
-  await page.context().setOffline(true);
+  await page.evaluate(() => {
+    Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
+    window.dispatchEvent(new Event("offline"));
+  });
   return page.locator(".banner").filter({ hasText: /offline/i });
 }
-
 test.describe("motion budget", () => {
   test("reduced motion collapses transitions and leaves nothing looping", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });

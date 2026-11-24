@@ -45,8 +45,9 @@ export function BannerBridge() {
   }, [appUpdate.ready, appUpdate.dismissed, streaming, raise, resolve]);
 
   // A missing sidecar or model is a supported state, not an outage: the
-  // browser-only studio works by design, so nothing here announces it. The
-  // capability control (#509) is where a person reads what works on request.
+  // browser-only studio works by design (#507), so nothing here announces it.
+  // The capability control (#509) is where a person reads what works on
+  // request, and the offline strip below still names the one real outage.
 
   return null;
 }

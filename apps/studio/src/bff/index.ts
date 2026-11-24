@@ -159,6 +159,10 @@ export class StudioBff {
       statement?: string;
       importance?: number | null;
       satisfaction?: number | null;
+      note?: string | null;
+      importance_n?: number | null;
+      satisfaction_n?: number | null;
+      score_method?: "estimate" | "survey" | "import";
     },
   ): Promise<Outcome> {
     const outcome = await this.data.updateOutcome(outcomeId, payload);
@@ -335,6 +339,8 @@ export class StudioBff {
         data: observation.data ?? {},
         confidence: observation.confidence ?? 0.5,
         confirmed: observation.status === "confirmed",
+        subject_type: observation.subject_type ?? null,
+        subject_id: observation.subject_id ?? null,
       });
     }
 
