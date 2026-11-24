@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.similarity import normalize, similar
+from agentic_odi_core.similarity import normalize, similar, token_overlap
 
 
 def test_normalize_lowercases_and_drops_punctuation() -> None:
@@ -56,3 +56,59 @@ def test_similar_is_symmetric() -> None:
 
 def test_unrelated_statements_score_low() -> None:
     assert similar("Minimize the time to onboard", "Maximize revenue per account") < 0.5
+
+
+# --- token_overlap tests ---
+
+
+def test_token_overlap_identical_strings() -> None:
+    score, shared = token_overlap("minimize time onboard", "minimize time onboard")
+    assert score == 1.0
+    assert shared == ["minimize", "onboard", "time"]
+
+
+def test_token_overlap_partial_overlap() -> None:
+    score, shared = token_overlap("minimize time onboard", "minimize cost support")
+    # shared: "minimize", union: "minimize", "time", "onboard", "cost", "support"
+    assert score == pytest.approx(1 / 5)
+    assert shared == ["minimize"]
+
+
+def test_token_overlap_no_overlap() -> None:
+    score, shared = token_overlap("minimize time", "maximize cost")
+    assert score == 0.0
+    assert shared == []
+
+
+def test_token_overlap_stopword_only_strings() -> None:
+    # Both normalize to empty, raw strings differ -> 0.0
+    score, shared = token_overlap("the and", "of to")
+    assert score == 0.0
+    assert shared == []
+
+
+def test_token_overlap_identical_stopword_only_strings() -> None:
+    # Both normalize to empty, raw strings identical -> 1.0
+    score, shared = token_overlap("the and", " the and ")
+    assert score == 1.0
+    assert shared == []
+
+
+def test_token_overlap_symmetric() -> None:
+    left = "minimize time onboard new hire"
+    right = "minimize onboarding time hires"
+    score1, shared1 = token_overlap(left, right)
+    score2, shared2 = token_overlap(right, left)
+    assert score1 == score2
+    assert shared1 == shared2
+
+
+def test_token_overlap_shared_terms_sorted() -> None:
+    score, shared = token_overlap("alpha beta gamma", "gamma alpha")
+    assert shared == ["alpha", "gamma"]
+
+
+def test_token_overlap_case_insensitive() -> None:
+    score, shared = token_overlap("Minimize Time", "minimize time")
+    assert score == 1.0
+    assert shared == ["minimize", "time"]

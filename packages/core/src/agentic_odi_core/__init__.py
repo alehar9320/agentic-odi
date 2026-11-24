@@ -171,6 +171,11 @@ from agentic_odi_core.router import (
     RoutingMode,
 )
 from agentic_odi_core.schema import odi_schema
+from agentic_odi_core.similarity import (
+    normalize,
+    similar,
+    token_overlap,
+)
 from agentic_odi_core.segmentation import (
     MIN_OUTCOMES_PER_SEGMENT,
     OutcomeClusterStrategy,
@@ -376,6 +381,9 @@ __all__ = [
     "is_same_statement",
     "normalise",
     "normalisation_key",
+    "normalize",
+    "similar",
+    "token_overlap",
     "OutcomeCandidate",
     "accept_candidate",
     "merge_candidate",
