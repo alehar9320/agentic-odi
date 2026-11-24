@@ -115,8 +115,11 @@ export function StudioBar({
   // fetch leaves it null, and null draws nothing.
   useEffect(() => {
     let mounted = true;
+    // A read that lands while the fetch is still in flight wins: the bar cannot
+    // re-read storage that the acknowledgement may have failed to write.
+    let acknowledged = false;
     const show = (releases: ChangelogRelease[] | null) => {
-      if (mounted) {
+      if (mounted && !acknowledged) {
         setUnreadReleasesCount(
           releases ? unreadReleases(releases, readReleaseVersions()).length : null,
         );
@@ -124,6 +127,7 @@ export function StudioBar({
     };
     function onRead() {
       if (mounted) {
+        acknowledged = true;
         setUnreadReleasesCount(0);
       }
     }
@@ -411,7 +415,11 @@ export function StudioBar({
           type="button"
           className="studio-pill pill-changelog"
           onClick={onChangelog}
-          aria-label="Open What's New changelog"
+          aria-label={
+            unreadReleasesCount
+              ? "Open What's New changelog, new release notes"
+              : "Open What's New changelog"
+          }
         >
           ✨ What's New
           {unreadReleasesCount ? (

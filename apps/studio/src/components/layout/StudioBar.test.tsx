@@ -774,6 +774,31 @@ describe("What's New unread dot (#695 D19)", () => {
 
     expect(await screen.findByText("new release notes")).toBeInTheDocument();
     expect(container.querySelectorAll(".changelog-dot")).toHaveLength(1);
+    // The label overrides the dot's text, so the cue has to ride in the name.
+    expect(
+      screen.getByRole("button", { name: /open what's new changelog, new release notes/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the dot cleared when the read lands before the fetch answers", async () => {
+    let answer: (value: { releases: { version: string; date: string; notes: never[] }[] }) => void =
+      () => {};
+    vi.mocked(fetchChangelog).mockImplementation(
+      () => new Promise((resolve) => { answer = resolve; }) as never,
+    );
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />,
+    );
+
+    fireEvent(window, new Event("agentic-odi:changelog-read"));
+    answer({ releases: [{ version: "0.16.0", date: "2026-11-01", notes: [] }] });
+
+    await waitFor(() => {
+      expect(fetchChangelog).toHaveBeenCalled();
+    });
+    expect(container.querySelectorAll(".changelog-dot")).toHaveLength(0);
   });
 
   it("clears the dot the moment the releases are marked read", async () => {
