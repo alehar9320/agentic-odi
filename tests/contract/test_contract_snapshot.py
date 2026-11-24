@@ -19,15 +19,12 @@ defaults, required fields and types are preserved exactly.
 
 from __future__ import annotations
 
-from collections.abc import Generator
 from typing import Any
 
 import pytest
-from agentic_odi_core import InMemoryRepository
 from agentic_odi_core.contract import TOOL_SPECS
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.schema import odi_schema
-from agentic_odi_mcp_server import mcp_server
 from agentic_odi_mcp_server.mcp_server import mcp
 from fastmcp import Client
 from inline_snapshot import snapshot

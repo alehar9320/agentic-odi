@@ -36,7 +36,6 @@ from agentic_odi_core import (
     Job,
     JobNotFoundError,
     JobStage,
-    LINK_PAIR_RULES,
     Link,
     OdiError,
     ODIService,
@@ -64,11 +63,9 @@ from agentic_odi_core import (
     evidence_not_found,
     invalid_strategy_request,
     job_not_found,
-    normalize,
     odi_schema,
     outcome_not_found,
     scheduled_work_not_found,
-    token_overlap,
 )
 
 from agentic_odi_core import (
