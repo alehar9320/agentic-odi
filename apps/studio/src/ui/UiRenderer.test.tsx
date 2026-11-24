@@ -129,6 +129,9 @@ describe("UiRenderer", () => {
         verdict: "underserved",
         confidence: 0.8,
         outcomeIds: ["O-14", "O-19", "O-27"],
+        members: [
+          { id: "O-14", statement: "Finance leads stall on the first invoice", opportunityScore: 12 },
+        ],
         rationale: "Three outcomes on Match each line; at least one scores above 10.",
         unclustered: ["O-31"],
       },
@@ -137,10 +140,17 @@ describe("UiRenderer", () => {
     expect(screen.getByLabelText("Segment: Finance leads, match each line")).toBeInTheDocument();
     // A verdict never appears without the confidence behind it.
     expect(screen.getByText("Underserved · 80% confidence")).toBeInTheDocument();
-    expect(screen.getByText("3 outcomes: O-14, O-19, O-27")).toBeInTheDocument();
-    expect(
-      screen.getByText("Unclustered — too few outcomes to be a market: O-31"),
-    ).toBeInTheDocument();
+    // The count is the visible text; the ids it stands for stay on hover.
+    const evidenceCount = screen.getByText("3 outcomes");
+    expect(evidenceCount).toHaveAttribute("title", "O-14, O-19, O-27");
+    expect(screen.queryByText(/O-14/)).toBeNull();
+    // A member row names the outcome by statement; its id is on hover only.
+    const memberButton = screen.getByRole("button", { name: /Open O-14/ });
+    expect(memberButton).toHaveAttribute("title", "O-14");
+    expect(memberButton).not.toHaveTextContent("O-14");
+    expect(screen.getByText("Finance leads stall on the first invoice")).toBeInTheDocument();
+    const unclusteredLine = screen.getByText(/^Unclustered — too few outcomes to be a market/);
+    expect(unclusteredLine).toHaveAttribute("title", "O-31");
   });
 
   it("ranks an opportunity board by opportunity score", () => {

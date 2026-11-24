@@ -380,7 +380,7 @@ export function EvidenceStream() {
                     >
                       {jobs.map((job) => (
                         <option key={job.id} value={job.id}>
-                          {job.id}: {job.name ?? ""}
+                          {job.name?.trim() || "Unnamed job"}
                         </option>
                       ))}
                     </select>
