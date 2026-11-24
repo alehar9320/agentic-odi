@@ -24,6 +24,7 @@ import { GuidanceHint } from "./GuidanceHint";
 import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
+import { addPaletteRecent } from "../../lib/paletteRecents";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
@@ -112,6 +113,7 @@ export function ChatStage() {
   function runCommand(command: StudioCommand) {
     if (VIEW_COMMANDS.has(command.id)) {
       openPanel(command.id as WorkspacePanelId);
+      addPaletteRecent(command.id as WorkspacePanelId);
       return;
     }
     switch (command.id) {
