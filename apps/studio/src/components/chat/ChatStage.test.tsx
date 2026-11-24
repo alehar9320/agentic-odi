@@ -30,6 +30,10 @@ const harness = vi.hoisted(() => ({
     settings: { base_url: "http://llm", api_key: "k", model_name: "m", mcp_url: "http://mcp" },
     mcpReachable: true,
     llmHealth: { healthy: true, message: "ok" },
+    hostPolicyReason: null as null | {
+      sentence: string;
+      action: { label: string; kind: "add-model" };
+    },
     connectorSuggestions: [] as string[],
     presets: [] as unknown[],
     dismissConnectorSuggestion: vi.fn(),
@@ -74,7 +78,28 @@ describe("ChatStage", () => {
     harness.state.streaming = false;
     harness.state.brief = null;
     harness.state.canvas = null;
+    harness.state.hostPolicyReason = null;
     vi.restoreAllMocks();
+  });
+
+  it("names a model endpoint the page's policy refused, beside the composer", () => {
+    // #1295: with no model, the chat still has its local surfaces — but the
+    // reason the provider is unreachable is the page's own policy, and that is
+    // what the note says.
+    harness.state.hostPolicyReason = {
+      sentence:
+        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+      action: { label: "Use a supported provider", kind: "add-model" },
+    };
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.getByText(/approved model providers/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use a supported provider" })).toBeInTheDocument();
   });
 
   it("shows a jump-to-latest control when the viewport is detached during a run", async () => {
@@ -527,6 +552,41 @@ describe("ChatStage", () => {
       const { container } = renderWithTurn();
 
       expect(container.querySelector(".mainstage__provenance")).toBeNull();
+    });
+  });
+
+  describe("the assistant-ui thread frame (#993)", () => {
+    it("renders the empty stage through the Element's root and viewport", () => {
+      harness.state.messages = [];
+      const { container } = render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
+      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
+      // The hero and the composer share the Element's welcome slot, and the
+      // composer is reachable without a second frame.
+      expect(container.querySelector(".chat__welcome")).not.toBeNull();
+      expect(screen.getByRole("textbox")).toBeInTheDocument();
+    });
+
+    it("mounts one thread root and one viewport for a populated thread", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      const { container } = render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      // The old hand-built frame is gone: no second root or viewport remains.
+      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
+      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
+      expect(container.querySelector(".chat__dock")).not.toBeNull();
     });
   });
 });

@@ -3,14 +3,30 @@ import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
+import { capabilityRegistry } from "./bff/capabilities/registry";
 import { installDiagnosticsConsoleCapture } from "./diagnostics/bundle";
 import { removeBootShell } from "./lib/boot";
 import { initServiceWorker } from "./lib/swUpdate";
+import { loadSettings } from "./state/settings/SettingsContext";
 // The cascade order has one home: entry.css layers the product sheets and pulls
 // in the vendor utilities last (issue #384), so main.tsx imports nothing else.
 import "./styles/entry.css";
 
 installDiagnosticsConsoleCapture();
+
+/**
+ * The hosted page's own policy can refuse the model provider a person chose,
+ * and the browser reports that as an event rather than a failed request shape.
+ * The registry keeps the refusal only when it names the configured endpoint, so
+ * the Studio can say why in one sentence instead of failing silently (#1295).
+ *
+ * This sits in the entry module because a violation can fire before any panel
+ * that would subscribe is mounted; the registry is the single place that hears
+ * it, and the panels render what it recorded.
+ */
+document.addEventListener("securitypolicyviolation", (event) => {
+  capabilityRegistry.observeHostPolicyViolation(event, loadSettings().base_url);
+});
 
 /**
  * Register the service worker and watch for the next build (#545).
