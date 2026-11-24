@@ -8,6 +8,7 @@ surfaces an error and exits non-zero, and ``odi links --help`` lists all three.
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from agentic_odi_cli.cli import app
 from typer.testing import CliRunner
@@ -15,7 +16,7 @@ from typer.testing import CliRunner
 runner = CliRunner()
 
 
-def _json(args: list[str]) -> object:
+def _json(args: list[str]) -> Any:
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
     return json.loads(result.output)
