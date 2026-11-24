@@ -1059,20 +1059,16 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     ),
     ToolName.LINKS_SUGGEST.value: ToolSpec(
         name="links_suggest",
-        summary=(
-            "Propose the most likely typed links for one entity, ranked by a "
-            "deterministic lexical score with a human-readable reason. Writes "
-            "nothing; accepting a suggestion is a separate gated write."
-        ),
-        # ``links_*`` would derive WRITE, but this only reads the graph, so it
-        # passes the consent gate like ``links_list`` and ``links_traverse``.
+        summary="Propose the most likely typed links for one entity, ranked by token overlap. Reads only; writes nothing.",
         effect=ToolEffect.READ,
-        arguments=("source_type", "source_id", "relationship_type", "max_suggestions"),
-        required=("source_type", "source_id"),
-        returns=(
-            "A list of {target_type, target_id, relationship_type, confidence, "
-            "reason} suggestions, ordered by (-confidence, target_id)."
+        arguments=(
+            "source_type",
+            "source_id",
+            "relationship_type",
+            "max_suggestions",
         ),
+        required=("source_type", "source_id"),
+        returns="A list of suggested links with target_type, target_id, relationship_type, confidence, and reason.",
     ),
 }
 

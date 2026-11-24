@@ -68,21 +68,20 @@ def normalize(text: str) -> str:
 
 
 def token_overlap(left: str, right: str) -> tuple[float, list[str]]:
-    """Jaccard overlap of the normalised token sets, plus the shared tokens.
+    """Return the Jaccard token overlap score and the sorted shared terms.
 
-    The score is in ``[0, 1]``; the tokens are returned sorted so the result is
-    deterministic and a caller can build a human-readable reason from them.
+    Both inputs are expected to be already normalised (lowercase, no punctuation,
+    no stopwords). The score is in ``[0, 1]``; when both token sets are empty
+    the score is ``1.0`` only if the raw strings are identical, otherwise ``0.0``.
     """
-    left_normalized = normalize(left)
-    right_normalized = normalize(right)
-    if not left_normalized or not right_normalized:
-        return 0.0, []
-    left_tokens = set(left_normalized.split())
-    right_tokens = set(right_normalized.split())
+    left_tokens = set(left.split()) if left else set()
+    right_tokens = set(right.split()) if right else set()
     union = left_tokens | right_tokens
-    shared = sorted(left_tokens & right_tokens)
-    overlap = len(shared) / len(union) if union else 0.0
-    return overlap, shared
+    if not union:
+        return (1.0 if left == right else 0.0, [])
+    intersection = left_tokens & right_tokens
+    score = len(intersection) / len(union)
+    return (score, sorted(intersection))
 
 
 def similar(left: str, right: str) -> float:
@@ -105,6 +104,6 @@ def similar(left: str, right: str) -> float:
     if left_normalized == right_normalized:
         return 1.0
 
-    overlap, _ = token_overlap(left, right)
+    overlap, _ = token_overlap(left_normalized, right_normalized)
     ratio = difflib.SequenceMatcher(None, left_normalized, right_normalized).ratio()
     return (overlap + ratio) / 2

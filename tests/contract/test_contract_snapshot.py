@@ -19,14 +19,25 @@ defaults, required fields and types are preserved exactly.
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from typing import Any
 
 import pytest
+from agentic_odi_core import InMemoryRepository
 from agentic_odi_core.contract import TOOL_SPECS
 from agentic_odi_core.schema import odi_schema
+from agentic_odi_mcp_server import mcp_server
 from agentic_odi_mcp_server.mcp_server import mcp
 from fastmcp import Client
 from inline_snapshot import snapshot
+
+
+@pytest.fixture
+def configured_server() -> Generator[None, None, None]:
+    mcp_server.configure(InMemoryRepository())
+    yield
+    mcp_server._repo = None
+    mcp_server._service = None
 
 
 def _normalize(value: Any) -> Any:
@@ -54,15 +65,15 @@ def declared_tool_surface() -> dict[str, Any]:
     )
 
 
-async def live_tool_surface() -> dict[str, Any]:
+async def live_tool_surface(configured_server: None) -> dict[str, Any]:
     async with Client(mcp) as client:
         tools = await client.list_tools()
     return _normalize({tool.name: tool.input_schema for tool in tools})
 
 
 @pytest.mark.asyncio
-async def test_live_registry_snapshot() -> None:
-    assert await live_tool_surface() == snapshot(
+async def test_live_registry_snapshot(configured_server: None) -> None:
+    assert await live_tool_surface(configured_server) == snapshot(
         {
             "accept_candidate": {
                 "additionalProperties": False,
@@ -1117,9 +1128,9 @@ async def test_live_registry_snapshot() -> None:
 
 
 @pytest.mark.asyncio
-async def test_live_registry_agrees_with_the_declared_contract() -> None:
+async def test_live_registry_agrees_with_the_declared_contract(configured_server: None) -> None:
     """The declaration and the server must not disagree, independent of the snapshot."""
-    live = await live_tool_surface()
+    live = await live_tool_surface(configured_server)
 
     assert set(live) == set(TOOL_SPECS)
     for name, spec in TOOL_SPECS.items():
@@ -1696,9 +1707,9 @@ def test_declared_tool_surface_snapshot() -> None:
                 "arguments": ["max_suggestions", "relationship_type", "source_id", "source_type"],
                 "effect": "read",
                 "required": ["source_id", "source_type"],
-                "returns": "A list of {target_type, target_id, relationship_type, confidence, reason} suggestions, ordered by (-confidence, target_id).",
+                "returns": "A list of suggested links with target_type, target_id, relationship_type, confidence, and reason.",
                 "stage": None,
-                "summary": "Propose the most likely typed links for one entity, ranked by a deterministic lexical score with a human-readable reason. Writes nothing; accepting a suggestion is a separate gated write.",
+                "summary": "Propose the most likely typed links for one entity, ranked by token overlap. Reads only; writes nothing.",
             },
             "links_traverse": {
                 "arguments": [
