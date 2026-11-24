@@ -1233,6 +1233,20 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "Append a verbatim quote to an interview.",
             },
+            "add_solution": {
+                "arguments": [
+                    "evidence_ids",
+                    "hypothesis",
+                    "outcome_ids",
+                    "strategy_path",
+                    "title",
+                ],
+                "effect": "write",
+                "required": ["hypothesis", "outcome_ids", "title"],
+                "returns": "The created CandidateSolution.",
+                "stage": None,
+                "summary": "Propose a solution, refused unless it serves at least one underserved outcome (opportunity score > 10).",
+            },
             "add_step": {
                 "arguments": ["allow_empty_job_map", "job_id", "name", "order", "stage"],
                 "effect": "write",

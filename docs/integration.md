@@ -202,6 +202,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `list_quotes` | `read` | — | `interview_id` | List an interview's quotes in ordinal order. |
 | `import_transcript` | `write` | — | `text`, `title`, `participant_label` | Parse a transcript and persist it as one interview with its quotes. |
 | `extract_candidates` | `write` | — | `quote_id` | Propose outcomes from one quote; proposes, accepts nothing. |
+| `add_solution` | `write` | — | `title`, `hypothesis`, `outcome_ids` | See the MCP server source for details. |
 | `list_candidates` | `read` | — | — | List proposed outcomes, optionally by quote, Job, or status, one page at a time. |
 | `get_candidate` | `read` | — | `candidate_id` | Fetch one proposed outcome by id. |
 | `update_candidate` | `write` | — | `candidate_id` | Update an outcome candidate's review state or statement. |
