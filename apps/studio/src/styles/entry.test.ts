@@ -44,6 +44,25 @@ describe("the product stylesheet layer", () => {
     expect(entryCss).toMatch(/@import\s+"[^"]*vendor\/index\.css"/);
   });
 
+  it("imports every product sheet the styles directory holds", () => {
+    // `panel.css` is why this guard exists: a sheet added to the directory and
+    // imported by `main.tsx` would land unlayered and outrank the utilities it
+    // is supposed to lose to, and a sheet imported nowhere styles nothing at
+    // all. Reading the directory rather than a list keeps both true when the
+    // next sheet arrives. Two files are not product sheets: `entry.css` is the
+    // importer itself, and `print.css` is imported by `theme.css`, so it rides
+    // into the product layer with its importer.
+    const notProductSheets = new Set(["entry.css", "print.css"]);
+    const sheets = readdirSync(join(process.cwd(), "src/styles"))
+      .filter((name) => name.endsWith(".css") && !notProductSheets.has(name))
+      .sort();
+    expect(sheets.length).toBeGreaterThan(0);
+    const missing = sheets.filter(
+      (name) => !entryCss.includes(`@import "./${name}" layer(product);`),
+    );
+    expect(missing).toEqual([]);
+  });
+
   it("is the only file that states the order", () => {
     for (const [name, source] of [
       ["main.tsx", mainSource],
