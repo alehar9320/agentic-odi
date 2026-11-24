@@ -6,9 +6,10 @@ release-please bumps the root pyproject and every ``extra-files`` entry in
 must agree with ``.release-please-manifest.json``. A drift here is the bug
 that shipped a desktop app reporting ``0.1.0`` at release ``0.12.0``.
 
-``wrangler.jsonc`` is not an ``extra-files`` entry, so nothing bumps the
-Worker's release identity automatically; its ``vars.RELEASE_VERSION`` is
-checked here instead.
+``wrangler.jsonc`` carries the ``x-release-please-version`` marker on its
+``vars.RELEASE_VERSION`` line, so release-please bumps the Worker's release
+identity with the same tag; its value is still checked here, because the
+generic updater only rewrites the line it is told about.
 
 Parsed by hand rather than with ``tomllib`` because this must run on the
 test matrix's Python 3.10 floor, where that module does not exist.

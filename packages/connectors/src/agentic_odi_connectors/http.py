@@ -20,17 +20,13 @@ process-wide client and nothing closes a client the caller forgot.
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import random
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
-
-RETRY_STATUSES = frozenset({429, 502, 503, 504})
-BACKOFF_BASE = 0.25
-BACKOFF_CAP = 4.0
-MAX_RETRY_AFTER = 10.0
 
 DEFAULT_POOL_SIZE = 10
 DEFAULT_TIMEOUT = 30.0
@@ -39,6 +35,23 @@ DEFAULT_RETRIES = 3
 POOL_SIZE_ENV = "AGENTIC_ODI_HTTP_POOL_SIZE"
 TIMEOUT_ENV = "AGENTIC_ODI_HTTP_TIMEOUT"
 RETRIES_ENV = "AGENTIC_ODI_HTTP_RETRIES"
+
+#: Upstream statuses that mean "come back later", not "your request was wrong".
+RETRY_STATUSES = frozenset({429, 502, 503, 504})
+BACKOFF_BASE = 0.25
+BACKOFF_CAP = 4.0
+MAX_RETRY_AFTER = 10.0
+
+#: Transport failures that happen before any request bytes leave the client.
+#: A non-idempotent ``POST`` is replayed only for these: a ``ReadTimeout`` can
+#: arrive after the server committed the write, so repeating it would duplicate
+#: the record.
+PRE_SEND_TRANSPORT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
+
+#: Methods a retry may repeat even after the request was sent.
+IDEMPOTENT_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE"})
+
+Sleep = Callable[[float], Awaitable[None]]
 
 
 def _env_int(name: str, default: int, *, minimum: int) -> int:
@@ -69,16 +82,52 @@ def _env_float(name: str, default: float, *, minimum: float) -> float:
     return value
 
 
+def _retry_after_seconds(response: httpx.Response) -> float | None:
+    """The upstream's own pause, when it sent a usable numeric ``Retry-After``."""
+    raw = response.headers.get("Retry-After")
+    if raw is None:
+        return None
+    try:
+        seconds = float(raw)
+    except ValueError:
+        # An HTTP-date is legal here but not worth parsing: fall back to backoff.
+        return None
+    # ``nan`` and ``inf`` parse but are not a pause: ``nan`` compares false
+    # against every bound, so ``min`` would hand a NaN delay to ``sleep``.
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return min(seconds, MAX_RETRY_AFTER)
+
+
+def _backoff_delay(attempt: int) -> float:
+    """Exponential backoff with jitter, so retries from a fleet do not align."""
+    ceiling = min(BACKOFF_CAP, BACKOFF_BASE * 2**attempt)
+    jitter = 0.5 + random.random() / 2  # nosec B311 - jitter, not a secret
+    return ceiling * jitter
+
+
+def _body_is_replayable(value: Any) -> bool:
+    """Whether httpx can send ``value`` again after a failed attempt.
+
+    Text, bytes, and concrete containers are reusable. A generator or async
+    generator is consumed by the first send, so a retry would transmit an empty
+    body instead of the original records.
+    """
+    if value is None or isinstance(value, (str, bytes, bytearray, dict, list, tuple)):
+        return True
+    return not (hasattr(value, "__aiter__") or hasattr(value, "__next__"))
+
+
+def _transport_error_is_replayable(exc: httpx.TransportError, *, idempotent: bool) -> bool:
+    """Whether a failed send may be repeated for this request."""
+    return idempotent or isinstance(exc, PRE_SEND_TRANSPORT_ERRORS)
+
+
 class ConnectorHTTPClient:
     """An ``httpx.AsyncClient`` with a configured pool, timeout, and retries.
 
     The instance owns the underlying client: close it with ``aclose()``, or
     enter it with ``async with`` so ``__aexit__`` closes it for you.
-
-    Retries are handled at two layers:
-    - httpx transport retries (connection errors, DNS, etc.) via ``retries=retries``
-    - Application-level status retries (429, 502, 503, 504) with jittered backoff
-      and ``Retry-After`` honouring in ``_request``.
     """
 
     def __init__(
@@ -87,16 +136,23 @@ class ConnectorHTTPClient:
         pool_size: int = DEFAULT_POOL_SIZE,
         timeout: float = DEFAULT_TIMEOUT,
         retries: int = DEFAULT_RETRIES,
-        sleep: Callable[[float], Awaitable[None]] | None = None,
+        sleep: Sleep | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.pool_size = pool_size
         self.timeout = timeout
         self.retries = retries
-        self._sleep = sleep or asyncio.sleep
+        self._sleep: Sleep = sleep if sleep is not None else asyncio.sleep
+        # ``_request`` owns every retry so the budget is spent once. If the
+        # transport retried too, each connection failure would be retried
+        # ``retries`` times by httpcore and then ``retries`` more times here,
+        # spending ``(retries + 1) ** 2`` attempts instead of ``retries + 1``.
         self.client = httpx.AsyncClient(
             timeout=httpx.Timeout(timeout),
-            transport=httpx.AsyncHTTPTransport(
-                retries=retries,
+            transport=transport
+            if transport is not None
+            else httpx.AsyncHTTPTransport(
+                retries=0,
                 limits=httpx.Limits(
                     max_connections=pool_size,
                     max_keepalive_connections=pool_size,
@@ -104,58 +160,47 @@ class ConnectorHTTPClient:
             ),
         )
 
-    async def _request(
-        self,
-        method: str,
-        url: str,
-        **kwargs: Any,
-    ) -> httpx.Response:
+    async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """Send one request, retrying transient upstream failures.
+
+        One budget covers both transient statuses and connection failures. A
+        replayable body is retried on a transient status and, for a
+        non-idempotent method, only on a failure that happens before the request
+        is sent. A streamed body is sent once: httpx cannot rewind a generator,
+        so a retry would send an empty body.
+        """
+        replayable = _body_is_replayable(kwargs.get("content")) and _body_is_replayable(
+            kwargs.get("data")
+        )
+        idempotent = method.upper() in IDEMPOTENT_METHODS
         attempt = 0
         while True:
             try:
                 response = await self.client.request(method, url, **kwargs)
-            except httpx.TransportError:
-                if attempt >= self.retries:
+            except httpx.TransportError as exc:
+                if (
+                    not replayable
+                    or not _transport_error_is_replayable(exc, idempotent=idempotent)
+                    or attempt >= self.retries
+                ):
                     raise
-                await self._sleep(self._backoff(attempt))
+                await self._sleep(_backoff_delay(attempt))
                 attempt += 1
                 continue
-
-            if response.status_code in RETRY_STATUSES and attempt < self.retries:
-                retry_after_delay = self._retry_after(response)
-                delay = (
-                    retry_after_delay if retry_after_delay is not None else self._backoff(attempt)
-                )
-                await self._sleep(delay)
-                attempt += 1
-                continue
-
-            return response
-
-    def _backoff(self, attempt: int) -> float:
-        delay = min(BACKOFF_CAP, BACKOFF_BASE * (2**attempt))
-        # Full jitter: random value in [0, delay]
-        return delay * random.random()  # nosec B311 - jitter, not security-sensitive
-
-    def _retry_after(self, response: httpx.Response) -> float | None:
-        retry_after = response.headers.get("Retry-After")
-        if retry_after is None:
-            return None
-        try:
-            seconds = float(retry_after)
-        except ValueError:
-            return None
-        if seconds < 0:
-            return None
-        return min(seconds, MAX_RETRY_AFTER)
+            if (
+                not replayable
+                or response.status_code not in RETRY_STATUSES
+                or attempt >= self.retries
+            ):
+                return response
+            delay = _retry_after_seconds(response)
+            await self._sleep(delay if delay is not None else _backoff_delay(attempt))
+            attempt += 1
 
     async def get(self, url: str, **kwargs: Any) -> httpx.Response:
         return await self._request("GET", url, **kwargs)
 
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
-        # Connector ingestion POSTs are record-scoped and idempotent at the
-        # transport level (they can be safely retried). Callers that must not
-        # retry non-idempotent POSTs should implement their own logic.
         return await self._request("POST", url, **kwargs)
 
     async def aclose(self) -> None:
