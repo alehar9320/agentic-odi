@@ -108,6 +108,7 @@ class ToolName(str, Enum):
     LINKS_LIST = "links_list"
     LINKS_REMOVE = "links_remove"
     LINKS_TRAVERSE = "links_traverse"
+    LINKS_SUGGEST = "links_suggest"
 
 
 class ToolEffect(str, Enum):
@@ -1054,6 +1055,23 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "A list of rows naming the other endpoint: entity_type, entity_id, "
             "relationship_type, direction (outgoing | incoming), and preview when "
             "the stored link carries one. Newest first, then id."
+        ),
+    ),
+    ToolName.LINKS_SUGGEST.value: ToolSpec(
+        name="links_suggest",
+        summary=(
+            "Propose the most likely typed links for one entity, ranked by a "
+            "deterministic lexical score with a human-readable reason. Writes "
+            "nothing; accepting a suggestion is a separate gated write."
+        ),
+        # ``links_*`` would derive WRITE, but this only reads the graph, so it
+        # passes the consent gate like ``links_list`` and ``links_traverse``.
+        effect=ToolEffect.READ,
+        arguments=("source_type", "source_id", "relationship_type", "max_suggestions"),
+        required=("source_type", "source_id"),
+        returns=(
+            "A list of {target_type, target_id, relationship_type, confidence, "
+            "reason} suggestions, ordered by (-confidence, target_id)."
         ),
     ),
 }

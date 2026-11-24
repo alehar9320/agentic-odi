@@ -693,6 +693,20 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["link_id"],
                 "type": "object",
             },
+            "links_suggest": {
+                "additionalProperties": False,
+                "properties": {
+                    "max_suggestions": {"default": 5, "type": "integer"},
+                    "relationship_type": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "source_id": {"type": "string"},
+                    "source_type": {"type": "string"},
+                },
+                "required": ["source_id", "source_type"],
+                "type": "object",
+            },
             "links_traverse": {
                 "additionalProperties": False,
                 "properties": {
@@ -1677,6 +1691,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "True if the link was removed, False if not found.",
                 "stage": None,
                 "summary": "Remove a link by ID.",
+            },
+            "links_suggest": {
+                "arguments": ["max_suggestions", "relationship_type", "source_id", "source_type"],
+                "effect": "read",
+                "required": ["source_id", "source_type"],
+                "returns": "A list of {target_type, target_id, relationship_type, confidence, reason} suggestions, ordered by (-confidence, target_id).",
+                "stage": None,
+                "summary": "Propose the most likely typed links for one entity, ranked by a deterministic lexical score with a human-readable reason. Writes nothing; accepting a suggestion is a separate gated write.",
             },
             "links_traverse": {
                 "arguments": [

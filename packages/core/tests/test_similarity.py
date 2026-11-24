@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.similarity import normalize, similar
+from agentic_odi_core.similarity import normalize, similar, token_overlap
 
 
 def test_normalize_lowercases_and_drops_punctuation() -> None:
@@ -56,3 +56,33 @@ def test_similar_is_symmetric() -> None:
 
 def test_unrelated_statements_score_low() -> None:
     assert similar("Minimize the time to onboard", "Maximize revenue per account") < 0.5
+
+
+def test_token_overlap_identical_is_one_and_shares_all_terms() -> None:
+    score, shared = token_overlap(
+        "Minimize the time to onboard", "minimize time to onboard"
+    )
+    assert score == 1.0
+    assert shared == ["minimize", "onboard", "time"]
+
+
+def test_token_overlap_disjoint_is_zero_and_shares_nothing() -> None:
+    score, shared = token_overlap("Minimize onboarding time", "Maximize revenue")
+    assert score == 0.0
+    assert shared == []
+
+
+def test_token_overlap_partial_overlap_is_between_zero_and_one() -> None:
+    score, shared = token_overlap("Minimize the time to onboard", "Minimize time and cost")
+    assert 0.0 < score < 1.0
+    assert shared == ["minimize", "time"]
+
+
+def test_token_overlap_stopword_only_is_zero() -> None:
+    assert token_overlap("the and of", "to with") == (0.0, [])
+
+
+def test_token_overlap_is_symmetric() -> None:
+    left = "Minimize the time it takes to onboard a new hire"
+    right = "Minimize onboarding time for new hires"
+    assert token_overlap(left, right) == token_overlap(right, left)
