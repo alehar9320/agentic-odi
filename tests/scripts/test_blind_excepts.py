@@ -40,9 +40,10 @@ ALLOWED_CAP = 77
 
 #: Handlers that swallow without a log, each with the reason it may.
 #:
-#: Keys are ``path:line``. A fix that adds a log deletes the entry; a handler
-#: that moves leaves the old key stale and the new site unlisted, so both fail
-#: and the next person re-reviews rather than inheriting a silent gap.
+#: Keys are ``path::symbol#N`` (symbol-keyed so entries survive line shifts).
+#: A fix that adds a log deletes the entry; a handler that moves leaves the old
+#: key stale and the new site unlisted, so both fail and the next person
+#: re-reviews rather than inheriting a silent gap.
 ALLOWED: dict[str, str] = {
     "apps/cli/src/agentic_odi_cli/backend.py::_call_mcp#1": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py::ChatConfig.from_env#1": "reviewed 2026-11-16; optional context",
