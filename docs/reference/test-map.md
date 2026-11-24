@@ -257,7 +257,9 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | The build table would otherwise name this `IntroConversation.visual` after |
 | `apps/studio/src/components/status/StatusDot.test.tsx` | The bug this file exists for: a shared `::before` rule painted a second, |
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | Chromatic would otherwise name this build `StatusDot.visual` after the file. |
-| `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | The caret is somewhere else — on an empty stage, that is the composer. |
+| `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | The map promises a number; the lens below it renders rows. This suite renders |
+| `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | Three outcomes carry a note but only one record was stored: the chip used |
+| `apps/studio/src/components/workspace/WorkbenchRail.visual.test.tsx` | Chromatic would otherwise name this build `WorkbenchRail.visual` after the |
 | `apps/studio/src/components/workspace/WorkspacePanel.test.tsx` | The docked lens is the second panel of the stage split, so every test renders |
 | `apps/studio/src/components/workspace/panelContext.test.ts` | — |
 | `apps/studio/src/components/workspace/panels.test.tsx` | `findPanel` returns SETTINGS_PANEL for an id it does not know, so a lens |
