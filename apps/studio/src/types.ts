@@ -153,6 +153,61 @@ export interface OutcomeAlternativeLink {
  */
 export type ExistingSolution = "yes" | "no_linked_nothing" | "no_link_at_all";
 
+/**
+ * The closed vocabulary of typed edges between two ODI entities. Mirrors
+ * `packages/core/src/agentic_odi_core/models.py:RelationshipType`; the Studio
+ * has no domain module of its own, so the values live here in `types.ts`.
+ */
+export type RelationshipType =
+  | "evidence_for"
+  | "outcome_of"
+  | "blocked_by"
+  | "duplicates"
+  | "relates_to";
+
+/**
+ * A system outside Agentic ODI that a link can point at. Mirrors
+ * `packages/core/src/agentic_odi_core/models.py:ExternalSystem`.
+ */
+export type ExternalSystem =
+  | "jira"
+  | "linear"
+  | "jpd"
+  | "github"
+  | "notion";
+
+/**
+ * The kinds of ODI entity a link can point at. Mirrors
+ * `packages/core/src/agentic_odi_core/models.py:EntityType`. Closed on purpose:
+ * an open string lets one writer say ``serves`` and another ``implements`` for
+ * the same meaning, and the graph stops being queryable.
+ */
+export type EntityType =
+  | "job"
+  | "step"
+  | "outcome"
+  | "evidence"
+  | "segment"
+  | "strategy";
+
+/**
+ * A typed edge between two ODI entities, mirrored from the core domain model
+ * (`packages/core/src/agentic_odi_core/models.py:Link`). The Studio has no
+ * domain module of its own, so the shape lives here in `types.ts` and the
+ * `LinkPreview` component consumes it. It is a pure function of its props.
+ */
+export interface Link {
+  id: string;
+  source_type: EntityType;
+  source_id: string;
+  target_type: EntityType;
+  target_id: string;
+  relationship_type: RelationshipType;
+  external_system: ExternalSystem | null;
+  external_id: string | null;
+  preview: Record<string, unknown> | null;
+}
+
 export interface Evidence {
   id: string;
   source_name?: string;
