@@ -264,7 +264,7 @@ describe("studio shell", () => {
     expect(screen.queryByRole("heading", { name: "What do you want to win?" })).not.toBeInTheDocument();
   });
 
-  it("returns home from the wordmark without discarding the thread", async () => {
+  it("returns home from the wordmark by starting a new thread", async () => {
     render(<App />);
 
     const composer = await screen.findByRole("textbox", { name: /message the studio/i });
@@ -279,12 +279,18 @@ describe("studio shell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /go to home/i }));
 
-    // Home closes what is open; the transcript is the other control's to
-    // discard, and only after asking what is being lost.
     await waitFor(() => {
       expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
     });
-    expect(screen.getByText("Where do I start?")).toBeInTheDocument();
+    expect(screen.queryByText("Where do I start?")).toBeNull();
+    expect(
+      await screen.findByRole("heading", { name: "What do you want to win?" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: /undo/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Where do I start?")).toBeInTheDocument();
+    });
   });
 
   it("runs a slash command as a conversation when a model is live", async () => {
