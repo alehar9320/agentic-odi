@@ -4318,15 +4318,15 @@ html.theme-fading *::after {
   display: block;
 }
 
-.ui-table__row--urgent .ui-card__id {
-  color: var(--studio-amber);
-}
-
 .ui-table__statement {
   display: block;
   margin-top: 3px;
   line-height: 1.4;
   color: #cbd5e1;
+}
+
+.ui-table__row--urgent .ui-card__id {
+  color: var(--studio-amber);
 }
 
 /* Impact simulation */

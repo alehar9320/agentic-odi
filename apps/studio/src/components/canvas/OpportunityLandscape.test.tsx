@@ -8,7 +8,7 @@ import {
   underservedBoundaryImportance,
   UNDERSERVED_THRESHOLD,
 } from "../../lib/odi";
-import type { CanvasState } from "../../types";
+import type { CanvasState, Thesis } from "../../types";
 import { OpportunityLandscape, OpportunityPlot, plotX, plotY } from "./OpportunityLandscape";
 
 vi.mock("../../api/studioApi", () => ({
@@ -43,7 +43,7 @@ const harness = vi.hoisted(() => ({
     deleteOutcome: vi.fn(),
     saveThesis: vi.fn(),
     ask: vi.fn(),
-    theses: [],
+    theses: [] as Thesis[],
     deleteThesis: vi.fn(),
     settings: { mcp_url: "http://localhost:8000/mcp" },
     focusedSubject: null as { kind: string; id: string } | null,
@@ -520,8 +520,8 @@ describe("OpportunityLandscape stored versus displayed score", () => {
     for (const row of body) {
       expect(within(row as HTMLElement).getByText("13.0")).toBeInTheDocument();
     }
-    expect(body[0].textContent).toContain("O-HIGH");
-    expect(body[1].textContent).toContain("O-LOW");
+    expect(body[0]).toHaveAttribute("title", "O-HIGH");
+    expect(body[1]).toHaveAttribute("title", "O-LOW");
   });
 
   // 12.94, 12.94 and 13.0 average to 12.96, which reads "13.0". Round each score first
@@ -773,9 +773,9 @@ describe("OpportunityLandscape score rendering", () => {
 
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
-    expect(rows[0].textContent).toContain("O-HIGH");
-    expect(rows[1].textContent).toContain("O-LOW");
-    expect(rows[2].textContent).toContain("O-UNC");
+    expect(rows[0]).toHaveAttribute("title", "O-HIGH");
+    expect(rows[1]).toHaveAttribute("title", "O-LOW");
+    expect(rows[2]).toHaveAttribute("title", "O-UNC");
     expect(within(rows[2]).getByText("Not scored")).toBeInTheDocument();
     expect(within(rows[0]).getByText("16.0")).toBeInTheDocument();
     expect(within(rows[0]).getByText("UNDERSERVED")).toBeInTheDocument();

@@ -110,17 +110,34 @@ export function recordLabel(
   }
   if (kind === "job") {
     const job = canvas.jobs.find((entry) => entry.id === id);
-    return job ? job.name ?? job.id : null;
+    return job ? job.name ?? job.id ?? null : null;
   }
   if (kind === "step") {
     const step = canvas.steps.find((entry) => entry.id === id);
-    return step ? step.name ?? step.id : null;
+    return step ? step.name ?? step.id ?? null : null;
   }
   if (kind === "outcome") {
     const outcome = canvas.outcomes.find((entry) => entry.id === id);
-    return outcome ? outcome.statement ?? outcome.id : null;
+    return outcome ? outcome.statement ?? outcome.id ?? null : null;
   }
   return null;
+}
+
+/**
+ * id → the words the store already uses for that record. A record without an id is
+ * not indexed: there is nothing to look it up by.
+ */
+function labelIndex<T extends { id?: string }>(
+  items: T[],
+  name: (item: T) => string | undefined,
+): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const item of items) {
+    if (item.id) {
+      index.set(item.id, name(item) ?? item.id);
+    }
+  }
+  return index;
 }
 
 /**
@@ -138,11 +155,8 @@ export function buildRecords(canvas: CanvasData | null | undefined): RecordRow[]
 
   const rows: RecordRow[] = [];
 
-  const jobLabels = new Map(canvas.jobs.map((job) => [job.id, job.name ?? job.id]));
-  const stepLabels = new Map(canvas.steps.map((step) => [step.id, step.name ?? step.id]));
-  const outcomeLabels = new Map(
-    canvas.outcomes.map((outcome) => [outcome.id, outcome.statement ?? outcome.id]),
-  );
+  const jobLabels = labelIndex(canvas.jobs, (job) => job.name);
+  const outcomeLabels = labelIndex(canvas.outcomes, (outcome) => outcome.statement);
 
   canvas.jobs.forEach((job, index) => {
     const id = job.id || null;

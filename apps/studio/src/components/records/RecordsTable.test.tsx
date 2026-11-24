@@ -45,7 +45,7 @@ describe("RecordsTable", () => {
         steps: [{ id: "S-1", job_id: "J-1", name: "Configure", order: 1 }],
       }),
     );
-    render(<RecordsTable rows={rows} />);
+    render(<RecordsTable rows={rows} {...tableProps} />);
     expect(screen.queryByText("Id")).toBeNull();
     expect(screen.queryByText("J-1")).toBeNull();
     expect(screen.getByText("Configure")).toBeInTheDocument();
@@ -55,15 +55,15 @@ describe("RecordsTable", () => {
     const rows = buildRecords(
       canvas({ outcomes: [{ id: "O-1", job_id: "J-1", statement: "Get to first value" }] }),
     );
-    render(<RecordsTable rows={rows} />);
-    const row = screen.getByRole("button", { name: /Get to first value/ });
+    render(<RecordsTable rows={rows} {...tableProps} />);
+    const row = screen.getByRole("row", { name: /Get to first value/ });
     expect(row).toHaveAttribute("title", "O-1");
   });
 
   it("omits the title attribute when the record has no id", () => {
     const rows = buildRecords(canvas({ steps: [{ name: "Onboarding", order: 1 }] }));
-    render(<RecordsTable rows={rows} />);
-    const row = screen.getByRole("button", { name: /Onboarding/ });
+    render(<RecordsTable rows={rows} {...tableProps} />);
+    const row = screen.getByRole("row", { name: /Onboarding/ });
     expect(row).not.toHaveAttribute("title");
   });
 
@@ -73,11 +73,10 @@ describe("RecordsTable", () => {
         steps: [{ id: "S-1", job_id: "J-9", name: "Configure", order: 1 }],
       }),
     );
-    render(<RecordsTable rows={rows} />);
-    const row = screen.getByRole("button", { name: /Configure/ });
-    const cells = row.querySelectorAll("td");
-    expect(cells[2]).toHaveTextContent("—");
-    expect(cells[2]).toHaveAttribute("title", "J-9");
+    render(<RecordsTable rows={rows} {...tableProps} />);
+    const row = screen.getByRole("row", { name: /Configure/ });
+    const foreignKey = row.querySelector('td[title="J-9"]');
+    expect(foreignKey).toHaveTextContent("—");
   });
 
   it("distinguishes two records with the same name via hover and row key", () => {
@@ -86,11 +85,11 @@ describe("RecordsTable", () => {
         jobs: [{ id: "J-1", name: "Same Name" }, { id: "J-2", name: "Same Name" }],
       }),
     );
-    render(<RecordsTable rows={rows} />);
-    const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(2);
-    expect(buttons[0]).toHaveAttribute("title", "J-1");
-    expect(buttons[1]).toHaveAttribute("title", "J-2");
+    render(<RecordsTable rows={rows} {...tableProps} />);
+    const bodyRows = screen.getAllByRole("row").slice(1);
+    expect(bodyRows).toHaveLength(2);
+    expect(bodyRows[0]).toHaveAttribute("title", "J-1");
+    expect(bodyRows[1]).toHaveAttribute("title", "J-2");
   });
 
   it("caps a section at 200 rows and says how many it hid", () => {

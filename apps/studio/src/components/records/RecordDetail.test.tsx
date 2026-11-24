@@ -199,7 +199,7 @@ describe("RecordDetail parents", () => {
       },
       "outcome",
     );
-    const parentButton = screen.getByRole("button", { name: /Job Activation/ });
+    const parentButton = screen.getByRole("button", { name: /Jobs Activation/ });
     expect(parentButton).toHaveAttribute("title", "J-1");
     fireEvent.click(parentButton);
     expect(onFilter).toHaveBeenCalledWith("J-1");
@@ -415,7 +415,7 @@ describe("opening a record in the lens", () => {
   it("narrowing to a parent hides the rows that are not its, and clearing brings them back", () => {
     render(<RecordsPanel />);
     fireEvent.click(screen.getByRole("button", { name: "Reach first value" }));
-    fireEvent.click(screen.getByRole("button", { name: /J-1/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Jobs Activation/ }));
 
     expect(screen.queryByRole("button", { name: "Keep them" })).toBeNull();
     expect(screen.getByRole("button", { name: "Activation" })).toBeInTheDocument();

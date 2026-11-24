@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UNSCORED_LABEL } from "../../lib/odi";
@@ -71,8 +71,8 @@ describe("RecordsPanel filter chip", () => {
     });
     render(<RecordsPanel />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Configure/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Job Activation/ }));
+    fireEvent.click(within(screen.getByRole("row", { name: /Configure/ })).getByRole("button"));
+    fireEvent.click(screen.getByRole("button", { name: /Jobs Activation/ }));
 
     const chip = screen.getByText("Activation", { selector: ".records__filter-label" });
     expect(chip).toHaveAttribute("title", "J-1");

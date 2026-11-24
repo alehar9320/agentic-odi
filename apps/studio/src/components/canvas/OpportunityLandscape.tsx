@@ -535,7 +535,7 @@ export function OpportunityLandscape() {
             {theses.map((thesis) => (
               <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`} title={thesis.outcome_id}>
                 <header className="card__head">
-                  <span className="card__caption">Thesis</span>
+                  <span className="card__id">Thesis</span>
                   <span className="badge badge--blue">
                     Opportunity {formatOpportunityScore(thesis.opportunity_score)}
                   </span>
