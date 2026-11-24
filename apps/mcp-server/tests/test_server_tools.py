@@ -691,3 +691,159 @@ async def test_links_traverse_bounds_both_directions_with_one_limit():
 
 def test_links_traverse_is_a_read_tool():
     assert TOOL_SPECS["links_traverse"].effect is ToolEffect.READ
+
+
+# --- links_add best-effort external preview (issue #1010) ------------------
+#
+# A preview is a nicety: it must never fail the write. These tests register a
+# throwaway connector kind so the handler's registry lookup, build, and
+# ``preview`` call run for real, then prove the populated, degraded, override,
+# and unknown-connector paths.
+
+
+class _StubConnector:
+    """A connector whose ``preview`` returns a fixed value or raises."""
+
+    kind = "stub-preview"
+    name = "linear"
+
+    def __init__(self, *, value=None, raises: bool = False) -> None:
+        self._value = value
+        self._raises = raises
+        self.calls: list[str] = []
+
+    async def health(self):  # pragma: no cover - not exercised here
+        raise NotImplementedError
+
+    async def ingest(self):  # pragma: no cover - not exercised here
+        raise NotImplementedError
+
+    async def preview(self, external_id: str):
+        self.calls.append(external_id)
+        if self._raises:
+            raise RuntimeError("connector unavailable")
+        return self._value
+
+
+def _install_stub_connector(
+    monkeypatch, tmp_path, connector: _StubConnector, *, enabled: bool = True
+) -> None:
+    """Register ``connector`` under a temp registry the handler will read."""
+    from agentic_odi_connectors import ConnectorRegistry, register_kind
+    from agentic_odi_connectors.models import ConnectorConfig
+
+    register_kind(connector.kind, lambda config: connector)
+
+    registry_path = tmp_path / "connectors.json"
+    ConnectorRegistry(registry_path).add(
+        ConnectorConfig(
+            name=connector.name,
+            kind=connector.kind,
+            enabled=enabled,
+            settings={},
+        )
+    )
+    monkeypatch.setenv("AGENTIC_ODI_CONNECTORS_CONFIG", str(registry_path))
+
+
+@pytest.mark.asyncio
+async def test_links_add_populates_preview_from_connector(monkeypatch, tmp_path):
+    from agentic_odi_connectors import LinkPreviewData
+
+    stub = _StubConnector(
+        value=LinkPreviewData(title="LIN-123 — In review", status="In review")
+    )
+    _install_stub_connector(monkeypatch, tmp_path, stub)
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add",
+            {
+                "source_type": "outcome",
+                "source_id": "out-1",
+                "target_type": "evidence",
+                "target_id": "ev-1",
+                "relationship_type": "relates_to",
+                "external_system": "linear",
+                "external_id": "LIN-123",
+            },
+        )
+        link = json.loads(res.content[0].text)
+
+    assert link["preview"]["title"] == "LIN-123 — In review"
+    assert link["preview"]["status"] == "In review"
+    assert stub.calls == ["LIN-123"]
+
+
+@pytest.mark.asyncio
+async def test_links_add_degraded_connector_still_creates_link(monkeypatch, tmp_path):
+    stub = _StubConnector(raises=True)
+    _install_stub_connector(monkeypatch, tmp_path, stub)
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add",
+            {
+                "source_type": "outcome",
+                "source_id": "out-1",
+                "target_type": "evidence",
+                "target_id": "ev-1",
+                "relationship_type": "relates_to",
+                "external_system": "linear",
+                "external_id": "LIN-123",
+            },
+        )
+        link = json.loads(res.content[0].text)
+
+    assert "error" not in link
+    assert link["preview"] is None
+
+
+@pytest.mark.asyncio
+async def test_links_add_caller_preview_is_kept_without_connector(monkeypatch, tmp_path):
+    stub = _StubConnector(value=None)
+    _install_stub_connector(monkeypatch, tmp_path, stub)
+    supplied = {"title": "Caller supplied", "status": None, "url": None}
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add",
+            {
+                "source_type": "outcome",
+                "source_id": "out-1",
+                "target_type": "evidence",
+                "target_id": "ev-1",
+                "relationship_type": "relates_to",
+                "external_system": "linear",
+                "external_id": "LIN-123",
+                "preview": supplied,
+            },
+        )
+        link = json.loads(res.content[0].text)
+
+    assert link["preview"]["title"] == "Caller supplied"
+    assert stub.calls == []
+
+
+@pytest.mark.asyncio
+async def test_links_add_unknown_connector_still_creates_link(monkeypatch, tmp_path):
+    # Point at an empty registry so the named connector is simply unknown.
+    monkeypatch.setenv("AGENTIC_ODI_CONNECTORS_CONFIG", str(tmp_path / "missing.json"))
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add",
+            {
+                "source_type": "outcome",
+                "source_id": "out-1",
+                "target_type": "evidence",
+                "target_id": "ev-1",
+                "relationship_type": "relates_to",
+                "external_system": "jira",
+                "external_id": "X-1",
+            },
+        )
+        link = json.loads(res.content[0].text)
+
+    assert "error" not in link
+    assert link["preview"] is None
