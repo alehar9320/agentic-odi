@@ -222,7 +222,7 @@ describe("StudioBar", () => {
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ theme: "light" }));
   });
 
-  it("exports the conversation as Markdown from the overflow menu", () => {
+  it("exports the conversation as Markdown from the bar", () => {
     vi.useFakeTimers();
     const createObjectURL = vi.fn(() => "blob:conversation");
     const revokeObjectURL = vi.fn();
@@ -246,8 +246,7 @@ describe("StudioBar", () => {
     );
 
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /export.*markdown/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Export as Markdown" }));
 
     expect(createObjectURL).toHaveBeenCalledOnce();
     expect(click).toHaveBeenCalledOnce();
@@ -993,3 +992,61 @@ describe("StudioBar rename conversation (#642)", () => {
   });
 });
 
+describe("StudioBar export (#695 D20)", () => {
+  const aThread = {
+    messages: [{ id: "m-1", parentId: null, role: "user", content: "A question" }],
+  };
+
+  beforeEach(() => {
+    vi.mocked(useUpdateSnapshot).mockReturnValue(stubSnapshot() as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // The real download path, observed where it leaves the component: one blob
+  // URL and one anchor click per export.
+  function stubDownload() {
+    const createObjectURL = vi.fn(() => "blob:conversation");
+    Object.defineProperty(URL, "createObjectURL", {
+      value: createObjectURL,
+      configurable: true,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    return createObjectURL;
+  }
+
+  it("is one labelled button, not a menu", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Export as Markdown" })).toBeEnabled();
+    // The one-item overflow menu is gone, with the role that made it a menu.
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    expect(screen.queryByRole("menu", { name: "More actions" })).toBeNull();
+  });
+
+  it("exports on Meta/Ctrl+Shift+E when a thread exists", () => {
+    const createObjectURL = stubDownload();
+    vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+    fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true });
+
+    expect(createObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it("is inert with nothing to export", () => {
+    const createObjectURL = stubDownload();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ messages: [] }) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Export as Markdown" })).toBeDisabled();
+    fireEvent.keyDown(window, { key: "e", ctrlKey: true, shiftKey: true });
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+});
