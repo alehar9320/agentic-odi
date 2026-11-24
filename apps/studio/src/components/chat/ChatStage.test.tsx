@@ -27,10 +27,15 @@ const harness = vi.hoisted(() => ({
     openSetup: vi.fn(),
     setupOpen: false,
     canvas: null as unknown,
+    displayName: "",
     brief: null as unknown,
     settings: { base_url: "http://llm", api_key: "k", model_name: "m", mcp_url: "http://mcp" },
     mcpReachable: true,
     llmHealth: { healthy: true, message: "ok" },
+    hostPolicyReason: null as null | {
+      sentence: string;
+      action: { label: string; kind: "add-model" };
+    },
     connectorSuggestions: [] as string[],
     presets: [] as unknown[],
     dismissConnectorSuggestion: vi.fn(),
@@ -75,6 +80,9 @@ describe("ChatStage", () => {
     harness.state.threadRestoring = false;
     harness.state.restoreFailed = false;
     harness.state.streaming = false;
+    harness.state.brief = null;
+    harness.state.canvas = null;
+    harness.state.hostPolicyReason = null;
     vi.restoreAllMocks();
   });
 
@@ -94,6 +102,26 @@ describe("ChatStage", () => {
     expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 
+  it("names a model endpoint the page's policy refused, beside the composer", () => {
+    // #1295: with no model, the chat still has its local surfaces — but the
+    // reason the provider is unreachable is the page's own policy, and that is
+    // what the note says.
+    harness.state.hostPolicyReason = {
+      sentence:
+        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+      action: { label: "Use a supported provider", kind: "add-model" },
+    };
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.getByText(/approved model providers/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use a supported provider" })).toBeInTheDocument();
+  });
+
   it("paints home once with a quiet line when a restore fails (#695 D17)", () => {
     harness.state.threadRestoring = false;
     harness.state.restoreFailed = true;
@@ -108,7 +136,7 @@ describe("ChatStage", () => {
       screen.getByRole("heading", { name: /what do you want to win/i }),
     ).toBeInTheDocument();
     const note = container.querySelector(".chat__restore-note");
-    expect(note).toHaveTextContent(/could not be reopened/i);
+    expect(note).toHaveTextContent("could not be reopened");
   });
 
   it("shows no restore note when the restore was clean (#695 D17)", () => {
@@ -521,5 +549,94 @@ describe("ChatStage", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(harness.state.openPanel).toHaveBeenCalledWith("brief");
+  });
+
+  describe("mainstage title bar (#737)", () => {
+    function renderWithTurn() {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      return render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+    }
+
+    it("names the inquiry in the bar above the thread", () => {
+      harness.state.brief = { product_name: "Invoice sweep" };
+      const { container } = renderWithTurn();
+
+      expect(screen.getByRole("heading", { name: "Invoice sweep" })).toBeInTheDocument();
+      expect(container.querySelector(".mainstage__bar")).not.toBeNull();
+    });
+
+    it("falls back to the job statement, then to a plain name", () => {
+      harness.state.brief = { job_statement: "Get invoices out the door" };
+      const { unmount } = renderWithTurn();
+      expect(
+        screen.getByRole("heading", { name: "Get invoices out the door" }),
+      ).toBeInTheDocument();
+      unmount();
+
+      harness.state.brief = null;
+      renderWithTurn();
+      expect(screen.getByRole("heading", { name: "This conversation" })).toBeInTheDocument();
+    });
+
+    it("flags a simulated canvas in the bar, not the transcript", () => {
+      harness.state.brief = { product_name: "Invoice sweep" };
+      harness.state.canvas = { source: "seed", jobs: [], outcomes: [] };
+      const { container } = renderWithTurn();
+
+      const chip = container.querySelector(".mainstage__provenance");
+      expect(chip).not.toBeNull();
+      expect(chip?.textContent).toBe("DEMO");
+      expect(container.querySelector(".conversation .mainstage__provenance")).toBeNull();
+    });
+
+    it("shows no provenance chip when the canvas is the person's own", () => {
+      harness.state.brief = { product_name: "Invoice sweep" };
+      harness.state.canvas = null;
+      const { container } = renderWithTurn();
+
+      expect(container.querySelector(".mainstage__provenance")).toBeNull();
+    });
+  });
+
+  describe("the assistant-ui thread frame (#993)", () => {
+    it("renders the empty stage through the Element's root and viewport", () => {
+      harness.state.messages = [];
+      const { container } = render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
+      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
+      // The hero and the composer share the Element's welcome slot, and the
+      // composer is reachable without a second frame.
+      expect(container.querySelector(".chat__welcome")).not.toBeNull();
+      expect(screen.getByRole("textbox")).toBeInTheDocument();
+    });
+
+    it("mounts one thread root and one viewport for a populated thread", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      const { container } = render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      // The old hand-built frame is gone: no second root or viewport remains.
+      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
+      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
+      expect(container.querySelector(".chat__dock")).not.toBeNull();
+    });
   });
 });
