@@ -265,10 +265,11 @@ without a tunnel still identifies itself, and any other method gets a 405 with
 `Allow: GET`. The body carries nothing but the version: no environment values,
 and never a deploy timestamp, so two deploys of one tag report the same string.
 
-`RELEASE_VERSION` is not a release-please `extra-files` entry, so cutting a release
-means editing it in the same commit as the tag. `scripts/check_version_parity.py`
-covers the miss and names `wrangler.jsonc` when the declared value drifts from
-`.release-please-manifest.json`.
+`RELEASE_VERSION` is a release-please `extra-files` entry (`{"type": "generic",
+"path": "wrangler.jsonc"}`), bumped by the `// x-release-please-version` marker on
+its line, so a release PR carries the new value and no manual edit is needed.
+`scripts/check_version_parity.py` still covers the miss: it names `wrangler.jsonc`
+when the declared value drifts from `.release-please-manifest.json`.
 
 ```bash
 curl -s https://agentic-odi.alehar.workers.dev/api/build
