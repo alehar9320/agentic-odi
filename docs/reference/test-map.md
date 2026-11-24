@@ -85,6 +85,7 @@ isolation, and coverage rules stay in
 | `apps/mcp-server/tests/test_odi.py` | — |
 | `apps/mcp-server/tests/test_parity.py` | — |
 | `apps/mcp-server/tests/test_port_config.py` | The MCP server port must be overridable for dev and multi-instance runs. |
+| `apps/mcp-server/tests/test_resources.py` | The read-only ``odi://`` surface: parity, paging, errors, and honesty. |
 | `apps/mcp-server/tests/test_segments.py` | Stage 5 and Stage 6 round-trip through the live MCP registry. |
 | `apps/mcp-server/tests/test_server_tools.py` | — |
 | `apps/mcp-server/tests/test_signals.py` | The three signal tools round-trip through the live MCP registry. |
@@ -190,6 +191,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/BootFailurePage.test.tsx` | — |
 | `apps/studio/src/components/ChangelogModal.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
 | `apps/studio/src/components/FailurePanel.visual.test.tsx` | The build table would otherwise name this `FailurePanel.visual` after the |
+| `apps/studio/src/components/LinkPreview.test.tsx` | — |
 | `apps/studio/src/components/OdiMascot.test.tsx` | — |
 | `apps/studio/src/components/SettingsPanel.test.tsx` | The key control asks the sidecar for a key's state on mount; the panel tests |
 | `apps/studio/src/components/ShareAction.test.tsx` | — |
@@ -349,7 +351,7 @@ isolation, and coverage rules stay in
 | `packages/connectors/tests/test_factory.py` | — |
 | `packages/connectors/tests/test_http_client.py` | — |
 | `packages/connectors/tests/test_http_client_lifecycle.py` | The HTTP client factory owns nothing; its callers own the client. |
-| `packages/connectors/tests/test_http_retries.py` | Tests for status-aware retries in ConnectorHTTPClient. |
+| `packages/connectors/tests/test_http_retries.py` | The client spends one bounded retry budget across transient statuses and connection failures. |
 | `packages/connectors/tests/test_mapping.py` | — |
 | `packages/connectors/tests/test_marketplace.py` | Marketplace normalization, trust matching, caching, and fallback. |
 | `packages/connectors/tests/test_mcp_connector.py` | — |
@@ -453,6 +455,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_dev_main.py` | Tests for the launcher lifecycle: start, poll, and shut down both services. |
 | `tests/scripts/test_doc_check.py` | Unit tests for scripts/doc_check.py (issue #97). |
 | `tests/scripts/test_doc_churn.py` | ``scripts/doc_churn.py``, the instrument that makes conflicts measurable. |
+| `tests/scripts/test_doc_registers.py` | Ratchet: generated documentation registers cannot be hand-edited (issue #1045). |
 | `tests/scripts/test_docs_index.py` | Tests for scripts/docs_index.py. |
 | `tests/scripts/test_gen_corpus.py` | The committed corpus generator produces the documented study, deterministically. |
 | `tests/scripts/test_gen_job_stages.py` | The Studio's eight job stages are generated from the core constant (issue #79). |

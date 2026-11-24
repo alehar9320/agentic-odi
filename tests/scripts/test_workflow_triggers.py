@@ -45,3 +45,27 @@ def test_release_please_workflow_guards_on_app_credentials() -> None:
     assert "Check for GitHub App credentials" in text
     assert "RELEASE_PLEASE_APP_CLIENT_ID" in text
     assert "RELEASE_PLEASE_APP_PRIVATE_KEY" in text
+
+
+def test_release_please_arms_auto_merge_when_the_release_pr_is_created_or_updated() -> None:
+    """`prs_created` already covers updated release PRs, so one condition is enough.
+
+    googleapis/release-please-action derives `prs_created` from the list its
+    `createPullRequests()` call returns, and that call yields a pull request when
+    it opened *or* updated one (an unchanged one is dropped). The boolean is
+    therefore the "created or updated" signal this step needs. A second
+    `|| prs != ''` test can never be what makes the step run, because `prs` is
+    only set when that same list is non-empty. This lock exists because the
+    opposite was assumed once: the condition was widened to "fix" auto-merge on
+    updated release PRs, which changed no behaviour and misdescribed the action.
+    """
+    text = _workflow("release-please.yml")
+    auto_merge = text.split("Arm auto-merge on the release PR", 1)[1]
+    condition = next(
+        line.strip() for line in auto_merge.splitlines() if line.strip().startswith("if:")
+    )
+
+    assert condition == "if: steps.release.outputs.prs_created == 'true'"
+    # The step loops over the very output the boolean is derived from, so a PR
+    # release-please updated is armed exactly like one it just opened.
+    assert "PRS: ${{ steps.release.outputs.prs }}" in auto_merge
