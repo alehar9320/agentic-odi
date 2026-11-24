@@ -2108,9 +2108,7 @@ def unlink_outcome(outcome_id: str, field: str, key: str) -> str:
 LINK_PREVIEW_TIMEOUT_SECONDS = 2.0
 
 
-async def _fetch_link_preview(
-    external_system: str | None, external_id: str | None
-) -> dict | None:
+async def _fetch_link_preview(external_system: str | None, external_id: str | None) -> dict | None:
     """Best-effort external preview for a link, or ``None`` on any problem.
 
     Resolves the connector named by ``external_system`` through the shared
