@@ -34,7 +34,6 @@ from agentic_odi_core import (
     InvalidOutcomeStatementError,
     JobNotFoundError,
     JobStage,
-    LINK_PAIR_RULES,
     Link,
     OdiError,
     ODIService,
@@ -60,12 +59,9 @@ from agentic_odi_core import (
     evaluate_outcome_statement,
     invalid_strategy_request,
     job_not_found,
-    normalize,
     odi_schema,
     scheduled_work_not_found,
-    token_overlap,
 )
-from agentic_odi_core.similarity import normalize, token_overlap
 from agentic_odi_core import (
     accept_candidate as accept_candidate_impl,
 )
@@ -79,7 +75,7 @@ from agentic_odi_core import (
     reject_candidate as reject_candidate_impl,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
-from agentic_odi_core.models import EntityType
+from agentic_odi_core.similarity import normalize, token_overlap
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
 from fastmcp.server.middleware import Middleware
@@ -2065,143 +2061,6 @@ def links_traverse(
         if limit is not None and len(rows) >= limit:
             break
     return json.dumps(rows)
-
-
-#: Text fields used to score and describe each entity kind when suggesting
-#: links. An entity absent from this map carries no searchable text.
-ENTITY_TEXT_FIELDS: dict[EntityType, tuple[str, ...]] = {
-    EntityType.JOB: ("name", "description"),
-    EntityType.STEP: ("name",),
-    EntityType.OUTCOME: ("statement",),
-    EntityType.EVIDENCE: ("name", "content"),
-    EntityType.SEGMENT: ("name",),
-    EntityType.STRATEGY: ("thesis",),
-}
-
-_SUGGEST_MIN_SCORE = 0.35
-_SUGGEST_MAX = 20
-
-#: Repository list method per entity kind. The method names are pluralised
-#: (``list_jobs``, ``list_steps``) while :class:`EntityType` values are singular.
-_ENTITY_LIST_METHODS: dict[EntityType, str] = {
-    EntityType.JOB: "list_jobs",
-    EntityType.STEP: "list_steps",
-    EntityType.OUTCOME: "get_outcomes",
-    EntityType.EVIDENCE: "list_evidence",
-    EntityType.SEGMENT: "list_segments",
-    EntityType.STRATEGY: "list_strategies",
-}
-
-
-def _entity_text(entity: Any, entity_type: EntityType) -> str:
-    """Join the searchable text fields of one entity into a single string."""
-    parts: list[str] = []
-    for field in ENTITY_TEXT_FIELDS[entity_type]:
-        value = getattr(entity, field, None)
-        if value:
-            parts.append(str(value))
-    return " ".join(parts)
-
-
-def _linked_pairs(repository: Repository) -> set[tuple[EntityType, str, EntityType, str]]:
-    """Every stored link, in both directions, so suggestions never repeat one."""
-    pairs: set[tuple[EntityType, str, EntityType, str]] = set()
-    for link in repository.list_links():
-        pairs.add((link.source_type, link.source_id, link.target_type, link.target_id))
-        pairs.add((link.target_type, link.target_id, link.source_type, link.source_id))
-    return pairs
-
-
-def _candidates_of_type(repository: Repository, entity_type: EntityType) -> list[Any]:
-    """Every entity of one type; ``list_outcomes`` needs a job, so scan per job."""
-    lister = getattr(repository, _ENTITY_LIST_METHODS[entity_type])
-    if entity_type is EntityType.OUTCOME:
-        found: list[Any] = []
-        for job in repository.list_jobs():
-            found.extend(lister(job.id))
-        return found
-    return lister()
-
-
-def _get_entity(repository: Repository, entity_type: EntityType, entity_id: str) -> Any | None:
-    return getattr(repository, f"get_{entity_type.value}")(entity_id)
-
-
-@mcp.tool
-def links_suggest(
-    source_type: str,
-    source_id: str,
-    relationship_type: str | None = None,
-    max_suggestions: int = 5,
-) -> str:
-    """Propose the most likely typed links for one entity.
-
-    Read-only: scores candidates over text already in the store and writes
-    nothing. Candidates come from :data:`LINK_PAIR_RULES`; when a
-    ``relationship_type`` is given only its allowed targets are considered,
-    otherwise every rule whose allowed sources contain ``source_type`` applies.
-    Pairs already linked in either direction are excluded. Results are ordered
-    by ``(-confidence, target_id)`` so the same store always yields the same
-    list, and ``max_suggestions`` is clamped to ``[1, 20]``.
-    """
-    try:
-        source_entity_type = EntityType(source_type)
-    except ValueError as exc:
-        return _fail(ValueError(f"unknown source type: {source_type!r}"))
-
-    repository = get_repository()
-    source = _get_entity(repository, source_entity_type, source_id)
-    if source is None:
-        return _fail(ValueError(f"no {source_type} with id {source_id!r}"))
-
-    rules: list[tuple[RelationshipType, frozenset[EntityType]]] = []
-    if relationship_type is not None:
-        try:
-            rel = RelationshipType(relationship_type)
-        except ValueError as exc:
-            return _fail(ValueError(f"unknown relationship type: {relationship_type!r}"))
-        allowed_sources, allowed_targets = LINK_PAIR_RULES[rel]
-        if source_entity_type not in allowed_sources:
-            return _fail(
-                ValueError(
-                    f"{source_type} cannot be the source of {relationship_type}; "
-                    f"allowed sources are {sorted(s.value for s in allowed_sources)}"
-                )
-            )
-        rules = [(rel, allowed_targets)]
-    else:
-        for rel, (allowed_sources, allowed_targets) in LINK_PAIR_RULES.items():
-            if source_entity_type in allowed_sources:
-                rules.append((rel, allowed_targets))
-
-    linked = _linked_pairs(repository)
-    suggestions: list[dict[str, Any]] = []
-    for rel, allowed_targets in rules:
-        for target_type in allowed_targets:
-            for target in _candidates_of_type(repository, target_type):
-                if target_type == source_entity_type and target.id == source_id:
-                    continue  # never suggest linking an entity to itself
-                if (source_entity_type, source_id, target_type, target.id) in linked:
-                    continue  # already linked in either direction
-                score, shared = token_overlap(
-                    _entity_text(source, source_entity_type),
-                    _entity_text(target, target_type),
-                )
-                if score < _SUGGEST_MIN_SCORE:
-                    continue
-                suggestions.append(
-                    {
-                        "target_type": target_type.value,
-                        "target_id": target.id,
-                        "relationship_type": rel.value,
-                        "confidence": round(score, 2),
-                        "reason": "shared terms: " + ", ".join(shared),
-                    }
-                )
-
-    suggestions.sort(key=lambda item: (-item["confidence"], item["target_id"]))
-    limit = min(max(max_suggestions, 1), _SUGGEST_MAX)
-    return json.dumps(suggestions[:limit])
 
 
 @mcp.tool
