@@ -1073,21 +1073,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "the stored link carries one. Newest first, then id."
         ),
     ),
-    ToolName.LIST_SOLUTIONS.value: ToolSpec(
-        name="list_solutions",
-        summary="List proposed solutions, optionally filtered by job or status.",
-        effect=_derive_effect("list_solutions"),
-        arguments=("job_id", "status", "limit", "offset"),
-        returns="A list of CandidateSolutions.",
-    ),
-    ToolName.UPDATE_SOLUTION.value: ToolSpec(
-        name="update_solution",
-        summary="Transition a proposed solution's status (proposed \u2192 accepted / rejected / parked).",
-        effect=_derive_effect("update_solution"),
-        arguments=("solution_id", "status"),
-        required=("solution_id",),
-        returns="The updated CandidateSolution.",
-    ),
 }
 
 TOOL_NAMES: tuple[str, ...] = tuple(TOOL_SPECS)
