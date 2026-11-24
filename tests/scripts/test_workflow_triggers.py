@@ -45,3 +45,20 @@ def test_release_please_workflow_guards_on_app_credentials() -> None:
     assert "Check for GitHub App credentials" in text
     assert "RELEASE_PLEASE_APP_CLIENT_ID" in text
     assert "RELEASE_PLEASE_APP_PRIVATE_KEY" in text
+
+
+def test_release_please_arms_auto_merge_when_the_release_pr_is_updated() -> None:
+    """`prs_created` is true only for the run that opens the release PR.
+
+    release-please updates that PR on every later push to main. Gating the
+    auto-merge step on creation alone left it unarmed for the rest of the
+    release cycle, which is why release PRs sat open with green CI.
+    """
+    text = _workflow("release-please.yml")
+    auto_merge = text.split("Arm auto-merge on the release PR", 1)[1]
+    condition = next(
+        line.strip() for line in auto_merge.splitlines() if line.strip().startswith("if:")
+    )
+
+    assert "steps.release.outputs.prs_created == 'true'" in condition
+    assert "steps.release.outputs.prs != ''" in condition

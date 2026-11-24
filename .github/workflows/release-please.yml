@@ -56,7 +56,10 @@ jobs:
 
       - name: Arm auto-merge on the release PR
         id: auto-merge
-        if: steps.release.outputs.prs_created == 'true'
+        # `prs_created` is only true for the run that opens the release PR.
+        # release-please updates that PR on every later push to main, so gating
+        # on creation alone left auto-merge unarmed for the rest of the cycle.
+        if: steps.release.outputs.prs_created == 'true' || steps.release.outputs.prs != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           PRS: ${{ steps.release.outputs.prs }}
