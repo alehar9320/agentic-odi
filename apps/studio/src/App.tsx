@@ -55,8 +55,8 @@ function StudioShell() {
   const [showChangelog, setShowChangelog] = useState(false);
 
   function goHome() {
-    // Home closes what is open and leaves the thread alone. Discarding it is
-    // the other control's job, and only after asking what is being lost.
+    // Home closes what is open; `newThread` starts the new one, so the bar
+    // calls both and this half stays the surface-closing half.
     closePanel();
     closeSetup();
     closeCustomize();
