@@ -7879,3 +7879,60 @@ textarea,
   color: var(--accent);
   font-weight: 600;
 }
+
+/* link preview chip (#1012) */
+/* A stored link read as one line: relationship, target, and the external
+   system it points at. No surface of its own — it sits in whatever row or list
+   renders it. */
+.link-preview {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.link-preview__relationship {
+  color: var(--muted);
+}
+
+.link-preview__arrow {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.link-preview__arrow svg {
+  width: 12px;
+  height: 12px;
+}
+
+.link-preview__type {
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: lowercase;
+}
+
+.link-preview__target {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-preview__external {
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+a.link-preview__external:hover {
+  text-decoration: underline;
+}

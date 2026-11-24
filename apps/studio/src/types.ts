@@ -190,6 +190,12 @@ export type EntityType =
   | "segment"
   | "strategy";
 
+/** The cached preview of a link's target, when the core model has one. */
+export interface LinkPreviewData {
+  title?: string;
+  url?: string;
+}
+
 /**
  * A typed edge between two ODI entities, mirrored from the core domain model
  * (`packages/core/src/agentic_odi_core/models.py:Link`). The Studio has no
@@ -205,7 +211,8 @@ export interface Link {
   relationship_type: RelationshipType;
   external_system: ExternalSystem | null;
   external_id: string | null;
-  preview: Record<string, unknown> | null;
+  preview?: LinkPreviewData | null;
+  created_at?: string;
 }
 
 export interface Evidence {
