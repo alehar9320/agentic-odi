@@ -390,7 +390,7 @@ drift from the workspace. The distributions are:
 | **`packages/connectors/`** | `agentic-odi-connectors` | External system connectors for Agentic ODI, including an MCP client ingest connector, REST item previews, and delivery write-back to Linear, GitHub, and Jira. |
 | **`packages/core/`** | `agentic-odi-core` | Core domain models, services, and repositories for Agentic ODI; includes candidate proposal extraction and review, plus Stage 6 candidate solutions linked to the outcomes they serve. |
 | **`apps/cli/`** | `agentic-odi-cli` | Command-line interface for Agentic ODI. |
-| **`apps/mcp-server/`** | `agentic-odi-mcp-server` | FastMCP server for Agentic ODI. |
+| **`apps/mcp-server/`** | `agentic-odi-mcp-server` | FastMCP server for Agentic ODI: the tool surface for Jobs, Steps, Desired Outcomes, Customer Outcomes, Evidence, proposals, Segments and Strategy, plus a read-only `odi://` resource view of the same records. |
 | **`apps/studio-api/`** | `agentic-odi-studio-api` | FastAPI sidecar for the Agentic ODI Living Studio. |
 <!-- END GENERATED: packages -->
 
