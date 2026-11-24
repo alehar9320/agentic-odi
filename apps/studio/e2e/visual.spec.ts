@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
-import { openStudio, rail } from "./helpers";
+import { openStudio, rail, runCommand } from "./helpers";
 import { MULTI_JOB, RECORD_JOB, seedCanvas } from "./visual/fixtures";
 
 /**
@@ -90,8 +90,8 @@ test.describe("the visual harness", () => {
 
         await openStudio(page);
         // #507: the supported-state strip is gone, so capture opens from the
-        // landscape — the same entry point a person uses with no model.
-        await page.getByRole("button", { name: "Capture an outcome" }).click();
+        // composer command — the same entry point a person uses with no model.
+        await runCommand(page, "/capture");
 
         await expect(
           page.getByRole("complementary", { name: "Add what you heard" }),

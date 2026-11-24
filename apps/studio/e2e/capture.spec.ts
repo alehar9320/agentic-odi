@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { banners, openStudio, rail } from "./helpers";
+import { banners, openStudio, rail, runCommand } from "./helpers";
 
 /**
  * Capturing an outcome by hand is the promise the Studio makes when no model
@@ -15,8 +15,8 @@ test.describe("capturing an outcome", () => {
     await openStudio(page);
 
     // #507: the supported-state strip is gone, so capture opens from the
-    // landscape — the entry point a person uses with no model.
-    await page.getByRole("button", { name: "Capture an outcome" }).click();
+    // composer command — the entry point a person uses with no model.
+    await runCommand(page, "/capture");
 
     const panel = page.getByRole("complementary", { name: "Add what you heard" });
     await expect(panel).toBeVisible();
@@ -42,7 +42,7 @@ test.describe("capturing an outcome", () => {
 
   test("recomputes the opportunity score as the sliders move", async ({ page }) => {
     await openStudio(page);
-    await page.getByRole("button", { name: "Capture an outcome" }).click();
+    await runCommand(page, "/capture");
 
     const panel = page.getByRole("complementary", { name: "Add what you heard" });
     // The preview sentence is the panel's own readout: "Opportunity 13.5
@@ -64,7 +64,7 @@ test.describe("capturing an outcome", () => {
 
   test("marks a low-importance outcome as appropriately served", async ({ page }) => {
     await openStudio(page);
-    await page.getByRole("button", { name: "Capture an outcome" }).click();
+    await runCommand(page, "/capture");
 
     const panel = page.getByRole("complementary", { name: "Add what you heard" });
     await panel.getByLabel(/^Importance/).fill("4");
@@ -77,7 +77,7 @@ test.describe("capturing an outcome", () => {
 
   test("will not record an outcome without a statement", async ({ page }) => {
     await openStudio(page);
-    await page.getByRole("button", { name: "Capture an outcome" }).click();
+    await runCommand(page, "/capture");
 
     const panel = page.getByRole("complementary", { name: "Add what you heard" });
     // An outcome always belongs to a job, so the repository starts empty here.
