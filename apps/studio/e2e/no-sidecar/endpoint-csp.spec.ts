@@ -1,6 +1,6 @@
 import { expect, test } from "../fixtures";
 
-import { COMPOSER, openStudio, openLens } from "../helpers";
+import { COMPOSER, lens, openStudio, openLens } from "../helpers";
 
 /**
  * #1295: a hosted page's own content-security policy refuses a model provider
@@ -75,11 +75,18 @@ test.describe("a host policy that refuses the configured provider", () => {
       }
     }, ENDPOINT);
 
-    // Settings: the capability list says what happened beside the model.
-    await expect(page.getByRole("listitem").filter({ hasText: SENTENCE })).toBeVisible();
+    // Settings opens on Model; the capability list lives in Connections, one
+    // click away through the index.
+    const settings = lens(page, "Settings");
+    await settings
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name: "Connections", exact: true })
+      .click();
+    // The capability list says what happened beside the model.
+    await expect(settings.getByRole("listitem").filter({ hasText: SENTENCE })).toBeVisible();
     // Only the model was refused. Local data still answers.
     await expect(
-      page.getByRole("listitem").filter({ hasText: /^Local canvas data/ }),
+      settings.getByRole("listitem").filter({ hasText: /^Local canvas data/ }),
     ).toContainText("available");
 
     // Chat: the same sentence beside the composer, where the person asked.
