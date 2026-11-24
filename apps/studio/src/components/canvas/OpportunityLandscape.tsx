@@ -507,8 +507,10 @@ export function OpportunityLandscape() {
                   borderRadius: 8,
                 }}
               >
-                <span style={{ color: "var(--studio-text)" }}>
-                  {outcome.id ? <b style={{ color: "var(--studio-indigo)" }}>{outcome.id} </b> : null}
+                <span
+                  style={{ color: "var(--studio-text)" }}
+                  title={outcome.id || undefined}
+                >
                   {outcome.statement ?? "Untitled outcome"}
                 </span>
                 <button
@@ -626,6 +628,18 @@ const underservedPolygonPoints = (() => {
   points.push([PLOT_RIGHT, PLOT_TOP]);
   return points.map(([x, y]) => `${x},${y}`).join(" ");
 })();
+
+/**
+ * A plot label has to fit between neighbouring points: the SVG is not clipped, so a
+ * full statement would run across the matrix. The full text stays in the table, the
+ * card and the node's accessible name.
+ */
+const PLOT_LABEL_MAX = 28;
+
+function plotLabel(statement: string | undefined): string {
+  const label = (statement ?? "").trim() || "Outcome";
+  return label.length > PLOT_LABEL_MAX ? `${label.slice(0, PLOT_LABEL_MAX - 1)}…` : label;
+}
 
 export function OpportunityPlot({
   outcomes,
@@ -906,7 +920,7 @@ export function OpportunityPlot({
                     fontWeight={isSelected || isHovered ? "700" : "500"}
                     textAnchor="middle"
                   >
-                    {outcome.statement ?? "Outcome"}
+                    {plotLabel(outcome.statement)}
                   </text>
                 </g>
               );

@@ -216,7 +216,7 @@ export function OpportunityBoard({ node }: NodeProps) {
   const title = str(node.props, "title");
   const rows = recordList(node.props.outcomes)
     .map((outcome) => ({
-      id: str(outcome, "id", "—"),
+      id: str(outcome, "id"),
       statement: str(outcome, "statement"),
       score: scoreOf(outcome),
     }))
@@ -240,10 +240,12 @@ export function OpportunityBoard({ node }: NodeProps) {
               return (
                 <tr
                   className={underserved ? "ui-table__row--urgent" : undefined}
-                  key={`${row.id}-${index}`}
+                  key={`${row.id || index}-${index}`}
                 >
                   <td>
-                    <span className="ui-card__id">Outcome</span>
+                    <span className="ui-card__id" title={row.id || undefined}>
+                      Outcome
+                    </span>
                     <span className="ui-table__statement">{row.statement}</span>
                   </td>
                   <td>

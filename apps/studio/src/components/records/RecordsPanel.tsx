@@ -70,7 +70,7 @@ export function RecordsPanel() {
         <p className="records__filter">
           Filtered:{" "}
           <span className="records__filter-label" title={filter}>
-            {filterRow ? recordTitle(filterRow) : filter}
+            {filterRow ? recordTitle(filterRow) : "Unknown parent"}
           </span>
           <button
             type="button"

@@ -113,6 +113,23 @@ describe("OpportunityLandscape Data Visualization", () => {
     expect(row).toHaveAttribute("title", "O-101");
   });
 
+  it("bounds the plot label so a long statement cannot run across the matrix", () => {
+    const long = "Minimize the time to reconcile invoices across every regional ledger";
+    renderWith([
+      { id: "O-LONG", statement: long, importance: 9, satisfaction: 2, opportunity_score: 16 },
+    ]);
+    const { container } = render(<OpportunityLandscape />);
+
+    const labels = Array.from(container.querySelectorAll("svg text")).map(
+      (node) => node.textContent ?? "",
+    );
+    expect(labels).not.toContain(long);
+    const bounded = labels.find((label) => label.startsWith("Minimize the time"));
+    expect(bounded).toBeDefined();
+    expect(bounded?.endsWith("…")).toBe(true);
+    expect((bounded ?? "").length).toBeLessThan(long.length);
+  });
+
   it("shows Thesis caption instead of the outcome id on thesis cards", () => {
     harness.state.theses = [
       {
@@ -847,9 +864,11 @@ describe("OpportunityLandscape score rendering", () => {
 
     const list = screen.getByRole("region", { name: "Not scored outcomes" });
     expect(within(list).getByText("Not scored (1)")).toBeInTheDocument();
-    expect(
-      within(list).getByText("Minimize the time to answer a ticket"),
-    ).toBeInTheDocument();
+    expect(within(list).getByText("Minimize the time to answer a ticket")).toHaveAttribute(
+      "title",
+      "O-UNSCORED",
+    );
+    expect(within(list).queryByText("O-UNSCORED")).toBeNull();
     expect(within(list).getByRole("button", { name: "Score me" })).toBeInTheDocument();
   });
 

@@ -159,6 +159,20 @@ describe("UiRenderer", () => {
     expect(rows[1]).toHaveTextContent("Low priority");
   });
 
+  it("keeps a board outcome's id on hover, never in visible text", () => {
+    renderSpec({
+      type: "opportunity-board",
+      props: {
+        outcomes: [{ id: "O-7", statement: "Urgent need", importance: 9, satisfaction: 2 }],
+      },
+    });
+
+    const caption = screen.getByText("Outcome", { selector: "span.ui-card__id" });
+    expect(caption).toHaveTextContent("Outcome");
+    expect(caption).toHaveAttribute("title", "O-7");
+    expect(screen.queryByText("O-7")).toBeNull();
+  });
+
   it("names an unsupported surface instead of rendering blank space", () => {
     renderSpec({ type: "hover-car", props: {} });
     expect(screen.getByRole("status")).toHaveTextContent("hover-car");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CanvasData } from "../types";
-import { buildRecords, RECORD_SECTIONS, recordLabel, toCsv, type RecordRow } from "./records";
+import { buildRecords, RECORD_SECTIONS, toCsv, type RecordRow } from "./records";
 import { UNSCORED_LABEL } from "./odi";
 
 function canvas(overrides: Partial<CanvasData> = {}): CanvasData {
@@ -76,6 +76,30 @@ describe("buildRecords", () => {
     const step = rows.find((row) => row.kind === "step")!;
     expect(step.cells[2]).toBe("—");
     expect(step.cellTitles[2]).toBe("J-9");
+  });
+
+  it("does not label a nameless job with its id", () => {
+    const rows = buildRecords(
+      canvas({
+        jobs: [{ id: "J-1" }],
+        steps: [{ id: "S-1", job_id: "J-1", name: "Configure", order: 1 }],
+      }),
+    );
+    const step = rows.find((row) => row.kind === "step")!;
+    expect(step.cells[2]).toBe("—");
+    expect(step.cellTitles[2]).toBe("J-1");
+  });
+
+  it("does not label an outcome with a blank statement by its id", () => {
+    const rows = buildRecords(
+      canvas({
+        outcomes: [{ id: "O-1", statement: "   " }],
+        evidence: [{ id: "E-1", outcome_id: "O-1" }],
+      }),
+    );
+    const evidence = rows.find((row) => row.kind === "evidence")!;
+    expect(evidence.cells[4]).toBe("—");
+    expect(evidence.cellTitles[4]).toBe("O-1");
   });
 
   it("record without an id has no cell title for its own id", () => {
@@ -202,22 +226,3 @@ describe("toCsv", () => {
   });
 });
 
-describe("recordLabel", () => {
-  const c = canvas({
-    jobs: [{ id: "J-1", name: "Activation" }],
-    outcomes: [{ id: "O-1", statement: "Get to first value" }],
-    steps: [{ id: "S-1", name: "Configure" }],
-  });
-
-  it("returns the label for a known record", () => {
-    expect(recordLabel(c, "job", "J-1")).toBe("Activation");
-    expect(recordLabel(c, "outcome", "O-1")).toBe("Get to first value");
-    expect(recordLabel(c, "step", "S-1")).toBe("Configure");
-  });
-
-  it("returns null for an unknown record or null canvas", () => {
-    expect(recordLabel(c, "job", "J-9")).toBeNull();
-    expect(recordLabel(c, "outcome", "O-9")).toBeNull();
-    expect(recordLabel(null, "job", "J-1")).toBeNull();
-  });
-});

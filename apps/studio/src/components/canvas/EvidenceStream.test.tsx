@@ -297,6 +297,55 @@ describe("EvidenceStream", () => {
     expect(screen.queryByText("o-1")).toBeNull();
   });
 
+  it("captions an outcome it cannot name instead of printing its id", () => {
+    renderWith([{ ...evidence[0], outcome_id: "o-9" }]);
+
+    expect(screen.getByText("an outcome")).toHaveAttribute("title", "o-9");
+    expect(screen.queryByText("o-9")).toBeNull();
+  });
+
+  it("captions a supported outcome whose statement is blank", () => {
+    vi.mocked(useStudio).mockReturnValue({
+      openPanel,
+      canvasState: {
+        kind: "ready",
+        data: {
+          jobs: [],
+          steps: [],
+          outcomes: [{ id: "o-1", statement: "   " }],
+          evidence: [{ ...evidence[0], outcome_id: "o-1" }],
+          source: "local",
+        },
+      },
+      promoteEvidence: vi.fn().mockResolvedValue(undefined),
+    } as unknown as StudioContextValue);
+    render(<EvidenceStream />);
+
+    expect(screen.getByText("an outcome")).toHaveAttribute("title", "o-1");
+    expect(screen.queryByText("o-1")).toBeNull();
+  });
+
+  it("captions a job it cannot name instead of printing its id", () => {
+    vi.mocked(useStudio).mockReturnValue({
+      openPanel,
+      canvasState: {
+        kind: "ready",
+        data: {
+          jobs: [{ id: "j1" }],
+          steps: [],
+          outcomes: [],
+          evidence: [evidence[0]],
+          source: "local",
+        },
+      },
+      promoteEvidence: vi.fn().mockResolvedValue(undefined),
+    } as unknown as StudioContextValue);
+    render(<EvidenceStream />);
+
+    expect(screen.getByText("Linked to a job")).toHaveAttribute("title", "j1");
+    expect(screen.queryByText(/Linked to j1/)).toBeNull();
+  });
+
   it("does not invent a link for a record captured by hand", () => {
     renderWith([evidence[2]]);
 

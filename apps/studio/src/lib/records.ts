@@ -96,36 +96,12 @@ export function score(value: number | null | undefined): string {
 }
 
 /**
- * The human title for a record of `kind` with `id`, or null when the canvas does
- * not hold it. Used to label a foreign-key cell and a drill-through chip without
- * leaking a raw id into visible text.
- */
-export function recordLabel(
-  canvas: CanvasData | null | undefined,
-  kind: RecordKind,
-  id: string,
-): string | null {
-  if (!canvas) {
-    return null;
-  }
-  if (kind === "job") {
-    const job = canvas.jobs.find((entry) => entry.id === id);
-    return job ? job.name ?? job.id ?? null : null;
-  }
-  if (kind === "step") {
-    const step = canvas.steps.find((entry) => entry.id === id);
-    return step ? step.name ?? step.id ?? null : null;
-  }
-  if (kind === "outcome") {
-    const outcome = canvas.outcomes.find((entry) => entry.id === id);
-    return outcome ? outcome.statement ?? outcome.id ?? null : null;
-  }
-  return null;
-}
-
-/**
- * id → the words the store already uses for that record. A record without an id is
- * not indexed: there is nothing to look it up by.
+ * id → the words the store already uses for that record.
+ *
+ * A record without an id is not indexed: there is nothing to look it up by. A
+ * record the store never named is not indexed either — its id is the only text
+ * left, and this table never prints a raw id. The caller shows `—` and keeps the
+ * id in `cellTitles`, so hover still names the record.
  */
 function labelIndex<T extends { id?: string }>(
   items: T[],
@@ -133,8 +109,9 @@ function labelIndex<T extends { id?: string }>(
 ): Map<string, string> {
   const index = new Map<string, string>();
   for (const item of items) {
-    if (item.id) {
-      index.set(item.id, name(item) ?? item.id);
+    const label = (name(item) ?? "").trim();
+    if (item.id && label.length > 0) {
+      index.set(item.id, label);
     }
   }
   return index;
