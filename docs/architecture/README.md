@@ -92,6 +92,7 @@ graph BT
     agentic_odi_cli["apps/cli — Typer CLI, local or MCP backend"]
 
     agentic_odi_mcp_server --> agentic_odi_core
+    agentic_odi_mcp_server --> agentic_odi_connectors
     agentic_odi_studio_api --> agentic_odi_core
     agentic_odi_studio_api --> agentic_odi_connectors
     agentic_odi_cli --> agentic_odi_core

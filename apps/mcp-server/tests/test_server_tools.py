@@ -750,9 +750,7 @@ def _install_stub_connector(
 async def test_links_add_populates_preview_from_connector(monkeypatch, tmp_path):
     from agentic_odi_connectors import LinkPreviewData
 
-    stub = _StubConnector(
-        value=LinkPreviewData(title="LIN-123 — In review", status="In review")
-    )
+    stub = _StubConnector(value=LinkPreviewData(title="LIN-123 — In review", status="In review"))
     _install_stub_connector(monkeypatch, tmp_path, stub)
 
     async with Client(mcp) as client:
