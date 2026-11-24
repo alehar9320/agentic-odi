@@ -2123,7 +2123,7 @@ def links_suggest(
                 f"Error: {relationship_type} cannot link from {source_type}; "
                 f"allowed sources are: {', '.join(sorted(s.value for s in allowed_sources))}",
             )
-        allowed_target_types = allowed_targets
+        allowed_target_types = set(allowed_targets)
     else:
         # No relationship specified: collect all target types from rules where source_type is allowed
         for allowed_sources, allowed_targets in LINK_PAIR_RULES.values():
@@ -2145,7 +2145,7 @@ def links_suggest(
 
     # Build source text from ENTITY_TEXT_FIELDS
     source_fields = ENTITY_TEXT_FIELDS.get(src_entity_type, ())
-    source_text_parts = []
+    source_text_parts: list[str] = []
     for field in source_fields:
         value = getattr(source_entity, field, None)
         if value:
@@ -2184,7 +2184,7 @@ def links_suggest(
             if (source_type, source_id, target_type.value, candidate.id) in linked_pairs:
                 continue
             # Build candidate text
-            candidate_text_parts = []
+            candidate_text_parts: list[str] = []
             for field in target_fields:
                 value = getattr(candidate, field, None)
                 if value:
