@@ -9,7 +9,6 @@ credentials, or exports data — it only reports resolved paths.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import typer
@@ -20,15 +19,6 @@ data_app = typer.Typer(
     name="data",
     help="Inspect the local ODI data files.",
 )
-
-
-def _source(flag_value: str | None, env_name: str) -> str:
-    """Name the option that decided a path: the flag, the variable, or the default."""
-    if flag_value:
-        return "--db"
-    if os.environ.get(env_name):
-        return env_name
-    return "default"
 
 
 @data_app.command(name="path")
@@ -52,8 +42,8 @@ def path_cmd(
     configured = context.config().db_path
     odi = Path(configured) if configured else default_odi_db_path()
     studio = default_studio_db_path()
-    odi_source = _source(configured, "AGENTIC_ODI_DB")
-    studio_source = _source(None, "AGENTIC_ODI_STUDIO_DB")
+    odi_source = context.odi_db_source()
+    studio_source = context.studio_db_source()
 
     if json_output:
         typer.echo(
