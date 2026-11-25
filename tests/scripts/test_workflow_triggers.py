@@ -92,3 +92,13 @@ def test_release_please_falls_back_when_app_token_creation_fails() -> None:
     auto_merge_step = rest.split("Arm auto-merge on the release PR", 1)[1]
     assert "token: ${{ steps.app-token.outputs.token || github.token }}" in release_step
     assert "GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}" in auto_merge_step
+
+
+def test_tauri_release_only_exports_apple_signing_env_when_certificate_is_set() -> None:
+    text = _workflow("tauri-release.yml")
+    build_job = text.split("\n  build:\n", 1)[1].split("\n  verify:\n", 1)[0]
+    before_attach, attach_step = build_job.split("- name: Build and attach release", 1)
+
+    assert "APPLE_CERTIFICATE:" not in attach_step
+    assert '-z "$APPLE_CERTIFICATE"' in before_attach
+    assert "GITHUB_ENV" in before_attach

@@ -80,13 +80,27 @@ def test_release_page_instructions_are_published() -> None:
     assert "release-instructions:" in text
 
 
-@pytest.mark.parametrize("path", [RELEASE], ids=["release"])
+@pytest.mark.parametrize("path", [RELEASE, TAURI], ids=["release", "tauri-release"])
 def test_workflow_run_only_triggers_asset_builds_after_successful_release_please(
     path: Path,
 ) -> None:
     text = path.read_text(encoding="utf-8")
     resolve_block = text.split("\n  resolve:\n", 1)[1].split("\n    steps:\n", 1)[0]
-    assert "github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'" in resolve_block
+    assert (
+        "github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'"
+        in resolve_block
+    )
+
+
+def test_tauri_verify_uses_the_resolved_tag() -> None:
+    text = TAURI.read_text(encoding="utf-8")
+    verify_block = text.split("\n  verify:\n", 1)[1]
+    needs_line = next(
+        line.strip() for line in verify_block.splitlines() if line.strip().startswith("needs:")
+    )
+    assert "resolve" in needs_line
+    assert "build" in needs_line
+    assert "TAG: ${{ needs.resolve.outputs.tag }}" in verify_block
 
 
 def test_release_workflow_serializes_concurrent_runs() -> None:
