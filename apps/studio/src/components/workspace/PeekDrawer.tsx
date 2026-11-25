@@ -20,6 +20,7 @@ export function PeekDrawer({ target, onClose }: PeekDrawerProps) {
   const { canvasState } = useStudio();
   const data = canvasState.data;
   const outcome = data?.outcomes.find((o) => o.id === target.id);
+  const isSample = data?.provenance?.kind === "seed";
   const panelRef = useRef<HTMLElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
@@ -85,7 +86,7 @@ export function PeekDrawer({ target, onClose }: PeekDrawerProps) {
         <div className="peek__body">
           {/* Keyed by outcome: selecting a different card must start from a
               fresh score draft, not keep the previous outcome's numbers. */}
-          <OutcomeCard key={outcome.id ?? target.id} outcome={outcome} detail />
+          <OutcomeCard key={outcome.id ?? target.id} outcome={outcome} detail sample={isSample} />
         </div>
       </aside>
     </>

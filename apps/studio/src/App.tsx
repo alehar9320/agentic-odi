@@ -46,6 +46,8 @@ function StudioShell() {
     startNewThread,
     streaming,
     stopStreaming,
+    peek,
+    setPeek,
     bootError,
     recheckBoot,
     migrationError,
@@ -109,12 +111,19 @@ function StudioShell() {
         if (dialogOpen()) {
           return;
         }
+        // Close a peek drawer before anything else: it overlays the canvas and
+        // owns focus while open.
+        if (peek) {
+          setPeek(null);
+          return;
+        }
+        // A running reply stops before the lens closes, so Escape never loses
+        // an in-flight answer to a stray key (#692, #1331).
         if (streaming) {
           stopStreaming();
           return;
         }
-        // A lens owns Escape through its own captured handler, which also
-        // decides where focus lands when it closes (#692, #1331).
+        // A lens owns Escape: close it once the reply has settled.
         if (activePanel) {
           closePanel();
           return;
@@ -126,7 +135,7 @@ function StudioShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activePanel, closePanel, streaming, stopStreaming]);
+  }, [activePanel, closePanel, streaming, stopStreaming, peek, setPeek]);
 
   // Capture the install prompt as early as possible so the browser's
   // beforeinstallprompt event is not missed before Settings is opened.

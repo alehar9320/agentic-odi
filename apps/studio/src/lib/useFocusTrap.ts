@@ -30,6 +30,7 @@ export function useFocusTrap(
   ref: RefObject<HTMLElement | null>,
   active: boolean,
   inertPage = false,
+  key?: string | number,
 ): void {
   useEffect(() => {
     if (!active) {
@@ -83,5 +84,5 @@ export function useFocusTrap(
       }
       previouslyFocused?.focus();
     };
-  }, [ref, active, inertPage]);
+  }, [ref, active, inertPage, key]);
 }

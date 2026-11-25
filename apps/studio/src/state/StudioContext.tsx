@@ -512,6 +512,10 @@ export interface StudioContextValue {
   /** The card a peek drawer is showing, if any. */
   peek: PeekTarget | null;
   setPeek: (target: PeekTarget | null) => void;
+  /** The control that opened the open lens, kept in context so it survives the
+   *  canvas-to-thread switch when WorkspacePanel unmounts and remounts. */
+  returnFocusTarget: HTMLElement | null;
+  setReturnFocusTarget: (target: HTMLElement | null) => void;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
   /**
@@ -810,6 +814,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   /** What a card has selected for the peek drawer. Survives closing the lens
    *  so reopening it restores the selection. */
   const [peek, setPeek] = useState<PeekTarget | null>(null);
+  /** The control that opened the open lens. Lives in context so it survives the
+   *  canvas-to-thread switch, when WorkspacePanel unmounts and remounts. */
+  const [returnFocusTarget, setReturnFocusTarget] = useState<HTMLElement | null>(null);
   const [connectors, setConnectors] = useState<ConnectorListItem[]>([]);
   const [presets, setPresets] = useState<ConnectorPreset[]>([]);
   const [presetError, setPresetError] = useState<StudioError | null>(null);
@@ -3175,6 +3182,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       stageMode,
       peek,
       setPeek,
+      returnFocusTarget,
+      setReturnFocusTarget,
       pushToast,
       dismissToast,
       connectors,
@@ -3299,6 +3308,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       stageMode,
       peek,
       setPeek,
+      returnFocusTarget,
+      setReturnFocusTarget,
       pushToast,
       dismissToast,
       connectors,

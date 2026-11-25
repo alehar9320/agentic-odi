@@ -100,6 +100,7 @@ export function useStudioCommands() {
     "segments",
     "evidence",
     "settings",
+    "dashboard",
   ]);
 
   function runCommand(command: StudioCommand) {

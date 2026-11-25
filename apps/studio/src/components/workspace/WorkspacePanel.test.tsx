@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const brokenPanel = vi.hoisted(() => ({ renders: 0, fail: true }));
+const returnFocusTargetStore = vi.hoisted(() => ({ current: null as HTMLElement | null }));
 
 const studio = vi.hoisted(() => ({
   activePanel: "landscape" as string | null,
@@ -33,6 +34,17 @@ const studio = vi.hoisted(() => ({
   canvasState: { kind: "ready", data: null } as unknown,
   canvasError: null,
   refreshCanvas: vi.fn(),
+  peek: null as null | { kind: string; id: string },
+  setPeek: vi.fn(),
+  get returnFocusTarget() {
+    return returnFocusTargetStore.current;
+  },
+  set returnFocusTarget(target: HTMLElement | null) {
+    returnFocusTargetStore.current = target;
+  },
+  setReturnFocusTarget: (target: HTMLElement | null) => {
+    returnFocusTargetStore.current = target;
+  },
   settings: {
     base_url: "http://localhost:8001/v1",
     api_key: "local",
@@ -200,7 +212,9 @@ describe("WorkspacePanel", () => {
     ).toHaveFocus();
 
     // On desktop, Escape is handled by the shell (which closes the panel).
-    // Simulate that here by clearing the panel and re-rendering.
+    // The shell records the opener in context before the lens mounts; mirror
+    // that here so the close effect can return focus.
+    studio.returnFocusTarget = opener;
     studio.activePanel = null;
     rerender(<Stage />);
 
@@ -242,6 +256,7 @@ describe("WorkspacePanel", () => {
     expect(heading).toHaveFocus();
     expect(heading).toHaveAttribute("tabindex", "-1");
 
+    studio.returnFocusTarget = chip;
     studio.activePanel = null;
     rerender(<Stage />);
 

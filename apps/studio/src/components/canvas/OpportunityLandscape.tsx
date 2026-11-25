@@ -486,7 +486,12 @@ export function OpportunityLandscape() {
       ) : sortedOutcomes.length ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {sortedOutcomes.map((outcome, index) => (
-            <OutcomeCard outcome={outcome} sample={sample} key={outcome.id ?? index} />
+            <OutcomeCard
+              outcome={outcome}
+              sample={sample}
+              key={outcome.id ?? index}
+              onSelect={(id) => toggleOutcome(id)}
+            />
           ))}
         </div>
       ) : (

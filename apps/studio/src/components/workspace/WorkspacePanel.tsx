@@ -29,7 +29,15 @@ function PanelBody({ panel }: { panel: PanelDefinition }) {
  * closes it, and focus returns to whatever opened it.
  */
 export function WorkspacePanel() {
-  const { activePanel, closePanel, sendMessage, peek, setPeek } = useStudio();
+  const {
+    activePanel,
+    closePanel,
+    sendMessage,
+    peek,
+    setPeek,
+    returnFocusTarget,
+    setReturnFocusTarget,
+  } = useStudio();
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const panel = activePanel ? findPanel(activePanel) : null;
   const panelId = panel?.id ?? null;
@@ -39,7 +47,6 @@ export function WorkspacePanel() {
   // Where each lens was left. The body remounts with the lens, so the position
   // has to outlive the DOM to come back with it — per panel, never global (#696).
   const scrollByPanel = useRef(new Map<WorkspacePanelId, number>());
-  const returnFocusRef = useRef<HTMLElement | null>(null);
   // Which element had focus when the panel opened, so closing the lens can
   // return focus there instead of stealing it for the composer (#696).
   // Never capture a textbox (a textarea or a text-type input) as the return
@@ -67,7 +74,7 @@ export function WorkspacePanel() {
     return () => document.removeEventListener("click", rememberOpener, true);
   }, []);
 
-  useFocusTrap(panelRef, isMobile && Boolean(panel));
+  useFocusTrap(panelRef, isMobile && Boolean(panel), false, panelId);
 
   // On a wide screen the lens opens under the keyboard, so focus goes to the
   // heading and comes back to the control that opened it. The composer is
@@ -77,8 +84,8 @@ export function WorkspacePanel() {
   // keeps its trap and its own return path; this stays out of its way (#696).
   useEffect(() => {
     if (!panelId) {
-      const target = returnFocusRef.current;
-      returnFocusRef.current = null;
+      const target = returnFocusTarget;
+      setReturnFocusTarget(null);
       if (target?.isConnected) {
         target.focus();
       }
@@ -87,19 +94,20 @@ export function WorkspacePanel() {
     if (isMobile) {
       return;
     }
-    if (!returnFocusRef.current) {
+    if (!returnFocusTarget) {
       const opener = openerRef.current;
       openerRef.current = null;
       const active = document.activeElement;
-      returnFocusRef.current =
+      setReturnFocusTarget(
         opener?.isConnected && opener !== headingRef.current
           ? opener
           : active instanceof HTMLElement && !isTextbox(active)
           ? active
-          : null;
+          : null,
+      );
     }
     headingRef.current?.focus();
-  }, [panelId, isMobile]);
+  }, [panelId, isMobile, returnFocusTarget, setReturnFocusTarget]);
 
   // Everything behind the sheet is out of reach while it is open.
   useEffect(() => {
@@ -131,6 +139,9 @@ export function WorkspacePanel() {
 
   // Close the lens on Escape on mobile so it never reaches the app-level
   // handler, which would stop a running reply instead of closing the sheet.
+  // The shell (App) owns the priority order — drawer, then lens, then stream —
+  // so this handler does not stopPropagation; App's handler runs after and
+  // returns early because activePanel is still set (#692, #1331).
   useEffect(() => {
     if (!isMobile || !activePanel) {
       return;
@@ -138,7 +149,6 @@ export function WorkspacePanel() {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        event.stopPropagation();
         closePanel();
       }
     }
@@ -238,7 +248,7 @@ export function WorkspacePanel() {
         )}
       </aside>
 
-      {peek && (
+      {peek && !isMobile && (
         <PeekDrawer target={peek} onClose={() => setPeek(null)} />
       )}
     </>

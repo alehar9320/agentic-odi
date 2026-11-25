@@ -28,6 +28,7 @@ export function OutcomeCard({
   sample = false,
   detail = false,
   startEditing = false,
+  onSelect,
 }: {
   outcome: Outcome;
   sample?: boolean;
@@ -35,6 +36,9 @@ export function OutcomeCard({
   /** Opens the score form on mount or when it flips true, so a caller can send
    * the reader straight to the one control that fixes a missing score. */
   startEditing?: boolean;
+  /** Selects this outcome, opening its peek drawer. Provided by the Visual
+   * Cards view; kept separate from the card's own actions. */
+  onSelect?: (id: string) => void;
 }) {
   const { ask, canvasState, deleteOutcome, pushToast, saveThesis, settings } =
     useStudio();
@@ -184,6 +188,16 @@ export function OutcomeCard({
             Sample
           </span>
         ) : null}
+        {onSelect && (
+          <button
+            type="button"
+            className="quiet-action"
+            aria-label={`Select ${statement}`}
+            onClick={() => onSelect(outcomeId)}
+          >
+            Select
+          </button>
+        )}
       </header>
 
       <DetailBlock eyebrow="What's happening">
