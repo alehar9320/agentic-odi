@@ -948,6 +948,19 @@ describe("the canvas stage", () => {
     expect(document.querySelector(".stage__thread--hidden")).not.toBeNull();
   });
 
+  it("keeps the thread when Settings opens, because Settings is not a lens", async () => {
+    render(<App />);
+    await screen.findByRole("textbox", { name: /message the studio/i });
+
+    fireEvent.click(await screen.findByRole("button", { name: /open settings/i }));
+    await screen.findByRole("heading", { name: /^settings$/i });
+
+    // A control surface keeps the split: the form is not the stage, and the
+    // composer stays docked beside it rather than moving under it.
+    expect(document.querySelector(".stage__canvas")).toBeNull();
+    expect(document.querySelector(".stage__split")).not.toBeNull();
+  });
+
   it("returns to the thread on Escape from canvas mode and focuses the composer", async () => {
     render(<App />);
 

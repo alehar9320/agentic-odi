@@ -1,7 +1,7 @@
 # Canvas-primary stage with a peek drawer — plan
 
 **Date:** 2026-11-23  
-**Status:** in progress  
+**Status:** implemented, except drill (see "Deferred")  
 **Scope:** `apps/studio` shell only. No sidecar, MCP, or ODI model changes.  
 **Reuses:** existing `WorkspacePanel` (the lens), existing `ThreadComposer`, `ChatStage`, `OutcomeCard`. No new dependencies.
 
@@ -14,17 +14,17 @@
 
 ## Atomic changes (each reviewable, later depends on earlier)
 
-1. **Mode flag.** Add `stageMode: "thread" | "canvas"` beside `activePanel` in `StudioContext`. Opening a lens sets `canvas`; closing the lens or focusing the composer sets `thread`. Add `setStageMode`, `openLens` (sets canvas), `closeLens` (sets thread). `activePanel == null` implies thread.
+1. **Mode flag.** Add `stageMode: "thread" | "canvas"` to `StudioContext`. It is **derived** from the right region's detail (`activePanel && activePanel !== "settings" ? "canvas" : "thread"`, #735), not stored beside it: a second copy of the same fact is the drift the region contract exists to prevent. Closing the lens therefore returns to the thread with no extra setter. Settings is the one panel that keeps the split: it is a form that wants the conversation beside it, not a lens on what the conversation produced, and putting it on the stage hid the transcript and docked the composer underneath the form.
 2. **Canvas stage shell (`App.tsx`).** In canvas mode render the active lens in the stage and the composer as a dock (~64% width, centered, same `ThreadComposer`). Keep `ChatStage` mounted and hidden; preserve transcript scroll. Thread mode renders today's `stage__split` only when no lens is open.
 3. **Peek drawer.** Card selection sets a peek target. Render the existing detail inside an overlay (320px, right side, radius aligned with cards) that does not shrink the canvas width. Escape and the close control clear peek and restore focus to the card.
-4. **Drill.** A drill control sets `drill` to that metric and clears peek. The lens shows that metric full-stage. Back clears drill and restores grid scroll.
+4. **Drill — deferred.** The plan called for a drill control that replaces the grid with one metric full-stage. No control in the shipped canvas names a metric, so there is nothing to drill into yet and the state would be written by no one. The `drill` slot was removed rather than shipped dead; when a lens offers drillable metrics, drill lands with the control that sets it.
 5. **Return to thread.** Composer focus and "Talk about this" set `stageMode` to `thread`. `peek`/`drill` stay stored so reopening the lens restores them. Escape in thread mode focuses the composer (today's behavior).
-6. **Tests.** Mode switch, overlay does not shrink canvas, drill back restores scroll, Escape order, focus return, reduced motion, 1023px sheet unchanged.
+6. **Tests.** `App.test.tsx` covers the mode switch (lens is the stage, composer docks, transcript stays mounted and hidden), Escape returning to the thread with the composer focused, and the peek drawer opening over an unchanged canvas. Escape order is pinned: the drawer closes first, the lens on the second press. The 1023px sheet path is unchanged (`WorkspacePanel` keeps its sheet branch and its own tests); reduced motion is the existing `lens-in` animation, which the drawer does not add to.
 
 ## Experience mapping (from design doc)
 
 - Thread mode (no lens): rail + transcript + composer. Unchanged.
-- Canvas mode (lens open): lens is the stage; composer is a dock along the bottom; transcript hidden, still mounted, returns with scroll position.
+- Canvas mode (lens open): lens is the stage; composer is a dock along the bottom of the stage; transcript hidden, still mounted, returns with scroll position. Settings keeps thread mode.
 - From a card: Peek = overlay drawer over canvas, canvas width unchanged; Drill = lens body replaces grid, drawer closes, Back restores grid; Talk about this = thread mode, composer focused, selection named in next turn.
 - Escape order: dialog, then streaming stop, then close peek or drill, then focus the composer.
 
