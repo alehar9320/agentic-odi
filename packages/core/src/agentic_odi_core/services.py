@@ -1660,6 +1660,54 @@ class ODIService:
             raise CandidateNotFoundError(candidate_id)
         return candidate
 
+    def list_candidate_solutions(
+        self,
+        job_id: str | None = None,
+        status: str | CandidateStatus | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[CandidateSolution]:
+        if status is not None:
+            try:
+                status = CandidateStatus(status)
+            except ValueError:
+                raise ValidationError(
+                    f"invalid status {status!r}; accepted: "
+                    + ", ".join(s.value for s in CandidateStatus)
+                )
+        solutions = self.repo.list_candidates()
+        if status is not None:
+            solutions = [s for s in solutions if s.status == status]
+        if job_id is not None:
+            outcomes = self.get_outcomes(job_id)
+            outcome_ids = {o.id for o in outcomes}
+            solutions = [
+                s for s in solutions if set(s.outcome_ids) & outcome_ids
+            ]
+        if offset:
+            solutions = solutions[offset:]
+        if limit is not None:
+            solutions = solutions[:limit]
+        return solutions
+
+    def update_candidate_solution(
+        self, candidate_id: str, updates: dict[str, Any]
+    ) -> CandidateSolution:
+        if not updates:
+            raise ValidationError("updates must not be empty")
+        if "status" in updates:
+            try:
+                CandidateStatus(updates["status"])
+            except ValueError:
+                raise ValidationError(
+                    f"invalid status {updates['status']!r}; accepted: "
+                    + ", ".join(s.value for s in CandidateStatus)
+                )
+        candidate = self.repo.update_candidate(candidate_id, updates)
+        if candidate is None:
+            raise CandidateNotFoundError(candidate_id)
+        return candidate
+
     def delete_candidate(self, candidate_id: str) -> None:
         if not self.repo.delete_outcome_candidate(candidate_id):
             raise CandidateNotFoundError(candidate_id)
