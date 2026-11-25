@@ -748,12 +748,12 @@ agentic-odi schedule cancel <work-id>
 
 ```bash
 # Create a typed link between two entities
-agentic-odi links add --source-type job --source-id <id> --target-type job --target-id <id> --relationship-type references
+agentic-odi links add --source-type job --source-id <id> --target-type job --target-id <id> --relationship-type relates_to
 
 # List links (optionally filtered by source, target, or relationship type)
 agentic-odi links list
 agentic-odi links list --source-id <id> --json
-agentic-odi links list --relationship-type references --limit 10 --offset 0
+agentic-odi links list --relationship-type relates_to --limit 10 --offset 0
 
 # Remove a link by ID
 agentic-odi links remove --link-id <link-id>
