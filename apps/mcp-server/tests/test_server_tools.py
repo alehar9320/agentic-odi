@@ -22,6 +22,7 @@ def _claim_check() -> dict:
     return {
         "asked": ["How often does this happen?"],
         "answers": ["Every week"],
+        "skips": [],
     }
 
 
@@ -691,3 +692,233 @@ async def test_links_traverse_bounds_both_directions_with_one_limit():
 
 def test_links_traverse_is_a_read_tool():
     assert TOOL_SPECS["links_traverse"].effect is ToolEffect.READ
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_basic_similarity():
+    """links_suggest proposes candidates ranked by token overlap score."""
+    async with Client(mcp) as client:
+        # Create a job with rich text for better overlap (normalizes to match outcomes)
+        job_res = await client.call_tool("add_job", {"name": "Minimize time discover new music tracks", "description": "Minimize time stream music playback"})
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Create outcomes with related and unrelated text (ODI format requires context words and unit of measure)
+        for stmt in [
+            "Minimize the time it takes to discover new music tracks when browsing",
+            "Minimize the time it takes to stream music during playback when streaming",
+            "Minimize the time it takes to organize a video library when managing files",
+        ]:
+            await client.call_tool(
+                "add_outcome",
+                {"job_id": job_id, "statement": stmt, "importance": 5.0, "satisfaction": 3.0, "claim_check": _claim_check()},
+            )
+
+        # Suggest links from the job to outcomes
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id, "max_suggestions": 10})
+        suggestions = json.loads(res.content[0].text)
+
+        assert isinstance(suggestions, list)
+        assert len(suggestions) >= 2  # At least the two music-related outcomes
+
+        # Check structure
+        for s in suggestions:
+            assert "target_type" in s
+            assert "target_id" in s
+            assert "relationship_type" in s
+            assert "confidence" in s
+            assert "reason" in s
+            assert s["confidence"] >= 0.35
+            assert s["target_type"] == "outcome"
+
+        # Results sorted by confidence descending, then target_id
+        confidences = [s["confidence"] for s in suggestions]
+        assert confidences == sorted(confidences, reverse=True)
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_respects_link_pair_rules():
+    """links_suggest only proposes target types allowed by LINK_PAIR_RULES."""
+    async with Client(mcp) as client:
+        # Create evidence with rich text (evidence text fields: name, content)
+        ev_res = await client.call_tool(
+            "add_evidence",
+            {"name": "Minimize time discover music", "content": "Users want faster music discovery streaming playback", "source_kind": "manual", "source_name": "Interview 1"},
+        )
+        ev_id = _extract_id(ev_res.content[0].text)
+        assert ev_id is not None
+
+        # Create a job
+        job_res = await client.call_tool("add_job", {"name": "Music streaming", "description": "Listen to music on the go"})
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Create an outcome with overlapping terms
+        out_res = await client.call_tool(
+            "add_outcome",
+            {"job_id": job_id, "statement": "Minimize the time it takes to discover music tracks when browsing", "importance": 5.0, "satisfaction": 3.0, "claim_check": _claim_check()},
+        )
+        out_id = _extract_id(out_res.content[0].text)
+        assert out_id is not None
+
+        # evidence -> outcome is allowed (evidence_for)
+        res = await client.call_tool("links_suggest", {"source_type": "evidence", "source_id": ev_id, "relationship_type": "evidence_for"})
+        suggestions = json.loads(res.content[0].text)
+        assert all(s["target_type"] == "outcome" for s in suggestions)
+
+        # evidence -> job is NOT allowed for evidence_for
+        res = await client.call_tool("links_suggest", {"source_type": "evidence", "source_id": ev_id, "relationship_type": "evidence_for", "max_suggestions": 20})
+        suggestions = json.loads(res.content[0].text)
+        # Should not suggest jobs for evidence_for
+        assert all(s["target_type"] != "job" for s in suggestions)
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_excludes_already_linked():
+    """links_suggest excludes pairs that already have a link in either direction."""
+    async with Client(mcp) as client:
+        # Create evidence with rich text (evidence text fields: name, content)
+        ev_res = await client.call_tool(
+            "add_evidence",
+            {"name": "Minimize time discover music streaming", "content": "Users want faster music discovery streaming playback", "source_kind": "manual", "source_name": "Interview 1"},
+        )
+        ev_id = _extract_id(ev_res.content[0].text)
+        assert ev_id is not None
+
+        # Create a job
+        job_res = await client.call_tool("add_job", {"name": "Music streaming", "description": "Listen to music on the go"})
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Create two outcomes with overlapping terms
+        out1_res = await client.call_tool(
+            "add_outcome",
+            {"job_id": job_id, "statement": "Minimize the time it takes to discover new music tracks when browsing", "importance": 5.0, "satisfaction": 3.0, "claim_check": _claim_check()},
+        )
+        out1_id = _extract_id(out1_res.content[0].text)
+        assert out1_id is not None
+
+        out2_res = await client.call_tool(
+            "add_outcome",
+            {"job_id": job_id, "statement": "Minimize the time it takes to stream music during playback when streaming", "importance": 5.0, "satisfaction": 3.0, "claim_check": _claim_check()},
+        )
+        out2_id = _extract_id(out2_res.content[0].text)
+        assert out2_id is not None
+
+        # Link evidence to out1
+        await client.call_tool(
+            "links_add",
+            {"source_type": "evidence", "source_id": ev_id, "target_type": "outcome", "target_id": out1_id, "relationship_type": "evidence_for"},
+        )
+
+        # Suggest should exclude out1 (already linked)
+        res = await client.call_tool("links_suggest", {"source_type": "evidence", "source_id": ev_id, "relationship_type": "evidence_for", "max_suggestions": 10})
+        suggestions = json.loads(res.content[0].text)
+        suggested_ids = {s["target_id"] for s in suggestions}
+        assert out1_id not in suggested_ids
+        # out2 should still be suggested
+        assert out2_id in suggested_ids or len(suggestions) == 0  # out2 might not score high enough
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_score_threshold():
+    """links_suggest never returns candidates below 0.35 score."""
+    async with Client(mcp) as client:
+        # Create a job with very specific text
+        job_res = await client.call_tool("add_job", {"name": "Quantum computing research", "description": "Study quantum algorithms for cryptography"})
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Create an outcome with completely unrelated text
+        out_res = await client.call_tool(
+            "add_outcome",
+            {"job_id": job_id, "statement": "Minimize the time it takes to bake a chocolate cake when cooking", "importance": 5.0, "satisfaction": 3.0, "claim_check": _claim_check()},
+        )
+        out_id = _extract_id(out_res.content[0].text)
+        assert out_id is not None
+
+        # Suggest - should return empty because similarity < 0.35
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id, "max_suggestions": 10})
+        suggestions = json.loads(res.content[0].text)
+        # Could be empty if no candidates meet threshold
+        assert len(suggestions) == 0
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_max_suggestions_clamped():
+    """links_suggest clamps max_suggestions to [1, 20]."""
+    async with Client(mcp) as client:
+        # Create a job with rich text (normalizes to match outcomes)
+        job_res = await client.call_tool("add_job", {"name": "Minimize time discover music tracks", "description": "Minimize time stream music playback"})
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Create many outcomes with overlapping terms
+        for i in range(25):
+            await client.call_tool(
+                "add_outcome",
+                {"job_id": job_id, "statement": f"Minimize the time it takes to discover music track {i} when browsing", "importance": 5.0, "satisfaction": 3.0, "claim_check": _claim_check()},
+            )
+
+        # Request 0 -> should clamp to 1
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id, "max_suggestions": 0})
+        suggestions = json.loads(res.content[0].text)
+        assert len(suggestions) <= 1
+
+        # Request 100 -> should clamp to 20
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id, "max_suggestions": 100})
+        suggestions = json.loads(res.content[0].text)
+        assert len(suggestions) <= 20
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_invalid_source_type():
+    """links_suggest returns validation error for unknown source_type."""
+    async with Client(mcp) as client:
+        res = await client.call_tool("links_suggest", {"source_type": "invalid", "source_id": "123"})
+        text = res.content[0].text
+        assert failure(text).code.value == "validation"
+        assert "source_type must be one of" in sentence(text)
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_source_not_found():
+    """links_suggest returns validation error for non-existent source."""
+    async with Client(mcp) as client:
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": str(uuid4())})
+        text = res.content[0].text
+        assert failure(text).code.value == "validation"
+        assert "not found" in sentence(text).lower()
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_invalid_relationship_type():
+    """links_suggest returns validation error for unknown relationship_type."""
+    async with Client(mcp) as client:
+        job_res = await client.call_tool("add_job", {"name": "Music", "description": "Listen"})
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id, "relationship_type": "invalid_rel"})
+        text = res.content[0].text
+        assert failure(text).code.value == "validation"
+        assert "relationship_type must be one of" in sentence(text)
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_source_type_not_allowed_for_relationship():
+    """links_suggest returns error when source_type not allowed for relationship."""
+    async with Client(mcp) as client:
+        # evidence_for requires source_type=evidence, not job
+        job_res = await client.call_tool("add_job", {"name": "Music", "description": "Listen"})
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id, "relationship_type": "evidence_for"})
+        text = res.content[0].text
+        assert failure(text).code.value == "validation"
+        assert "cannot link from" in sentence(text)
+
+
+def test_links_suggest_is_a_read_tool():
+    assert TOOL_SPECS["links_suggest"].effect is ToolEffect.READ

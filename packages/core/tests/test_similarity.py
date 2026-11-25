@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.similarity import normalize, similar
+from agentic_odi_core.similarity import normalize, similar, token_overlap
 
 
 def test_normalize_lowercases_and_drops_punctuation() -> None:
@@ -18,7 +18,7 @@ def test_normalize_of_stopwords_only_is_empty() -> None:
     assert normalize("the and of to") == ""
 
 
-def test_normalize_is_pinned_to_the_documented_vocabulary() -> None:
+def test_normalize_is_pinned_to_the_documentated_vocabulary() -> None:
     # "with" is a stopword, "without" is not; a change to the list breaks this.
     assert normalize("with care") == "care"
     assert normalize("without care") == "without care"
@@ -56,3 +56,47 @@ def test_similar_is_symmetric() -> None:
 
 def test_unrelated_statements_score_low() -> None:
     assert similar("Minimize the time to onboard", "Maximize revenue per account") < 0.5
+
+
+# --- token_overlap tests ---
+
+
+def test_token_overlap_identical_returns_one_and_all_terms() -> None:
+    score, terms = token_overlap("minimize time onboard", "minimize time onboard")
+    assert score == 1.0
+    assert terms == ["minimize", "onboard", "time"]
+
+
+def test_token_overlap_disjoint_returns_zero_and_empty() -> None:
+    score, terms = token_overlap("minimize time", "maximize cost")
+    assert score == 0.0
+    assert terms == []
+
+
+def test_token_overlap_partial_overlap_returns_score_and_shared() -> None:
+    score, terms = token_overlap("minimize time to onboard", "minimize cost of support")
+    # Shared: "minimize" (normalized: "minimize time onboard" vs "minimize cost support")
+    assert score == 0.2  # 1 shared / 5 total unique
+    assert terms == ["minimize"]
+
+
+def test_token_overlap_stopwords_only_empty_strings() -> None:
+    # Both normalize to empty but raw strings differ
+    score, terms = token_overlap("the and", "of to")
+    assert score == 0.0
+    assert terms == []
+
+
+def test_token_overlap_identical_raw_stopwords_only_returns_one() -> None:
+    score, terms = token_overlap("the and", " the and ")
+    assert score == 1.0
+    assert terms == []
+
+
+def test_token_overlap_symmetric() -> None:
+    left = "minimize time onboard new hire"
+    right = "minimize onboarding time for new hires"
+    score_lr, terms_lr = token_overlap(left, right)
+    score_rl, terms_rl = token_overlap(right, left)
+    assert score_lr == score_rl
+    assert terms_lr == terms_rl

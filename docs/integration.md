@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-95 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+96 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -248,6 +248,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `links_list` | `read` | — | — | List links, optionally filtered by source, target, or relationship type. |
 | `links_remove` | `write` | — | `link_id` | Remove a link by ID. |
 | `links_traverse` | `read` | — | `source_type`, `source_id` | List the links touching one entity, naming the other endpoint on each row. |
+| `links_suggest` | `read` | — | `source_type`, `source_id` | See the MCP server source for details. |
 
 <!-- END GENERATED TOOLS -->
 

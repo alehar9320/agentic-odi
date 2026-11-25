@@ -27,6 +27,7 @@ from agentic_odi_core import (
     ClaimCheckError,
     ConflictError,
     CustomerOutcomeNotFoundError,
+    EntityType,
     EvidenceItemType,
     EvidenceNotFoundError,
     InterviewNotFoundError,
@@ -35,6 +36,7 @@ from agentic_odi_core import (
     JobNotFoundError,
     JobStage,
     Link,
+    LINK_PAIR_RULES,
     OdiError,
     ODIService,
     Outcome,
@@ -42,12 +44,15 @@ from agentic_odi_core import (
     OutcomeStatementError,
     ProposalStatus,
     QuoteNotFoundError,
+    RelationshipType,
     Repository,
     ScheduledWorkNotFoundError,
     ScoreMethod,
+    Segment,
     SignalNotFoundError,
     SnapshotNoteError,
     StepNotFoundError,
+    Strategy,
     ToolName,
     ValueOutOfRangeError,
     build_repository,
@@ -63,6 +68,7 @@ from agentic_odi_core import (
     odi_schema,
     outcome_not_found,
     scheduled_work_not_found,
+    token_overlap,
 )
 from agentic_odi_core import (
     accept_candidate as accept_candidate_impl,
@@ -85,6 +91,17 @@ from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 TOKEN_PATH_ENV = "AGENTIC_ODI_STUDIO_TOKEN"  # nosec B105 - env var name, not a secret
+
+# Map each EntityType to the text fields we use for similarity scoring.
+# Only entities with useful text are included; others are excluded from candidacy.
+ENTITY_TEXT_FIELDS: dict[EntityType, tuple[str, ...]] = {
+    EntityType.JOB: ("name", "description"),
+    EntityType.STEP: ("name",),
+    EntityType.OUTCOME: ("statement",),
+    EntityType.EVIDENCE: ("name", "content"),
+    EntityType.SEGMENT: ("name", "people", "job_statement", "rationale"),
+    EntityType.STRATEGY: ("thesis", "bets"),
+}
 
 log = logging.getLogger(__name__)
 
@@ -2229,6 +2246,180 @@ def links_traverse(
         if limit is not None and len(rows) >= limit:
             break
     return json.dumps(rows)
+
+
+@mcp.tool
+def links_suggest(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    max_suggestions: int = 5,
+) -> str:
+    """Propose the most likely typed links for one entity, ranked by deterministic lexical score.
+
+    Reads only; writes nothing. Candidates respect LINK_PAIR_RULES, exclude pairs
+    already linked in either direction, and never score below 0.35. Ordering is
+    by (-score, target_id) for stability. ``max_suggestions`` is clamped to [1, 20].
+    """
+    # Validate and load the source entity
+    try:
+        src_entity_type = EntityType(source_type)
+    except ValueError:
+        return _fail(
+            CoreValidationError(
+                f"source_type must be one of {', '.join(e.value for e in EntityType)}: got {source_type!r}"
+            )
+        )
+
+    repository = get_repository()
+    src_entity = _load_entity(repository, src_entity_type, source_id)
+    if src_entity is None:
+        return _fail(
+            CoreValidationError(f"{source_type} with ID {source_id} not found")
+        )
+
+    # Resolve allowed target types from LINK_PAIR_RULES
+    if relationship_type is not None:
+        try:
+            rel_type = RelationshipType(relationship_type)
+        except ValueError:
+            return _fail(
+                CoreValidationError(
+                    f"relationship_type must be one of {', '.join(r.value for r in RelationshipType)}: got {relationship_type!r}"
+                )
+            )
+        allowed_sources, allowed_targets = LINK_PAIR_RULES[rel_type]
+        if src_entity_type not in allowed_sources:
+            return _fail(
+                CoreValidationError(
+                    f"{rel_type.value} cannot link from {src_entity_type.value}; allowed sources: {', '.join(sorted(s.value for s in allowed_sources))}"
+                )
+            )
+        target_types = allowed_targets
+    else:
+        # No relationship filter: all rules whose allowed sources contain src_entity_type
+        target_types = frozenset()
+        for rel, (allowed_sources, allowed_targets) in LINK_PAIR_RULES.items():
+            if src_entity_type in allowed_sources:
+                target_types |= allowed_targets
+
+    # Clamp max_suggestions
+    max_suggestions = max(1, min(max_suggestions, 20))
+
+    # Get source text for scoring
+    src_text = _entity_text(src_entity_type, src_entity)
+    if not src_text:
+        return json.dumps([])
+
+    # Collect existing links to exclude (both directions)
+    existing_links = repository.list_links(
+        source_type=src_entity_type,
+        source_id=source_id,
+    ) + repository.list_links(
+        target_type=src_entity_type,
+        target_id=source_id,
+    )
+    linked_pairs: set[tuple[str, str]] = set()
+    for link in existing_links:
+        linked_pairs.add((link.target_type.value, link.target_id))
+        linked_pairs.add((link.source_type.value, link.source_id))
+
+    # Score candidates
+    suggestions: list[dict[str, Any]] = []
+    for target_type in target_types:
+        if target_type not in ENTITY_TEXT_FIELDS:
+            continue
+        # Skip self-links for same-type relationships
+        candidates = _list_entities(repository, target_type)
+        for candidate in candidates:
+            if (target_type.value, candidate.id) in linked_pairs:
+                continue
+            # Skip self-link
+            if target_type == src_entity_type and candidate.id == source_id:
+                continue
+            cand_text = _entity_text(target_type, candidate)
+            if not cand_text:
+                continue
+            score, shared = token_overlap(src_text, cand_text)
+            if score < 0.35:
+                continue
+            # Determine relationship type for this candidate
+            cand_rel = relationship_type
+            if cand_rel is None:
+                # Find the first matching relationship
+                for rel, (allowed_sources, allowed_targets) in LINK_PAIR_RULES.items():
+                    if src_entity_type in allowed_sources and target_type in allowed_targets:
+                        cand_rel = rel.value
+                        break
+            if cand_rel is None:
+                continue
+            reason = "shared terms: " + ", ".join(shared[:3]) if shared else "shared terms: none"
+            suggestions.append(
+                {
+                    "target_type": target_type.value,
+                    "target_id": candidate.id,
+                    "relationship_type": cand_rel,
+                    "confidence": round(score, 2),
+                    "reason": reason,
+                }
+            )
+
+    # Sort by (-score, target_id)
+    suggestions.sort(key=lambda s: (-s["confidence"], s["target_id"]))
+    return json.dumps(suggestions[:max_suggestions])
+
+
+def _load_entity(repository: Repository, entity_type: EntityType, entity_id: str) -> Any:
+    """Load an entity by type and ID using the repository's get_<type> methods."""
+    method_map = {
+        EntityType.JOB: repository.get_job,
+        EntityType.STEP: repository.get_step,
+        EntityType.OUTCOME: repository.get_outcome,
+        EntityType.EVIDENCE: repository.get_evidence,
+        EntityType.SEGMENT: repository.get_segment,
+        EntityType.STRATEGY: repository.get_strategy,
+    }
+    method = method_map.get(entity_type)
+    if method is None:
+        return None
+    return method(entity_id)
+
+
+def _list_entities(repository: Repository, entity_type: EntityType) -> list[Any]:
+    """List all entities of a given type."""
+    if entity_type == EntityType.OUTCOME:
+        # get_outcomes requires a job_id; collect from all jobs
+        all_outcomes: list[Any] = []
+        for job in repository.list_jobs():
+            all_outcomes.extend(repository.get_outcomes(job_id=job.id, limit=None, offset=0))
+        return all_outcomes
+    if entity_type == EntityType.EVIDENCE:
+        # list_evidence with all filters None returns all evidence
+        return repository.list_evidence(job_id=None, step_id=None, outcome_id=None, limit=None, offset=0)
+    method_map = {
+        EntityType.JOB: repository.list_jobs,
+        EntityType.STEP: repository.list_steps,
+        EntityType.SEGMENT: lambda limit=None, offset=0: repository.list_segments(job_id=None),
+        EntityType.STRATEGY: lambda limit=None, offset=0: repository.list_strategies(segment_id=None),
+    }
+    method = method_map.get(entity_type)
+    if method is None:
+        return []
+    return method()
+
+
+def _entity_text(entity_type: EntityType, entity: Any) -> str:
+    """Join the relevant text fields for an entity."""
+    fields = ENTITY_TEXT_FIELDS.get(entity_type, ())
+    parts = []
+    for field in fields:
+        value = getattr(entity, field, None)
+        if value:
+            if isinstance(value, list):
+                parts.extend(str(v) for v in value)
+            else:
+                parts.append(str(value))
+    return " ".join(parts)
 
 
 @mcp.tool

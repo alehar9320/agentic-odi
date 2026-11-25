@@ -22,8 +22,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from agentic_odi_core import InMemoryRepository
 from agentic_odi_core.contract import TOOL_SPECS
 from agentic_odi_core.schema import odi_schema
+from agentic_odi_mcp_server import mcp_server
 from agentic_odi_mcp_server.mcp_server import mcp
 from fastmcp import Client
 from inline_snapshot import snapshot
@@ -55,8 +57,11 @@ def declared_tool_surface() -> dict[str, Any]:
 
 
 async def live_tool_surface() -> dict[str, Any]:
+    mcp_server.configure(InMemoryRepository())
     async with Client(mcp) as client:
         tools = await client.list_tools()
+    mcp_server._repo = None
+    mcp_server._service = None
     return _normalize({tool.name: tool.input_schema for tool in tools})
 
 
@@ -692,8 +697,7 @@ async def test_live_registry_snapshot() -> None:
                 "properties": {"link_id": {"type": "string"}},
                 "required": ["link_id"],
                 "type": "object",
-            },
-            "links_traverse": {
+            }, 'links_suggest': {'additionalProperties': False, 'properties': {'max_suggestions': {'default': 5, 'type': 'integer'}, 'relationship_type': {'anyOf': [{'type': 'null'}, {'type': 'string'}], 'default': None}, 'source_id': {'type': 'string'}, 'source_type': {'type': 'string'}}, 'required': ['source_id', 'source_type'], 'type': 'object'}, "links_traverse": {
                 "additionalProperties": False,
                 "properties": {
                     "direction": {"default": "both", "type": "string"},
@@ -1677,8 +1681,7 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "True if the link was removed, False if not found.",
                 "stage": None,
                 "summary": "Remove a link by ID.",
-            },
-            "links_traverse": {
+            }, 'links_suggest': {'arguments': ['max_suggestions', 'relationship_type', 'source_id', 'source_type'], 'effect': 'read', 'required': ['source_id', 'source_type'], 'returns': 'A list of suggestions: target_type, target_id, relationship_type, confidence (0-1, two decimals), and reason (shared terms).', 'stage': None, 'summary': 'Propose the most likely typed links for one entity, ranked by deterministic lexical score. Reads only; writes nothing.'}, "links_traverse": {
                 "arguments": [
                     "direction",
                     "limit",

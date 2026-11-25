@@ -67,6 +67,31 @@ def normalize(text: str) -> str:
     return _WHITESPACE.sub(" ", " ".join(tokens)).strip()
 
 
+def token_overlap(left: str, right: str) -> tuple[float, list[str]]:
+    """Return the Jaccard token-overlap score and the sorted shared tokens.
+
+    The score is in ``[0, 1]``. The token list is sorted so that equal
+    inputs produce byte-identical output. Empty normalised text returns
+    ``(0.0, [])`` unless the raw strings are identical, in which case it
+    returns ``(1.0, [])`` (mirroring the edge case in ``similar``).
+    """
+    left_normalized = normalize(left)
+    right_normalized = normalize(right)
+    if not left_normalized or not right_normalized:
+        if left.strip() == right.strip():
+            return 1.0, []
+        return 0.0, []
+    if left_normalized == right_normalized:
+        return 1.0, sorted(left_normalized.split())
+
+    left_tokens = set(left_normalized.split())
+    right_tokens = set(right_normalized.split())
+    union = left_tokens | right_tokens
+    intersection = left_tokens & right_tokens
+    score = len(intersection) / len(union) if union else 0.0
+    return score, sorted(intersection)
+
+
 def similar(left: str, right: str) -> float:
     """Return a similarity in ``[0, 1]`` between two statements.
 
@@ -78,6 +103,7 @@ def similar(left: str, right: str) -> float:
     the score is ``1.0`` only when the raw strings are identical and ``0.0``
     otherwise — two different stopword-only strings are not "the same".
     """
+    overlap_score, _ = token_overlap(left, right)
     left_normalized = normalize(left)
     right_normalized = normalize(right)
     if not left_normalized or not right_normalized:
@@ -87,9 +113,5 @@ def similar(left: str, right: str) -> float:
     if left_normalized == right_normalized:
         return 1.0
 
-    left_tokens = set(left_normalized.split())
-    right_tokens = set(right_normalized.split())
-    union = left_tokens | right_tokens
-    overlap = len(left_tokens & right_tokens) / len(union) if union else 0.0
     ratio = difflib.SequenceMatcher(None, left_normalized, right_normalized).ratio()
-    return (overlap + ratio) / 2
+    return (overlap_score + ratio) / 2

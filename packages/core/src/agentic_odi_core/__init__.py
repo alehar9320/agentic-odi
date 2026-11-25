@@ -250,6 +250,7 @@ from agentic_odi_core.spine_similarity import (
     normalisation_key,
     normalise,
 )
+from agentic_odi_core.similarity import token_overlap
 from agentic_odi_core.spine_stages import (
     SpineStageError,
     StoreBetTracker,
@@ -379,6 +380,7 @@ __all__ = [
     "is_same_statement",
     "normalise",
     "normalisation_key",
+    "token_overlap",
     "OutcomeCandidate",
     "accept_candidate",
     "merge_candidate",
