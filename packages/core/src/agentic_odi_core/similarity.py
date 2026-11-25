@@ -10,10 +10,19 @@ from __future__ import annotations
 import difflib
 import re
 from collections.abc import Iterable
+from typing import Protocol
 
 # Above this score two statements are close enough to *suggest* as duplicates.
 # It is a suggestion, never a decision: a person chooses the merge target.
 DUPLICATE_THRESHOLD = 0.82
+
+
+class StatementCandidate(Protocol):
+    """The two attributes duplicate detection reads from a candidate."""
+
+    id: str
+    statement: str
+
 
 # Pinned vocabulary. Changing this list changes what counts as a duplicate, so
 # it is treated as a contract: add words deliberately, with a test that shows
@@ -101,7 +110,7 @@ def similar(left: str, right: str) -> float:
 
 
 def find_duplicate_groups(
-    candidates: Iterable[object], threshold: float = DUPLICATE_THRESHOLD
+    candidates: Iterable[StatementCandidate], threshold: float = DUPLICATE_THRESHOLD
 ) -> list[list[str]]:
     """Group near-duplicate candidates by id, without writing anything.
 
@@ -112,10 +121,10 @@ def find_duplicate_groups(
     match a neighbour still end up together.
 
     Only groups of two or more are returned, each sorted by id, and the groups
-    are ordered by their smallest id — the same input always yields the same
+    are ordered by their smallest id -- the same input always yields the same
     output. A match is a *suggestion*: the caller decides the merge target.
     """
-    items = [(candidate.id, candidate.statement) for candidate in candidates]  # type: ignore[attr-defined]
+    items = [(candidate.id, candidate.statement) for candidate in candidates]
     parent = {candidate_id: candidate_id for candidate_id, _ in items}
 
     def find(candidate_id: str) -> str:
@@ -146,7 +155,7 @@ def find_duplicate_groups(
 
 
 def duplicate_suggestions(
-    candidates: Iterable[object], threshold: float = DUPLICATE_THRESHOLD
+    candidates: Iterable[StatementCandidate], threshold: float = DUPLICATE_THRESHOLD
 ) -> list[tuple[str, list[str]]]:
     """For each candidate with near-duplicates, its id and the other ids.
 
