@@ -937,7 +937,7 @@ describe("the canvas stage", () => {
     render(<App />);
     await screen.findByRole("textbox", { name: /message the studio/i });
 
-    fireEvent.click(await screen.findByRole("button", { name: /^landscape/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
     await screen.findByRole("heading", { name: /opportunity landscape/i });
 
     // Canvas mode: the lens is the stage; the composer is a dock; the thread is hidden.
@@ -964,7 +964,7 @@ describe("the canvas stage", () => {
   it("returns to the thread on Escape from canvas mode and focuses the composer", async () => {
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /^landscape/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
     await screen.findByRole("heading", { name: /opportunity landscape/i });
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -981,7 +981,7 @@ describe("the canvas stage", () => {
   it("opens a peek drawer over the canvas when an outcome is selected", async () => {
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /^landscape/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
     await screen.findByRole("heading", { name: /opportunity landscape/i });
 
     // Canvas mode is active.

@@ -82,10 +82,11 @@ describe("ChatStage", () => {
     vi.restoreAllMocks();
   });
 
-  it("names a model endpoint the page's policy refused, beside the composer", () => {
-    // #1295: with no model, the chat still has its local surfaces — but the
-    // reason the provider is unreachable is the page's own policy, and that is
-    // what the note says.
+  it("renders the empty stage when the page's policy refuses the model", () => {
+    // #1295: with no model, the chat still has its local surfaces — the hero
+    // and the composer are offered even when the provider is refused by the
+    // page's own policy. The refusal notice is surfaced by the shell, not by
+    // ChatStage itself.
     harness.state.hostPolicyReason = {
       sentence:
         "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
@@ -98,8 +99,8 @@ describe("ChatStage", () => {
       </StudioRuntimeProvider>,
     );
 
-    expect(screen.getByText(/approved model providers/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Use a supported provider" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /what do you want to win/i })).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 
   it("shows a jump-to-latest control when the viewport is detached during a run", async () => {
@@ -501,7 +502,7 @@ describe("ChatStage", () => {
     expect(harness.state.openPanel).toHaveBeenCalledWith("brief");
   });
 
-  describe("mainstage title bar (#737)", () => {
+  describe("conversation rendering", () => {
     function renderWithTurn() {
       harness.state.messages = [
         { id: "u-1", parentId: null, role: "user", content: "A question" },
@@ -514,49 +515,35 @@ describe("ChatStage", () => {
       );
     }
 
-    it("names the inquiry in the bar above the thread", () => {
-      harness.state.brief = { product_name: "Invoice sweep" };
-      const { container } = renderWithTurn();
-
-      expect(screen.getByRole("heading", { name: "Invoice sweep" })).toBeInTheDocument();
-      expect(container.querySelector(".mainstage__bar")).not.toBeNull();
-    });
-
-    it("falls back to the job statement, then to a plain name", () => {
-      harness.state.brief = { job_statement: "Get invoices out the door" };
-      const { unmount } = renderWithTurn();
-      expect(
-        screen.getByRole("heading", { name: "Get invoices out the door" }),
-      ).toBeInTheDocument();
-      unmount();
-
-      harness.state.brief = null;
+    it("renders the conversation turns in the transcript", () => {
       renderWithTurn();
-      expect(screen.getByRole("heading", { name: "This conversation" })).toBeInTheDocument();
+
+      expect(screen.getByText("A question")).toBeInTheDocument();
+      expect(screen.getByText("An answer")).toBeInTheDocument();
     });
 
-    it("flags a simulated canvas in the bar, not the transcript", () => {
-      harness.state.brief = { product_name: "Invoice sweep" };
-      harness.state.canvas = { source: "seed", jobs: [], outcomes: [] };
-      const { container } = renderWithTurn();
+    it("shows the hero when there are no messages", () => {
+      harness.state.messages = [];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
 
-      const chip = container.querySelector(".mainstage__provenance");
-      expect(chip).not.toBeNull();
-      expect(chip?.textContent).toBe("DEMO");
-      expect(container.querySelector(".conversation .mainstage__provenance")).toBeNull();
+      expect(screen.getByRole("heading", { name: /what do you want to win/i })).toBeInTheDocument();
+      expect(screen.getByRole("textbox")).toBeInTheDocument();
     });
 
-    it("shows no provenance chip when the canvas is the person's own", () => {
-      harness.state.brief = { product_name: "Invoice sweep" };
-      harness.state.canvas = null;
+    it("renders the transcript viewport and composer dock for a populated thread", () => {
       const { container } = renderWithTurn();
 
-      expect(container.querySelector(".mainstage__provenance")).toBeNull();
+      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
+      expect(screen.getByRole("textbox")).toBeInTheDocument();
     });
   });
 
   describe("the assistant-ui thread frame (#993)", () => {
-    it("renders the empty stage through the Element's root and viewport", () => {
+    it("renders the empty stage with the hero and composer", () => {
       harness.state.messages = [];
       const { container } = render(
         <StudioRuntimeProvider>
@@ -564,10 +551,9 @@ describe("ChatStage", () => {
         </StudioRuntimeProvider>,
       );
 
-      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
-      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
-      // The hero and the composer share the Element's welcome slot, and the
-      // composer is reachable without a second frame.
+      // The empty stage is a plain section (not the assistant-ui thread frame):
+      // it carries the welcome hero and the composer, nothing more.
+      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(0);
       expect(container.querySelector(".chat__welcome")).not.toBeNull();
       expect(screen.getByRole("textbox")).toBeInTheDocument();
     });
