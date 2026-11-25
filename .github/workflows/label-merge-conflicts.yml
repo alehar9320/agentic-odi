@@ -93,7 +93,7 @@ jobs:
             # does lazily after each push. Poll a bounded number of times rather
             # than reading a state that is not yet decided.
             state=""
-            for _ in $(seq 1 10); do
+            for attempt in $(seq 1 10); do
               state="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" \
                 --json mergeStateStatus -q '.mergeStateStatus')"
               [ "$state" != "UNKNOWN" ] && break
