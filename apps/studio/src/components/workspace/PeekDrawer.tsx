@@ -83,7 +83,9 @@ export function PeekDrawer({ target, onClose }: PeekDrawerProps) {
           <CloseIcon size={16} />
         </button>
         <div className="peek__body">
-          <OutcomeCard outcome={outcome} />
+          {/* Keyed by outcome: selecting a different card must start from a
+              fresh score draft, not keep the previous outcome's numbers. */}
+          <OutcomeCard key={outcome.id ?? target.id} outcome={outcome} detail />
         </div>
       </aside>
     </>
