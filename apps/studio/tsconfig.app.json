@@ -22,8 +22,7 @@
     "paths": {
       "@/*": ["./src/vendor/*"]
     },
-    "types": ["vitest/globals"]
+    "types": ["vitest/globals", "@testing-library/jest-dom"]
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.visual.test.tsx"]
+  "include": ["src"]
 }
