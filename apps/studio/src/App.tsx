@@ -230,7 +230,7 @@ function StudioShell() {
           // but hidden (scroll preserved), and the composer is a dock along the
           // bottom. The lens stops sharing stage__split with the thread.
           <div className="stage__canvas">
-            <WorkspacePanel layout="stage" />
+            <WorkspacePanel />
             <div className="stage__composer-dock">
               <ThreadComposer
                 onCommand={runCommand}
