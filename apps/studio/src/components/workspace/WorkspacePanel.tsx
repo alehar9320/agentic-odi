@@ -129,8 +129,8 @@ export function WorkspacePanel() {
     };
   }, [isMobile, activePanel, panel?.id]);
 
-  // Capture so the escape never reaches the app-level handler, which would
-  // stop a running reply instead of closing the sheet the person is looking at.
+  // Close the lens on Escape on mobile so it never reaches the app-level
+  // handler, which would stop a running reply instead of closing the sheet.
   useEffect(() => {
     if (!isMobile || !activePanel) {
       return;

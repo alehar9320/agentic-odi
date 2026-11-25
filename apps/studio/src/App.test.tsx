@@ -66,6 +66,7 @@ vi.mock("./api/studioApi", () => ({
   dismissSignal: vi.fn(async () => ({ id: "sig-1" })),
   fetchConnectorCatalog: vi.fn(async () => []),
   fetchConnectors: vi.fn(async () => []),
+  fetchModelKeyStatus: vi.fn(async () => ({ configured: false, set_at: null })),
   // The probe breaker (#536) asks this to tell a flaky network from a refusal.
   isTransportFailure: () => false,
   asStudioError: (error: unknown) => {

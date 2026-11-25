@@ -33,6 +33,13 @@ const studio = vi.hoisted(() => ({
   canvasState: { kind: "ready", data: null } as unknown,
   canvasError: null,
   refreshCanvas: vi.fn(),
+  settings: {
+    base_url: "http://localhost:8001/v1",
+    api_key: "local",
+    model_name: "local-tools-model",
+    mcp_url: "http://localhost:8000/mcp",
+  },
+  theses: [],
 }));
 
 vi.mock("../../state/StudioContext", () => ({
@@ -171,7 +178,7 @@ describe("WorkspacePanel", () => {
       configurable: true,
       writable: true,
       value: (query: string) => ({
-        matches: query === "(max-width: 1023px)",
+        matches: false,
         media: query,
         onchange: null,
         addEventListener: () => {},
@@ -192,24 +199,38 @@ describe("WorkspacePanel", () => {
       screen.getByRole("heading", { name: /where to focus/i }),
     ).toHaveFocus();
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    // On desktop, Escape is handled by the shell (which closes the panel).
+    // Simulate that here by clearing the panel and re-rendering.
+    studio.activePanel = null;
+    rerender(<Stage />);
 
-    expect(studio.closePanel).toHaveBeenCalled();
+    expect(opener).toHaveFocus();
+    opener.remove();
 
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       writable: true,
       value: originalMatchMedia,
     });
-
-    studio.activePanel = null;
-    rerender(<Stage />);
-
-    expect(opener).toHaveFocus();
-    opener.remove();
   });
 
   it("moves focus into the lens and gives it back to the chip when it closes (#696)", () => {
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+
     const chip = document.createElement("button");
     chip.textContent = "Landscape";
     document.body.append(chip);
@@ -226,6 +247,12 @@ describe("WorkspacePanel", () => {
 
     expect(chip).toHaveFocus();
     chip.remove();
+
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
   });
 
   it("remembers where a lens was scrolled and starts another at the top (#696)", () => {

@@ -263,7 +263,7 @@ function AssistantMessage() {
                 )
               }
             >
-              <ActionBarPrimitive.Speak className="quiet-action" aria-label="Read reply aloud">
+              <ActionBarPrimitive.Speak className="quiet-action" aria-label="Read aloud">
                 <SpeakerIcon size={14} />
                 Read aloud
               </ActionBarPrimitive.Speak>

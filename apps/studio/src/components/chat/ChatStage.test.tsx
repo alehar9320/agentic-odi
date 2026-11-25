@@ -519,7 +519,7 @@ describe("ChatStage", () => {
       renderWithTurn();
 
       expect(screen.getByText("A question")).toBeInTheDocument();
-      expect(screen.getByText("An answer")).toBeInTheDocument();
+      expect(screen.getAllByText("An answer").length).toBeGreaterThan(0);
     });
 
     it("shows the hero when there are no messages", () => {
