@@ -10,7 +10,6 @@ from pathlib import Path
 
 import yaml
 
-
 ROOT = Path(__file__).resolve().parents[2]
 CI_YML = ROOT / ".github" / "workflows" / "ci.yml"
 
@@ -28,11 +27,15 @@ def test_workflow_analysis_job_exists() -> None:
     job = jobs["workflow-analysis"]
     assert job.get("runs-on") == "ubuntu-24.04", "workflow-analysis must run on ubuntu-24.04"
     assert "timeout-minutes" in job, "workflow-analysis must have a timeout"
-    assert job.get("permissions", {}).get("contents") == "read", "workflow-analysis must have read-only permissions"
+    assert job.get("permissions", {}).get("contents") == "read", (
+        "workflow-analysis must have read-only permissions"
+    )
 
     steps = job.get("steps", [])
     step_names = [step.get("name", "") for step in steps if step.get("name")]
-    assert any("actionlint" in name.lower() for name in step_names), "workflow-analysis must run actionlint"
+    assert any("actionlint" in name.lower() for name in step_names), (
+        "workflow-analysis must run actionlint"
+    )
     assert any("zizmor" in name.lower() for name in step_names), "workflow-analysis must run zizmor"
 
 
@@ -62,4 +65,6 @@ def test_workflow_analysis_reports_in_summary() -> None:
 
     run_script = verify_step.get("run", "")
     assert "WORKFLOW_ANALYSIS" in run_script, "ci-green verification must check WORKFLOW_ANALYSIS"
-    assert "workflow analysis" in run_script.lower(), "ci-green summary must include workflow analysis"
+    assert "workflow analysis" in run_script.lower(), (
+        "ci-green summary must include workflow analysis"
+    )
