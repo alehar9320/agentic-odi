@@ -197,6 +197,10 @@ export function ModelPicker() {
         className={`model-picker__trigger${offline ? " is-offline" : ""}`}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={`${offline ? "Model server offline. " : ""}Model: ${
+          settings.model_name || "none configured"
+        }. Choose a model`}
+        title={offline ? "Model server offline — the last choice is still shown" : settings.model_name}
         onClick={() => (open ? setOpen(false) : openMenu("selected"))}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
