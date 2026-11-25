@@ -1394,24 +1394,25 @@ class LocalBackend(Backend):
         return [study.model_dump(mode="json") for study in studies]
 
     def _list_solutions(self, args: dict[str, Any]) -> list[dict[str, Any]]:
-        from agentic_odi_core import CandidateStatus, JobNotFoundError, job_not_found
+        from agentic_odi_core import JobNotFoundError, job_not_found
+        from agentic_odi_core.errors import ValidationError
 
-        raw_status = args.get("status")
-        status = CandidateStatus(raw_status) if raw_status is not None else None
         job_id = args.get("job_id")
         try:
             solutions = self.service.list_candidate_solutions(
                 job_id=job_id,
-                status=status,
+                status=args.get("status"),
                 limit=args.get("limit"),
                 offset=args.get("offset", 0),
             )
         except JobNotFoundError:
             raise BackendError(job_not_found(job_id or "")) from None
+        except ValidationError as exc:
+            raise BackendError(str(exc)) from exc
         return [s.model_dump(mode="json") for s in solutions]
 
     def _update_solution(self, args: dict[str, Any]) -> dict[str, Any]:
-        from agentic_odi_core import CandidateNotFoundError, CandidateStatus
+        from agentic_odi_core import CandidateNotFoundError
         from agentic_odi_core.errors import ValidationError
 
         solution_id = args.get("solution_id") or args.get("candidate_id")
@@ -1419,7 +1420,7 @@ class LocalBackend(Backend):
             raise BackendError("update_solution requires a solution_id")
         updates: dict[str, Any] = {}
         if args.get("status") is not None:
-            updates["status"] = CandidateStatus(args["status"])
+            updates["status"] = args["status"]
         if args.get("title") is not None:
             updates["title"] = args["title"]
         if args.get("hypothesis") is not None:

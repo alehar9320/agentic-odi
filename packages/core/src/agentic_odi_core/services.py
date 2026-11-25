@@ -445,6 +445,17 @@ def _reject_estimate_with_a_sample(
         )
 
 
+def _coerce_candidate_status(value: CandidateStatus | str) -> CandidateStatus:
+    """Parse a solution status, naming the accepted values when it is unknown."""
+    try:
+        return CandidateStatus(value)
+    except ValueError as exc:
+        raise ValidationError(
+            f"unknown candidate solution status: {value}. "
+            f"Valid values: {', '.join(s.value for s in CandidateStatus)}"
+        ) from exc
+
+
 class ODIService:
     def __init__(
         self,
@@ -1668,7 +1679,7 @@ class ODIService:
     def list_candidate_solutions(
         self,
         job_id: str | None = None,
-        status: CandidateStatus | None = None,
+        status: CandidateStatus | str | None = None,
         limit: int | None = None,
         offset: int = 0,
     ) -> list[CandidateSolution]:
@@ -1685,7 +1696,8 @@ class ODIService:
             outcome_ids = {o.id for o in outcomes}
             candidates = [c for c in candidates if set(c.outcome_ids) & outcome_ids]
         if status is not None:
-            candidates = [c for c in candidates if c.status == status]
+            resolved_status = _coerce_candidate_status(status)
+            candidates = [c for c in candidates if c.status == resolved_status]
         if offset:
             candidates = candidates[offset:]
         if limit is not None:
@@ -1703,13 +1715,7 @@ class ODIService:
         if not updates:
             raise ValidationError("update_candidate_solution requires at least one field")
         if "status" in updates:
-            try:
-                updates["status"] = CandidateStatus(updates["status"])
-            except ValueError as exc:
-                raise ValidationError(
-                    f"unknown candidate solution status: {updates['status']}. "
-                    f"Valid values: {', '.join(s.value for s in CandidateStatus)}"
-                ) from exc
+            updates["status"] = _coerce_candidate_status(updates["status"])
         candidate = self.repo.update_candidate(candidate_id, updates)
         if candidate is None:
             raise CandidateNotFoundError(candidate_id)

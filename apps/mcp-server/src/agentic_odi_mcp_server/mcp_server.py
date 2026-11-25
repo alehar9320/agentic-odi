@@ -1989,18 +1989,14 @@ def list_solutions(
     When ``job_id`` is given, only solutions linked to that job's outcomes
     are returned. The link is derived from ``outcome_ids`` on the candidate.
     """
-    resolved_status = None
-    if status is not None:
-        try:
-            resolved_status = CandidateStatus(status)
-        except ValueError:
-            return _fail(ValueError(f"unknown candidate solution status: {status}"))
     try:
         solutions = get_service().list_candidate_solutions(
-            job_id=job_id, status=resolved_status, limit=limit, offset=offset
+            job_id=job_id, status=status, limit=limit, offset=offset
         )
     except JobNotFoundError:
         return _fail(JobNotFoundError(job_id or ""), job_not_found(job_id or ""))
+    except CoreValidationError as exc:
+        return _fail(exc)
     return json.dumps([s.model_dump(mode="json") for s in solutions])
 
 
@@ -2019,10 +2015,7 @@ def update_solution(
     """
     updates: dict[str, Any] = {}
     if status is not None:
-        try:
-            updates["status"] = CandidateStatus(status)
-        except ValueError:
-            return _fail(ValueError(f"unknown candidate solution status: {status}"))
+        updates["status"] = status
     if title is not None:
         updates["title"] = title
     if hypothesis is not None:
@@ -2040,7 +2033,7 @@ def update_solution(
             CandidateNotFoundError(solution_id),
             f"Error: CandidateSolution with ID {solution_id} not found.",
         )
-    except ValidationError as exc:
+    except CoreValidationError as exc:
         return _fail(exc)
     return solution.model_dump_json()
 

@@ -145,7 +145,8 @@ async def test_list_solutions_rejects_unknown_status() -> None:
     async with Client(mcp) as client:
         result = await client.call_tool("list_solutions", {"status": "invalid"})
     payload = json.loads(_text(result))
-    assert payload["message"] == "Error: unknown candidate solution status: invalid"
+    assert payload["message"].startswith("Error: unknown candidate solution status: invalid")
+    assert "Valid values: proposed, accepted, rejected, merged, parked" in payload["message"]
 
 
 @pytest.mark.asyncio
@@ -168,6 +169,7 @@ async def test_update_solution_rejects_unknown_status() -> None:
         )
     payload = json.loads(_text(result))
     assert "unknown candidate solution status: invalid" in payload["message"]
+    assert "Valid values: proposed, accepted, rejected, merged, parked" in payload["message"]
 
 
 @pytest.mark.asyncio

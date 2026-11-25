@@ -692,3 +692,22 @@ def test_local_backend_update_solution_unknown_raises(tmp_path):
 
     with pytest.raises(BackendError, match="not found"):
         backend.call("update_solution", {"candidate_id": "missing", "status": "accepted"})
+
+
+def test_local_backend_list_solutions_rejects_unknown_status(tmp_path):
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+
+    with pytest.raises(BackendError, match="Valid values"):
+        backend.call("list_solutions", {"status": "invalid"})
+
+
+def test_local_backend_update_solution_rejects_unknown_status(tmp_path):
+    from agentic_odi_core.models import CandidateSolution
+
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    created = backend.service.repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+
+    with pytest.raises(BackendError, match="Valid values"):
+        backend.call("update_solution", {"candidate_id": created.id, "status": "invalid"})

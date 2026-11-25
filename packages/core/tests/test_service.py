@@ -748,6 +748,24 @@ def test_list_candidate_solutions_unknown_job_raises(service: ODIService) -> Non
         service.list_candidate_solutions(job_id="missing")
 
 
+def test_list_candidate_solutions_rejects_unknown_status(service: ODIService) -> None:
+    with pytest.raises(ValidationError, match="Valid values"):
+        service.list_candidate_solutions(status="invalid")
+
+
+def test_list_candidate_solutions_accepts_a_status_string(service: ODIService) -> None:
+    service.repo.add_candidate(
+        CandidateSolution(title="Accepted", hypothesis="H", status=CandidateStatus.ACCEPTED)
+    )
+    service.repo.add_candidate(
+        CandidateSolution(title="Proposed", hypothesis="H", status=CandidateStatus.PROPOSED)
+    )
+
+    solutions = service.list_candidate_solutions(status="accepted")
+
+    assert [s.title for s in solutions] == ["Accepted"]
+
+
 def test_update_candidate_solution_empty_update_raises(service: ODIService) -> None:
     job = service.add_job("Job")
     outcome = service.add_outcome(
