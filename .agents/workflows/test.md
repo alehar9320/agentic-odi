@@ -33,6 +33,17 @@ a tier or declared in `CI_JOB_COVERAGE` / `CI_ONLY_REASONS` in
 every run, and `tests/scripts/test_verify_ci_parity.py` fails when the table and
 `ci-green.needs` disagree.
 
+The workflow analyzers (`workflow-analysis`) are in the same list. Run them by
+hand when you edit a workflow; both are single binaries, and the accepted
+findings are in `.github/zizmor.yml`:
+
+```bash
+actionlint
+zizmor --config .github/zizmor.yml --min-severity high --min-confidence high \
+  .github/workflows .github/actions
+```
+
+
 ## PR requirement (honest verification)
 
 A pull request **must** list the tiers it ran and the tiers it skipped in the PR body (in the repo's spirit of no-silent-fabrication). For example:
