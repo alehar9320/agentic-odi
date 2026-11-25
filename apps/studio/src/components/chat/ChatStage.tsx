@@ -19,6 +19,7 @@ import { SetupConversation } from "../setup/SetupConversation";
 import { Conversation } from "./Conversation";
 import { GuidanceHint } from "./GuidanceHint";
 import { Hero } from "./Hero";
+import { BlockedReasonNote } from "../BlockedReasonNote";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 
@@ -192,11 +193,18 @@ export function useStudioCommands() {
 }
 
 export function ChatStage({ hideComposer = false }: { hideComposer?: boolean } = {}) {
-  const { messages, setupOpen } = useStudio();
+  const { messages, setupOpen, hostPolicyReason } = useStudio();
 
   const empty = messages.length === 0;
 
   const { runCommand, submitCommand } = useStudioCommands();
+
+  // The page's own policy refused the configured provider. Say so where the
+  // person asks, not only in Settings, and keep the deterministic surfaces
+  // offered below it — local data still answers without a model (#1295).
+  const hostPolicyNote = hostPolicyReason ? (
+    <BlockedReasonNote capability="endpoint-model" />
+  ) : null;
 
   if (setupOpen) {
     return isFeatureEnabled("firstRunIntro") ? <IntroConversation /> : <SetupConversation />;
@@ -208,6 +216,7 @@ export function ChatStage({ hideComposer = false }: { hideComposer?: boolean } =
         <div className="chat__welcome">
           <div className="chat__welcome-inner">
             <Hero />
+            {hostPolicyNote}
             <ThreadComposer
               onCommand={(command) => runCommand(command)}
               onSlashCommand={submitCommand}
@@ -235,6 +244,7 @@ export function ChatStage({ hideComposer = false }: { hideComposer?: boolean } =
       {!hideComposer && (
         <div className="chat__dock">
           <GuidanceHint />
+          {hostPolicyNote}
           <ThreadComposer
             onCommand={(command) => runCommand(command)}
             onSlashCommand={submitCommand}
