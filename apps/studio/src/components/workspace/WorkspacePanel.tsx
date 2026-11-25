@@ -74,7 +74,7 @@ export function WorkspacePanel() {
     return () => document.removeEventListener("click", rememberOpener, true);
   }, []);
 
-  useFocusTrap(panelRef, isMobile && Boolean(panel), false, panelId);
+  useFocusTrap(panelRef, isMobile && Boolean(panel), false, panelId ?? undefined);
 
   // On a wide screen the lens opens under the keyboard, so focus goes to the
   // heading and comes back to the control that opened it. The composer is
