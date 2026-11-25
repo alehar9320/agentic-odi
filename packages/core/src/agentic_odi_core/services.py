@@ -39,6 +39,7 @@ from agentic_odi_core.models import (
     AlternativeLink,
     BusinessValue,
     CandidateStatus,
+    CandidateSolution,
     ClaimCheck,
     ClaimSkip,
     CustomerOutcome,
@@ -1659,6 +1660,53 @@ class ODIService:
         if candidate is None:
             raise CandidateNotFoundError(candidate_id)
         return candidate
+
+    def list_candidate_solutions(
+        self,
+        job_id: str | None = None,
+        status: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[CandidateSolution]:
+        if status is not None:
+            try:
+                status_enum = CandidateStatus(status)
+            except ValueError:
+                raise ValidationError(
+                    f"invalid status {status!r}; accepted: "
+                    + ", ".join(s.value for s in CandidateStatus)
+                )
+        else:
+            status_enum = None
+        if job_id is not None:
+            outcomes = self.get_outcomes(job_id=job_id)
+            outcome_ids = {o.id for o in outcomes}
+            solutions = [s for s in self.repo.list_candidates() if set(s.outcome_ids) & outcome_ids]
+        else:
+            solutions = self.repo.list_candidates()
+        if status_enum is not None:
+            solutions = [s for s in solutions if s.status == status_enum]
+        if offset:
+            solutions = solutions[offset:]
+        if limit is not None:
+            solutions = solutions[:limit]
+        return solutions
+
+    def update_candidate_solution(self, candidate_id: str, updates: dict[str, Any]) -> CandidateSolution:
+        if not updates:
+            raise ValidationError("updates must not be empty")
+        if "status" in updates:
+            try:
+                CandidateStatus(updates["status"])
+            except ValueError:
+                raise ValidationError(
+                    f"invalid status {updates['status']!r}; accepted: "
+                    + ", ".join(s.value for s in CandidateStatus)
+                )
+        result = self.repo.update_candidate(candidate_id, updates)
+        if result is None:
+            raise CandidateNotFoundError(candidate_id)
+        return result
 
     def delete_candidate(self, candidate_id: str) -> None:
         if not self.repo.delete_outcome_candidate(candidate_id):

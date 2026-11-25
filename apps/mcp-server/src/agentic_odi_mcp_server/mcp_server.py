@@ -2370,3 +2370,33 @@ def setup_graceful_shutdown() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+@mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List candidate solutions, filtered by job or status."""
+    try:
+        items = get_service().list_candidate_solutions(
+            job_id=job_id, status=status, limit=limit, offset=offset
+        )
+    except Exception as exc:
+        return _fail(exc)
+    return json.dumps([item.model_dump(mode="json") for item in items])
+
+
+@mcp.tool
+def update_solution(solution_id: str, status: str | None = None) -> str:
+    """Update a candidate solution's status."""
+    updates: dict = {}
+    if status is not None:
+        updates["status"] = status
+    try:
+        item = get_service().update_candidate_solution(solution_id, updates)
+    except Exception as exc:
+        return _fail(exc)
+    return item.model_dump_json()

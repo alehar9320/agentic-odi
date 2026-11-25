@@ -1772,6 +1772,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "List signals the store recorded — real changes worth attention.",
             },
+            "list_solutions": {
+                "arguments": ["job_id", "limit", "offset", "status"],
+                "effect": "read",
+                "required": [],
+                "returns": "A list of CandidateSolutions.",
+                "stage": None,
+                "summary": "List candidate solutions, filtered by job or status.",
+            },
             "list_studies": {
                 "arguments": ["job_id"],
                 "effect": "read",
@@ -1982,6 +1990,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The updated Outcome.",
                 "stage": "2",
                 "summary": "Update an Outcome's statement or scores.",
+            },
+            "update_solution": {
+                "arguments": ["solution_id", "status"],
+                "effect": "write",
+                "required": ["solution_id"],
+                "returns": "The updated CandidateSolution.",
+                "stage": None,
+                "summary": "Update a candidate solution's status.",
             },
             "update_step": {
                 "arguments": ["name", "order", "step_id"],
