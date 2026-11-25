@@ -676,6 +676,10 @@ export type ObservationSubjectType = "job" | "step" | "outcome" | "evidence";
 /** One thing the agent believes about the PM, shown for correction. */
 export interface Observation {
   id: string;
+  /** Owner stamped by the local write path (#1294); absent on sidecar responses. */
+  workspace_id?: string;
+  created_by?: string;
+  updated_by?: string;
   kind: ObservationKind;
   text: string;
   data: Record<string, unknown>;
@@ -691,6 +695,10 @@ export interface Observation {
 
 export interface Conversation {
   id: string;
+  /** Owner stamped by the local write path (#1294); absent on sidecar responses. */
+  workspace_id?: string;
+  created_by?: string;
+  updated_by?: string;
   title: string;
   created_at: string;
   updated_at: string;

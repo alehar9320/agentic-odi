@@ -21,7 +21,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 export type MetaValue = number | DrainLease;
 
@@ -82,6 +82,39 @@ export interface StudioDb extends DBSchema {
 
 /** One step in the ladder. It creates or alters stores; it never clears them. */
 export type Migration = (db: IDBPDatabase<StudioDb>) => void;
+
+/** Every store that holds a workspace record and therefore an owner (#1294). */
+export const IDENTITY_STORES = [
+  "jobs",
+  "steps",
+  "outcomes",
+  "evidence",
+  "observations",
+  "conversations",
+  "turns",
+] as const;
+
+/** What a pre-seam record is attributed to: the profile's single local actor. */
+export const BACKFILL_IDENTITY = {
+  workspace_id: "local",
+  created_by: "local",
+  updated_by: "local",
+} as const;
+
+/**
+ * Add identity to a record that predates the seam without overwriting values a
+ * newer build already wrote. Pure so the migration test can pin it.
+ */
+export function stampIdentity<T extends Record<string, unknown>>(
+  record: T,
+  identity: { workspace_id: string; created_by: string; updated_by: string } = BACKFILL_IDENTITY,
+): T & { workspace_id: string; created_by: string; updated_by: string } {
+  return { ...identity, ...record } as T & {
+    workspace_id: string;
+    created_by: string;
+    updated_by: string;
+  };
+}
 
 /**
  * Every migration keyed by the version it produces, so `MIGRATIONS[2]` is what
@@ -144,7 +177,28 @@ export const MIGRATIONS: Record<number, Migration> = {
     const snapshots = db.createObjectStore("score_snapshots", { keyPath: "id" });
     snapshots.createIndex("by-outcome", "outcome_id");
   },
+  6: () => {
+    // The identity seam (#1294) adds no store: it stamps `workspace_id`,
+    // `created_by` and `updated_by` onto the records every other store already
+    // holds. `runIdentityBackfill` does that on the open connection, because a
+    // read-then-write inside the upgrade transaction cannot await.
+  },
 };
+
+/**
+ * Stamp every record written before the identity seam (#1294). Idempotent: a
+ * record that already carries an owner keeps it, so a re-run changes nothing.
+ */
+export async function runIdentityBackfill(db: IDBPDatabase<StudioDb>): Promise<void> {
+  for (const name of IDENTITY_STORES) {
+    const rows = (await db.getAll(name as "jobs")) as unknown as Record<string, unknown>[];
+    const tx = db.transaction(name as "jobs", "readwrite");
+    for (const row of rows) {
+      await tx.store.put(stampIdentity(row) as never);
+    }
+    await tx.done;
+  }
+}
 
 /**
  * The steps a database at `oldVersion` runs to reach `newVersion`, in order.

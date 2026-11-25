@@ -175,6 +175,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/BannerToasts.test.tsx` | — |
 | `apps/studio/src/banners/catalog.test.ts` | A persistent banner with no key would dedupe by kind only; the copy has to |
 | `apps/studio/src/banners/store.test.ts` | — |
+| `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
@@ -183,6 +184,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
 | `apps/studio/src/bff/outbox.test.ts` | A LockManager that grants `ifAvailable` requests and refuses otherwise. */ |
 | `apps/studio/src/bff/storageFacts.test.ts` | — |
+| `apps/studio/src/bff/store/identityMigration.test.ts` | — |
 | `apps/studio/src/bff/store/indexedDbStore.test.ts` | Every store and index the v2 schema declares, read from a live connection. */ |
 | `apps/studio/src/bff/store/migrations.test.ts` | The registry is the contract that keeps a version bump honest. These tests |
 | `apps/studio/src/bridge/desktopBridge.test.ts` | — |

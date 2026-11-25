@@ -9,7 +9,20 @@ import type {
   Step,
 } from "../../types";
 
-export interface StoredJob extends Job {
+/**
+ * Identity stamped on every local record so an account can adopt the data later
+ * without a migration (#1294). `created_by`/`updated_by` are actor ids from the
+ * `AuthSession`; today both are the profile's `local` actor.
+ */
+export interface OwnedRecord {
+  /** Absent on a row written before the seam (#1294) or imported from an older
+   * export; every new write sets all three. */
+  workspace_id?: string;
+  created_by?: string;
+  updated_by?: string;
+}
+
+export interface StoredJob extends Job, OwnedRecord {
   id: string;
   name: string;
   description: string;
@@ -18,7 +31,7 @@ export interface StoredJob extends Job {
   updated_at: string;
 }
 
-export interface StoredStep extends Step {
+export interface StoredStep extends Step, OwnedRecord {
   id: string;
   job_id: string;
   name: string;
@@ -28,7 +41,7 @@ export interface StoredStep extends Step {
   updated_at: string;
 }
 
-export interface StoredOutcome extends Outcome {
+export interface StoredOutcome extends Outcome, OwnedRecord {
   id: string;
   job_id: string;
   statement: string;
@@ -41,7 +54,7 @@ export interface StoredOutcome extends Outcome {
   updated_at: string;
 }
 
-export interface StoredEvidence extends Evidence {
+export interface StoredEvidence extends Evidence, OwnedRecord {
   id: string;
   seq: number;
   created_at: string;

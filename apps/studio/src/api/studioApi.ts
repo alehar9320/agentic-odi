@@ -1,4 +1,5 @@
 import { apiUrl } from "../bridge/desktopBridge";
+import { LocalAnonymousSession, STUDIO_TOKEN_KEY } from "../bff/auth/session";
 import { getStudioBff } from "../bff/index";
 import type {
   AddConnectorPayload,
@@ -170,9 +171,6 @@ export function asStudioError(error: unknown): StudioError {
   };
 }
 
-/** The per-install sidecar token, shared with the sidecar and the MCP server. */
-const STUDIO_TOKEN_KEY = "studio.token";
-
 export function getStudioToken(): string | null {
   if (typeof localStorage === "undefined") {
     return null;
@@ -180,10 +178,15 @@ export function getStudioToken(): string | null {
   return localStorage.getItem(STUDIO_TOKEN_KEY);
 }
 
-/** Headers attaching the bearer token to every sidecar call. */
+/**
+ * The session decides which credential a call carries, so adding accounts later
+ * changes one implementation instead of every call site (#1294).
+ */
+const sidecarSession = new LocalAnonymousSession();
+
+/** Headers attaching the sidecar credential to every sidecar call. */
 export function authHeaders(): HeadersInit {
-  const token = getStudioToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  return sidecarSession.headers("sidecar");
 }
 
 async function studioError(response: Response): Promise<StudioApiError> {
