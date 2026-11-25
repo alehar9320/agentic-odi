@@ -463,6 +463,11 @@ ruleset on `main` requires these checks, and nothing can bypass them:
 | `CI green` status check | Full CI matrix passes |
 | `PR guardrails` status check | Diff-shape, body-truth, and fabrication gates pass |
 
+`strict_required_status_checks_policy` is `true` on the ruleset, the merge
+queue is enabled, and `.github/pr-guardrails/config.yml` sets
+`max_behind: 10`: a branch more than 10 commits behind `main` is flagged stale
+and cannot merge cleanly until it is rebased or updated.
+
 The `protect-main` ruleset adds the branch-level rules: no deletion, no
 non-fast-forward push, and every change arrives through a pull request.
 
@@ -478,7 +483,7 @@ Rulesets are repository settings, not files, so this cannot be enforced from the
 checkout. `tests/test_adr_index.py` checks the names the documents claim against
 the job names in `.github/workflows/ci.yml` and
 `.github/workflows/pr-guardrails.yml`, so a renamed job fails on the pull request
-that renamed it. See [ADR 0007](architecture/adr/0007-branch-protection-enforces-checks-not-labels.md)
+that renamed it. See [ADR 0012](architecture/adr/0012-require-current-branches-and-queue-merges.md)
 for the decision and the deferred `label gate` check.
 
 ## Testing
