@@ -1,4 +1,4 @@
-import { forwardRef, useState } from "react";
+import { forwardRef, useEffect, useState } from "react";
 
 import {
   formatOpportunityScore,
@@ -14,10 +14,16 @@ import { CopyIcon } from "../icons";
 interface OutcomeCardProps {
   outcome: Outcome;
   sample?: boolean;
+  /** Renders the card as a detail view (peek drawer / sidebar): keyed by
+   * outcome so switching cards starts a fresh score draft. */
+  detail?: boolean;
+  /** Opens the score form on mount (or when it flips true), so a caller can
+   * send the reader straight to the one control that fixes a missing score. */
+  startEditing?: boolean;
 }
 
 const OutcomeCard = forwardRef<HTMLDivElement, OutcomeCardProps>(
-  function OutcomeCard({ outcome, sample = false }, ref) {
+  function OutcomeCard({ outcome, sample = false, detail: _detail = false, startEditing = false }, ref) {
     const { ask, canvasState, deleteOutcome, pushToast, saveThesis, updateOutcome } = useStudio();
     // Records captured against this outcome, with their way back to the source.
     const linkedEvidence = (canvasState.data?.evidence ?? []).filter(
@@ -27,6 +33,13 @@ const OutcomeCard = forwardRef<HTMLDivElement, OutcomeCardProps>(
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [editing, setEditing] = useState(false);
     const [thesisOpen, setThesisOpen] = useState(false);
+    // A caller (peek drawer, detail sidebar) can ask the card to open straight
+    // into score editing on mount.
+    useEffect(() => {
+      if (startEditing) {
+        setEditing(true);
+      }
+    }, [startEditing]);
     const [rationale, setRationale] = useState("");
     const [importance, setImportance] = useState(outcome.importance ?? 5);
     const [satisfaction, setSatisfaction] = useState(outcome.satisfaction ?? 5);

@@ -28,7 +28,7 @@ function PanelBody({ panel }: { panel: PanelDefinition }) {
  * and a close control. A sheet is a modal: focus stays inside it, Escape
  * closes it, and focus returns to whatever opened it.
  */
-export function WorkspacePanel() {
+export function WorkspacePanel({ layout: _layout }: { layout?: "stage" | "split" } = {}) {
   const { activePanel, closePanel, sendMessage, peek, setPeek } = useStudio();
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const panel = activePanel ? findPanel(activePanel) : null;

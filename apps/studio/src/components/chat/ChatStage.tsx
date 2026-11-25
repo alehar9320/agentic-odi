@@ -72,24 +72,24 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   );
 }
 
-export function ChatStage({ hideComposer = false }: { hideComposer?: boolean } = {}) {
+/**
+ * The slash-command handlers the thread's composer and the docked composer
+ * share, so a command behaves identically wherever it is typed.
+ */
+export function useStudioCommands() {
   const {
-    messages,
     sendMessage,
     pushNotice,
     openPanel,
     closePanel,
     clearChat,
     openSetup,
-    setupOpen,
     canvas,
     brief,
     settings,
     mcpReachable,
     llmHealth,
   } = useStudio();
-
-  const empty = messages.length === 0;
 
   const VIEW_COMMANDS = new Set<string>([
     "records",
@@ -187,6 +187,16 @@ export function ChatStage({ hideComposer = false }: { hideComposer?: boolean } =
     }
     return true;
   }
+
+  return { runCommand, submitCommand };
+}
+
+export function ChatStage({ hideComposer = false }: { hideComposer?: boolean } = {}) {
+  const { messages, setupOpen } = useStudio();
+
+  const empty = messages.length === 0;
+
+  const { runCommand, submitCommand } = useStudioCommands();
 
   if (setupOpen) {
     return isFeatureEnabled("firstRunIntro") ? <IntroConversation /> : <SetupConversation />;
