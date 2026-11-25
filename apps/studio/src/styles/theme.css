@@ -5273,6 +5273,48 @@ details[open] summary {
 }
 
 /* ------------------------------------------------------------------ */
+/* Canvas stage: the lens fills the stage, the composer is a dock     */
+/* ------------------------------------------------------------------ */
+.stage__canvas {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.stage__composer-dock {
+  flex: none;
+  z-index: 20;
+  padding: 8px 0;
+}
+
+.stage__composer-dock > * {
+  width: 100%;
+  max-width: 64%;
+  margin: 0 auto;
+}
+
+.stage__thread--hidden {
+  display: none;
+}
+
+.stage__canvas .lens {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  border-left: 0;
+}
+
+@media (max-width: 1023px) {
+  .stage__composer-dock > * {
+    max-width: none;
+    width: 100%;
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Rail: what the thread has made, above the thread                   */
 /* ------------------------------------------------------------------ */
 .rail {
@@ -5514,6 +5556,58 @@ details[open] summary {
     opacity: 1;
     transform: none;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Peek drawer: a card's detail overlaid on the canvas                */
+/* ------------------------------------------------------------------ */
+.peek__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: rgba(11, 13, 19, 0.35);
+}
+
+.peek {
+  position: fixed;
+  top: 16px;
+  bottom: 16px;
+  right: 16px;
+  z-index: 50;
+  width: 320px;
+  min-height: 0;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+}
+
+.peek__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  background: none;
+  border: none;
+  padding: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.peek__close:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.peek__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px;
+  scrollbar-gutter: stable;
 }
 
 .catchup-title {

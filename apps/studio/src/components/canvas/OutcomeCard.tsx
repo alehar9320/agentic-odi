@@ -1,196 +1,79 @@
-import { useEffect, useState } from "react";
+import { forwardRef, useState } from "react";
 
 import {
-  fetchExistingSolution,
-  fetchOutcomeAlternatives,
-  fetchOutcomeHistory,
-  fetchOutcomeInterval,
-} from "../../api/studioApi";
-import {
-  existingSolutionLabel,
-  confidencePill,
-  formatAdvances,
-  formatBandProvenance,
   formatOpportunityScore,
   hasScore,
   isUnderserved,
   opportunityPill,
-  scoreConfidence,
+  opportunityScore,
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
-import type { ExistingSolution, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
+import type { Outcome } from "../../types";
 import { CopyIcon } from "../icons";
-import { DetailBlock } from "../workspace/DetailBlock";
-import { ScorePopover } from "./ScorePopover";
 
-export function OutcomeCard({
-  outcome,
-  sample = false,
-  detail = false,
-  startEditing = false,
-}: {
+interface OutcomeCardProps {
   outcome: Outcome;
   sample?: boolean;
-  detail?: boolean;
-  /** Opens the score form on mount or when it flips true, so a caller can send
-   * the reader straight to the one control that fixes a missing score. */
-  startEditing?: boolean;
-}) {
-  const { ask, canvasState, deleteOutcome, pushToast, saveThesis, settings } =
-    useStudio();
-  // Records captured against this outcome, with their way back to the source.
-  const linkedEvidence = (canvasState.data?.evidence ?? []).filter(
-    (item) => item.outcome_id === outcome.id,
-  );
-  const [showEvidence, setShowEvidence] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  // The score panel is the one place the arithmetic and its two inputs are seen
-  // together, so the card opens it rather than growing a second edit surface.
-  const [scorePopoverOpen, setScorePopoverOpen] = useState(startEditing);
-  const [thesisOpen, setThesisOpen] = useState(false);
-  const [rationale, setRationale] = useState("");
-  // The reason recorded with the most recent accepted score change. It is
-  // snapshot metadata, not an Outcome field, so it is fetched from history and
-  // tagged with its outcome so a switch never shows the previous one's note.
-  const [noteFor, setNoteFor] = useState<{ id: string; note: string | null } | null>(null);
-  // The stored band and its provenance. Fetched only on the detail card, like
-  // the note, so the list does not issue one request per row. A failed fetch
-  // leaves the line absent rather than showing a fabricated band.
-  const [intervalFor, setIntervalFor] = useState<{
-    id: string;
-    interval: OutcomeInterval | null;
-  } | null>(null);
-  // The recorded alternatives and the solution state for the detail card
-  // (M2-07.2). A `null` read means it has not resolved, which is a distinct
-  // state from "asked and found nothing": a failed read leaves the row absent
-  // rather than claiming the outcome is un-inventoried.
-  const [alternativesFor, setAlternativesFor] = useState<{
-    id: string;
-    pairs: OutcomeAlternative[];
-    state: ExistingSolution;
-  } | null>(null);
+}
 
-  const outcomeId = outcome.id ?? "O";
-  useEffect(() => {
-    const id = outcome.id;
-    // Only the detail card reads history: the list renders one card per
-    // outcome, and a note there would be one request per row.
-    if (!detail || !id || sample) return;
-    let cancelled = false;
-    void fetchOutcomeHistory(id, settings.mcp_url)
-      .then((snapshots) => {
-        if (cancelled) return;
-        const noted = [...snapshots].reverse().find((snapshot) => snapshot.note);
-        setNoteFor({ id, note: noted?.note ?? null });
-      })
-      .catch(() => {
-        // History is supporting context: a failure leaves the line absent
-        // rather than blocking the card.
-        if (!cancelled) setNoteFor({ id, note: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [detail, outcome.id, sample, settings.mcp_url]);
+const OutcomeCard = forwardRef<HTMLDivElement, OutcomeCardProps>(
+  function OutcomeCard({ outcome, sample = false }, ref) {
+    const { ask, canvasState, deleteOutcome, pushToast, saveThesis, updateOutcome } = useStudio();
+    // Records captured against this outcome, with their way back to the source.
+    const linkedEvidence = (canvasState.data?.evidence ?? []).filter(
+      (item) => item.outcome_id === outcome.id,
+    );
+    const [showEvidence, setShowEvidence] = useState(false);
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const [thesisOpen, setThesisOpen] = useState(false);
+    const [rationale, setRationale] = useState("");
+    const [importance, setImportance] = useState(outcome.importance ?? 5);
+    const [satisfaction, setSatisfaction] = useState(outcome.satisfaction ?? 5);
+    const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    const id = outcome.id;
-    if (!detail || !id || sample) return;
-    let cancelled = false;
-    void fetchOutcomeInterval(id, settings.mcp_url)
-      .then((interval) => {
-        if (!cancelled) setIntervalFor({ id, interval });
-      })
-      .catch(() => {
-        // A failed read leaves the line absent: rendering "no band" would claim
-        // the score carries none, which is a different fact from an unread one.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [detail, outcome.id, sample, settings.mcp_url]);
+    const opp = outcome.opportunity_score;
+    const statement = outcome.statement ?? "Untitled outcome";
+    const outcomeId = outcome.id ?? "O";
+    const scored = hasScore(opp);
+    const underserved = scored && isUnderserved(opp);
+    const pill = scored
+      ? opportunityPill(opp)
+      : { label: "Not scored — no ratings recorded", variant: "blue" };
 
-  useEffect(() => {
-    const id = outcome.id;
-    if (!detail || !id || sample) return;
-    let cancelled = false;
-    void Promise.all([
-      fetchOutcomeAlternatives(id, settings.mcp_url),
-      fetchExistingSolution(id, settings.mcp_url),
-    ])
-      .then(([pairs, state]) => {
-        if (!cancelled) setAlternativesFor({ id, pairs, state });
-      })
-      .catch(() => {
-        // A failed read leaves the row absent: rendering "not yet inventoried"
-        // would claim we asked and found nothing, which we did not.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [detail, outcome.id, sample, settings.mcp_url]);
+    // The interview behind the number. A score the reader cannot interrogate is the
+    // one thing this card must not present as settled, so an unverified score is
+    // marked apart and a bare number says plainly that nothing was asked.
+    const check = outcome.claim_check ?? null;
+    const asked = check?.asked ?? [];
+    const answers = check?.answers ?? [];
+    const skips = check?.skips ?? [];
+    const verified = check?.verified === true;
+    // Sample rows are already badged as not the reader's work; a by-hand notice
+    // belongs to the numbers they are being asked to trust.
+    const bareNumber = scored && check === null && !sample;
 
-  const latestNote =
-    detail && !sample && noteFor && noteFor.id === outcome.id ? noteFor.note : null;
-  const interval =
-    detail && !sample && intervalFor && intervalFor.id === outcome.id
-      ? intervalFor.interval
-      : null;
-  const alternatives =
-    detail && !sample && alternativesFor && alternativesFor.id === outcome.id
-      ? alternativesFor
-      : null;
+    return (
+      <article
+        ref={ref}
+        className={`card${underserved ? " card--hot" : ""}`}
+        aria-label={`Outcome ${outcomeId}`}
+      >
+        <header className="card__head">
+          <span className="card__id">{outcomeId}</span>
+          <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+          {sample ? (
+            <span
+              className="badge badge--amber"
+              title="This is bundled sample data, not yours."
+            >
+              Sample
+            </span>
+          ) : null}
+        </header>
 
-  const opp = outcome.opportunity_score;
-  const statement = outcome.statement ?? "Untitled outcome";
-  const scored = hasScore(opp);
-  const underserved = scored && isUnderserved(opp);
-  const pill = scored
-    ? opportunityPill(opp)
-    : { label: "Not scored — no ratings recorded", variant: "blue" };
-
-  // The interview behind the number, and what stands behind it. A score the
-  // reader cannot interrogate is the one thing this card must not present as
-  // settled, so the level is derived (verified / partly verified / hypothesis)
-  // and the indicator itself is the control that reveals the linked quotes.
-  const check = outcome.claim_check ?? null;
-  const confidence = scoreConfidence(outcome, linkedEvidence);
-  const confidenceBadge = confidencePill(confidence);
-  // Sample rows are already badged as not the reader's work; a backing notice
-  // belongs to the numbers they are being asked to trust.
-  const showConfidence = scored && !sample;
-
-  return (
-    <article className={`card${underserved ? " card--hot" : ""}`} aria-label={`Outcome ${outcomeId}`}>
-      <header className="card__head">
-        <span className="card__id">{outcomeId}</span>
-        <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
-        {showConfidence && (
-          <button
-            type="button"
-            className={`badge badge--${confidenceBadge.variant} badge--button`}
-            aria-expanded={showEvidence}
-            title={`${confidence.label} — ${confidence.basis}. Show the evidence behind this score.`}
-            onClick={() => setShowEvidence((prev) => !prev)}
-          >
-            {confidence.label}
-          </button>
-        )}
-        {sample ? (
-          <span
-            className="badge badge--amber"
-            title="This is bundled sample data, not yours."
-          >
-            Sample
-          </span>
-        ) : null}
-      </header>
-
-      <DetailBlock eyebrow="What's happening">
         <p className="card__statement">{statement}</p>
-      </DetailBlock>
 
-      <DetailBlock eyebrow="Impact">
         <p className="card__meta">
           Importance <b>{outcome.importance ?? "—"}</b>
           <span aria-hidden="true"> · </span>
@@ -199,231 +82,281 @@ export function OutcomeCard({
           Opportunity <b>{formatOpportunityScore(opp)}</b>
         </p>
 
-        <p className="card__advances">{formatAdvances(outcome)}</p>
-      </DetailBlock>
-
-      {latestNote ? (
-        <p className="card__meta" data-testid="outcome-note">
-          <span title="The reason recorded with the most recent accepted score change">
-            Note <b>{latestNote}</b>
-          </span>
-        </p>
-      ) : null}
-
-      {detail && !sample && intervalFor?.id === outcome.id ? (
-        <p className="card__meta" data-testid="outcome-band-provenance">
-          <span title="The stored band and the provenance it was recorded with">
-            Band <b>{formatBandProvenance(interval)}</b>
-          </span>
-        </p>
-      ) : null}
-
-      {alternatives ? (
-        <div className="card__meta" data-testid="outcome-alternatives">
-          <span title="What customers use today, and how well it serves them">
-            {existingSolutionLabel(alternatives.state)}
-          </span>
-          {alternatives.pairs.length > 0 ? (
-            <ul className="card__alternatives">
-              {alternatives.pairs.map(({ alternative, link }) => (
-                <li key={alternative.id ?? `${link.outcome_id}-${link.alternative_id}`}>
-                  {alternative.name} ({alternative.kind}, adequacy {link.adequacy})
-                  {link.usage_n != null ? `, n=${link.usage_n}` : ""}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      ) : null}
-
-      {showConfidence && (
-        <div className={`claim-check claim-check--${confidence.level}`}>
-          <p className="claim-check__head">{confidence.basis}</p>
-          {check ? (
-            <ul className="claim-check__list">
-              <li className="claim-check__group">Asked</li>
-              {(check.asked ?? []).map((question) => (
-                <li key={question} className="claim-check__item">
-                  {question}
-                </li>
-              ))}
-              <li className="claim-check__group">Answered</li>
-              {(check.answers ?? []).map((answer) => (
-                <li key={answer} className="claim-check__item">
-                  {answer}
-                </li>
-              ))}
-              <li className="claim-check__group">Skipped</li>
-              {(check.skips ?? []).map((skip) => (
-                <li key={skip.question} className="claim-check__item">
-                  {skip.question}
-                  <em>{skip.reason}</em>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      )}
-
-      {showEvidence &&
-        (linkedEvidence.length > 0 ? (
-          <div className="card__evidence">
-            {linkedEvidence.map((item) => (
-              <p key={item.id}>
-                {item.content ? `“${item.content}” ` : ""}
-                <span className="evidence__meta">
-                  {item.source_name ? `Via ${item.source_name}` : "Captured by hand"}
-                  {item.url && (
+        {(check || bareNumber) && (
+          <div className={`claim-check${verified ? "" : " claim-check--unverified"}`}>
+            {check ? (
+              <>
+                <p className="claim-check__head">
+                  <b>{verified ? "Verified" : "Unverified"}</b>
+                  <span aria-hidden="true"> · </span>
+                  {answers.length} of {asked.length} answered
+                  {skips.length > 0 && (
                     <>
-                      {" · "}
-                      <a href={item.url} target="_blank" rel="noopener noreferrer">
-                        Source ↗
-                      </a>
+                      <span aria-hidden="true"> · </span>
+                      {skips.length} skipped
                     </>
                   )}
-                </span>
+                </p>
+                <ul className="claim-check__list">
+                  <li className="claim-check__group">Asked</li>
+                  {asked.map((question) => (
+                    <li key={question} className="claim-check__item">
+                      {question}
+                    </li>
+                  ))}
+                  <li className="claim-check__group">Answered</li>
+                  {answers.map((answer) => (
+                    <li key={answer} className="claim-check__item">
+                      {answer}
+                    </li>
+                  ))}
+                  <li className="claim-check__group">Skipped</li>
+                  {skips.map((skip) => (
+                    <li key={skip.question} className="claim-check__item">
+                      {skip.question}
+                      <em>{skip.reason}</em>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="claim-check__head">
+                <b>Unverified</b>
+                <span aria-hidden="true"> · </span>
+                <span>No questions recorded behind this score</span>
               </p>
-            ))}
+            )}
           </div>
-        ) : (
-          <p className="card__evidence">
-            {outcome.evidence?.trim() || "No transcript is linked to this outcome yet."}
-          </p>
-        ))}
+        )}
 
-      {scorePopoverOpen && outcome.id ? (
-        <ScorePopover outcome={outcome} onClose={() => setScorePopoverOpen(false)} />
-      ) : null}
+        {showEvidence &&
+          (linkedEvidence.length > 0 ? (
+            <div className="card__evidence">
+              {linkedEvidence.map((item) => (
+                <p key={item.id}>
+                  {item.content ? `“${item.content}” ` : ""}
+                  <span className="evidence__meta">
+                    {item.source_name ? `Via ${item.source_name}` : "Captured by hand"}
+                    {item.url && (
+                      <>
+                        {" · "}
+                        <a href={item.url} target="_blank" rel="noopener noreferrer">
+                          Source ↗
+                        </a>
+                      </>
+                    )}
+                  </span>
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p className="card__evidence">
+              {outcome.evidence?.trim() || "No transcript is linked to this outcome yet."}
+            </p>
+          ))}
 
-      <div className="card__actions">
-        <button
-          type="button"
-          className="quiet-action"
-          aria-label="Copy outcome statement"
-          title="Copy the statement"
-          onClick={() => {
-            if (!navigator.clipboard) {
-              pushToast("error", "Could not copy the statement.");
-              return;
-            }
-            void navigator.clipboard
-              .writeText(statement)
-              .then(() => pushToast("success", "Copied"))
-              .catch(() => pushToast("error", "Could not copy the statement."));
-          }}
-        >
-          <CopyIcon size={14} /> Copy
-        </button>
-        <button
-          type="button"
-          className="quiet-action"
-          aria-expanded={showEvidence}
-          title="Inspect customer interview transcripts and evidence line"
-          onClick={() => setShowEvidence((prev) => !prev)}
-        >
-          {showEvidence ? "Hide evidence" : "Evidence"}
-        </button>
-        <button
-          type="button"
-          className="quiet-action"
-          title="Ask the studio what a bet on this outcome would change"
-          onClick={() =>
-            ask(
-              `Simulate the impact of a bet on ${outcomeId}: "${statement}". ` +
-                "What has to be true, and what changes if we ship it?",
-            )
-          }
-        >
-          Simulate
-        </button>
-        {outcome.id && (
+        {editing && (
+          <form
+            className="card__edit"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!outcome.id || saving) {
+                return;
+              }
+              setSaving(true);
+              void updateOutcome(outcomeId, { importance, satisfaction }).finally(() => {
+                setSaving(false);
+                setEditing(false);
+              });
+            }}
+          >
+            <label className="card__slider" htmlFor={`importance-${outcomeId}`}>
+              Importance · {importance.toFixed(1)}
+              <input
+                id={`importance-${outcomeId}`}
+                type="range"
+                min={1}
+                max={10}
+                step={0.1}
+                value={importance}
+                onChange={(event) => setImportance(Number(event.target.value))}
+              />
+            </label>
+            <label className="card__slider" htmlFor={`satisfaction-${outcomeId}`}>
+              Satisfaction · {satisfaction.toFixed(1)}
+              <input
+                id={`satisfaction-${outcomeId}`}
+                type="range"
+                min={1}
+                max={10}
+                step={0.1}
+                value={satisfaction}
+                onChange={(event) => setSatisfaction(Number(event.target.value))}
+              />
+            </label>
+            <p className="score-preview">
+              Opportunity <b>{formatOpportunityScore(opportunityScore(importance, satisfaction))}</b>
+            </p>
+            <div className="card__edit-actions">
+              <button type="submit" className="button button--ghost" disabled={saving}>
+                {saving ? "Saving…" : "Save scores"}
+              </button>
+              <button type="button" className="quiet-action" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="card__actions">
           <button
             type="button"
             className="quiet-action"
-            aria-expanded={scorePopoverOpen}
-            onClick={() => setScorePopoverOpen((prev) => !prev)}
-          >
-            {scorePopoverOpen ? "Stop editing" : "Adjust scores"}
-          </button>
-        )}
-        <button
-          type="button"
-          className="quiet-action"
-          aria-expanded={thesisOpen}
-          onClick={() => setThesisOpen((prev) => !prev)}
-        >
-          Save as thesis
-        </button>
-        <button
-          type="button"
-          className="quiet-action"
-          title="Consult the studio on strategic solutions for this outcome"
-          onClick={() => ask(`How should we solve outcome ${outcomeId}: "${statement}"?`)}
-        >
-          Ask
-        </button>
-        {outcome.id && (
-          <button
-            type="button"
-            className="quiet-action quiet-action--danger"
-            disabled={!outcome.id}
-            onClick={() => {
-              if (!confirmDelete) {
-                setConfirmDelete(true);
+            aria-label="Copy outcome statement"
+            title="Copy the statement"
+            onClick={(event) => {
+              event.stopPropagation();
+              if (!navigator.clipboard) {
+                pushToast("error", "Could not copy the statement.");
                 return;
               }
-              setConfirmDelete(false);
-              void deleteOutcome(outcomeId);
+              void navigator.clipboard
+                .writeText(statement)
+                .then(() => pushToast("success", "Copied"))
+                .catch(() => pushToast("error", "Could not copy the statement."));
             }}
           >
-            {confirmDelete ? "Confirm remove" : "Remove"}
+            <CopyIcon size={14} /> Copy
           </button>
-        )}
-      </div>
-
-      {thesisOpen && (
-        <form
-          className="card__edit"
-          aria-label={`Save ${outcomeId} as an opportunity thesis`}
-          onSubmit={(event) => {
-            event.preventDefault();
-            saveThesis({
-              outcome_id: outcomeId,
-              job_id: outcome.job_id,
-              statement,
-              importance: outcome.importance ?? null,
-              satisfaction: outcome.satisfaction ?? null,
-              opportunity_score: opp ?? null,
-              rationale: rationale.trim(),
-            });
-            setThesisOpen(false);
-            setRationale("");
-            pushToast("success", "Opportunity thesis saved");
-          }}
-        >
-          <label className="card__slider" htmlFor={`rationale-${outcomeId}`}>
-            Why this bet, and what has to be true?
-            <textarea
-              id={`rationale-${outcomeId}`}
-              value={rationale}
-              onChange={(event) => setRationale(event.target.value)}
-              rows={3}
-            />
-          </label>
-          <div className="card__edit-actions">
-            <button type="submit" className="button button--ghost">
-              Save thesis
-            </button>
+          <button
+            type="button"
+            className="quiet-action"
+            aria-expanded={showEvidence}
+            title="Inspect customer interview transcripts and evidence line"
+            onClick={(event) => {
+              event.stopPropagation();
+              setShowEvidence((prev) => !prev);
+            }}
+          >
+            {showEvidence ? "Hide evidence" : "Evidence"}
+          </button>
+          <button
+            type="button"
+            className="quiet-action"
+            title="Ask the studio what a bet on this outcome would change"
+            onClick={(event) => {
+              event.stopPropagation();
+              ask(
+                `Simulate the impact of a bet on ${outcomeId}: "${statement}". ` +
+                  "What has to be true, and what changes if we ship it?",
+              );
+            }}
+          >
+            Simulate
+          </button>
+          {outcome.id && (
             <button
               type="button"
               className="quiet-action"
-              onClick={() => setThesisOpen(false)}
+              aria-expanded={editing}
+              onClick={(event) => {
+                event.stopPropagation();
+                setEditing((prev) => !prev);
+              }}
             >
-              Cancel
+              {editing ? "Stop editing" : "Adjust scores"}
             </button>
-          </div>
-        </form>
-      )}
-    </article>
-  );
-}
+          )}
+          <button
+            type="button"
+            className="quiet-action"
+            aria-expanded={thesisOpen}
+            onClick={(event) => {
+              event.stopPropagation();
+              setThesisOpen((prev) => !prev);
+            }}
+          >
+            Save as thesis
+          </button>
+          <button
+            type="button"
+            className="quiet-action"
+            title="Consult the studio on strategic solutions for this outcome"
+            onClick={(event) => {
+              event.stopPropagation();
+              ask(`How should we solve outcome ${outcomeId}: "${statement}"?`);
+            }}
+          >
+            Ask
+          </button>
+          {outcome.id && (
+            <button
+              type="button"
+              className="quiet-action quiet-action--danger"
+              disabled={!outcome.id}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (!confirmDelete) {
+                  setConfirmDelete(true);
+                  return;
+                }
+                setConfirmDelete(false);
+                void deleteOutcome(outcomeId);
+              }}
+            >
+              {confirmDelete ? "Confirm remove" : "Remove"}
+            </button>
+          )}
+        </div>
+
+        {thesisOpen && (
+          <form
+            className="card__edit"
+            aria-label={`Save ${outcomeId} as an opportunity thesis`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              saveThesis({
+                outcome_id: outcomeId,
+                job_id: outcome.job_id,
+                statement,
+                importance: outcome.importance ?? null,
+                satisfaction: outcome.satisfaction ?? null,
+                opportunity_score: opp ?? null,
+                rationale: rationale.trim(),
+              });
+              setThesisOpen(false);
+              setRationale("");
+              pushToast("success", "Opportunity thesis saved");
+            }}
+          >
+            <label className="card__slider" htmlFor={`rationale-${outcomeId}`}>
+              Why this bet, and what has to be true?
+              <textarea
+                id={`rationale-${outcomeId}`}
+                value={rationale}
+                onChange={(event) => setRationale(event.target.value)}
+                rows={3}
+              />
+            </label>
+            <div className="card__edit-actions">
+              <button type="submit" className="button button--ghost">
+                Save thesis
+              </button>
+              <button
+                type="button"
+                className="quiet-action"
+                onClick={() => setThesisOpen(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+      </article>
+    );
+  },
+);
+
+OutcomeCard.displayName = "OutcomeCard";
+
+export { OutcomeCard };

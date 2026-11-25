@@ -1,9 +1,8 @@
 import { useState } from "react";
 
-import { useThreadViewport } from "@assistant-ui/react";
+import { ThreadPrimitive, useThreadViewport } from "@assistant-ui/react";
 
 import { isFeatureEnabled } from "../../features/flags";
-import { canvasStatus } from "../../lib/canvasProvenance";
 import { arrivalAnnouncement, arrivalLabel, arrivedSince } from "./arrivalCount";
 import {
   HELP_TEXT,
@@ -12,29 +11,16 @@ import {
   isSlashCommand,
   type StudioCommand,
 } from "../../lib/commands";
-import { useReducedMotion } from "../../lib/useReducedMotion";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useStudio } from "../../state/StudioContext";
 import type { WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
-import { BlockedReasonNote } from "../BlockedReasonNote";
-import { ThreadElement } from "../../vendor/components/assistant/thread";
 import { Conversation } from "./Conversation";
 import { GuidanceHint } from "./GuidanceHint";
 import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
-
-const VIEW_COMMANDS = new Set<string>([
-  "records",
-  "landscape",
-  "brief",
-  "jobmap",
-  "segments",
-  "evidence",
-  "dashboard",
-  "settings",
-]);
 
 /**
  * The one scroll control.
@@ -54,7 +40,7 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   const scrollToBottom = useThreadViewport((state) => state.scrollToBottom);
   // A reader who asked for less motion should land on the newest reply, not
   // watch the transcript animate past everything in between.
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
   // The transcript length last seen from the bottom. It only advances while the
   // reader is at the bottom, so a scroll up freezes it and the difference is
@@ -86,7 +72,7 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   );
 }
 
-export function ChatStage() {
+export function ChatStage({ hideComposer = false }: { hideComposer?: boolean } = {}) {
   const {
     messages,
     sendMessage,
@@ -101,13 +87,19 @@ export function ChatStage() {
     settings,
     mcpReachable,
     llmHealth,
-    hostPolicyReason,
   } = useStudio();
 
   const empty = messages.length === 0;
-  // The provenance chip the rail already shows, reused here so the inquiry's
-  // own bar says whether the board it describes is real or a sample (#737).
-  const provenance = canvasStatus(canvas);
+
+  const VIEW_COMMANDS = new Set<string>([
+    "records",
+    "landscape",
+    "brief",
+    "jobmap",
+    "segments",
+    "evidence",
+    "settings",
+  ]);
 
   function runCommand(command: StudioCommand) {
     if (VIEW_COMMANDS.has(command.id)) {
@@ -200,74 +192,45 @@ export function ChatStage() {
     return isFeatureEnabled("firstRunIntro") ? <IntroConversation /> : <SetupConversation />;
   }
 
-  const composer = (autoFocus = false) => (
-    <ThreadComposer
-      onCommand={(command) => runCommand(command)}
-      onSlashCommand={submitCommand}
-      {...(autoFocus ? { autoFocus: true } : {})}
-    />
-  );
-
-  // The page's own policy refused the configured provider. Say so where the
-  // person asks, not only in Settings, and keep the deterministic surfaces
-  // offered below it — local data still answers without a model (#1295).
-  const hostPolicyNote = hostPolicyReason ? (
-    <BlockedReasonNote capability="endpoint-model" />
-  ) : null;
-
-  // One assistant-ui thread frame for both states: the Element owns the root,
-  // the viewport, and the footer the composer docks into, so an empty stage and
-  // a running thread share the same layout instead of two hand-built ones.
   if (empty) {
     return (
-      <ThreadElement
-        empty
-        className="chat--empty"
-        aria-label="Studio conversation"
-        welcome={
-          <>
+      <section className="chat chat--empty" aria-label="Studio conversation">
+        <div className="chat__welcome">
+          <div className="chat__welcome-inner">
             <Hero />
-            {hostPolicyNote}
-            {composer(true)}
-          </>
-        }
-        composer={null}
-      />
+            <ThreadComposer
+              onCommand={(command) => runCommand(command)}
+              onSlashCommand={submitCommand}
+              autoFocus
+            />
+          </div>
+        </div>
+      </section>
     );
   }
 
   return (
-    <ThreadElement
-      aria-label="Studio conversation"
-      header={
-        <>
-          {/* Outside the viewport, so the toolbar is never clipped by the scroll
-              frame; absent on the empty stage because there is nothing to quote. */}
-          <SelectionToolbar />
-          <header className="mainstage__bar">
-            <h2 className="mainstage__title">
-              {brief?.product_name || brief?.job_statement || "This conversation"}
-            </h2>
-            {provenance ? (
-              <span
-                className={`mainstage__provenance${provenance.label === "OFFLINE" ? " is-offline" : ""}`}
-                title={provenance.detail}
-              >
-                {provenance.label}
-              </span>
-            ) : null}
-          </header>
-        </>
-      }
-      messages={<Conversation />}
-      float={<LatestMessageButton messageCount={messages.length} />}
-      composer={
-        <>
+    <ThreadPrimitive.Root className="chat" aria-label="Studio conversation">
+      {/* Outside the viewport, so the toolbar is never clipped by the scroll
+          frame; absent on the empty stage because there is nothing to quote. */}
+      <SelectionToolbar />
+      <div className="chat__transcript">
+        <ThreadPrimitive.Viewport className="chat__scroll" autoScroll>
+          <div className="chat__thread">
+            <Conversation />
+          </div>
+        </ThreadPrimitive.Viewport>
+        <LatestMessageButton messageCount={messages.length} />
+      </div>
+      {!hideComposer && (
+        <div className="chat__dock">
           <GuidanceHint />
-          {hostPolicyNote}
-          {composer()}
-        </>
-      }
-    />
+          <ThreadComposer
+            onCommand={(command) => runCommand(command)}
+            onSlashCommand={submitCommand}
+          />
+        </div>
+      )}
+    </ThreadPrimitive.Root>
   );
 }

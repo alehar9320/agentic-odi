@@ -45,6 +45,8 @@ export function OpportunityLandscape() {
     deleteThesis,
     openPanel,
     refreshCanvas,
+    setPeek,
+    stageMode,
     theses,
     focusedSubject,
     focusSubject,
@@ -224,6 +226,16 @@ export function OpportunityLandscape() {
     } else {
       setScoringOutcomeId(null);
     }
+    selectCard(next);
+  }
+
+  /** Select an outcome in canvas mode: open its peek drawer without reflowing
+   *  the canvas. Stored so reopening the lens restores the selection. */
+  function selectCard(id: string | null) {
+    if (stageMode !== "canvas" || !id) {
+      return;
+    }
+    setPeek({ kind: "card", id, label: undefined });
   }
 
   function scoreOutcome(id: string) {

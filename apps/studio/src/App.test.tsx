@@ -932,6 +932,63 @@ describe("composer shortcuts (#692)", () => {
   });
 });
 
+describe("the canvas stage", () => {
+  it("opens a lens in canvas mode: the composer docks and the transcript steps aside", async () => {
+    render(<App />);
+    await screen.findByRole("textbox", { name: /message the studio/i });
+
+    fireEvent.click(await screen.findByRole("button", { name: /^landscape/i }));
+    await screen.findByRole("heading", { name: /opportunity landscape/i });
+
+    // Canvas mode: the lens is the stage; the composer is a dock; the thread is hidden.
+    expect(document.querySelector(".stage__split")).toBeNull();
+    expect(document.querySelector(".stage__canvas")).not.toBeNull();
+    expect(document.querySelector(".stage__composer-dock")).not.toBeNull();
+    // The transcript stays mounted (hidden), not unmounted.
+    expect(document.querySelector(".stage__thread--hidden")).not.toBeNull();
+  });
+
+  it("returns to the thread on Escape from canvas mode and focuses the composer", async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^landscape/i }));
+    await screen.findByRole("heading", { name: /opportunity landscape/i });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(document.querySelector(".stage__canvas")).toBeNull();
+    });
+    expect(document.querySelector(".stage__split")).not.toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: /message the studio/i }),
+    ).toHaveFocus();
+  });
+
+  it("opens a peek drawer over the canvas when an outcome is selected", async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^landscape/i }));
+    await screen.findByRole("heading", { name: /opportunity landscape/i });
+
+    // Canvas mode is active.
+    expect(document.querySelector(".stage__canvas")).not.toBeNull();
+
+    // Selecting the plotted outcome opens the peek drawer (canvas mode only).
+    fireEvent.click(screen.getByRole("button", { name: /O-1, Minimize the time/ }));
+
+    expect(
+      await screen.findByRole("region", { name: /Peek detail/i }),
+    ).toBeInTheDocument();
+    // The drawer overlays; it does not shrink the canvas.
+    expect(document.querySelector(".stage__canvas")).not.toBeNull();
+
+    // Escape clears the peek.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: /Peek detail/i })).toBeNull();
+  });
+});
+
 describe("the bar's new thread can be undone (#319)", () => {
   async function withAThread() {
     window.localStorage.removeItem("studio.brief");
