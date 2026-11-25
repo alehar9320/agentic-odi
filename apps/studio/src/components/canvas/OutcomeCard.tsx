@@ -23,7 +23,7 @@ interface OutcomeCardProps {
 }
 
 const OutcomeCard = forwardRef<HTMLDivElement, OutcomeCardProps>(
-  function OutcomeCard({ outcome, sample = false, detail: _detail = false, startEditing = false }, ref) {
+  function OutcomeCard({ outcome, sample = false, startEditing = false }, ref) {
     const { ask, canvasState, deleteOutcome, pushToast, saveThesis, updateOutcome } = useStudio();
     // Records captured against this outcome, with their way back to the source.
     const linkedEvidence = (canvasState.data?.evidence ?? []).filter(

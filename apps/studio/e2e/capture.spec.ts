@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { banners, offlineNotice, openStudio } from "./helpers";
+import { banners, offlineNotice, openStudio, rail } from "./helpers";
 
 /**
  * Capturing an outcome by hand is the promise the Studio makes when no model
@@ -32,15 +32,16 @@ test.describe("capturing an outcome", () => {
     await panel.getByRole("button", { name: "Record outcome" }).click();
     await expect(banners(page).filter({ hasText: "Outcome captured" })).toBeVisible();
 
-    // The outcome is now part of the canvas. The capture panel is the stage, so
-    // the way across is the lens header's other views, not the hidden rail.
-    await page
-      .getByRole("navigation", { name: "Other views" })
-      .getByRole("button", { name: "Where to focus" })
-      .click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    // The outcome is now part of the canvas. The capture panel is the stage
+    // (canvas mode), so the rail is hidden: close the panel to bring the rail
+    // back, then open the landscape to see the captured outcome.
+    await page.getByRole("button", { name: "Close workspace view" }).click();
+    const landscape = rail(page).getByRole("button", { name: /^Where to focus,/ });
     await expect(landscape).toBeVisible();
-    await expect(landscape).toContainText("Minimize the time to deploy a service");
+    await landscape.click();
+    const opened = page.getByRole("complementary", { name: "Where to focus" });
+    await expect(opened).toBeVisible();
+    await expect(opened).toContainText("Minimize the time to deploy a service");
   });
 
   test("recomputes the opportunity score as the sliders move", async ({ page }) => {
