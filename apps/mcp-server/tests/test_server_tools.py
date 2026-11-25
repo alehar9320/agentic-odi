@@ -5,6 +5,7 @@ import re
 from uuid import uuid4
 
 import pytest
+from agentic_odi_connectors import Connector
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect
 from agentic_odi_mcp_server import mcp, mcp_server
 from fastmcp import Client
@@ -701,7 +702,7 @@ def test_links_traverse_is_a_read_tool():
 # and unknown-connector paths.
 
 
-class _StubConnector:
+class _StubConnector(Connector):
     """A connector whose ``preview`` returns a fixed value or raises."""
 
     kind = "stub-preview"
