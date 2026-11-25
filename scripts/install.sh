@@ -109,7 +109,7 @@ main() {
   rm -rf "$tmp_ver"
   mkdir -p "$tmp_ver"
 
-  tar -xzf "${tmpdir}/${archive_name}" -C "$tmp_ver"
+  tar -xzf "${tmpdir}/${archive_name}" -C "$tmp_ver" --strip-components=1
   rm -rf "$ver_dir"
   mv "$tmp_ver" "$ver_dir"
 
@@ -122,6 +122,10 @@ main() {
   for cmd in odi odipm odi-cli agentic-odi; do
     ln -sfn "${INSTALL_ROOT}/current/odi" "${BIN_DIR}/${cmd}"
   done
+
+  if [ "$(detect_os)" = "macos" ]; then
+    xattr -d com.apple.quarantine "${ver_dir}/odi" 2>/dev/null || true
+  fi
 
   if [[ ! ":$PATH:" == *":${BIN_DIR}:"* ]]; then
     echo "Add ${BIN_DIR} to your PATH (export PATH=\"${BIN_DIR}:\$PATH\")"

@@ -58,8 +58,12 @@ if [[ "$TARGET" == windows* ]]; then
     (cd dist/odi && zip -r -q "../../${ARCHIVE_NAME}.zip" .)
     ARCHIVE_PATH="${REPO_ROOT}/${ARCHIVE_NAME}.zip"
 else
+    if [[ "$TARGET" == macos* ]]; then
+        echo "==> Applying ad-hoc Mach-O code signature"
+        codesign --force --deep --sign - dist/odi
+    fi
     rm -f "${ARCHIVE_NAME}.tar.gz"
-    tar -C dist/odi -czf "${ARCHIVE_NAME}.tar.gz" .
+    tar -C dist -czf "${ARCHIVE_NAME}.tar.gz" odi
     ARCHIVE_PATH="${REPO_ROOT}/${ARCHIVE_NAME}.tar.gz"
 fi
 
