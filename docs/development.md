@@ -516,6 +516,11 @@ and the merge queue enabled, and nothing can bypass them:
 | `CI green` status check | Full CI matrix passes |
 | `PR guardrails` status check | Diff-shape, body-truth, and fabrication gates pass |
 
+`strict_required_status_checks_policy` is `true` on the ruleset, the merge
+queue is enabled, and `.github/pr-guardrails/config.yml` sets
+`max_behind: 10`: a branch more than 10 commits behind `main` is flagged stale
+and cannot merge cleanly until it is rebased or updated.
+
 The `protect-main` ruleset adds the branch-level rules: no deletion, no
 non-fast-forward push, and every change arrives through a pull request.
 
