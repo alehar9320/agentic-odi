@@ -250,7 +250,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/customize/CustomizePage.test.tsx` | `com.acme/thing` installs as `thing`, so matching on the raw name would |
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
-| `apps/studio/src/components/layout/StudioBar.test.tsx` | #309: an unconfigured browser is a fact about the settings, not a failure |
+| `apps/studio/src/components/layout/LeftDrawer.test.tsx` | #309: an unconfigured browser is a fact about the settings, not a failure |
+| `apps/studio/src/components/layout/ShellBar.test.tsx` | — |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | Point the mocked store at a feed; `unread` defaults to what the feed shows. */ |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | The signal inbox is evidence-first: every card is a change the store |
@@ -340,7 +341,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/test/buttonType.test.ts` | Every `<button>` states its `type`. |
 | `apps/studio/src/test/contrast.test.ts` | The walker's own tests (issue #543, parent #331). |
 | `apps/studio/src/test/e2eQuarantine.test.ts` | The ratchet on `apps/studio/e2e/quarantine.ts` (#1118, from #1092). |
-| `apps/studio/src/test/keyboard.test.tsx` | The shell's document-title effect reads where you are (#695 D18). |
+| `apps/studio/src/test/keyboard.test.tsx` | Source text for every component, loaded through Vite so the scan runs the |
 | `apps/studio/src/test/renderCounts.test.tsx` | The case the budget depends on: a surface that re-renders because it reads |
 | `apps/studio/src/ui/UiRenderer.test.tsx` | A verdict never appears without the confidence behind it. |
 | `apps/studio/src/ui/protocol.test.ts` | A recommendation without its alternatives is a conclusion. The catalog |

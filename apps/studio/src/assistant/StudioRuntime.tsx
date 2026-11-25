@@ -12,12 +12,19 @@
  */
 
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 
-import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui/react";
+import {
+  AssistantRuntimeProvider,
+  useExternalStoreRuntime,
+  type ExternalStoreThreadData,
+  type ExternalStoreThreadListAdapter,
+} from "@assistant-ui/react";
 
 import { useStudio } from "../state/StudioContext";
-import type { ChatMessage } from "../types";
+import type { ChatMessage, ConversationSummary } from "../types";
+
+const EMPTY_CONVERSATIONS: ConversationSummary[] = [];
 import { createAttachmentAdapter, preparedAttachments } from "./attachments";
 import { textOf, toThreadMessageLike } from "./convert";
 import { createDictationAdapter } from "./dictation";
@@ -136,6 +143,14 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     messages,
     streaming,
     canvas,
+    conversationId,
+    conversations,
+    openConversation,
+    startNewThread,
+    closePanel,
+    closeSetup,
+    closeCustomize,
+    pushToast,
     sendMessage,
     regenerateFrom,
     editFrom,
@@ -159,6 +174,61 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     () => suggestionsFor({ jobCount, outcomeCount }),
     [jobCount, outcomeCount],
   );
+  const handlersRef = useRef({
+    conversationId,
+    openConversation,
+    startNewThread,
+    closePanel,
+    closeSetup,
+    closeCustomize,
+    pushToast,
+  });
+  useLayoutEffect(() => {
+    handlersRef.current = {
+      conversationId,
+      openConversation,
+      startNewThread,
+      closePanel,
+      closeSetup,
+      closeCustomize,
+      pushToast,
+    };
+  });
+
+  const threads = useMemo<readonly ExternalStoreThreadData<"regular">[]>(
+    () =>
+      (conversations ?? EMPTY_CONVERSATIONS).map((conversation) => ({
+        status: "regular" as const,
+        id: conversation.id,
+        title: conversation.title.trim() || "New conversation",
+      })),
+    [conversations],
+  );
+  const threadList = useMemo<ExternalStoreThreadListAdapter>(
+    () => ({
+      threadId: conversationId ?? undefined,
+      threads,
+      onSwitchToNewThread: () => {
+        const latest = handlersRef.current;
+        latest.startNewThread?.();
+        latest.closePanel?.();
+        latest.closeSetup?.();
+        latest.closeCustomize?.();
+      },
+      onSwitchToThread: async (id) => {
+        const latest = handlersRef.current;
+        latest.closeSetup?.();
+        latest.closeCustomize?.();
+        if (id === latest.conversationId || !latest.openConversation) {
+          return;
+        }
+        await latest.openConversation(id).catch(() =>
+          latest.pushToast?.("error", "I couldn't open that conversation."),
+        );
+      },
+    }),
+    [conversationId, threads],
+  );
 
   const runtime = useExternalStoreRuntime<ChatMessage>({
     isRunning: streaming,
@@ -170,6 +240,7 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     queue: queue ?? undefined,
     adapters: {
       attachments,
+      threadList,
       ...(dictation ? { dictation } : {}),
       ...(speech ? { speech } : {}),
     },
