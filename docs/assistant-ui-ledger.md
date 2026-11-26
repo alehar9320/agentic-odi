@@ -118,9 +118,9 @@ renderer so claim chips stay in place. The hand-written parser was deleted in #3
 | Capability | Status | File | Delivered | Where / why |
 |---|---|---|---|---|
 | `MarkdownTextPrimitive` (`preprocess`, `remarkPlugins`, `rehypeComponents`, `components`, `componentsByLanguage`, `smooth`, `defer`) | Adopted | `apps/studio/src/assistant/parts.tsx` | #394 | Renders transcript prose (`TextPart`) and reasoning (`ReasoningPart`) through `memoizeMarkdownComponents` and `remarkGfm`, hiding claim markers via `preprocess={hideMarkers}`. |
-| `memoizeMarkdownComponents` | Decision | — | — | Wired in `apps/studio/src/components/chat/Markdown.tsx` (`mdPrimitiveComponents`); awaits PR citation promotion. |
-| `useIsMarkdownCodeBlock` | Decision | — | — | Drives inline (`md-code--inline`) vs block (`md-code--block`) classes in `apps/studio/src/components/chat/Markdown.tsx`; awaits PR citation promotion. |
-| `CodeHeader` | Decision | — | — | Vendored in `apps/studio/src/vendor/components/assistant/code-header.tsx` with language label and clipboard copy; awaits PR citation promotion. |
+| `memoizeMarkdownComponents` | Adopted | `apps/studio/src/components/chat/Markdown.tsx` | #1358 | Memoizes `mdPrimitiveComponents` markdown component renderers (`CodeHeader`, block `MarkdownCode`) so streamed tokens do not remount code headers; verified in `Markdown.test.tsx`. |
+| `useIsMarkdownCodeBlock` | Adopted | `apps/studio/src/components/chat/Markdown.tsx` | #1358 | Splits inline (`md-code--inline`) and fenced block (`md-code--block`) code elements in `MarkdownCode`; verified in `Markdown.test.tsx`. |
+| `CodeHeader` | Adopted | `apps/studio/src/vendor/components/assistant/code-header.tsx` | #1358 | Vendored header showing fenced block language label and clipboard copy control via `useCopyToClipboard`; verified in `code-header.test.tsx` and `Markdown.test.tsx`. |
 | `SyntaxHighlighter` | Decision | — | — | Shiki-backed highlighting. Our code blocks are plain `<pre><code>`; syntax highlighting is not a Studio need today. |
 | `StreamdownTextPrimitive` | Decision | — | — | The streaming variant of `MarkdownTextPrimitive`. Deferred until prose rendering moves to block-aware streaming. |
 | Security posture (no `rehype-raw`, link allowlist) | Adopted | `apps/studio/src/components/chat/Markdown.tsx` | #394 | `rehype-raw` is never loaded so raw HTML stays text, and `MarkdownLink` admits only `https?://` links and mailto links (`target="_blank" rel="noreferrer noopener"`). |
@@ -330,15 +330,15 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 51 |
+| Adopted | 54 |
 | Partial | 10 |
 | Planned | 13 |
-| Decision | 39 |
+| Decision | 36 |
 | Rejected | 44 |
 | Total | 157 |
 
-Read it as: **61** of the library's 157 relevant capabilities already deliver
-something a person can use, **13** more are carried by open issues, **39** rows
+Read it as: **64** of the library's 157 relevant capabilities already deliver
+something a person can use, **13** more are carried by open issues, **36** rows
 wait on a named decision, and **44** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
 <!-- END GENERATED: assistant-ui-count -->
