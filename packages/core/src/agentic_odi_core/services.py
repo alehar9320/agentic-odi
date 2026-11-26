@@ -65,6 +65,7 @@ from agentic_odi_core.models import (
     SignalKind,
     Step,
     Strategy,
+    StrategyKind,
     Study,
     StudyStatus,
     compute_opportunity_score,
@@ -1341,6 +1342,44 @@ class ODIService:
         an empty inventory is never evidence that no solution exists.
         """
         return _solution_state(self.outcome_alternatives(outcome_id))
+
+    def add_solution(
+        self,
+        title: str,
+        hypothesis: str,
+        outcome_ids: list[str],
+        evidence_ids: list[str] | None = None,
+        strategy_path: str | None = None,
+    ) -> CandidateSolution:
+        """Propose a solution for one or more underserved outcomes (Stage 6).
+
+        The underserved gate lives here: at least one linked outcome must carry
+        an opportunity score above 10, otherwise the proposal is refused.
+        """
+        if not outcome_ids:
+            raise ValidationError("a solution must serve at least one outcome")
+        underserved = False
+        for outcome_id in outcome_ids:
+            outcome = self.repo.get_outcome(outcome_id)
+            if outcome is None:
+                raise NotFoundError(outcome_id, "Outcome")
+            if compute_opportunity_score(outcome.importance, outcome.satisfaction) > 10:
+                underserved = True
+        if not underserved:
+            raise ValidationError(
+                "no linked outcome is underserved (opportunity score above 10); "
+                "refusing to record a solution for served outcomes"
+            )
+        path = StrategyKind(strategy_path) if strategy_path else None
+        solution = CandidateSolution(
+            title=title,
+            hypothesis=hypothesis,
+            outcome_ids=list(outcome_ids),
+            evidence_ids=list(evidence_ids or []),
+            status=CandidateStatus.PROPOSED,
+            strategy_path=path,
+        )
+        return self.repo.add_candidate(solution)
 
     def job_outcome_alternatives(
         self, job_id: str
