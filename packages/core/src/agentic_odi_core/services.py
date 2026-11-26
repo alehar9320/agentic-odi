@@ -1363,7 +1363,12 @@ class ODIService:
             outcome = self.repo.get_outcome(outcome_id)
             if outcome is None:
                 raise NotFoundError(outcome_id, "Outcome")
-            if compute_opportunity_score(outcome.importance, outcome.satisfaction) > 10:
+            importance = outcome.importance
+            satisfaction = outcome.satisfaction
+            if importance is None or satisfaction is None:
+                # An outcome with no recorded scores cannot be underserved.
+                continue
+            if compute_opportunity_score(importance, satisfaction) > 10:
                 underserved = True
         if not underserved:
             raise ValidationError(

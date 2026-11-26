@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-97 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+98 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -189,6 +189,9 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `unlink_alternative` | `write` | 2 | `outcome_id`, `alternative_id` | Remove one Alternative-to-Outcome link. |
 | `get_outcome_alternatives` | `read` | 2 | `outcome_id` | The Alternatives recorded for one Outcome, with each adequacy rating. |
 | `get_has_existing_solution` | `read` | 2 | `outcome_id` | Whether an existing solution is recorded: yes, nothing linked, or not asked. |
+| `add_solution` | `write` | 2 | `title`, `hypothesis`, `outcome_ids` | Propose a solution for one or more underserved outcomes (Stage 6). |
+| `list_solutions` | `read` | 2 | — | List proposed solutions, optionally filtered by job or status. |
+| `update_solution` | `write` | 2 | `solution_id`, `status` | Update a solution's review status. |
 | `list_alternative_links` | `read` | 2 | `job_id` | Every recorded alternative for one Job, each with its outcome and adequacy. |
 | `add_evidence` | `write` | — | `source_name`, `source_kind`, `name`, `content` | Attach a research record as evidence. |
 | `get_evidence` | `read` | — | `evidence_id` | Fetch one evidence record by id. |

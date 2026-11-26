@@ -105,7 +105,9 @@ def test_add_then_list_and_update(tmp_path):
     assert updated_solution["id"] == solution_id
     assert updated_solution["status"] == "accepted"
 
-    listed_again = runner.invoke(app, ["--db", db, "solutions", "list", "--job-id", job_id, "--json"])
+    listed_again = runner.invoke(
+        app, ["--db", db, "solutions", "list", "--job-id", job_id, "--json"]
+    )
     assert listed_again.exit_code == 0
     solutions_after = json.loads(listed_again.output)
     assert solutions_after[0]["status"] == "accepted"
@@ -182,7 +184,9 @@ def test_list_filters_by_status(tmp_path):
     runner.invoke(app, ["--db", db, "solutions", "update", id1, "--status", "accepted", "--json"])
 
     # Filter by proposed
-    proposed = runner.invoke(app, ["--db", db, "solutions", "list", "--status", "proposed", "--json"])
+    proposed = runner.invoke(
+        app, ["--db", db, "solutions", "list", "--status", "proposed", "--json"]
+    )
     assert proposed.exit_code == 0
     proposed_solutions = json.loads(proposed.output)
     assert len(proposed_solutions) == 1
@@ -190,7 +194,9 @@ def test_list_filters_by_status(tmp_path):
     assert proposed_solutions[0]["status"] == "proposed"
 
     # Filter by accepted
-    accepted = runner.invoke(app, ["--db", db, "solutions", "list", "--status", "accepted", "--json"])
+    accepted = runner.invoke(
+        app, ["--db", db, "solutions", "list", "--status", "accepted", "--json"]
+    )
     assert accepted.exit_code == 0
     accepted_solutions = json.loads(accepted.output)
     assert len(accepted_solutions) == 1
