@@ -168,7 +168,9 @@ def test_links_remove_removes_the_link_and_list_is_empty(tmp_path) -> None:
         ]
     )
 
-    result = runner.invoke(app, ["--db", db, "links", "remove", created["id"], "--yes"])
+    result = runner.invoke(
+        app, ["--db", db, "links", "remove", "--link-id", created["id"], "--yes"]
+    )
     assert result.exit_code == 0, result.output
     assert "Removed link" in result.output
 
@@ -178,9 +180,17 @@ def test_links_remove_removes_the_link_and_list_is_empty(tmp_path) -> None:
 
 def test_links_remove_reports_an_unknown_id_and_exits_nonzero(tmp_path) -> None:
     db = str(tmp_path / "odi.db")
-    result = runner.invoke(app, ["--db", db, "links", "remove", "no-such-link", "--yes"])
+    result = runner.invoke(
+        app, ["--db", db, "links", "remove", "--link-id", "no-such-link", "--yes"]
+    )
     assert result.exit_code != 0
     assert "no link with that id" in result.output
+
+
+def test_links_remove_requires_the_link_id_option(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    result = runner.invoke(app, ["--db", db, "links", "remove", "no-such-link", "--yes"])
+    assert result.exit_code != 0
 
 
 def test_links_add_duplicate_surfaces_an_error_and_exits_nonzero(tmp_path) -> None:
@@ -316,6 +326,16 @@ def test_links_resolve_through_the_backend_seam(monkeypatch) -> None:
         == 0
     )
     assert runner.invoke(app, ["links", "list"]).exit_code == 0
-    assert runner.invoke(app, ["links", "remove", "L-1", "--yes"]).exit_code == 0
+    assert runner.invoke(app, ["links", "remove", "--link-id", "L-1", "--yes"]).exit_code == 0
 
     assert [name for name, _ in calls] == ["links_add", "links_list", "links_remove"]
+
+
+def test_relationship_type_stays_in_lockstep_with_the_core_vocabulary() -> None:
+    """The CLI declares the values locally for fast startup; pin them to core."""
+    from agentic_odi_cli.links import RelationshipType as CliRelationshipType
+    from agentic_odi_core import RelationshipType as CoreRelationshipType
+
+    assert {member.value for member in CliRelationshipType} == {
+        member.value for member in CoreRelationshipType
+    }

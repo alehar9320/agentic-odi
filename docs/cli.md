@@ -784,8 +784,8 @@ agentic-odi links list --source-id <evidence-id> --relationship-type evidence_fo
 agentic-odi links list --limit 50 --offset 10
 
 # Remove a link by ID
-agentic-odi links remove <link-id>
-agentic-odi links remove <link-id> --yes
+agentic-odi links remove --link-id <link-id>
+agentic-odi links remove --link-id <link-id> --yes
 ```
 
 `links list` prints an aligned table by default and the same data as JSON with

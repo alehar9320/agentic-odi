@@ -23,9 +23,10 @@ links_app = typer.Typer(help="Manage typed links between ODI entities.")
 JSON_OPTION = typer.Option(False, "--json", help="Emit machine-readable JSON.")
 
 
-#: The five relationship kinds the store accepts, as plain strings so the CLI
-#: never imports an enum that is not there. Built into a Typer ``Enum`` so the
-#: help text lists the valid values.
+#: The five relationship kinds, declared locally so loading the CLI never
+#: imports the core domain layer just to print ``--help`` (see
+#: ``apps/cli/tests/test_startup_perf.py``). A test pins this to
+#: ``agentic_odi_core.RelationshipType`` so the two vocabularies cannot drift.
 class RelationshipType(str, Enum):
     EVIDENCE_FOR = "evidence_for"
     OUTCOME_OF = "outcome_of"
@@ -131,7 +132,7 @@ def list_links(
 
 @links_app.command("remove")
 def remove(
-    link_id: str = typer.Argument(..., help="Link ID"),
+    link_id: str = typer.Option(..., "--link-id", help="Link ID"),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation"),
     json_output: bool = JSON_OPTION,
 ) -> None:
