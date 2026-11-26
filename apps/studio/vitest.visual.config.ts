@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { chromaticPlugin } from "@chromatic-com/vitest/plugin";
 import { playwright } from "@vitest/browser-playwright";
 import react from "@vitejs/plugin-react";
@@ -15,14 +17,30 @@ import { defineConfig } from "vitest/config";
  * is therefore an explicit, reviewable act: one new file, not a wider glob.
  */
 // The CodeHeader PR imports `@assistant-ui/react-markdown` and `lucide-react`
-// into the Studio module graph. Vitest Browser Mode pre-bundles deps lazily on
-// first import, which mid-run triggers "optimized dependencies changed →
-// reloading" and destabilises the Chromium iframe ("iframe did not become
-// ready within 60000ms"). Pre-bundle them up front so the optimized set is
-// stable for the whole visual run (see the vite reload warning in CI).
+// into the Studio module graph, and `code-header.tsx` imports the `@/hooks/…`
+// path alias. Without the alias in this config, vite's dependency scan fails,
+// skips pre-bundling entirely, then lazily optimizes deps mid-run ("optimized
+// dependencies changed → reloading"), which destabilises the Chromium iframe
+// ("iframe did not become ready within 60000ms"). The alias mirrors
+// `vite.config.ts`, and `optimizeDeps.include` pre-bundles the heavy deps up
+// front so the optimized set stays stable for the whole visual run.
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
+    },
+  },
   optimizeDeps: {
-    include: ["@assistant-ui/react", "@assistant-ui/react-markdown", "lucide-react"],
+    include: [
+      "@assistant-ui/react",
+      "@assistant-ui/react-markdown",
+      "idb",
+      "lucide-react",
+      "mammoth",
+      "pdfjs-dist/legacy/build/pdf.mjs",
+      "react-markdown",
+      "remark-gfm",
+    ],
   },
   plugins: [
     react(),
