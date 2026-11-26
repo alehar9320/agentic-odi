@@ -287,6 +287,37 @@ def render_packages(root: Path = ROOT) -> str:
     return "\n".join(lines)
 
 
+def render_cli_downloads(root: Path = ROOT) -> str:
+    """The four Developer CLI download badge lines, version from the manifest."""
+    version = json.loads((root / ".release-please-manifest.json").read_text(encoding="utf-8"))["."]
+    assets = [
+        "odi_{v}_linux_x86_64.tar.gz".format(v=version),
+        "odi_{v}_macos_arm64.tar.gz".format(v=version),
+        "odi_{v}_macos_x86_64.tar.gz".format(v=version),
+        "odi_{v}_windows_x86_64.zip".format(v=version),
+    ]
+    labels = [
+        "Download Linux",
+        "Download macOS Apple Silicon",
+        "Download macOS Intel",
+        "Download Windows",
+    ]
+    badge_labels = [
+        "Download-Linux",
+        "Download-macOS%20Apple%20Silicon",
+        "Download-macOS%20Intel",
+        "Download-Windows",
+    ]
+    logos = ["linux", "apple", "apple", "windows"]
+    lines = []
+    for label, badge_label, logo, asset in zip(labels, badge_labels, logos, assets):
+        lines.append(
+            f"[![{label}](https://img.shields.io/badge/{badge_label}-blue?style=for-the-badge&logo={logo}&logoColor=white)]"
+            f"(https://github.com/alehar9320/agentic-odi/releases/latest/download/{asset})"
+        )
+    return "\n".join(lines)
+
+
 # --- assistant-ui ledger: the count table and the Living Studio projection ---
 
 LEDGER_REL = "docs/assistant-ui-ledger.md"
@@ -366,6 +397,7 @@ LEDGER_BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
 # name, one renderer. ``#1041`` adds the docs/nav block here.
 BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
     ("packages", "README.md", render_packages),
+    ("cli-downloads", "README.md", render_cli_downloads),
 )
 
 
