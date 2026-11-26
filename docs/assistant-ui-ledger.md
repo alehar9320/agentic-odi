@@ -81,7 +81,7 @@ by the presence of one handler.
 | `ThreadPrimitive.Messages` | Adopted | `apps/studio/src/components/chat/ChatStage.tsx` | #238 | The message map. |
 | `ThreadPrimitive.Empty` | Rejected | — | — | Deprecated; `AuiIf` on `state.thread.isEmpty` is the replacement, and `ChatStage` should move to it the next time it changes (see #408 task 6). |
 | `ThreadPrimitive.If` | Decision | — | — | We use `AuiIf`; do not mix two conditional idioms in one tree. |
-| `ThreadPrimitive.ScrollToBottom` | Decision | — | — | Wired in `apps/studio/src/components/chat/ChatStage.tsx` (`LatestMessageButton`) keeping arrival count and `reducedMotion` behavior; awaits PR citation promotion. |
+| `ThreadPrimitive.ScrollToBottom` | Adopted | `apps/studio/src/components/chat/ChatStage.tsx` | #1361 | `LatestMessageButton` delegates jump-to-bottom scrolling and `reducedMotion` (`auto` vs `smooth`) to `ThreadPrimitive.ScrollToBottom` while keeping the live unread arrival count. |
 | `ThreadPrimitive.LoadEarlier` / `thread.hasEarlier` | Decision | — | — | Needs sidecar paging over a branch tree. Worth it only for very long threads; measure first. |
 | `ThreadPrimitive.ViewportFooter` | Decision | — | — | The composer is outside the viewport by design; no problem to solve. |
 | `ThreadPrimitive.ViewportProvider` | Rejected | — | — | One viewport; the provider exists for multiple viewports on one thread. |
@@ -190,8 +190,8 @@ must not leave them so.
 | `ActionBarPrimitive.Root` / `.Copy` / `.Edit` / `.Reload` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #238 | The reply's own controls. |
 | `ActionBarPrimitive.Speak` / `.StopSpeaking` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #432 | Read a reply aloud, and **Stop reading** while it speaks. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken; a streaming reply is never spoken and speech is never persisted. |
 | `ActionBarPrimitive.FeedbackPositive` / `.FeedbackNegative` | Planned | — | #414 | Local-only rating. |
-| `ActionBarPrimitive.ExportMarkdown` | Decision | — | — | Wired inside `ActionBarMorePrimitive` in `apps/studio/src/components/chat/Conversation.tsx` backed by `messageToMarkdown` (`apps/studio/src/lib/export.ts`); awaits PR citation promotion. |
-| `ActionBarMorePrimitive` | Decision | — | — | Wired as the reply overflow menu in `apps/studio/src/components/chat/Conversation.tsx`; awaits PR citation promotion. |
+| `ActionBarPrimitive.ExportMarkdown` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #1361 | Single-reply Markdown download routed through `messageToMarkdown` (`apps/studio/src/lib/export.ts`), keeping stripped markers, claims, and serialized ODI surface JSON. |
+| `ActionBarMorePrimitive` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #1361 | Overflow menu (`More reply actions`) in `AssistantMessage` housing reply export and keeping hover visibility open while expanded. |
 
 ## Branch picker
 
@@ -330,15 +330,15 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 49 |
+| Adopted | 52 |
 | Partial | 8 |
 | Planned | 13 |
-| Decision | 42 |
+| Decision | 39 |
 | Rejected | 45 |
 | Total | 157 |
 
-Read it as: **57** of the library's 157 relevant capabilities already deliver
-something a person can use, **13** more are carried by open issues, **42** rows
+Read it as: **60** of the library's 157 relevant capabilities already deliver
+something a person can use, **13** more are carried by open issues, **39** rows
 wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
 <!-- END GENERATED: assistant-ui-count -->

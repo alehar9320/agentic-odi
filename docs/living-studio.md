@@ -532,6 +532,7 @@ cites the issue or PR that landed it.
 | `ThreadPrimitive.Root` | Adopted | The transcript's shell. | #238 |
 | `ThreadPrimitive.Viewport` | Adopted | Scrolling; the jump-to-latest affordance reads its `isAtBottom`. | #238 |
 | `ThreadPrimitive.Messages` | Adopted | The message map. | #238 |
+| `ThreadPrimitive.ScrollToBottom` | Adopted | `LatestMessageButton` delegates jump-to-bottom scrolling and `reducedMotion` (`auto` vs `smooth`) to `ThreadPrimitive.ScrollToBottom` while keeping the live unread arrival count. | #1361 |
 | `ThreadPrimitive.Suggestion` / `.Suggestions` | Partial | The data (`suggestions`) is adopted; the pills are hand-rolled because they carry the artifact-preview copy. Adopting the primitives would drop that copy; `SuggestionByIndex` is not an option since the list is computed from canvas state. | — |
 | `MessagePrimitive.Parts` | Adopted | With the `components` map. | #238 |
 | `MessagePrimitive.Attachments` | Adopted | User turns show what was sent. | #238 |
@@ -550,6 +551,8 @@ cites the issue or PR that landed it.
 | `composer.quote` / `composer.queue` / `composer.dictation` / `composer.submission` / `composer.inTransit` | Partial | `quote` and `dictation` are read today; `queue` arrives with #410, and `submission`/`inTransit` matter to that issue's honesty: a sent message the thread does not show yet must not look lost. | — |
 | `ActionBarPrimitive.Root` / `.Copy` / `.Edit` / `.Reload` | Adopted | The reply's own controls. | #238 |
 | `ActionBarPrimitive.Speak` / `.StopSpeaking` | Adopted | Read a reply aloud, and **Stop reading** while it speaks. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken; a streaming reply is never spoken and speech is never persisted. | #432 |
+| `ActionBarPrimitive.ExportMarkdown` | Adopted | Single-reply Markdown download routed through `messageToMarkdown` (`apps/studio/src/lib/export.ts`), keeping stripped markers, claims, and serialized ODI surface JSON. | #1361 |
+| `ActionBarMorePrimitive` | Adopted | Overflow menu (`More reply actions`) in `AssistantMessage` housing reply export and keeping hover visibility open while expanded. | #1361 |
 | `BranchPickerPrimitive.Root` / `.Previous` / `.Next` / `.Count` / `.Number` | Adopted | Exposed only when `branchCount > 1`. Branching, editing, and regenerating round-trip through the sidecar's `head_id`. | #238 |
 | Attachment adapter (`AttachmentAdapter`) | Adopted | Text extraction refused above 20k chars (not shortened, #652), images capped at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. | #238 |
 | Drop and paste | Adopted | The composer follows the same accept rules as the input. | #238 |
