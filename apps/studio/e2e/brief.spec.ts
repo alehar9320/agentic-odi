@@ -1,8 +1,6 @@
-import type { Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import { expect, test } from "./fixtures";
-
-import { COMPOSER, CONVERSATION, lens, openStudio, seedOutcomes } from "./helpers";
+import { COMPOSER, lens, openStudio, resetRepository, seedOutcomes } from "./helpers";
 
 /**
  * The decision brief is the document the studio writes for a review, and it is
@@ -22,6 +20,10 @@ const OUTCOME = {
 const DOCUMENT = "Decision brief";
 
 test.describe("the decision brief", () => {
+  test.beforeEach(async ({ request }) => {
+    await resetRepository(request);
+  });
+
   test("opens from the landscape header", async ({ page, request }) => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
@@ -29,11 +31,8 @@ test.describe("the decision brief", () => {
     await railLandscape(page).click();
     await page.getByRole("button", { name: "Export brief" }).click();
 
-    // The docked lens names itself with `aria-labelledby` and the mobile sheet
-    // with `aria-label`; the accessible name is the one handle that holds in
-    // both shells.
-    await expect(lens(page, DOCUMENT)).toBeVisible();
-    await expect(lens(page, DOCUMENT).getByRole("article", { name: DOCUMENT })).toContainText(
+    await expect(lens(page)).toHaveAttribute("aria-label", DOCUMENT);
+    await expect(lens(page).getByRole("article", { name: DOCUMENT })).toContainText(
       "Minimize the time to deploy",
     );
   });
@@ -45,7 +44,7 @@ test.describe("the decision brief", () => {
     await page.getByRole("textbox", { name: COMPOSER }).fill("/brief");
     await page.keyboard.press("Enter");
 
-    await expect(lens(page, DOCUMENT)).toBeVisible();
+    await expect(lens(page)).toHaveAttribute("aria-label", DOCUMENT);
   });
 
   test("is not offered before there is anything to brief", async ({ page }) => {
@@ -54,12 +53,9 @@ test.describe("the decision brief", () => {
     await page.getByRole("textbox", { name: COMPOSER }).fill("/landscape");
     await page.keyboard.press("Enter");
 
-    // The empty canvas collapses to its one capture action: no brief and no
-    // share are offered, only "Capture an outcome".
-    await expect(page.getByRole("button", { name: "Export brief" })).toBeHidden();
-    await expect(
-      page.locator(".studio-empty").getByRole("button", { name: "Capture an outcome" }),
-    ).toBeVisible();
+    const exportBrief = page.getByRole("button", { name: "Export brief" });
+    await expect(exportBrief).toBeDisabled();
+    await expect(exportBrief).toHaveAttribute("title", "Nothing to brief yet");
   });
 
   test("prints the document and nothing else", async ({ page, request }) => {
@@ -71,21 +67,15 @@ test.describe("the decision brief", () => {
 
     await page.getByRole("textbox", { name: COMPOSER }).fill("/brief");
     await page.keyboard.press("Enter");
-    await lens(page, DOCUMENT).getByRole("button", { name: "Print / PDF" }).click();
+    await lens(page).getByRole("button", { name: "Print / PDF" }).click();
     await expect(page.locator("body")).toHaveClass(/brief-printing/);
 
     await page.emulateMedia({ media: "print" });
-    await expect(lens(page, DOCUMENT).getByRole("article", { name: DOCUMENT })).toBeVisible();
-    // The bar's three actions are the app chrome on this sheet, so their
-    // absence is what "the document, not the app" means.
-    for (const action of ["Download .md", "Print / PDF", "Copy"]) {
-      await expect(
-        lens(page, DOCUMENT).getByRole("button", { name: action }),
-      ).toBeHidden();
-    }
-    await expect(lens(page, DOCUMENT).getByRole("textbox", { name: /What argues against/ })).toBeHidden();
+    await expect(lens(page).getByRole("article", { name: DOCUMENT })).toBeVisible();
+    await expect(page.locator(".brief__bar")).toBeHidden();
+    await expect(lens(page).getByRole("textbox", { name: /What argues against/ })).toBeHidden();
     await expect(page.getByRole("textbox", { name: COMPOSER })).toBeHidden();
-    await expect(page.getByRole("log", { name: CONVERSATION })).toBeHidden();
+    await expect(page.locator(".chat")).toBeHidden();
   });
 
   test("carries an objection typed on the sheet into the document", async ({
@@ -98,14 +88,14 @@ test.describe("the decision brief", () => {
     await page.getByRole("textbox", { name: COMPOSER }).fill("/brief");
     await page.keyboard.press("Enter");
 
-    await lens(page, DOCUMENT)
+    await lens(page)
       .getByRole("textbox", { name: "What argues against this?" })
       .fill("Release cadence is already a solved problem for this buyer.");
 
-    await expect(lens(page, DOCUMENT).getByRole("article", { name: DOCUMENT })).toContainText(
+    await expect(lens(page).getByRole("article", { name: DOCUMENT })).toContainText(
       "Release cadence is already a solved problem",
     );
-    await expect(lens(page, DOCUMENT).getByRole("article", { name: DOCUMENT })).toContainText(
+    await expect(lens(page).getByRole("article", { name: DOCUMENT })).toContainText(
       "author-supplied",
     );
   });
@@ -115,5 +105,5 @@ test.describe("the decision brief", () => {
 function railLandscape(page: Page) {
   return page
     .getByRole("navigation", { name: "Your work" })
-    .getByRole("button", { name: /^Where to focus,/ });
+    .getByRole("button", { name: /^Landscape,/ });
 }

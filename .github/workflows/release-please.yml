@@ -56,13 +56,6 @@ jobs:
 
       - name: Arm auto-merge on the release PR
         id: auto-merge
-        # `prs_created` is true whenever release-please opened *or updated* a
-        # release PR: the action derives it from `createPullRequests()`, which
-        # returns a PR whose body changed as well as one it just created, and
-        # drops the unchanged ones. Gating on it alone therefore re-arms
-        # auto-merge on every later push to main. `prs != ''` can never make the
-        # step run when `prs_created` is false, because both are set from that
-        # one list, so the condition stays a single boolean.
         if: steps.release.outputs.prs_created == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}

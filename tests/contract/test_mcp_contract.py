@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from agentic_odi_core.contract import RESOURCE_SPECS, TOOL_SPECS
+from agentic_odi_core.contract import TOOL_SPECS
 from agentic_odi_core.errors import (
     ConflictError,
     ConsentRequired,
@@ -19,17 +19,9 @@ from agentic_odi_core.errors import (
     ValidationError,
 )
 from agentic_odi_core.remote import StudioErrorCode, error_envelope, parse_tool_result
-from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import ValueOutOfRangeError
-from agentic_odi_mcp_server import mcp_server
 from agentic_odi_mcp_server.mcp_server import mcp
 from fastmcp import Client
-
-
-@pytest.fixture(autouse=True)
-def _configured() -> None:
-    """Name a store explicitly; the module no longer builds one at import."""
-    mcp_server.configure(InMemoryRepository())
 
 
 @pytest.mark.asyncio
@@ -41,20 +33,6 @@ async def test_mcp_exposes_exactly_the_contract_tools() -> None:
 
 
 @pytest.mark.asyncio
-async def test_mcp_exposes_exactly_the_contract_resources() -> None:
-    async with Client(mcp) as client:
-        resources = await client.list_resources()
-        templates = await client.list_resource_templates()
-
-    live = {str(resource.uri): resource.mime_type for resource in resources}
-    live.update({template.uri_template: template.mime_type for template in templates})
-
-    assert set(live) == {spec.uri for spec in RESOURCE_SPECS.values()}
-    for spec in RESOURCE_SPECS.values():
-        assert live[spec.uri] == spec.mime_type, spec.uri
-
-
-@pytest.mark.asyncio
 async def test_mcp_argument_names_match_the_contract() -> None:
     async with Client(mcp) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
@@ -63,18 +41,6 @@ async def test_mcp_argument_names_match_the_contract() -> None:
         schema = tools[name].input_schema
         assert set(schema.get("properties", {})) == set(spec.arguments), name
         assert set(schema.get("required", [])) == set(spec.required), name
-
-
-def test_add_outcome_exposes_sample_metadata() -> None:
-    assert {"importance_n", "satisfaction_n", "score_method"} <= set(
-        TOOL_SPECS["add_outcome"].arguments
-    )
-
-
-def test_update_outcome_exposes_sample_metadata() -> None:
-    assert {"importance_n", "satisfaction_n", "score_method"} <= set(
-        TOOL_SPECS["update_outcome"].arguments
-    )
 
 
 def _envelope_text(exc: BaseException) -> str:

@@ -1,5 +1,4 @@
-import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Step } from "../../types";
-import { opportunityScore } from "../../lib/odi";
+import type { CanvasData, Evidence, Job, Outcome, Step } from "../../types";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
 import type {
@@ -9,6 +8,10 @@ import type {
   StoredOutcome,
   StoredStep,
 } from "../store/types";
+
+export function computeOpportunityScore(importance: number, satisfaction: number): number {
+  return importance + Math.max(importance - satisfaction, 0);
+}
 
 function stripJob(job: StoredJob): Job {
   return { id: job.id, name: job.name, description: job.description };
@@ -62,7 +65,7 @@ function validateScore(value: number | null | undefined, label: string): number 
     return null;
   }
   if (!Number.isFinite(value) || value < 1 || value > 10) {
-    throw validation(`${label} must be between 1 and 10.`);
+    throw validation(`${label} must be between 1 and 10.`, label.toLowerCase());
   }
   return value;
 }
@@ -233,14 +236,13 @@ export class LocalDataService {
       satisfaction,
       opportunity_score:
         importance !== null && satisfaction !== null
-          ? opportunityScore(importance, satisfaction)
+          ? computeOpportunityScore(importance, satisfaction)
           : null,
       seq: await this.store.nextSeq(),
       created_at: now,
       updated_at: now,
     };
     await this.store.putOutcome(outcome);
-    await this.recordScoreSnapshot(outcome, null);
     return stripOutcome(outcome);
   }
 
@@ -250,10 +252,6 @@ export class LocalDataService {
       statement?: string;
       importance?: number | null;
       satisfaction?: number | null;
-      note?: string | null;
-      importance_n?: number | null;
-      satisfaction_n?: number | null;
-      score_method?: "estimate" | "survey" | "import";
     },
   ): Promise<Outcome> {
     const existing = await this.store.getOutcome(outcomeId);
@@ -278,22 +276,11 @@ export class LocalDataService {
       satisfaction,
       opportunity_score:
         importance !== null && satisfaction !== null
-          ? opportunityScore(importance, satisfaction)
+          ? computeOpportunityScore(importance, satisfaction)
           : null,
       updated_at: nowIso(),
     };
     await this.store.putOutcome(next);
-    // A score change is the event a history records; a statement-only edit is not
-    // a score state and writes no snapshot (#1288).
-    const scoreChanged =
-      importance !== existing.importance || satisfaction !== existing.satisfaction;
-    if (scoreChanged) {
-      await this.recordScoreSnapshot(next, input.note ?? null, {
-        importance_n: input.importance_n,
-        satisfaction_n: input.satisfaction_n,
-        method: input.score_method,
-      });
-    }
     return stripOutcome(next);
   }
 
@@ -301,38 +288,8 @@ export class LocalDataService {
     if (!(await this.store.getOutcome(outcomeId))) {
       throw notFound("Outcome", outcomeId);
     }
-    await this.store.deleteScoreSnapshots(outcomeId);
     await this.store.deleteOutcome(outcomeId);
     return { deleted: outcomeId };
-  }
-
-  /** An outcome's accepted score snapshots, oldest first (#1288). */
-  async listScoreHistory(outcomeId: string): Promise<ScoreSnapshot[]> {
-    return this.store.listScoreSnapshots(outcomeId);
-  }
-
-  private async recordScoreSnapshot(
-    outcome: StoredOutcome,
-    note: string | null,
-    sample?: {
-      importance_n?: number | null;
-      satisfaction_n?: number | null;
-      method?: "estimate" | "survey" | "import";
-    },
-  ): Promise<void> {
-    const snapshot: ScoreSnapshot = {
-      id: newId(),
-      outcome_id: outcome.id,
-      at: outcome.updated_at,
-      importance: outcome.importance,
-      satisfaction: outcome.satisfaction,
-      opportunity_score: outcome.opportunity_score,
-      importance_n: sample?.importance_n ?? null,
-      satisfaction_n: sample?.satisfaction_n ?? null,
-      method: sample?.method,
-      note,
-    };
-    await this.store.putScoreSnapshot(snapshot);
   }
 
   async addEvidence(input: {
@@ -378,7 +335,7 @@ export class LocalDataService {
   }
 
   async computeOpportunity(importance: number, satisfaction: number): Promise<number> {
-    return opportunityScore(
+    return computeOpportunityScore(
       validateScore(importance, "Importance") ?? importance,
       validateScore(satisfaction, "Satisfaction") ?? satisfaction,
     );

@@ -143,11 +143,7 @@ export function ConnectionsSection({
             <StatusDot tone={capability.status === "available" ? "ok" : "warn"} />
             <span>{capability.label}</span>
             <span className="connection-list__value">
-              {capability.status === "available"
-                ? "available"
-                : capability.status === "unknown"
-                  ? "configured, not checked"
-                  : "unavailable"}
+              {capability.status === "available" ? "available" : "unavailable"}
               {capability.reason ? ` — ${capability.reason}` : ""}
             </span>
           </li>

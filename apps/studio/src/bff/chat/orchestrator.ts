@@ -8,7 +8,6 @@ import type {
 } from "../../types";
 import { asStudioError } from "../../api/studioApi";
 import { isEndpointConfigured } from "../../lib/modelEndpoint";
-import { opportunityScore } from "../../lib/odi";
 import { BffError, notFound } from "../errors";
 import type { LocalStore } from "../store/types";
 import { LocalDataService } from "../data/localDataService";
@@ -848,7 +847,7 @@ export class ChatOrchestrator {
             const importance = Number(call.argumentsObj.importance);
             const satisfaction = Number(call.argumentsObj.satisfaction);
             output = {
-              score: opportunityScore(importance, satisfaction),
+              score: importance + Math.max(importance - satisfaction, 0),
             };
             break;
           }

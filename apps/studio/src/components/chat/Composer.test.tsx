@@ -245,16 +245,14 @@ describe("ThreadComposer attachments", () => {
     await screen.findByText("notes-1.txt");
     await screen.findByText("notes-5.txt");
     expect(screen.queryByText("notes-6.txt")).toBeNull();
-    const items = await screen.findAllByRole("listitem");
-    // The starter cards are list items too now (#600); count only the attachments.
-    expect(items.filter((item) => item.closest(".composer__attachments"))).toHaveLength(5);
+    expect(await screen.findAllByRole("listitem")).toHaveLength(5);
 
     expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("notes-6.txt"));
     expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("5-file"));
 
     const refusal = screen.getByText(/exceeds the 5-file attachment limit/);
-    expect((refusal).textContent).toMatch(/exceeds the 5-file attachment limit/);
-    expect((refusal).textContent).toMatch(/notes-6.txt/);
+    expect(refusal).toHaveTextContent(/exceeds the 5-file attachment limit/);
+    expect(refusal).toHaveTextContent(/notes-6.txt/);
   });
 
   it("shows the attachment counter as files are added and removed", async () => {

@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react";
 
 import { useStudio } from "../../../state/StudioContext";
-import { getDataStatus, getStorageFacts, exportWorkspace, importWorkspace } from "../../../api/studioApi";
-import { downloadFile } from "../../../lib/download";
+import { getStorageFacts, exportWorkspace, importWorkspace } from "../../../api/studioApi";
 import { exportFilename } from "../../../lib/export";
-import type { DataStoreStatus } from "../../../api/studioApi";
 
 interface DataSectionProps {
   sidecarReachable: boolean | null;
 }
 
-function formatBytes(bytes?: number | null): string {
-  if (bytes === undefined || bytes === null) {
+function formatBytes(bytes?: number): string {
+  if (bytes === undefined) {
     return "—";
   }
   if (bytes < 1024) {
@@ -23,7 +21,7 @@ function formatBytes(bytes?: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatRelativeTime(dateString?: string | null): string {
+function formatRelativeTime(dateString?: string): string {
   if (!dateString) {
     return "—";
   }
@@ -54,10 +52,8 @@ export function DataSection({ sidecarReachable }: DataSectionProps) {
     bytes?: number;
     lastWrittenAt?: string;
   } | null>(null);
-  const [sidecarStores, setSidecarStores] = useState<DataStoreStatus[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sidecarError, setSidecarError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
 
@@ -74,28 +70,10 @@ export function DataSection({ sidecarReachable }: DataSectionProps) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Failed to load storage facts");
         }
-      }
-
-      if (sidecarReachable === true) {
-        try {
-          const status = await getDataStatus();
-          if (!cancelled) {
-            setSidecarStores(status.stores);
-            setSidecarError(null);
-          }
-        } catch (err) {
-          if (!cancelled) {
-            setSidecarStores([]);
-            setSidecarError(err instanceof Error ? err.message : "Failed to load sidecar data");
-          }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
         }
-      } else if (!cancelled) {
-        setSidecarStores([]);
-        setSidecarError(null);
-      }
-
-      if (!cancelled) {
-        setLoading(false);
       }
     }
     loadFacts();
@@ -109,7 +87,16 @@ export function DataSection({ sidecarReachable }: DataSectionProps) {
     try {
       const json = await exportWorkspace();
       const filename = exportFilename(new Date()).replace(".md", ".json");
-      downloadFile(json, filename, "application/json;charset=utf-8");
+      const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.style.display = "none";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
       pushToast("success", `Exported ${filename}`);
     } catch (err) {
       pushToast("error", `Export failed: ${err instanceof Error ? err.message : "Unknown error"}`);
@@ -142,20 +129,6 @@ export function DataSection({ sidecarReachable }: DataSectionProps) {
   const storeSize = ` · ${formatBytes(facts?.bytes)}`;
   const storeRecency = ` · last written ${formatRelativeTime(facts?.lastWrittenAt)}`;
 
-  const sidecarConnected = sidecarReachable === true;
-
-  function storeRow(store: DataStoreStatus) {
-    const unavailable = store.bytes === null || store.lastModified === null;
-    return (
-      <p key={store.id} className="settings__storage-summary">
-        {store.id === "odi" ? "ODI store" : "Studio store"}{" "}
-        {unavailable
-          ? ` · ${store.path} · not connected`
-          : ` · ${store.path} · ${formatBytes(store.bytes)} · last modified ${formatRelativeTime(store.lastModified)}`}
-      </p>
-    );
-  }
-
   return (
     <div className="settings__section">
       <h2 className="settings__section-title">Data</h2>
@@ -174,19 +147,6 @@ export function DataSection({ sidecarReachable }: DataSectionProps) {
           <p className="settings__storage-exclusions">
             This file does not contain uploads, connector tokens, or provider API keys.
           </p>
-
-          <h3 className="settings__storage-subtitle">Sidecar databases</h3>
-          {sidecarConnected && sidecarStores ? (
-            <>
-              {sidecarStores.map(storeRow)}
-              {sidecarError && <p className="settings__error" role="alert">{sidecarError}</p>}
-            </>
-          ) : (
-            <>
-              <p className="settings__storage-summary">ODI store · not connected</p>
-              <p className="settings__storage-summary">Studio store · not connected</p>
-            </>
-          )}
         </div>
       )}
 

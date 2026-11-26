@@ -84,14 +84,7 @@ export function clearLegacyApiKey(): void {
   }
 }
 
-/**
- * The settings a page would boot with, read without a React provider.
- *
- * The entry module uses it to match a content-security-policy violation against
- * the endpoint the person configured (#1295); reading the same store keeps the
- * answer identical to the one the panels show after boot.
- */
-export function loadSettings(): StudioConfig {
+function loadSettings(): StudioConfig {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {

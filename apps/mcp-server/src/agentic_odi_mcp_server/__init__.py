@@ -2,16 +2,26 @@
 
 from agentic_odi_mcp_server.mcp_server import (
     compute_opportunity,
-    configure,
-    get_repository,
-    get_service,
+    customer_outcomes_db,
+    evidence_db,
+    jobs_db,
     mcp,
+    outcomes_db,
+    segments_db,
+    signals_db,
+    steps_db,
+    strategies_db,
 )
 
 __all__ = [
     "compute_opportunity",
-    "configure",
-    "get_repository",
-    "get_service",
+    "customer_outcomes_db",
+    "evidence_db",
+    "jobs_db",
     "mcp",
+    "outcomes_db",
+    "segments_db",
+    "signals_db",
+    "steps_db",
+    "strategies_db",
 ]

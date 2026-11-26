@@ -4,8 +4,6 @@ import type {
   AddConnectorPayload,
   AddOutcomePayload,
   AddStepPayload,
-  Alternative,
-  AlternativeLink,
   CanvasData,
   ChangelogData,
   ChatStreamRequest,
@@ -17,7 +15,6 @@ import type {
   ConversationSummary,
   ConversationTree,
   CreateJobPayload,
-  ExistingSolution,
   Job,
   LatestConversation,
   LlmHealth,
@@ -29,11 +26,6 @@ import type {
   ObservationStatus,
   ObservationSubjectType,
   Outcome,
-  OutcomeAlternative,
-  OutcomeAlternativeLink,
-  OutcomeInterval,
-  OutcomeInputs,
-  ScoreSnapshot,
   Segment,
   Signal,
   Step,
@@ -504,16 +496,7 @@ export function deleteStep(stepId: string, mcpUrl: string): Promise<{ deleted: s
 
 export function updateOutcome(
   outcomeId: string,
-  payload: {
-    statement?: string;
-    importance?: number;
-    satisfaction?: number;
-    importance_n?: number | null;
-    satisfaction_n?: number | null;
-    score_method?: "estimate" | "survey" | "import";
-    note?: string | null;
-    mcp_url: string;
-  },
+  payload: { statement?: string; importance?: number; satisfaction?: number; mcp_url: string },
 ): Promise<Outcome> {
   return queuedWrite<Outcome>(
     () =>
@@ -527,141 +510,8 @@ export function updateOutcome(
         statement: payload.statement,
         importance: payload.importance,
         satisfaction: payload.satisfaction,
-        note: payload.note,
-        importance_n: payload.importance_n,
-        satisfaction_n: payload.satisfaction_n,
-        score_method: payload.score_method,
       }),
   );
-}
-
-export function fetchOutcomeHistory(
-  outcomeId: string,
-  mcpUrl: string,
-): Promise<ScoreSnapshot[]> {
-  return withLocal(
-    () =>
-      getJson<{ result: ScoreSnapshot[] }>(
-        `/api/outcomes/${encodeURIComponent(outcomeId)}/history?mcp_url=${encodeURIComponent(mcpUrl)}`,
-      ).then((body) => body.result),
-    (bff) => bff.data.listScoreHistory(outcomeId),
-  );
-}
-
-/**
- * Fetch an outcome's stored band and its provenance. `band` is null when the
- * score carries no band at all — an estimate or an unscored outcome — which is
- * a distinct state from a zero-width band, so the caller must not treat null as
- * a tight band.
- *
- * A browser-only Studio records no survey band, so the local branch returns the
- * no-band value rather than fabricating an interval (#1288).
- */
-export function fetchOutcomeInterval(
-  outcomeId: string,
-  mcpUrl: string,
-): Promise<OutcomeInterval> {
-  return withLocal(
-    () =>
-      getJson<{ result: OutcomeInterval }>(
-        `/api/outcomes/${encodeURIComponent(outcomeId)}/interval?mcp_url=${encodeURIComponent(mcpUrl)}`,
-      ).then((body) => body.result),
-    () => Promise.resolve<OutcomeInterval>({ outcome_id: outcomeId, band: null }),
-  );
-}
-
-/**
- * Fetch the paired survey inputs a stored band was reproduced from (B3.1).
- * `inputs` is null when no input set is retained — a legacy or aggregate-only
- * outcome — which is a distinct state from a retained set, so the caller must
- * not treat null as an empty response set.
- */
-export function fetchOutcomeInputs(
-  outcomeId: string,
-  mcpUrl: string,
-): Promise<OutcomeInputs> {
-  return getJson<{ result: OutcomeInputs }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/inputs?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
-}
-
-/** Fetch the alternatives recorded for a job (M2-07). */
-export function fetchAlternatives(jobId: string, mcpUrl: string): Promise<Alternative[]> {
-  return getJson<{ result: Alternative[] }>(
-    `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
-}
-
-/** Record what a customer uses today for one job (M2-07). */
-export function addAlternative(
-  input: { job_id: string; name: string; kind: string; notes?: string; source_kind?: string },
-  mcpUrl: string,
-): Promise<Alternative> {
-  return postJson<{ result: Alternative }>("/api/alternatives", {
-    ...input,
-    mcp_url: mcpUrl,
-  }).then((body) => body.result);
-}
-
-export function deleteAlternative(
-  alternativeId: string,
-  mcpUrl: string,
-): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  );
-}
-
-/** Rate one alternative against one outcome with the customer's adequacy (M2-07). */
-export function linkAlternative(
-  outcomeId: string,
-  input: { alternative_id: string; adequacy: number; usage_n?: number; note?: string },
-  mcpUrl: string,
-): Promise<AlternativeLink> {
-  return postJson<{ result: AlternativeLink }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
-    { ...input, mcp_url: mcpUrl },
-  ).then((body) => body.result);
-}
-
-export function unlinkAlternative(
-  outcomeId: string,
-  alternativeId: string,
-  mcpUrl: string,
-): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  );
-}
-
-/** The alternatives recorded for one outcome, each with its adequacy link (M2-07). */
-export function fetchOutcomeAlternatives(
-  outcomeId: string,
-  mcpUrl: string,
-): Promise<OutcomeAlternative[]> {
-  return getJson<{ result: OutcomeAlternative[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
-}
-
-/** Whether an existing solution is recorded for an outcome (M2-07). */
-export function fetchExistingSolution(
-  outcomeId: string,
-  mcpUrl: string,
-): Promise<ExistingSolution> {
-  return getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result.existing_solution);
-}
-
-/** Every recorded alternative for one job, with its outcome and link (M2-07.2). */
-export function fetchAlternativeLinks(
-  jobId: string,
-  mcpUrl: string,
-): Promise<OutcomeAlternativeLink[]> {
-  return getJson<{ result: OutcomeAlternativeLink[] }>(
-    `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
 }
 
 export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ deleted: string }> {
@@ -1028,39 +878,6 @@ export async function setConversationHead(
   );
 }
 
-/**
- * Give a thread a new name. Falls through to the local store, so a rename still
- * lands when the sidecar is down. The sidecar caps the title at 200 characters.
- */
-export function renameConversation(
-  conversationId: string,
-  title: string,
-): Promise<Conversation> {
-  return withLocal(
-    () =>
-      sendJson<{ conversation: Conversation }>(
-        "PATCH",
-        `/api/conversations/${encodeURIComponent(conversationId)}`,
-        { title },
-      ).then((body) => body.conversation),
-    (bff) => bff.memory.renameConversation(conversationId, title),
-  );
-}
-
-/**
- * Remove one thread and its turns. Falls through to the local store, so a
- * delete still lands when the sidecar is down.
- */
-export function deleteConversation(conversationId: string): Promise<{ ok: boolean }> {
-  return withLocal(
-    () =>
-      deleteJson<{ ok: boolean }>(
-        `/api/conversations/${encodeURIComponent(conversationId)}`,
-      ),
-    (bff) => bff.memory.deleteConversation(conversationId),
-  );
-}
-
 /** Answer one paused write. The turn resumes on the stream it came from. */
 export async function resolveApproval(
   approvalId: string,
@@ -1213,22 +1030,6 @@ export async function getStorageFacts(): Promise<StorageFacts> {
     bytes: facts.bytes === "unknown" ? undefined : facts.bytes,
     lastWrittenAt: facts.lastWrite ?? undefined,
   };
-}
-
-export interface DataStoreStatus {
-  id: "odi" | "studio";
-  path: string;
-  bytes: number | null;
-  lastModified: string | null;
-}
-
-export interface DataStatus {
-  stores: DataStoreStatus[];
-}
-
-/** Resolved paths and sizes for the sidecar's ODI and Studio SQLite stores. */
-export async function getDataStatus(): Promise<DataStatus> {
-  return getJson<DataStatus>("/api/data/status");
 }
 
 export async function exportWorkspace(): Promise<string> {

@@ -253,14 +253,14 @@ function relativeElapsed(at: number, now: number): string {
     return "just now";
   }
   if (elapsed < HOUR) {
-    const minutes = Math.floor(elapsed / MINUTE);
+    const minutes = Math.round(elapsed / MINUTE);
     return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
   }
   if (elapsed < DAY) {
-    const hours = Math.floor(elapsed / HOUR);
+    const hours = Math.round(elapsed / HOUR);
     return `${hours} hour${hours === 1 ? "" : "s"} ago`;
   }
-  const days = Math.floor(elapsed / DAY);
+  const days = Math.round(elapsed / DAY);
   return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 

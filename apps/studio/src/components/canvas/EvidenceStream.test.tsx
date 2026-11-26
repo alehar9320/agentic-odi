@@ -116,7 +116,7 @@ describe("EvidenceStream", () => {
     renderWith(undefined, { canvasState: { kind: "loading", data: null } });
 
     expect(screen.queryByText(/No evidence captured yet/)).toBeNull();
-    expect((screen.getByRole("status")).textContent).toMatch(/loading evidence/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/loading evidence/i);
     expect(screen.queryByRole("listitem")).toBeNull();
   });
 
@@ -128,7 +128,7 @@ describe("EvidenceStream", () => {
     });
 
     expect(screen.queryByText(/No evidence captured yet/)).toBeNull();
-    expect((screen.getByRole("alert")).textContent).toMatch(/could not reach the MCP server/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/could not reach the MCP server/);
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     expect(refreshCanvas).toHaveBeenCalled();
   });
@@ -140,7 +140,7 @@ describe("EvidenceStream", () => {
     });
 
     expect(screen.getByRole("listitem", { name: /Call with Ada/ })).toBeInTheDocument();
-    expect((screen.getByRole("alert")).textContent).toMatch(/could not reach the MCP server/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/could not reach the MCP server/);
     expect(screen.getByText(/Saved copy on this device/)).toBeInTheDocument();
     expect(screen.queryByText(/No evidence captured yet/)).toBeNull();
   });
@@ -274,47 +274,5 @@ describe("EvidenceStream", () => {
     renderWith([evidence[2]]);
 
     expect(screen.queryByRole("link")).toBeNull();
-  });
-
-  it("announces the new position after a keyboard move", () => {
-    renderWith();
-
-    fireEvent.keyDown(screen.getByRole("listitem", { name: /Call with Ada/ }), {
-      key: "ArrowDown",
-    });
-
-    expect(screen.getByText("Call with Ada moved to position 2 of 3.")).toBeInTheDocument();
-  });
-
-  it("announces the boundary instead of moving", () => {
-    renderWith();
-
-    // ArrowUp on first item should announce boundary
-    fireEvent.keyDown(screen.getByRole("listitem", { name: /Call with Ada/ }), {
-      key: "ArrowUp",
-    });
-
-    expect(screen.getByText("Already first.")).toBeInTheDocument();
-
-    // ArrowDown on last item should announce boundary
-    fireEvent.keyDown(screen.getByRole("listitem", { name: /Support ticket/ }), {
-      key: "ArrowDown",
-    });
-
-    expect(screen.getByText("Already last.")).toBeInTheDocument();
-  });
-
-  it("does not announce when the move is a no-op drop", () => {
-    renderWith();
-
-    const first = screen.getByRole("listitem", { name: /Call with Ada/ });
-    // Drag and drop on itself should be a no-op
-    fireEvent.dragStart(first);
-    fireEvent.dragOver(first);
-    fireEvent.drop(first);
-
-    // No announcement should be made
-    expect(screen.queryByText(/moved to position/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/already (first|last)/i)).not.toBeInTheDocument();
   });
 });

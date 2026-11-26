@@ -74,14 +74,9 @@ function stubContext(): StudioContextValue {
   } as unknown as StudioContextValue;
 }
 
-function openAbout() {
-  fireEvent.click(screen.getByRole("button", { name: "About" }));
-}
-
 describe("DiagnosticsModal", () => {
   beforeEach(() => {
     modalProps.onClose.mockClear();
-    window.localStorage.clear();
   });
 
   afterEach(() => {
@@ -99,16 +94,21 @@ describe("DiagnosticsModal", () => {
     expect(screen.getByText(/sidecar is unavailable/i)).toBeInTheDocument();
   });
 
-  it("moves focus into the dialog and closes on Escape", () => {
+  it("traps keyboard focus and closes on Escape", () => {
     render(<DiagnosticsModal {...modalProps} />);
 
-    const close = screen.getByRole("button", { name: "Close dialog" });
+    const dialog = screen.getByRole("dialog");
+    const close = screen.getByRole("button", { name: "Cancel diagnostics export" });
+    const save = screen.getByRole("button", { name: "Save .json" });
     expect(close).toHaveFocus();
-    fireEvent.keyDown(document, { key: "Escape" });
+    save.focus();
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(modalProps.onClose).toHaveBeenCalledOnce();
   });
 
-  it("takes the page behind the dialog out of reach while it is open", async () => {
+  it("takes the page behind the dialog out of reach while it is open", () => {
     const { unmount } = render(
       <div className="studio-app">
         <DiagnosticsModal {...modalProps} />
@@ -116,16 +116,12 @@ describe("DiagnosticsModal", () => {
     );
 
     const shell = document.querySelector(".studio-app");
-    // The primitive hides the page behind from assistive technology (and marks
-    // it inert where the browser supports it) by hiding every sibling of the
-    // portaled content, so an ancestor of the shell is hidden, not the shell.
-    await waitFor(() => expect(shell?.closest('[aria-hidden="true"]')).not.toBeNull());
-    // The dialog sits outside the hidden subtree, so it stays reachable.
-    const hidden = shell?.closest('[aria-hidden="true"]') as HTMLElement | null;
-    expect(hidden?.contains(screen.getByRole("dialog"))).toBe(false);
+    expect(shell).toHaveAttribute("inert");
+    // The dialog sits outside the inert shell, so it stays reachable.
+    expect(shell?.contains(screen.getByRole("dialog"))).toBe(false);
 
     unmount();
-    expect(shell?.closest('[aria-hidden="true"]')).toBeNull();
+    expect(shell).not.toHaveAttribute("inert");
   });
 
   it("creates a local JSON download only when Save is pressed", () => {
@@ -187,7 +183,6 @@ describe("DiagnosticsModal", () => {
       </UpdateProvider>,
     );
 
-    openAbout();
     fireEvent.click(screen.getByRole("button", { name: "Create diagnostics bundle" }));
 
     expect(await screen.findByRole("dialog", { name: "Review diagnostics" })).toBeInTheDocument();
@@ -230,7 +225,6 @@ describe("DiagnosticsModal", () => {
     // The key control reads whether a key is set on mount; that is not a
     // diagnostics request, so the consent gate is measured against diagnostics.
     expect(calls.filter((url) => url === "/api/diagnostics")).toEqual([]);
-    openAbout();
     fireEvent.click(screen.getByRole("button", { name: "Create diagnostics bundle" }));
 
     expect(await screen.findByRole("dialog", { name: "Review diagnostics" })).toBeInTheDocument();

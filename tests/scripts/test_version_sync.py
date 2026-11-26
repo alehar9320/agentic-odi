@@ -168,39 +168,15 @@ def test_the_parity_script_sees_no_drift() -> None:
 
 def test_the_worker_declares_the_released_version() -> None:
     # The hosted Studio answers /api/build from this var, so a Worker deployed
-    # from a tag reports that tag. release-please bumps it through the generic
-    # extra-file below; the parity check is the second net, and it is what
-    # catches a hand-edited var that no release has ever produced. Asserted
-    # against the real tree by name, because `check_parity(ROOT) == []` would
-    # also pass on a workspace that stopped reading this file at all.
+    # from a tag reports that tag. release-please does not bump wrangler.jsonc,
+    # so nothing but the parity check keeps the two together. Asserted against
+    # the real tree by name, because `check_parity(ROOT) == []` would also pass
+    # on a workspace that stopped reading this file at all.
     import check_version_parity
 
     declared = dict(check_version_parity.declared_versions(ROOT))
 
     assert declared[check_version_parity.WRANGLER_CONF] == _released_version()
-
-
-def test_wrangler_is_a_release_please_extra_file() -> None:
-    # Without this entry release-please never touches wrangler.jsonc, so every
-    # release PR leaves the Worker behind and the `lint` job's parity check
-    # fails — the deadlock that stalled releases.
-    config = json.loads((ROOT / "release-please-config.json").read_text(encoding="utf-8"))
-
-    extra_files = config["packages"]["."]["extra-files"]
-
-    assert {"type": "generic", "path": "wrangler.jsonc"} in extra_files
-
-
-def test_the_wrangler_version_line_carries_the_release_please_marker() -> None:
-    # The generic updater only rewrites a version on a line annotated with this
-    # marker; the entry alone would bump nothing.
-    version_line = next(
-        line
-        for line in (ROOT / "wrangler.jsonc").read_text(encoding="utf-8").splitlines()
-        if '"RELEASE_VERSION"' in line
-    )
-
-    assert "x-release-please-version" in version_line
 
 
 def test_a_drifted_worker_var_is_the_only_drift_the_script_reports(tmp_path: Path) -> None:
@@ -229,34 +205,3 @@ def test_the_parity_script_fails_on_a_drifted_workspace(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.1.0"\n', encoding="utf-8")
 
     assert check_version_parity.check_parity(tmp_path) == [("pyproject.toml", "0.1.0", "9.9.9")]
-
-
-def test_no_cli_source_line_hardcodes_a_user_agent_version() -> None:
-    # `onboard.UA` is built from `version.__version__`; a literal here would let
-    # outbound requests name a build that never made the call.
-    import check_version_parity
-
-    assert check_version_parity.hardcoded_user_agents(ROOT) == []
-
-
-def test_a_hardcoded_user_agent_literal_is_reported(tmp_path: Path) -> None:
-    import check_version_parity
-
-    source = tmp_path / check_version_parity.CLI_SOURCE / "agentic_odi_cli"
-    source.mkdir(parents=True, exist_ok=True)
-    (source / "onboard.py").write_text('UA = "agentic-odi/0.1.0"\n', encoding="utf-8")
-
-    found = check_version_parity.hardcoded_user_agents(tmp_path)
-
-    assert found == [("apps/cli/src/agentic_odi_cli/onboard.py", 'UA = "agentic-odi/0.1.0"')]
-
-
-def test_the_parity_script_fails_on_a_hardcoded_user_agent(tmp_path: Path) -> None:
-    import check_version_parity
-
-    _clean_workspace(tmp_path, "9.9.9")
-    source = tmp_path / check_version_parity.CLI_SOURCE / "agentic_odi_cli"
-    source.mkdir(parents=True, exist_ok=True)
-    (source / "onboard.py").write_text('UA = "agentic-odi/0.1.0"\n', encoding="utf-8")
-
-    assert check_version_parity.main(["check_version_parity.py", str(tmp_path)]) == 1

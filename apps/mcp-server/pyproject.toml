@@ -1,11 +1,10 @@
 [project]
 name = "agentic-odi-mcp-server"
 version = "0.15.0"
-description = "FastMCP server for Agentic ODI: the tool surface for Jobs, Steps, Desired Outcomes, Customer Outcomes, Evidence, proposals, Segments and Strategy, plus a read-only `odi://` resource view of the same records."
+description = "FastMCP server for Agentic ODI."
 requires-python = ">=3.10"
 dependencies = [
-    # Query-parameter resource templates need 2.13+; pin the major we test.
-    "fastmcp>=4.1,<5",
+    "fastmcp",
     "pydantic",
     "agentic-odi-core",
 ]

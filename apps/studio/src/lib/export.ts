@@ -5,7 +5,6 @@ import {
   type ClaimSegment,
 } from "../assistant/claims";
 import type { ChatMessage, Claim, ClaimCitation } from "../types";
-import { downloadFile } from "./download";
 import {
   SCORE_FORMULA,
   SEED_WATERMARK,
@@ -94,23 +93,16 @@ function claimsLines(content: string, claims: Claim[]): string[] {
   // line rather than vanishing with the sentence it could not be matched to —
   // but a sentence already on the page is not printed twice over a label that
   // would not attach.
-  const normalise = (value: string) =>
-    value.replace(/\s+/g, " ").replace(/[.!?]+$/, "").trim();
-  const printedSentences = new Set<string>();
-  for (const block of blocks) {
-    for (const item of block.items) {
-      for (const segment of item) {
-        printedSentences.add(normalise(segment.text));
-      }
-      printedSentences.add(normalise(item.map((s) => s.text).join("")));
-    }
-  }
+  const printed = lines.join(" ").replace(/\s+/g, " ");
   for (const claim of claims) {
     if (emitted.has(claim.index)) {
       continue;
     }
-    const sentence = normalise(claim.text);
-    if (sentence && printedSentences.has(sentence)) {
+    const sentence = claim.text
+      .replace(/\s+/g, " ")
+      .replace(/[.!?]+$/, "")
+      .trim();
+    if (sentence && printed.includes(sentence)) {
       continue;
     }
     lines.push(`${claim.text}${claimSuffix(claim)}`, "");
@@ -215,9 +207,7 @@ export function exportFilename(exportedAt: Date = new Date()): string {
 
 const NOT_RECORDED = "Not recorded.";
 
-// Prose dates follow the reader's locale; filenames stay ISO because a filename
-// is a sort key. Nothing else in this file formats a human-facing date.
-const DOCUMENT_DATE = new Intl.DateTimeFormat(undefined, {
+const LOCAL_DATE = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "long",
   year: "numeric",
@@ -374,7 +364,7 @@ export function briefToMarkdown(brief: DecisionBrief): string {
   const lines: string[] = [
     `# ${brief.product_name}`,
     "",
-    `_Decision brief — ${DOCUMENT_DATE.format(
+    `_Decision brief — ${LOCAL_DATE.format(
       Number.isNaN(generatedAt.getTime()) ? new Date() : generatedAt,
     )}_`,
     "",
@@ -415,5 +405,14 @@ export function briefFilename(exportedAt: Date = new Date()): string {
 
 /** Hand a Markdown file to the browser's save dialog. */
 export function downloadMarkdown(markdown: string, filename: string): void {
-  downloadFile(markdown, filename, "text/markdown;charset=utf-8");
+  const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }

@@ -37,13 +37,3 @@ def test_map_files_to_targets_agent_docs_are_mapped():
     targets = verify.map_files_to_targets([".agents/workflows/test.md"])
     assert targets["unmapped"] == set()
     assert targets["tests_root"] is True
-
-
-def test_map_files_to_targets_release_surface_files_are_mapped():
-    # A release PR that only touches these files must still select a suite; the
-    # version contract lives in tests/scripts/test_version_sync.py.
-    targets = verify.map_files_to_targets(
-        ["release-please-config.json", ".release-please-manifest.json", "wrangler.jsonc"]
-    )
-    assert targets["unmapped"] == set()
-    assert targets["tests_root"] is True

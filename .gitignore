@@ -179,7 +179,6 @@ _site/
 .entire/tmp/
 .freebuff/
 .qodo/
-.qoder/
 node_modules/
 
 # Generated site output is built in CI and never committed.

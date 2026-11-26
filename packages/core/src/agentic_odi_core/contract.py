@@ -27,45 +27,16 @@ class ToolName(str, Enum):
     GET_OUTCOMES = "get_outcomes"
     GET_OUTCOME = "get_outcome"
     UPDATE_OUTCOME = "update_outcome"
-    GET_OUTCOME_HISTORY = "get_outcome_history"
-    GET_OUTCOME_DELTA = "get_outcome_delta"
-    GET_OUTCOME_INTERVAL = "get_outcome_interval"
-    GET_OUTCOME_INPUTS = "get_outcome_inputs"
-    IMPORT_SURVEY = "import_survey"
-    GET_SURVEY_IMPORT_PLAN = "get_survey_import_plan"
-    COMMIT_SURVEY_IMPORT = "commit_survey_import"
-    RANK_OUTCOMES = "rank_outcomes"
     DELETE_OUTCOME = "delete_outcome"
     ADD_CUSTOMER_OUTCOME = "add_customer_outcome"
     GET_CUSTOMER_OUTCOME = "get_customer_outcome"
     LIST_CUSTOMER_OUTCOMES = "list_customer_outcomes"
     UPDATE_CUSTOMER_OUTCOME = "update_customer_outcome"
     DELETE_CUSTOMER_OUTCOME = "delete_customer_outcome"
-    ADD_ALTERNATIVE = "add_alternative"
-    GET_ALTERNATIVE = "get_alternative"
-    LIST_ALTERNATIVES = "list_alternatives"
-    DELETE_ALTERNATIVE = "delete_alternative"
-    LINK_ALTERNATIVE = "link_alternative"
-    UNLINK_ALTERNATIVE = "unlink_alternative"
-    GET_OUTCOME_ALTERNATIVES = "get_outcome_alternatives"
-    GET_HAS_EXISTING_SOLUTION = "get_has_existing_solution"
-    LIST_ALTERNATIVE_LINKS = "list_alternative_links"
     ADD_EVIDENCE = "add_evidence"
     GET_EVIDENCE = "get_evidence"
     LIST_EVIDENCE = "list_evidence"
     DELETE_EVIDENCE = "delete_evidence"
-    ADD_INTERVIEW = "add_interview"
-    GET_INTERVIEW = "get_interview"
-    LIST_INTERVIEWS = "list_interviews"
-    DELETE_INTERVIEW = "delete_interview"
-    ADD_QUOTE = "add_quote"
-    LIST_QUOTES = "list_quotes"
-    IMPORT_TRANSCRIPT = "import_transcript"
-    EXTRACT_CANDIDATES = "extract_candidates"
-    LIST_CANDIDATES = "list_candidates"
-    GET_CANDIDATE = "get_candidate"
-    UPDATE_CANDIDATE = "update_candidate"
-    DELETE_CANDIDATE = "delete_candidate"
     PROMOTE_EVIDENCE = "promote_evidence"
     EVALUATE_OUTCOME = "evaluate_outcome"
     GET_ODI_SCHEMA = "get_odi_schema"
@@ -73,14 +44,6 @@ class ToolName(str, Enum):
     GET_FRAMEWORK_GUIDELINES = "get_odi_framework_guidelines"
     GET_CAPABILITIES = "get_capabilities"
     GET_CAPABILITIES_MANIFEST = "get_capabilities_manifest"
-    ACCEPT_CANDIDATE = "accept_candidate"
-    REJECT_CANDIDATE = "reject_candidate"
-    MERGE_CANDIDATE = "merge_candidate"
-    SCORE_OUTCOME = "get_outcome_score"
-    RENDER_BRIEF = "get_brief"
-    RECORD_DECISION = "record_decision"
-    TRACK_BET = "track_bet"
-    MEASURE_BET = "get_measurement"
     LIST_SIGNALS = "list_signals"
     MARK_SIGNAL_READ = "mark_signal_read"
     DISMISS_SIGNAL = "dismiss_signal"
@@ -104,10 +67,6 @@ class ToolName(str, Enum):
     GET_TRACEABILITY_REPORT = "get_traceability_report"
     OPEN_STUDY = "open_study"
     LIST_STUDIES = "list_studies"
-    LINKS_ADD = "links_add"
-    LINKS_LIST = "links_list"
-    LINKS_REMOVE = "links_remove"
-    LINKS_TRAVERSE = "links_traverse"
 
 
 class ToolEffect(str, Enum):
@@ -246,12 +205,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "importance",
             "satisfaction",
             "step_id",
-            "importance_n",
-            "satisfaction_n",
-            "score_method",
-            "note",
             "claim_check",
-            "objectives",
         ),
         required=("job_id", "statement"),
         returns="The created Outcome.",
@@ -279,93 +233,10 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         name="update_outcome",
         summary="Update an Outcome's statement or scores.",
         effect=_derive_effect("update_outcome"),
-        arguments=(
-            "outcome_id",
-            "statement",
-            "importance",
-            "satisfaction",
-            "step_id",
-            "importance_n",
-            "satisfaction_n",
-            "score_method",
-            "note",
-            "objectives",
-        ),
+        arguments=("outcome_id", "statement", "importance", "satisfaction", "step_id"),
         required=("outcome_id",),
         returns="The updated Outcome.",
         stage="2",
-    ),
-    ToolName.GET_OUTCOME_HISTORY.value: ToolSpec(
-        name="get_outcome_history",
-        summary="List the accepted score snapshots for an Outcome, oldest first.",
-        effect=_derive_effect("get_outcome_history"),
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-        returns="A list of score snapshots, oldest first.",
-        stage="4",
-    ),
-    ToolName.GET_OUTCOME_DELTA.value: ToolSpec(
-        name="get_outcome_delta",
-        summary="The signed score change across an Outcome's recorded snapshots.",
-        effect=_derive_effect("get_outcome_delta"),
-        arguments=("outcome_id", "since"),
-        required=("outcome_id",),
-        returns="The signed importance/satisfaction/opportunity deltas and a direction.",
-        stage="4",
-    ),
-    ToolName.GET_OUTCOME_INTERVAL.value: ToolSpec(
-        name="get_outcome_interval",
-        summary="The stored band and its provenance for an Outcome, or a no-band result.",
-        effect=_derive_effect("get_outcome_interval"),
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-        returns="The band's bounds, sample, seed, confidence, method, computed-at and staleness.",
-        stage="4",
-    ),
-    ToolName.GET_OUTCOME_INPUTS.value: ToolSpec(
-        name="get_outcome_inputs",
-        summary="The paired survey inputs a stored band was reproduced from, or a no-inputs result.",
-        effect=_derive_effect("get_outcome_inputs"),
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-        returns="The de-identified paired inputs and their versioned input ref, or null.",
-        stage="4",
-    ),
-    ToolName.IMPORT_SURVEY.value: ToolSpec(
-        name="import_survey",
-        summary="Land a survey's per-outcome means, sample and band on matching Outcomes.",
-        effect=_derive_effect("import_survey"),
-        arguments=("rows",),
-        required=("rows",),
-        returns="The updated Outcomes keyed by id.",
-        stage="4",
-    ),
-    ToolName.GET_SURVEY_IMPORT_PLAN.value: ToolSpec(
-        name="get_survey_import_plan",
-        summary="Plan a survey import without writing: every row's fate and line number.",
-        effect=_derive_effect("get_survey_import_plan"),
-        arguments=("rows", "confirmed_matches"),
-        required=("rows",),
-        returns="Per-row accepted/unmatched/ambiguous/invalid reports with line numbers.",
-        stage="4",
-    ),
-    ToolName.COMMIT_SURVEY_IMPORT.value: ToolSpec(
-        name="commit_survey_import",
-        summary="Write a survey import only when every row resolves; otherwise refuse.",
-        effect=ToolEffect.WRITE,
-        arguments=("rows", "confirmed_matches"),
-        required=("rows",),
-        returns="The updated Outcomes keyed by id, or a refusal naming the unresolved rows.",
-        stage="4",
-    ),
-    ToolName.RANK_OUTCOMES.value: ToolSpec(
-        name="rank_outcomes",
-        summary="Rank a Job's Outcomes by evidence strength into measured/thin/none sections.",
-        effect=_derive_effect("rank_outcomes"),
-        arguments=("job_id",),
-        required=("job_id",),
-        returns="The measured/thin/none sections with per-outcome score, band, sample and method.",
-        stage="4",
     ),
     ToolName.DELETE_OUTCOME.value: ToolSpec(
         name="delete_outcome",
@@ -436,89 +307,9 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         required=("outcome_id",),
         returns="The deleted Customer Outcome ID.",
     ),
-    ToolName.ADD_ALTERNATIVE.value: ToolSpec(
-        name="add_alternative",
-        summary="Record what a customer uses today for one Job.",
-        effect=_derive_effect("add_alternative"),
-        arguments=("job_id", "name", "kind", "notes", "source_kind"),
-        required=("job_id", "name", "kind"),
-        returns="The created Alternative.",
-        stage="2",
-    ),
-    ToolName.GET_ALTERNATIVE.value: ToolSpec(
-        name="get_alternative",
-        summary="Get a single Alternative by ID.",
-        effect=_derive_effect("get_alternative"),
-        arguments=("alternative_id",),
-        required=("alternative_id",),
-        returns="The Alternative, or an error string if not found.",
-        stage="2",
-    ),
-    ToolName.LIST_ALTERNATIVES.value: ToolSpec(
-        name="list_alternatives",
-        summary="List the Alternatives recorded for a Job.",
-        effect=_derive_effect("list_alternatives"),
-        arguments=("job_id", "limit", "offset"),
-        returns="A list of Alternatives.",
-        stage="2",
-    ),
-    ToolName.DELETE_ALTERNATIVE.value: ToolSpec(
-        name="delete_alternative",
-        summary="Delete an Alternative and its links.",
-        effect=_derive_effect("delete_alternative"),
-        arguments=("alternative_id",),
-        required=("alternative_id",),
-        returns="The deleted Alternative ID.",
-        stage="2",
-    ),
-    ToolName.LINK_ALTERNATIVE.value: ToolSpec(
-        name="link_alternative",
-        summary="Rate one Alternative against one Outcome with the customer's adequacy.",
-        effect=_derive_effect("link_alternative"),
-        arguments=("outcome_id", "alternative_id", "adequacy", "usage_n", "note"),
-        required=("outcome_id", "alternative_id", "adequacy"),
-        returns="The created Alternative link.",
-        stage="2",
-    ),
-    ToolName.UNLINK_ALTERNATIVE.value: ToolSpec(
-        name="unlink_alternative",
-        summary="Remove one Alternative-to-Outcome link.",
-        effect=_derive_effect("unlink_alternative"),
-        arguments=("outcome_id", "alternative_id"),
-        required=("outcome_id", "alternative_id"),
-        returns="The removed link's identifiers.",
-        stage="2",
-    ),
-    ToolName.GET_OUTCOME_ALTERNATIVES.value: ToolSpec(
-        name="get_outcome_alternatives",
-        summary="The Alternatives recorded for one Outcome, with each adequacy rating.",
-        effect=ToolEffect.READ,
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-        returns="A list of Alternatives paired with their adequacy link.",
-        stage="2",
-    ),
-    ToolName.GET_HAS_EXISTING_SOLUTION.value: ToolSpec(
-        name="get_has_existing_solution",
-        summary="Whether an existing solution is recorded: yes, nothing linked, or not asked.",
-        effect=ToolEffect.READ,
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-        returns="One of yes, no_linked_nothing, no_link_at_all.",
-        stage="2",
-    ),
-    ToolName.LIST_ALTERNATIVE_LINKS.value: ToolSpec(
-        name="list_alternative_links",
-        summary="Every recorded alternative for one Job, each with its outcome and adequacy.",
-        effect=ToolEffect.READ,
-        arguments=("job_id",),
-        required=("job_id",),
-        returns="A list of outcome/alternative/link triples for the whole Job.",
-        stage="2",
-    ),
     ToolName.ADD_EVIDENCE.value: ToolSpec(
         name="add_evidence",
-        summary="Capture an evidence record from a connector with optional impact and confidence ratings.",
+        summary="Capture an evidence record from a connector.",
         effect=_derive_effect("add_evidence"),
         arguments=(
             "source_name",
@@ -531,8 +322,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "job_id",
             "step_id",
             "outcome_id",
-            "impact",
-            "confidence",
         ),
         required=("source_name", "source_kind", "name", "content"),
         returns="The created Evidence record.",
@@ -559,117 +348,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("evidence_id",),
         required=("evidence_id",),
         returns="The deleted Evidence ID.",
-    ),
-    ToolName.ADD_INTERVIEW.value: ToolSpec(
-        name="add_interview",
-        summary="Record a research interview (who, when, the job it informs).",
-        effect=_derive_effect("add_interview"),
-        arguments=(
-            "title",
-            "participant_label",
-            "job_id",
-            "participant_role",
-            "conducted_at",
-            "source_kind",
-            "notes",
-        ),
-        required=("title", "participant_label"),
-        returns="The created Interview.",
-    ),
-    ToolName.GET_INTERVIEW.value: ToolSpec(
-        name="get_interview",
-        summary="Get a single Interview by ID.",
-        effect=_derive_effect("get_interview"),
-        arguments=("interview_id",),
-        required=("interview_id",),
-        returns="The Interview, or an error string if not found.",
-    ),
-    ToolName.LIST_INTERVIEWS.value: ToolSpec(
-        name="list_interviews",
-        summary="List interviews, optionally filtered by job.",
-        effect=_derive_effect("list_interviews"),
-        arguments=("job_id", "limit", "offset"),
-        returns="A list of Interviews.",
-    ),
-    ToolName.DELETE_INTERVIEW.value: ToolSpec(
-        name="delete_interview",
-        summary="Delete an Interview and its cascading quotes.",
-        effect=_derive_effect("delete_interview"),
-        arguments=("interview_id",),
-        required=("interview_id",),
-        returns="The deleted Interview ID.",
-    ),
-    ToolName.ADD_QUOTE.value: ToolSpec(
-        name="add_quote",
-        summary="Append a verbatim quote to an interview.",
-        effect=_derive_effect("add_quote"),
-        arguments=("interview_id", "text", "speaker", "start_ms", "end_ms"),
-        required=("interview_id", "text"),
-        returns="The created InterviewQuote.",
-    ),
-    ToolName.LIST_QUOTES.value: ToolSpec(
-        name="list_quotes",
-        summary="List an interview's quotes in ordinal order.",
-        effect=_derive_effect("list_quotes"),
-        arguments=("interview_id",),
-        required=("interview_id",),
-        returns="A list of InterviewQuotes ordered by ordinal.",
-    ),
-    ToolName.IMPORT_TRANSCRIPT.value: ToolSpec(
-        name="import_transcript",
-        summary="Parse a transcript and persist it as one interview with its quotes.",
-        effect=_derive_effect("import_transcript"),
-        arguments=(
-            "text",
-            "title",
-            "participant_label",
-            "filename",
-            "format",
-            "job_id",
-            "participant_role",
-            "conducted_at",
-        ),
-        required=("text", "title", "participant_label"),
-        returns="The created Interview and the number of quotes.",
-    ),
-    ToolName.EXTRACT_CANDIDATES.value: ToolSpec(
-        name="extract_candidates",
-        summary="Propose candidates from an interview quote, or raw text with a job.",
-        effect=_derive_effect("extract_candidates"),
-        arguments=("quote_id", "stage_hint", "quote", "job_id", "job_name"),
-        required=("quote_id",),
-        returns="The newly stored OutcomeCandidates (valid ones proposed, invalid ones rejected).",
-    ),
-    ToolName.LIST_CANDIDATES.value: ToolSpec(
-        name="list_candidates",
-        summary="List candidates, filtered by interview, quote, job or status.",
-        effect=_derive_effect("list_candidates"),
-        arguments=("interview_id", "status", "limit", "offset", "quote_id", "job_id"),
-        returns="A list of OutcomeCandidates.",
-    ),
-    ToolName.GET_CANDIDATE.value: ToolSpec(
-        name="get_candidate",
-        summary="Get a single OutcomeCandidate by ID.",
-        effect=_derive_effect("get_candidate"),
-        arguments=("candidate_id",),
-        required=("candidate_id",),
-        returns="The OutcomeCandidate, or an error string if not found.",
-    ),
-    ToolName.UPDATE_CANDIDATE.value: ToolSpec(
-        name="update_candidate",
-        summary="Update an outcome candidate's review state or statement.",
-        effect=_derive_effect("update_candidate"),
-        arguments=("candidate_id", "status", "statement", "decision_reason"),
-        required=("candidate_id",),
-        returns="The updated OutcomeCandidate.",
-    ),
-    ToolName.DELETE_CANDIDATE.value: ToolSpec(
-        name="delete_candidate",
-        summary="Delete an OutcomeCandidate.",
-        effect=_derive_effect("delete_candidate"),
-        arguments=("candidate_id",),
-        required=("candidate_id",),
-        returns="The deleted candidate ID.",
     ),
     ToolName.PROMOTE_EVIDENCE.value: ToolSpec(
         name="promote_evidence",
@@ -733,78 +411,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         effect=_derive_effect("get_capabilities_manifest"),
         arguments=(),
         returns="The full tool manifest JSON.",
-    ),
-    ToolName.ACCEPT_CANDIDATE.value: ToolSpec(
-        name="accept_candidate",
-        summary="Accept a proposed outcome, creating exactly one Outcome.",
-        effect=_derive_effect("accept_candidate"),
-        arguments=("candidate_id", "statement", "importance", "satisfaction", "step_id"),
-        required=("candidate_id", "importance", "satisfaction"),
-        returns="The created Outcome.",
-        stage="2",
-    ),
-    ToolName.REJECT_CANDIDATE.value: ToolSpec(
-        name="reject_candidate",
-        summary="Reject a proposed outcome; a non-empty reason is required and kept.",
-        effect=_derive_effect("reject_candidate"),
-        arguments=("candidate_id", "reason"),
-        required=("candidate_id", "reason"),
-        returns="The rejected candidate.",
-        stage="2",
-    ),
-    ToolName.MERGE_CANDIDATE.value: ToolSpec(
-        name="merge_candidate",
-        summary="Fold a proposed outcome into an existing Outcome; creates none.",
-        effect=_derive_effect("merge_candidate"),
-        arguments=("candidate_id", "merged_into"),
-        required=("candidate_id", "merged_into"),
-        returns="The merged candidate.",
-        stage="2",
-    ),
-    ToolName.SCORE_OUTCOME.value: ToolSpec(
-        name="get_outcome_score",
-        summary="Read an outcome's scores as a sample, with its sample size.",
-        effect=ToolEffect.READ,
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-        returns="The score sample for the outcome.",
-        stage="4",
-    ),
-    ToolName.RENDER_BRIEF.value: ToolSpec(
-        name="get_brief",
-        summary="Render the brief for a subject, each figure carrying its basis.",
-        effect=ToolEffect.READ,
-        arguments=("subject_id",),
-        required=("subject_id",),
-        returns="The brief document for the subject.",
-        stage=None,
-    ),
-    ToolName.RECORD_DECISION.value: ToolSpec(
-        name="record_decision",
-        summary="Record a decision about a subject, with its rationale.",
-        effect=_derive_effect("record_decision"),
-        arguments=("subject_id", "choice", "rationale"),
-        required=("subject_id", "choice", "rationale"),
-        returns="The recorded decision.",
-        stage=None,
-    ),
-    ToolName.TRACK_BET.value: ToolSpec(
-        name="track_bet",
-        summary="Track a bet under a decision, with the metric that would move.",
-        effect=_derive_effect("track_bet"),
-        arguments=("decision_id", "statement", "metric"),
-        required=("decision_id", "statement", "metric"),
-        returns="The tracked bet.",
-        stage=None,
-    ),
-    ToolName.MEASURE_BET.value: ToolSpec(
-        name="get_measurement",
-        summary="Read what a bet measured; an unmeasured bet reports nothing yet.",
-        effect=ToolEffect.READ,
-        arguments=("bet_id",),
-        required=("bet_id",),
-        returns="The measurement for the bet.",
-        stage=None,
     ),
     ToolName.GET_HEALTH.value: ToolSpec(
         name="get_health",
@@ -991,71 +597,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("job_id",),
         returns="A list of Studies. Empty until a study has been opened.",
     ),
-    ToolName.LINKS_ADD.value: ToolSpec(
-        name="links_add",
-        summary="Create a typed link between two agentic-odi entities.",
-        effect=_derive_effect("links_add"),
-        arguments=(
-            "source_type",
-            "source_id",
-            "target_type",
-            "target_id",
-            "relationship_type",
-            "external_system",
-            "external_id",
-            "preview",
-        ),
-        required=("source_type", "source_id", "target_type", "target_id", "relationship_type"),
-        returns="The created Link record.",
-    ),
-    ToolName.LINKS_LIST.value: ToolSpec(
-        name="links_list",
-        summary="List links, optionally filtered by source/target entity and relationship type.",
-        # A ``links_*`` name is not self-describing: the prefix rule would derive
-        # WRITE, but listing links is a pure read and must pass the consent gate.
-        effect=ToolEffect.READ,
-        arguments=(
-            "source_type",
-            "source_id",
-            "target_type",
-            "target_id",
-            "relationship_type",
-            "limit",
-            "offset",
-        ),
-        returns="A list of Link records.",
-    ),
-    ToolName.LINKS_REMOVE.value: ToolSpec(
-        name="links_remove",
-        summary="Remove a link by ID.",
-        effect=_derive_effect("links_remove"),
-        arguments=("link_id",),
-        required=("link_id",),
-        returns="True if the link was removed, False if not found.",
-    ),
-    ToolName.LINKS_TRAVERSE.value: ToolSpec(
-        name="links_traverse",
-        summary=(
-            "List the links touching one entity, naming the other endpoint on every row. "
-            "One hop, no traversal beyond it."
-        ),
-        # A ``links_*`` name derives WRITE from the prefix rule, but traversal
-        # only reads the graph, so it passes the consent gate like ``links_list``.
-        effect=ToolEffect.READ,
-        arguments=(
-            "source_type",
-            "source_id",
-            "relationship_type",
-            "direction",
-            "limit",
-        ),
-        required=("source_type", "source_id"),
-        returns=(
-            "A list of rows naming the other endpoint: entity_type, entity_id, "
-            "relationship_type, direction (outgoing | incoming), and preview when "
-            "the stored link carries one. Newest first, then id."
-        ),
-    ),
 }
 
 TOOL_NAMES: tuple[str, ...] = tuple(TOOL_SPECS)
@@ -1069,110 +610,6 @@ _STAGE_NAMES: dict[str | None, str] = {
     "6": "Stage 6: Formulate the Innovation Strategy",
     None: "Supporting Tools",
 }
-
-
-class ResourceName(str, Enum):
-    """Identifiers for the read-only ``odi://`` resource surface."""
-
-    SCHEMA = "schema"
-    CAPABILITIES = "capabilities"
-    FRAMEWORK = "framework"
-    LANDSCAPE = "landscape"
-    VISION = "vision"
-    JOB = "job"
-    JOB_LANDSCAPE = "job_landscape"
-    OUTCOME = "outcome"
-    EVIDENCE = "evidence"
-    EVIDENCE_LIST = "evidence_list"
-
-
-@dataclass(frozen=True)
-class ResourceSpec:
-    """Metadata for one MCP resource: its URI template, summary, MIME type,
-    arguments, required subset, and whether the body is paged."""
-
-    name: str
-    uri: str
-    summary: str
-    mime_type: str
-    arguments: tuple[str, ...] = field(default_factory=tuple)
-    required: tuple[str, ...] = field(default_factory=tuple)
-    paginated: bool = False
-
-
-RESOURCE_SPECS: dict[str, ResourceSpec] = {
-    ResourceName.SCHEMA.value: ResourceSpec(
-        name="schema",
-        uri="odi://schema",
-        summary="The canonical JSON schema for every ODI entity.",
-        mime_type="application/schema+json",
-    ),
-    ResourceName.CAPABILITIES.value: ResourceSpec(
-        name="capabilities",
-        uri="odi://capabilities",
-        summary="The generated manifest of the MCP tool surface.",
-        mime_type="application/json",
-    ),
-    ResourceName.FRAMEWORK.value: ResourceSpec(
-        name="framework",
-        uri="odi://framework",
-        summary="The ODI framework guidelines as Markdown.",
-        mime_type="text/markdown",
-    ),
-    ResourceName.LANDSCAPE.value: ResourceSpec(
-        name="landscape",
-        uri="odi://landscape",
-        summary="Every job and its ranked outcomes, capped at 100 per job, with whole-store counts.",
-        mime_type="application/json",
-    ),
-    ResourceName.VISION.value: ResourceSpec(
-        name="vision",
-        uri="odi://vision",
-        summary="The Studio brief. Not stored on the MCP server yet, so it raises.",
-        mime_type="application/json",
-    ),
-    ResourceName.JOB.value: ResourceSpec(
-        name="job",
-        uri="odi://jobs/{job_id}",
-        summary="One Job-to-be-Done by id.",
-        mime_type="application/json",
-        arguments=("job_id",),
-        required=("job_id",),
-    ),
-    ResourceName.JOB_LANDSCAPE.value: ResourceSpec(
-        name="job_landscape",
-        uri="odi://jobs/{job_id}/landscape",
-        summary="One job's outcomes, ranked, capped at 100, with whole-store counts.",
-        mime_type="application/json",
-        arguments=("job_id",),
-        required=("job_id",),
-    ),
-    ResourceName.OUTCOME.value: ResourceSpec(
-        name="outcome",
-        uri="odi://outcomes/{outcome_id}",
-        summary="One desired outcome by id.",
-        mime_type="application/json",
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-    ),
-    ResourceName.EVIDENCE.value: ResourceSpec(
-        name="evidence",
-        uri="odi://evidence/{evidence_id}",
-        summary="One captured evidence record by id.",
-        mime_type="application/json",
-        arguments=("evidence_id",),
-        required=("evidence_id",),
-    ),
-    ResourceName.EVIDENCE_LIST.value: ResourceSpec(
-        name="evidence_list",
-        uri="odi://evidence{?job_id,outcome_id,limit,offset}",
-        summary="Evidence records, filtered and paged.",
-        mime_type="application/json",
-        arguments=("job_id", "outcome_id", "limit", "offset"),
-        paginated=True,
-    ),
-}
-
 
 _EFFECT_ORDER: tuple[ToolEffect, ...] = (
     ToolEffect.READ,

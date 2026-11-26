@@ -227,21 +227,11 @@ def build_instructions_section(
         lead += f" (released {released})"
     lines.append(
         f"{lead} are attached to this release. Pick your platform and follow the "
-        "steps below — no clone and no Python toolchain required."
+        "four steps below — no clone and no Python toolchain required."
     )
     lines.append("")
 
-    # Living Studio desktop section FIRST (when desktop bundles are present)
-    if studio_artifacts:
-        lines.extend(_build_studio_section(tag, repo, studio_artifacts))
-
-    # CLI archive section with explicit "Developer CLI" label
-    lines.append("### Developer CLI (Terminal Only)")
-    lines.append("")
-    lines.append(
-        "> For most users, the **one-line installer** below is the recommended way to get "
-        "the CLI. The archives here are for manual installation only."
-    )
+    lines.append("### 1. Download the archive for your platform")
     lines.append("")
     if cli_artifacts:
         lines.append("| Platform | Archive | SHA-256 |")
@@ -257,7 +247,7 @@ def build_instructions_section(
         lines.append("The per-platform archives are listed under **Assets** on this release page.")
         lines.append("")
 
-    lines.append("### Verify the download")
+    lines.append("### 2. Verify the download")
     lines.append("")
     if cli_artifacts:
         lines.append(
@@ -281,7 +271,7 @@ def build_instructions_section(
         lines.extend(_verify_block(dl_base, f"odi_{version}_<platform>.tar.gz", "linux_x86_64"))
         lines.append("")
 
-    lines.append("### Install")
+    lines.append("### 3. Install")
     lines.append("")
     lines.append("**Linux / macOS**")
     lines.append("```bash")
@@ -317,13 +307,16 @@ def build_instructions_section(
     lines.append("</details>")
     lines.append("")
 
-    lines.append("### Quick start")
+    lines.append("### 4. Quick start")
     lines.append("```bash")
     lines.append("odi --version")
     lines.append("odi --help")
     lines.append("odi jobs list")
     lines.append("```")
     lines.append("")
+
+    if studio_artifacts:
+        lines.extend(_build_studio_section(tag, repo, studio_artifacts))
 
     related = [
         (kind, next((a for a in artifacts if a["name"] == kind), None))

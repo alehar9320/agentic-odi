@@ -1,7 +1,4 @@
-import type { Page } from "@playwright/test";
-
-import { expect, test } from "./fixtures";
-import { waitForStudioReady } from "./helpers";
+import { expect, test, type Page } from "@playwright/test";
 
 /**
  * The shell that paints before JavaScript runs.
@@ -118,7 +115,7 @@ test.describe("the theme is resolved before React", () => {
 });
 
 test.describe("the handover", () => {
-  test("React removes the shell and keeps the same colour", { tag: "@smoke" }, async ({ page }) => {
+  test("React removes the shell and keeps the same colour", async ({ page }) => {
     await page.addInitScript(() => {
       window.localStorage.setItem("studio.settings", JSON.stringify({ theme: "dark" }));
     });
@@ -127,7 +124,7 @@ test.describe("the handover", () => {
 
     // The app is mounted (its bundle was not blocked here) and the shell is gone.
     await expect(page.locator("#boot")).toHaveCount(0);
-    await waitForStudioReady(page);
+    await expect(page.getByRole("textbox", { name: "Message the studio" })).toBeVisible();
 
     // The class the inline script painted is the class the app keeps, and the
     // page background is the same token the shell showed: one colour across the
@@ -145,7 +142,7 @@ test.describe("the handover", () => {
     await page.goto("/");
 
     await expect(page.locator("#boot")).toHaveCount(0);
-    await waitForStudioReady(page);
+    await expect(page.getByRole("textbox", { name: "Message the studio" })).toBeVisible();
 
     // The bootstrap resolved light before React; React must not flip it to dark.
     await expect(page.locator("html")).toHaveClass(/theme-light/);

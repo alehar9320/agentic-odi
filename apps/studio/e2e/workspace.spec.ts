@@ -1,6 +1,6 @@
-import { expect, test } from "./fixtures";
+import { expect, test } from "@playwright/test";
 
-import { lens, offlineNotice, openStudio, rail, seedOutcomes } from "./helpers";
+import { lens, offlineNotice, openStudio, rail, resetRepository, seedOutcomes } from "./helpers";
 
 /**
  * The Studio is a single surface with views that open beside the
@@ -14,23 +14,27 @@ const OUTCOME = {
 };
 
 test.describe("the workspace", () => {
-  test("opens a view from the workbench rail", { tag: "@smoke" }, async ({ page, request }) => {
+  test.beforeEach(async ({ request }) => {
+    await resetRepository(request);
+  });
+
+  test("opens a view from the workbench rail", async ({ page, request }) => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
     // The rail only appears once there is something to look at.
-    const landscape = rail(page).getByRole("button", { name: /^Where to focus,/ });
+    const landscape = rail(page).getByRole("button", { name: /^Landscape,/ });
     await expect(landscape).toBeVisible();
 
     await landscape.click();
-    await expect(lens(page, "Where to focus")).toBeVisible();
+    await expect(lens(page)).toHaveAttribute("aria-label", "Opportunity landscape");
   });
 
   test("marks the open view as current", async ({ page, request }) => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    const landscape = rail(page).getByRole("button", { name: /^Where to focus,/ });
+    const landscape = rail(page).getByRole("button", { name: /^Landscape,/ });
     await expect(landscape).not.toHaveAttribute("aria-current", "page");
 
     await landscape.click();
@@ -41,22 +45,22 @@ test.describe("the workspace", () => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    await expect(lens(page, "Where to focus")).toBeVisible();
+    await rail(page).getByRole("button", { name: /^Landscape,/ }).click();
+    await expect(lens(page)).toBeVisible();
 
     await page.getByRole("button", { name: "Close workspace view" }).click();
-    await expect(lens(page, "Where to focus")).toBeHidden();
+    await expect(lens(page)).toBeHidden();
   });
 
   test("closes the open view with Escape", async ({ page, request }) => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    await expect(lens(page, "Where to focus")).toBeVisible();
+    await rail(page).getByRole("button", { name: /^Landscape,/ }).click();
+    await expect(lens(page)).toBeVisible();
 
     await page.keyboard.press("Escape");
-    await expect(lens(page, "Where to focus")).toBeHidden();
+    await expect(lens(page)).toBeHidden();
   });
 
   test("offers a way into the settings", async ({ page }) => {
@@ -64,15 +68,8 @@ test.describe("the workspace", () => {
 
     await page.getByRole("button", { name: "Open settings" }).click();
 
-    const settings = lens(page, "Settings");
-    await expect(settings).toBeVisible();
-    // Settings opens on Model; the studio bridge URL lives in Connections, one
-    // click away through the index.
-    await settings
-      .getByRole("navigation", { name: "Settings sections" })
-      .getByRole("button", { name: "Connections", exact: true })
-      .click();
-    await expect(settings.getByLabel("MCP server URL")).toBeVisible();
+    await expect(lens(page)).toHaveAttribute("aria-label", "Settings");
+    await expect(lens(page).getByLabel("MCP server URL")).toBeVisible();
   });
 
   test("says so when no model is reachable", async ({ page }) => {

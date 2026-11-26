@@ -9,10 +9,6 @@ import type { StudioTheme } from "../types";
  * two must agree on the same inputs or the handover changes colour; the
  * bootstrap is the only place that can run first, so the app follows it here.
  */
-
-export const THEME_MEDIA_QUERY = "(prefers-color-scheme: light)";
-export const THEME_FALLBACK: StudioTheme = "dark";
-
 export function resolveTheme(stored: StudioTheme | undefined): StudioTheme {
   if (stored === "light" || stored === "dark") {
     return stored;
@@ -20,9 +16,9 @@ export function resolveTheme(stored: StudioTheme | undefined): StudioTheme {
   if (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
-    window.matchMedia(THEME_MEDIA_QUERY).matches
+    window.matchMedia("(prefers-color-scheme: light)").matches
   ) {
     return "light";
   }
-  return THEME_FALLBACK;
+  return "dark";
 }
