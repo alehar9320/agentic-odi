@@ -29,7 +29,7 @@ CONTRACT = ROOT / "apps" / "studio" / "openapi.json"
 
 #: The catch-all that serves the built SPA; it is a deployment detail, not a route
 #: the client compiles against.
-SPA_FALLBACK_PATH = "/{full_path:path}"
+SPA_FALLBACK_PATH = "/{full_path}"
 
 
 def build_contract() -> dict:
