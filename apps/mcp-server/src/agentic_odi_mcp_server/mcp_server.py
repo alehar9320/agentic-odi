@@ -1589,6 +1589,45 @@ def update_candidate(
 
 
 @mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List candidate solutions, optionally filtered by job or status."""
+    try:
+        resolved = CandidateStatus(status) if status is not None else None
+    except ValueError:
+        return _fail(ValueError(f"unknown solution status: {status}"))
+    try:
+        items = get_service().list_candidate_solutions(
+            job_id=job_id, status=resolved, limit=limit, offset=offset
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+    return json.dumps([item.model_dump(mode="json") for item in items])
+
+
+@mcp.tool
+def update_solution(solution_id: str, status: str | None = None) -> str:
+    """Update a candidate solution's status."""
+    updates: dict = {}
+    if status is not None:
+        try:
+            updates["status"] = CandidateStatus(status)
+        except ValueError:
+            return _fail(ValueError(f"unknown solution status: {status}"))
+    try:
+        candidate = get_service().update_candidate_solution(solution_id, updates)
+    except CandidateNotFoundError:
+        return _fail(CandidateNotFoundError(solution_id))
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return candidate.model_dump_json(mode="json")
+
+
+@mcp.tool
 def delete_candidate(candidate_id: str) -> str:
     """Delete an outcome candidate."""
     try:
