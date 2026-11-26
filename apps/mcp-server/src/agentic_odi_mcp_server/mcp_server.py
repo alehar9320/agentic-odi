@@ -1624,7 +1624,7 @@ def update_solution(solution_id: str, status: str | None = None) -> str:
         return _fail(CandidateNotFoundError(solution_id))
     except (OdiError, ValueError) as exc:
         return _fail(exc)
-    return candidate.model_dump_json(mode="json")
+    return candidate.model_dump_json()
 
 
 @mcp.tool

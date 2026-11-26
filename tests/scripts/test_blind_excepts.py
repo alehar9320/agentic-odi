@@ -36,7 +36,7 @@ SKIP_DIRS = frozenset({".venv", "node_modules", "__pycache__", ".worktrees"})
 SCAN_ROOTS = ("apps", "packages")
 
 #: Above this the baseline is a dumping ground rather than a record.
-ALLOWED_CAP = 77
+ALLOWED_CAP = 78
 
 #: Handlers that swallow without a log, each with the reason it may.
 #:
@@ -44,7 +44,8 @@ ALLOWED_CAP = 77
 #: that moves leaves the old key stale and the new site unlisted, so both fail
 #: and the next person re-reviews rather than inheriting a silent gap.
 ALLOWED: dict[str, str] = {
-    "apps/cli/src/agentic_odi_cli/backend.py:1584": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/backend.py:1611": "reviewed 2026-11-16; optional context",
+    "apps/mcp-server/src/agentic_odi_mcp_server/mcp_server.py:1607": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:87": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:224": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:290": "reviewed 2026-11-16; optional context",

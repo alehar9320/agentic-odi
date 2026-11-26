@@ -1674,7 +1674,7 @@ class ODIService:
             except ValueError:
                 raise ValidationError(
                     f"invalid status {status!r}; accepted: {[s.value for s in CandidateStatus]}"
-                )
+                ) from None
         solutions = list(self.repo.list_candidates())
         if status is not None:
             solutions = [s for s in solutions if s.status == status]
@@ -1688,7 +1688,9 @@ class ODIService:
             solutions = solutions[:limit]
         return solutions
 
-    def update_candidate_solution(self, candidate_id: str, updates: dict[str, Any]) -> CandidateSolution:
+    def update_candidate_solution(
+        self, candidate_id: str, updates: dict[str, Any]
+    ) -> CandidateSolution:
         if not updates:
             raise ValidationError("updates must not be empty")
         if "status" in updates and isinstance(updates["status"], str):
@@ -1697,7 +1699,7 @@ class ODIService:
             except ValueError:
                 raise ValidationError(
                     f"invalid status {updates['status']!r}; accepted: {[s.value for s in CandidateStatus]}"
-                )
+                ) from None
         candidate = self.repo.update_candidate(candidate_id, updates)
         if candidate is None:
             raise CandidateNotFoundError(candidate_id)
