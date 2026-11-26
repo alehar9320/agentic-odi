@@ -711,6 +711,20 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["link_id"],
                 "type": "object",
             },
+            "links_suggest": {
+                "additionalProperties": False,
+                "properties": {
+                    "max_suggestions": {"default": 5, "type": "integer"},
+                    "relationship_type": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "source_id": {"type": "string"},
+                    "source_type": {"type": "string"},
+                },
+                "required": ["source_id", "source_type"],
+                "type": "object",
+            },
             "links_traverse": {
                 "additionalProperties": False,
                 "properties": {
@@ -1728,6 +1742,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "True if the link was removed, False if not found.",
                 "stage": None,
                 "summary": "Remove a link by ID.",
+            },
+            "links_suggest": {
+                "arguments": ["max_suggestions", "relationship_type", "source_id", "source_type"],
+                "effect": "read",
+                "required": ["source_id", "source_type"],
+                "returns": "A list of suggestions: target_type, target_id, relationship_type, confidence (two decimals in [0, 1]), and the shared terms that justify it. Ordered by descending confidence, then target_id.",
+                "stage": None,
+                "summary": "Propose typed links for one entity, ranked by shared vocabulary. Writes nothing: every row is a suggestion the caller may accept.",
             },
             "links_traverse": {
                 "arguments": [

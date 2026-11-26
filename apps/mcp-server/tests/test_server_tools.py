@@ -691,3 +691,108 @@ async def test_links_traverse_bounds_both_directions_with_one_limit():
 
 def test_links_traverse_is_a_read_tool():
     assert TOOL_SPECS["links_traverse"].effect is ToolEffect.READ
+
+
+async def _job_with_outcome(client, *, job_name: str, description: str, statement: str) -> tuple:
+    job_res = await client.call_tool("add_job", {"name": job_name, "description": description})
+    job_id = _extract_id(job_res.content[0].text)
+    assert job_id is not None
+    outcome_res = await client.call_tool("add_outcome", {"job_id": job_id, "statement": statement})
+    outcome_id = _extract_id(outcome_res.content[0].text)
+    assert outcome_id is not None
+    return job_id, outcome_id
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_ranks_the_shared_vocabulary_first():
+    async with Client(mcp) as client:
+        job_id, outcome_id = await _job_with_outcome(
+            client,
+            job_name="Release deploys",
+            description="Reduce the time it takes to deploy when releasing",
+            statement="Minimize the time it takes to deploy when releasing",
+        )
+
+        res = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "outcome",
+                "source_id": outcome_id,
+                "relationship_type": "outcome_of",
+            },
+        )
+        rows = json.loads(res.content[0].text)
+
+        assert [row["target_id"] for row in rows] == [job_id]
+        assert rows[0]["target_type"] == "job"
+        assert rows[0]["relationship_type"] == "outcome_of"
+        assert 0.0 <= rows[0]["confidence"] <= 1.0
+        assert rows[0]["reason"].startswith("shared terms: ")
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_omits_unrelated_text_and_already_linked_pairs():
+    async with Client(mcp) as client:
+        job_id, outcome_id = await _job_with_outcome(
+            client,
+            job_name="Release deploys",
+            description="Reduce the time it takes to deploy when releasing",
+            statement="Minimize the time it takes to deploy when releasing",
+        )
+        await client.call_tool(
+            "add_job", {"name": "Enterprise reviews", "description": "Quarterly business reviews"}
+        )
+
+        args = {
+            "source_type": "outcome",
+            "source_id": outcome_id,
+            "relationship_type": "outcome_of",
+        }
+        before = json.loads((await client.call_tool("links_suggest", args)).content[0].text)
+        assert [row["target_id"] for row in before] == [job_id]
+
+        await client.call_tool(
+            "links_add",
+            {
+                "source_type": "outcome",
+                "source_id": outcome_id,
+                "target_type": "job",
+                "target_id": job_id,
+                "relationship_type": "outcome_of",
+            },
+        )
+        after = json.loads((await client.call_tool("links_suggest", args)).content[0].text)
+        assert after == []
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_is_deterministic_and_writes_nothing():
+    async with Client(mcp) as client:
+        _, outcome_id = await _job_with_outcome(
+            client,
+            job_name="Release deploys",
+            description="Reduce the time it takes to deploy when releasing",
+            statement="Minimize the time it takes to deploy when releasing",
+        )
+        await client.call_tool(
+            "add_job",
+            {"name": "Release automation", "description": "Automate the release train for deploys"},
+        )
+
+        args = {
+            "source_type": "outcome",
+            "source_id": outcome_id,
+            "relationship_type": "outcome_of",
+            "max_suggestions": 50,
+        }
+        first = (await client.call_tool("links_suggest", args)).content[0].text
+        second = (await client.call_tool("links_suggest", args)).content[0].text
+
+        assert first == second
+        assert len(json.loads(first)) <= 20
+        links = json.loads((await client.call_tool("links_list", {})).content[0].text)
+        assert links == []
+
+
+def test_links_suggest_is_a_read_tool():
+    assert TOOL_SPECS["links_suggest"].effect is ToolEffect.READ

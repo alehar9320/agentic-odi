@@ -17,6 +17,8 @@ from typing import Any
 
 import uvicorn
 from agentic_odi_core import (
+    LINK_PAIR_RULES,
+    LINK_SAME_TYPE_RELATIONSHIPS,
     ODI_ASSISTANT_PROMPT,
     ODI_FRAMEWORK_GUIDELINES,
     TOOL_SPECS,
@@ -27,6 +29,7 @@ from agentic_odi_core import (
     ClaimCheckError,
     ConflictError,
     CustomerOutcomeNotFoundError,
+    EntityType,
     EvidenceItemType,
     EvidenceNotFoundError,
     InterviewNotFoundError,
@@ -42,6 +45,7 @@ from agentic_odi_core import (
     OutcomeStatementError,
     ProposalStatus,
     QuoteNotFoundError,
+    RelationshipType,
     Repository,
     ScheduledWorkNotFoundError,
     ScoreMethod,
@@ -76,7 +80,9 @@ from agentic_odi_core import (
 from agentic_odi_core import (
     reject_candidate as reject_candidate_impl,
 )
+from agentic_odi_core.errors import NotFoundError
 from agentic_odi_core.errors import ValidationError as CoreValidationError
+from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ResourceError
@@ -2287,6 +2293,153 @@ def links_traverse(
         if limit is not None and len(rows) >= limit:
             break
     return json.dumps(rows)
+
+
+#: Which fields carry an entity's searchable text. A type absent here has no
+#: text to compare, so it is never offered as a suggestion target.
+ENTITY_TEXT_FIELDS: dict[EntityType, tuple[str, ...]] = {
+    EntityType.JOB: ("name", "description"),
+    EntityType.STEP: ("name",),
+    EntityType.OUTCOME: ("statement",),
+    EntityType.EVIDENCE: ("name", "content"),
+    EntityType.SEGMENT: ("name",),
+    EntityType.STRATEGY: ("thesis",),
+}
+
+#: The floor a candidate must clear before a human is asked to look at it.
+MIN_SUGGESTION_CONFIDENCE = 0.35
+MAX_SUGGESTIONS = 20
+
+_ENTITY_GETTERS: dict[EntityType, str] = {
+    EntityType.JOB: "get_job",
+    EntityType.STEP: "get_step",
+    EntityType.OUTCOME: "get_outcome",
+    EntityType.EVIDENCE: "get_evidence",
+    EntityType.SEGMENT: "get_segment",
+    EntityType.STRATEGY: "get_strategy",
+}
+
+_ENTITY_LISTERS: dict[EntityType, str] = {
+    EntityType.JOB: "list_jobs",
+    EntityType.STEP: "list_steps",
+    EntityType.EVIDENCE: "list_evidence",
+    EntityType.SEGMENT: "list_segments",
+    EntityType.STRATEGY: "list_strategies",
+}
+
+
+def _entity_text(entity: Any, kind: EntityType) -> str:
+    parts: list[str] = []
+    for field in ENTITY_TEXT_FIELDS.get(kind, ()):
+        value = getattr(entity, field, None)
+        if isinstance(value, str):
+            parts.append(value)
+        elif isinstance(value, list):
+            parts.extend(str(item) for item in value if isinstance(item, str))
+    return " ".join(parts)
+
+
+def _list_all(repository: Repository, kind: EntityType) -> list[Any]:
+    if kind is EntityType.OUTCOME:
+        # Outcomes are scoped to a job, so they are enumerated job by job.
+        return [
+            outcome for job in repository.list_jobs() for outcome in repository.get_outcomes(job.id)
+        ]
+    return list(getattr(repository, _ENTITY_LISTERS[kind])())
+
+
+@mcp.tool
+def links_suggest(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    max_suggestions: int = 5,
+) -> str:
+    """Propose typed links for one entity, ranked by shared vocabulary.
+
+    Candidates are the target types ``LINK_PAIR_RULES`` permits for the source.
+    A pair scores the Jaccard overlap of its normalised text, and anything below
+    ``MIN_SUGGESTION_CONFIDENCE`` is dropped. Pairs that already carry a link,
+    in either direction, are excluded. Nothing is written.
+    """
+    try:
+        source_kind = EntityType(source_type)
+    except ValueError:
+        return _fail(CoreValidationError(f"Unknown entity type: {source_type!r}"))
+
+    repository = get_repository()
+    source = getattr(repository, _ENTITY_GETTERS[source_kind])(source_id)
+    if source is None:
+        return _fail(
+            NotFoundError(f"{source_kind.value} {source_id} not found"),
+            f"Error: {source_kind.value.capitalize()} with ID {source_id} not found.",
+        )
+
+    if relationship_type is None:
+        relationships = [
+            relationship
+            for relationship, (sources, _) in LINK_PAIR_RULES.items()
+            if source_kind in sources
+        ]
+    else:
+        try:
+            chosen = RelationshipType(relationship_type)
+        except ValueError:
+            return _fail(CoreValidationError(f"Unknown relationship type: {relationship_type!r}"))
+        if source_kind not in LINK_PAIR_RULES[chosen][0]:
+            return _fail(
+                CoreValidationError(
+                    f"{source_kind.value} cannot be the source of {relationship_type!r}"
+                )
+            )
+        relationships = [chosen]
+
+    target_relationships: dict[EntityType, RelationshipType] = {}
+    for relationship in relationships:
+        _, targets = LINK_PAIR_RULES[relationship]
+        for target_kind in targets:
+            if relationship in LINK_SAME_TYPE_RELATIONSHIPS and target_kind is not source_kind:
+                continue
+            target_relationships.setdefault(target_kind, relationship)
+
+    linked: set[tuple[str, str]] = set()
+    for link in repository.list_links(source_type=source_kind.value, source_id=source_id):
+        linked.add((link.target_type.value, link.target_id))
+    for link in repository.list_links(target_type=source_kind.value, target_id=source_id):
+        linked.add((link.source_type.value, link.source_id))
+
+    source_text = _entity_text(source, source_kind)
+    scored: list[tuple[float, dict[str, Any]]] = []
+    if source_text.strip():
+        for target_kind, relationship in target_relationships.items():
+            if target_kind not in ENTITY_TEXT_FIELDS:
+                continue
+            for candidate in _list_all(repository, target_kind):
+                if candidate.id == source_id:
+                    continue
+                if (target_kind.value, candidate.id) in linked:
+                    continue
+                confidence, shared = token_overlap(
+                    source_text, _entity_text(candidate, target_kind)
+                )
+                if confidence < MIN_SUGGESTION_CONFIDENCE:
+                    continue
+                scored.append(
+                    (
+                        confidence,
+                        {
+                            "target_type": target_kind.value,
+                            "target_id": candidate.id,
+                            "relationship_type": relationship.value,
+                            "confidence": round(confidence, 2),
+                            "reason": "shared terms: " + ", ".join(shared[:3]),
+                        },
+                    )
+                )
+
+    scored.sort(key=lambda row: (-row[0], row[1]["target_id"]))
+    limit = max(1, min(int(max_suggestions), MAX_SUGGESTIONS))
+    return json.dumps([row for _, row in scored[:limit]])
 
 
 @mcp.tool
