@@ -500,6 +500,47 @@ describe("conversationToMarkdown", () => {
     expect(markdown.match(/Rotation costs/g)).toHaveLength(2);
   });
 
+  it("does not reprint an uncited claim already printed without its full stop", () => {
+    const messages: ChatMessage[] = [
+      {
+        id: "m-1",
+        parentId: null,
+        role: "assistant",
+        content: "",
+        parts: [
+          {
+            kind: "claims",
+            content: "Rotation costs. We should act. [[ev:e1]]",
+            claims: [
+              {
+                index: 0,
+                text: "We should act.",
+                status: "cited",
+                evidence: [
+                  { id: "e1", name: "Call with Acme", source_name: "Gong" },
+                ],
+              },
+              {
+                index: 1,
+                text: "Rotation costs",
+                status: "uncited",
+                evidence: [],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const markdown = conversationToMarkdown(messages, exportedAt);
+
+    // "Rotation costs. " renders as a plain segment that ends in a space, so a
+    // trailing-punctuation match that ran before trimming left the full stop in
+    // place and the claim was printed a second time.
+    expect(markdown).not.toContain("Rotation costs (Uncited)");
+    expect(markdown.match(/Rotation costs/g)).toHaveLength(1);
+  });
+
   it("dates the export in the filename", () => {
     expect(exportFilename(exportedAt)).toBe(
       "agentic-odi-conversation-2026-10-24.md",
