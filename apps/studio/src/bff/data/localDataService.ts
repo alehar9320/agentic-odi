@@ -1,5 +1,13 @@
 import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Step } from "../../types";
 import { opportunityScore } from "../../lib/odi";
+import {
+  LocalSignalService,
+  evidenceIngestedTitle,
+  jobAddedTitle,
+  opportunityCrossedTitle,
+  opportunityCrossing,
+  outcomeScoredTitle,
+} from "./localSignalService";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
 import type {
@@ -75,7 +83,11 @@ function validateOrder(value: number): number {
 }
 
 export class LocalDataService {
-  constructor(private readonly store: LocalStore) {}
+  private readonly signals: LocalSignalService;
+
+  constructor(private readonly store: LocalStore) {
+    this.signals = new LocalSignalService(store);
+  }
 
   async fetchCanvas(): Promise<CanvasData> {
     const [jobs, steps, outcomes, evidence] = await Promise.all([
@@ -116,6 +128,13 @@ export class LocalDataService {
       updated_at: now,
     };
     await this.store.putJob(job);
+    await this.signals.record({
+      kind: "job_added",
+      title: jobAddedTitle(job.name),
+      subjectKind: "job",
+      subjectId: job.id,
+      discriminator: job.id,
+    });
     return stripJob(job);
   }
 
@@ -288,6 +307,7 @@ export class LocalDataService {
     const scoreChanged =
       importance !== existing.importance || satisfaction !== existing.satisfaction;
     if (scoreChanged) {
+      await this.recordScoreSignal(existing, next);
       await this.recordScoreSnapshot(next, input.note ?? null, {
         importance_n: input.importance_n,
         satisfaction_n: input.satisfaction_n,
@@ -309,6 +329,41 @@ export class LocalDataService {
   /** An outcome's accepted score snapshots, oldest first (#1288). */
   async listScoreHistory(outcomeId: string): Promise<ScoreSnapshot[]> {
     return this.store.listScoreSnapshots(outcomeId);
+  }
+
+  /**
+   * The two facts a score change produces, at the same moments the sidecar
+   * records them (`_emit_outcome_updates`): a re-score, and a crossing of the
+   * underserved line.
+   */
+  private async recordScoreSignal(before: StoredOutcome, after: StoredOutcome): Promise<void> {
+    await this.signals.record({
+      kind: "outcome_scored",
+      title: outcomeScoredTitle(after.statement),
+      subjectKind: "outcome",
+      subjectId: after.id,
+      detail:
+        `importance ${before.importance} -> ${after.importance}, ` +
+        `satisfaction ${before.satisfaction} -> ${after.satisfaction}`,
+      discriminator: `importance=${after.importance},satisfaction=${after.satisfaction}`,
+    });
+    const crossing = opportunityCrossing(before.opportunity_score, after.opportunity_score);
+    if (crossing) {
+      await this.signals.record({
+        kind: "opportunity_crossed",
+        title: opportunityCrossedTitle(
+          before.opportunity_score,
+          after.opportunity_score,
+          crossing.direction,
+          after.statement,
+        ),
+        subjectKind: "outcome",
+        subjectId: after.id,
+        severity: crossing.severity,
+        detail: `${before.opportunity_score} -> ${after.opportunity_score}`,
+        discriminator: `${crossing.direction}:${after.opportunity_score}`,
+      });
+    }
   }
 
   private async recordScoreSnapshot(
@@ -366,6 +421,13 @@ export class LocalDataService {
       updated_at: now,
     };
     await this.store.putEvidence(record);
+    await this.signals.record({
+      kind: "evidence_ingested",
+      title: evidenceIngestedTitle(record.source_name, record.name),
+      subjectKind: "evidence",
+      subjectId: record.id,
+      discriminator: record.id,
+    });
     return stripEvidence(record);
   }
 

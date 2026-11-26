@@ -848,33 +848,51 @@ export async function fetchSignals(
   mcpUrl: string,
   options: { unreadOnly?: boolean; limit?: number } = {},
 ): Promise<Signal[]> {
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  if (options.unreadOnly) {
-    params.set("unread_only", "true");
-  }
-  if (options.limit !== undefined) {
-    params.set("limit", String(options.limit));
-  }
-  return getJson<Signal[]>(`/api/signals?${params.toString()}`);
+  return withLocal(
+    () => {
+      const params = new URLSearchParams({ mcp_url: mcpUrl });
+      if (options.unreadOnly) {
+        params.set("unread_only", "true");
+      }
+      if (options.limit !== undefined) {
+        params.set("limit", String(options.limit));
+      }
+      return getJson<Signal[]>(`/api/signals?${params.toString()}`);
+    },
+    (bff) => bff.signals.list(options),
+  );
 }
 
 export async function fetchUnreadSignalCount(mcpUrl: string): Promise<number> {
-  const body = await getJson<{ count: number }>(
-    `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return withLocal(
+    async () => {
+      const body = await getJson<{ count: number }>(
+        `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      );
+      return body.count;
+    },
+    (bff) => bff.signals.unreadCount(),
   );
-  return body.count;
 }
 
 export async function markSignalRead(signalId: string, mcpUrl: string): Promise<Signal> {
-  return sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/read`, {
-    mcp_url: mcpUrl,
-  });
+  return queuedWrite(
+    () =>
+      sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/read`, {
+        mcp_url: mcpUrl,
+      }),
+    (bff) => bff.signals.markRead(signalId),
+  );
 }
 
 export async function dismissSignal(signalId: string, mcpUrl: string): Promise<Signal> {
-  return sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/dismiss`, {
-    mcp_url: mcpUrl,
-  });
+  return queuedWrite(
+    () =>
+      sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/dismiss`, {
+        mcp_url: mcpUrl,
+      }),
+    (bff) => bff.signals.dismiss(signalId),
+  );
 }
 
 export async function fetchSegments(mcpUrl: string, jobId?: string): Promise<Segment[]> {

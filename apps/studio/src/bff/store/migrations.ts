@@ -10,6 +10,7 @@ import type {
   StoredEvidence,
   StoredJob,
   StoredOutcome,
+  StoredSignal,
   StoredStep,
   StoredTurn,
 } from "./types";
@@ -21,7 +22,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 export type MetaValue = number | DrainLease;
 
@@ -77,6 +78,11 @@ export interface StudioDb extends DBSchema {
     key: string;
     value: StoredScoreSnapshot;
     indexes: { "by-outcome": string };
+  };
+  signals: {
+    key: string;
+    value: StoredSignal;
+    indexes: { "by-created": string };
   };
 }
 
@@ -143,6 +149,13 @@ export const MIGRATIONS: Record<number, Migration> = {
     // its own history oldest-first without scanning every row.
     const snapshots = db.createObjectStore("score_snapshots", { keyPath: "id" });
     snapshots.createIndex("by-outcome", "outcome_id");
+  },
+  6: (db) => {
+    // The catch-up inbox, recorded locally when there is no sidecar (#1290).
+    // Indexed by creation time so the feed reads oldest-first without scanning
+    // every row; `read_at`/`dismissed_at` ride on the row.
+    const signals = db.createObjectStore("signals", { keyPath: "id" });
+    signals.createIndex("by-created", "created_at");
   },
 };
 
