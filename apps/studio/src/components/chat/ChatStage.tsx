@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 
-import { ThreadPrimitive, useThreadViewport } from "@assistant-ui/react";
+import { useThreadViewport } from "@assistant-ui/react";
 
 import { isFeatureEnabled } from "../../features/flags";
+import { canvasStatus } from "../../lib/canvasProvenance";
 import { arrivalAnnouncement, arrivalLabel, arrivedSince } from "./arrivalCount";
 import {
   HELP_TEXT,
@@ -16,6 +17,8 @@ import { useStudio } from "../../state/StudioContext";
 import type { WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
+import { BlockedReasonNote } from "../BlockedReasonNote";
+import { ThreadElement } from "../../vendor/components/assistant/thread";
 import { Conversation } from "./Conversation";
 import { GuidanceHint } from "./GuidanceHint";
 import { Hero } from "./Hero";
@@ -32,6 +35,7 @@ const VIEW_COMMANDS = new Set<string>([
   "jobmap",
   "segments",
   "evidence",
+  "dashboard",
   "settings",
 ]);
 
@@ -101,9 +105,13 @@ export function ChatStage() {
     mcpReachable,
     llmHealth,
     focusedJobId,
+    hostPolicyReason,
   } = useStudio();
 
   const empty = messages.length === 0;
+  // The provenance chip the rail already shows, reused here so the inquiry's
+  // own bar says whether the board it describes is real or a sample (#737).
+  const provenance = canvasStatus(canvas);
 
   // Restore interview draft on mount
   useEffect(() => {
@@ -227,43 +235,74 @@ export function ChatStage() {
     return isFeatureEnabled("firstRunIntro") ? <IntroConversation /> : <SetupConversation />;
   }
 
+  const composer = (autoFocus = false) => (
+    <ThreadComposer
+      onCommand={(command) => runCommand(command)}
+      onSlashCommand={submitCommand}
+      {...(autoFocus ? { autoFocus: true } : {})}
+    />
+  );
+
+  // The page's own policy refused the configured provider. Say so where the
+  // person asks, not only in Settings, and keep the deterministic surfaces
+  // offered below it — local data still answers without a model (#1295).
+  const hostPolicyNote = hostPolicyReason ? (
+    <BlockedReasonNote capability="endpoint-model" />
+  ) : null;
+
+  // One assistant-ui thread frame for both states: the Element owns the root,
+  // the viewport, and the footer the composer docks into, so an empty stage and
+  // a running thread share the same layout instead of two hand-built ones.
   if (empty) {
     return (
-      <section className="chat chat--empty" aria-label="Studio conversation">
-        <div className="chat__welcome">
-          <div className="chat__welcome-inner">
+      <ThreadElement
+        empty
+        className="chat--empty"
+        aria-label="Studio conversation"
+        welcome={
+          <>
             <Hero />
-            <ThreadComposer
-              onCommand={(command) => runCommand(command)}
-              onSlashCommand={submitCommand}
-              autoFocus
-            />
-          </div>
-        </div>
-      </section>
+            {hostPolicyNote}
+            {composer(true)}
+          </>
+        }
+        composer={null}
+      />
     );
   }
 
   return (
-    <ThreadPrimitive.Root className="chat" aria-label="Studio conversation">
-      {/* Outside the viewport, so the toolbar is never clipped by the scroll
-          frame; absent on the empty stage because there is nothing to quote. */}
-      <SelectionToolbar />
-      <div className="chat__transcript">
-        <ThreadPrimitive.Viewport className="chat__scroll" autoScroll>
-          <div className="chat__thread">
-            <Conversation />
-          </div>
-        </ThreadPrimitive.Viewport>
-        <LatestMessageButton messageCount={messages.length} />
-      </div>
-      <div className="chat__dock">
-        <GuidanceHint />
-        <ThreadComposer
-          onCommand={(command) => runCommand(command)}
-          onSlashCommand={submitCommand}
-        />
-      </div>
-    </ThreadPrimitive.Root>
+    <ThreadElement
+      aria-label="Studio conversation"
+      header={
+        <>
+          {/* Outside the viewport, so the toolbar is never clipped by the scroll
+              frame; absent on the empty stage because there is nothing to quote. */}
+          <SelectionToolbar />
+          <header className="mainstage__bar">
+            <h2 className="mainstage__title">
+              {brief?.product_name || brief?.job_statement || "This conversation"}
+            </h2>
+            {provenance ? (
+              <span
+                className={`mainstage__provenance${provenance.label === "OFFLINE" ? " is-offline" : ""}`}
+                title={provenance.detail}
+              >
+                {provenance.label}
+              </span>
+            ) : null}
+          </header>
+        </>
+      }
+      messages={<Conversation />}
+      float={<LatestMessageButton messageCount={messages.length} />}
+      composer={
+        <>
+          <GuidanceHint />
+          {hostPolicyNote}
+          {composer()}
+        </>
+      }
+    />
   );
 }

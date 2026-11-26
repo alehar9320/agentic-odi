@@ -123,6 +123,35 @@ describe("IndexedDbLocalStore", () => {
     store.close();
   });
 
+  it("renames a conversation without touching its turns or head", async () => {
+    const store = await makeStore();
+    await store.putConversation({
+      id: "c-1",
+      title: "Chat",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      head_id: "m-1",
+    });
+    await store.appendTurn({
+      conversation_id: "c-1",
+      role: "user",
+      content: "hi",
+      created_at: "2026-01-01T00:00:00Z",
+      message_id: "m-1",
+      parent_id: null,
+    });
+
+    const renamed = await store.renameConversation("c-1", "Renamed");
+
+    expect(renamed.title).toBe("Renamed");
+    expect((await store.getConversation("c-1"))?.title).toBe("Renamed");
+    // The rename moves the thread's time and nothing else.
+    expect((await store.getConversation("c-1"))?.head_id).toBe("m-1");
+    expect(await store.listTurns("c-1")).toHaveLength(1);
+    await expect(store.renameConversation("missing", "X")).rejects.toThrow(/not found/i);
+    store.close();
+  });
+
   it("round-trips outbox records and reclaims a stale drain lease", async () => {
     const store = await makeStore();
     await store.enqueueOutbox({
@@ -184,6 +213,17 @@ describe("IndexedDbLocalStore", () => {
       updated_at: "2026-01-01T00:00:00Z",
       head_id: null,
     });
+    await first.putScoreSnapshot({
+      id: "s-1",
+      outcome_id: "o-1",
+      at: "2026-01-01T00:00:00Z",
+      importance: 8,
+      satisfaction: 3,
+      opportunity_score: 13,
+      importance_n: null,
+      satisfaction_n: null,
+      note: null,
+    });
     await first.appendTurn({
       conversation_id: "c-1",
       role: "user",
@@ -206,6 +246,8 @@ describe("IndexedDbLocalStore", () => {
     expect(conversations).toHaveLength(1);
     const tree = await second.conversationTree("c-1");
     expect(tree.messages.map((m) => m.message_id)).toEqual(["m-1"]);
+    const history = await second.listScoreSnapshots("o-1");
+    expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
     second.close();
   });
 
@@ -224,8 +266,8 @@ describe("IndexedDbLocalStore", () => {
     // The later stores are added, and they start empty.
     expect(after.outbox).toEqual([]);
     expect(after.evidence).toEqual([]);
-    // The interview_drafts store is added, and it starts empty.
     expect(after.interview_drafts).toEqual([]);
+    expect(after.score_snapshots).toEqual([]);
     store.close();
 
     // The migrated schema equals a fresh database: same stores, key paths,
@@ -261,6 +303,40 @@ describe("IndexedDbLocalStore", () => {
     upgraded.close();
   });
 
+  it("round-trips an interview draft, newest first, scoped to its job", async () => {
+    const store = await makeStore();
+    await store.putInterviewDraft({
+      id: "draft-old",
+      jobId: "j-1",
+      answers: { job: "A job", importance: 8 },
+      index: 1,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await store.putInterviewDraft({
+      id: "draft-new",
+      jobId: "j-1",
+      answers: { job: "A job", importance: 9 },
+      index: 2,
+      updatedAt: "2026-01-02T00:00:00.000Z",
+    });
+    await store.putInterviewDraft({
+      id: "draft-other",
+      jobId: "j-2",
+      answers: { job: "Another job" },
+      index: 0,
+      updatedAt: "2026-01-03T00:00:00.000Z",
+    });
+
+    const forJob = await store.listInterviewDrafts("j-1");
+    expect(forJob.map((draft) => draft.id)).toEqual(["draft-new", "draft-old"]);
+    expect(forJob[0].answers).toEqual({ job: "A job", importance: 9 });
+    expect((await store.getInterviewDraft("draft-new"))?.index).toBe(2);
+
+    await store.deleteInterviewDraft("draft-new");
+    expect(await store.getInterviewDraft("draft-new")).toBeUndefined();
+    store.close();
+  });
+
   it("never needs a reload in the memory-only fallback", () => {
     const store: LocalStore = new MemoryLocalStore();
     expect(store.needsReload).toBe(false);
@@ -274,6 +350,24 @@ describe("IndexedDbLocalStore", () => {
 
     expect(await store.countTurns("c-1")).toBe(2);
     expect(await store.countTurns("c-none")).toBe(0);
+    store.close();
+  });
+
+  it("deletes a conversation and its turns together", async () => {
+    const store = await makeStore();
+    await store.putConversation(conversation("c-1", "2026-01-01T00:00:00Z"));
+    await store.putConversation(conversation("c-2", "2026-01-02T00:00:00Z"));
+    await store.appendTurn(turn("c-1", "m-1"));
+    await store.appendTurn(turn("c-1", "m-2"));
+    await store.appendTurn(turn("c-2", "m-3"));
+
+    await store.deleteConversation("c-1");
+
+    expect(await store.getConversation("c-1")).toBeUndefined();
+    expect(await store.countTurns("c-1")).toBe(0);
+    // The other thread keeps its row and its turn.
+    expect(await store.getConversation("c-2")).toBeDefined();
+    expect(await store.countTurns("c-2")).toBe(1);
     store.close();
   });
 
@@ -473,6 +567,12 @@ function expectedSchema() {
       keyPath: "id",
       autoIncrement: false,
       indexes: ["by-job", "by-seq"],
+    },
+    {
+      store: "score_snapshots",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-outcome"],
     },
     {
       store: "steps",

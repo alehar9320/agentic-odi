@@ -1,4 +1,4 @@
-import type { Observation } from "../../types";
+import type { Observation, ScoreSnapshot } from "../../types";
 import { nowIso } from "../id";
 import {
   byCreated,
@@ -11,6 +11,7 @@ import {
   type StoredEvidence,
   type StoredJob,
   type StoredOutcome,
+  type StoredScoreSnapshot,
   type StoredStep,
   type StoredTurn,
   type WorkspaceSnapshot,
@@ -24,10 +25,12 @@ export class MemoryLocalStore implements LocalStore {
   private readonly jobs = new Map<string, StoredJob>();
   private readonly steps = new Map<string, StoredStep>();
   private readonly outcomes = new Map<string, StoredOutcome>();
+  private readonly scoreSnapshots = new Map<string, StoredScoreSnapshot>();
   private readonly evidence = new Map<string, StoredEvidence>();
   private readonly observations = new Map<string, Observation>();
   private readonly conversations = new Map<string, StoredConversation>();
   private readonly turns: StoredTurn[] = [];
+  private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
   private readonly interviewDrafts = new Map<string, InterviewDraft>();
   private lease: DrainLease | null = null;
@@ -95,6 +98,25 @@ export class MemoryLocalStore implements LocalStore {
 
   async deleteOutcome(id: string): Promise<void> {
     this.outcomes.delete(id);
+  }
+
+  async putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void> {
+    const seq = await this.nextSeq();
+    this.scoreSnapshots.set(snapshot.id, { ...snapshot, seq });
+  }
+
+  async listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]> {
+    return [...this.scoreSnapshots.values()]
+      .filter((snapshot) => !outcomeId || snapshot.outcome_id === outcomeId)
+      .sort((left, right) => left.seq - right.seq);
+  }
+
+  async deleteScoreSnapshots(outcomeId: string): Promise<void> {
+    for (const [id, snapshot] of this.scoreSnapshots) {
+      if (snapshot.outcome_id === outcomeId) {
+        this.scoreSnapshots.delete(id);
+      }
+    }
   }
 
   async listEvidence(jobId?: string): Promise<StoredEvidence[]> {
@@ -221,6 +243,20 @@ export class MemoryLocalStore implements LocalStore {
     return next;
   }
 
+  async renameConversation(id: string, title: string): Promise<StoredConversation> {
+    const conversation = this.conversations.get(id);
+    if (!conversation) {
+      throw new Error(`Conversation ${id} not found`);
+    }
+    const next: StoredConversation = {
+      ...conversation,
+      title,
+      updated_at: nowIso(),
+    };
+    this.conversations.set(id, next);
+    return next;
+  }
+
   async listTurns(conversationId: string): Promise<StoredTurn[]> {
     return this.turns
       .filter((turn) => turn.conversation_id === conversationId)
@@ -270,6 +306,29 @@ export class MemoryLocalStore implements LocalStore {
     }
   }
 
+  async listInterviewDrafts(jobId?: string): Promise<InterviewDraft[]> {
+    return [...this.drafts.values()]
+      .filter((draft) => !jobId || draft.jobId === jobId)
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  }
+
+  async getInterviewDraft(id: string): Promise<InterviewDraft | undefined> {
+    return this.drafts.get(id);
+  }
+
+  async putInterviewDraft(draft: InterviewDraft): Promise<void> {
+    this.drafts.set(draft.id, draft);
+  }
+
+  async deleteInterviewDraft(id: string): Promise<void> {
+    this.drafts.delete(id);
+  }
+
+  async deleteConversation(id: string): Promise<void> {
+    this.conversations.delete(id);
+    await this.clearTurns(id);
+  }
+
   async snapshot(): Promise<WorkspaceSnapshot> {
     const jobs = await this.listJobs();
     const steps = await this.listSteps();
@@ -286,6 +345,9 @@ export class MemoryLocalStore implements LocalStore {
       observations,
       conversations,
       turns: [...this.turns],
+      score_snapshots: [...this.scoreSnapshots.values()].sort(
+        (left, right) => left.seq - right.seq,
+      ),
     };
   }
 
@@ -316,6 +378,10 @@ export class MemoryLocalStore implements LocalStore {
     }
     this.turns.length = 0;
     this.turns.push(...snapshot.turns);
+    this.scoreSnapshots.clear();
+    for (const scoreSnapshot of snapshot.score_snapshots ?? []) {
+      this.scoreSnapshots.set(scoreSnapshot.id, scoreSnapshot);
+    }
     // A snapshot carries no queued intents, so importing drops them, matching
     // the IndexedDB store's clearAll-then-restore.
     this.outbox.clear();
@@ -325,6 +391,7 @@ export class MemoryLocalStore implements LocalStore {
       ...snapshot.jobs.map((job) => job.seq),
       ...snapshot.steps.map((step) => step.seq),
       ...snapshot.outcomes.map((outcome) => outcome.seq),
+      ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
     );
     this.turnId = Math.max(0, ...snapshot.turns.map((turn) => turn.id ?? 0));
   }
@@ -333,10 +400,12 @@ export class MemoryLocalStore implements LocalStore {
     this.jobs.clear();
     this.steps.clear();
     this.outcomes.clear();
+    this.scoreSnapshots.clear();
     this.evidence.clear();
     this.observations.clear();
     this.conversations.clear();
     this.turns.length = 0;
+    this.drafts.clear();
     this.outbox.clear();
     this.interviewDrafts.clear();
     this.lease = null;
