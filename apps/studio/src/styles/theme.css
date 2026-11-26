@@ -1367,7 +1367,7 @@ a {
 }
 
 /* Attachments: what is about to be sent, and what was sent */
-.composer.is-dragging .composer__shell {
+.composer[data-dragging="true"] .composer__shell {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(139, 140, 248, 0.16);
 }
@@ -6735,7 +6735,7 @@ details[open] summary {
   font-size: 10.5px;
 }
 
-.composer.is-dragging .composer__shell {
+.composer[data-dragging="true"] .composer__shell {
   border-color: rgba(139, 140, 248, 0.6);
   box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12), 0 14px 34px rgba(0, 0, 0, 0.3);
 }
