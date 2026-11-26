@@ -287,6 +287,22 @@ def render_packages(root: Path = ROOT) -> str:
     return "\n".join(lines)
 
 
+def render_cli_downloads(root: Path = ROOT) -> str:
+    """The four Developer CLI download badges, versioned from the manifest."""
+    manifest = json.loads((root / ".release-please-manifest.json").read_text(encoding="utf-8"))
+    version = manifest["."]
+    return (
+        "[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)]"
+        f"(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_linux_x86_64.tar.gz)\n"
+        "[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)]"
+        f"(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_macos_arm64.tar.gz)\n"
+        "[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)]"
+        f"(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_macos_x86_64.tar.gz)\n"
+        "[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)]"
+        f"(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_windows_x86_64.zip)"
+    )
+
+
 # --- assistant-ui ledger: the count table and the Living Studio projection ---
 
 LEDGER_REL = "docs/assistant-ui-ledger.md"
@@ -366,6 +382,7 @@ LEDGER_BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
 # name, one renderer. ``#1041`` adds the docs/nav block here.
 BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
     ("packages", "README.md", render_packages),
+    ("cli-downloads", "README.md", render_cli_downloads),
 )
 
 
