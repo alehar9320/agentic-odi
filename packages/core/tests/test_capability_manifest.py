@@ -44,7 +44,7 @@ def test_effect_derivation_matches_naming_rule() -> None:
     pure_calculations = {"evaluate_outcome", "compute_opportunity"}
     # A ``links_*`` name is not self-describing, so a read link tool declares its
     # effect explicitly rather than relying on the prefix rule.
-    read_exceptions = {"links_list", "links_traverse"}
+    read_exceptions = {"links_list", "links_traverse", "links_suggest"}
     for name, spec in TOOL_SPECS.items():
         if (
             name.startswith(("get_", "list_"))
