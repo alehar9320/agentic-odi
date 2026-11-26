@@ -57,4 +57,52 @@ describe("CodeHeader", () => {
 
     expect(writeText).not.toHaveBeenCalled();
   });
+
+  it("lets a streaming block be copied again once more code arrives", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const { rerender } = render(<CodeHeader language="ts" code="const x = 1" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenLastCalledWith("const x = 1");
+
+    rerender(<CodeHeader language="ts" code="const x = 10;" />);
+    const button = screen.getByRole("button", { name: "Copy code" });
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith("const x = 10;");
+  });
+
+  it("does not copy the same code twice while the confirmation is showing", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(<CodeHeader language="ts" code="const y = 2;" />);
+    const button = screen.getByRole("button", { name: "Copy code" });
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Code copied" }));
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+  });
 });

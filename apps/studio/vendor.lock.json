@@ -8,7 +8,7 @@
       "licence": "MIT",
       "upstreamIssue": "assistant-ui, registry item markdown-text",
       "integrity": "sha256-6a39a4bf858a78a952c9122a93bc5fd0891efd566fa7b517d43b33efdc128b07",
-      "localEdits": "extracted only the CodeHeader component because Markdown.tsx owns the remaining markdown elements; replaced TooltipIconButton with a plain button using lucide-react icons and @/hooks/use-copy-to-clipboard; replaced shadcn/tw-animate-css classes with Studio md-code-header classes so it styles via theme.css"
+      "localEdits": "extracted only the CodeHeader component because Markdown.tsx owns the remaining markdown elements; replaced TooltipIconButton with a plain button using lucide-react icons and @/hooks/use-copy-to-clipboard; replaced shadcn/tw-animate-css classes with Studio md-code-header classes so it styles via theme.css; scoped the copied confirmation to the code value that was copied so a streaming block can still be copied again once more tokens arrive"
     },
     "components/assistant/thread.tsx": {
       "source": "https://r.assistant-ui.com/thread.json",
