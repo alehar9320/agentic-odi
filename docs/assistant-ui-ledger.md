@@ -109,21 +109,21 @@ by the presence of one handler.
 ## Markdown rendering
 
 The Studio renders prose through `@assistant-ui/react-markdown`. `MarkdownTextPrimitive`
-renders the transcript's prose and reasoning parts, and the shared `mdComponents` map in
-`apps/studio/src/components/chat/Markdown.tsx` serves the standalone `Markdown({ source })`
-callers and `ClaimText`, which keeps its own block renderer so claim chips stay in place.
-The hand-written parser this package replaced was deleted in #394. The rows below were the
-decision to not adopt the package; #857 owns promoting them now that it is adopted.
+renders the transcript's prose and reasoning parts with `mdPrimitiveComponents`
+(`memoizeMarkdownComponents`, `useIsMarkdownCodeBlock`, and the vendored `CodeHeader`),
+while the shared `mdComponents` map in `apps/studio/src/components/chat/Markdown.tsx`
+serves standalone `Markdown({ source })` callers and `ClaimText` keeps its own block
+renderer so claim chips stay in place. The hand-written parser was deleted in #394.
 
 | Capability | Status | File | Delivered | Where / why |
 |---|---|---|---|---|
-| `MarkdownTextPrimitive` (`preprocess`, `remarkPlugins`, `rehypeComponents`, `components`, `componentsByLanguage`, `smooth`, `defer`) | Decision | — | — | The prose primitive. Our `Markdown.tsx` is hand-rolled over `parseMarkdown` because the ODI method needs claim chips and extraction state inside the text, which a generic renderer cannot see. Revisit when prose outgrows the hand-rolled parser. |
-| `memoizeMarkdownComponents` | Decision | — | — | Only meaningful with `MarkdownTextPrimitive`; follows the same question. |
-| `useIsMarkdownCodeBlock` | Decision | — | — | Drives the code-header affordance; ours is in `Markdown.tsx`. |
-| `CodeHeader` | Decision | — | — | Copy-language labels and the copy button. Not yet shipped on our code blocks. |
+| `MarkdownTextPrimitive` (`preprocess`, `remarkPlugins`, `rehypeComponents`, `components`, `componentsByLanguage`, `smooth`, `defer`) | Adopted | `apps/studio/src/assistant/parts.tsx` | #394 | Renders transcript prose (`TextPart`) and reasoning (`ReasoningPart`) through `memoizeMarkdownComponents` and `remarkGfm`, hiding claim markers via `preprocess={hideMarkers}`. |
+| `memoizeMarkdownComponents` | Decision | — | — | Wired in `apps/studio/src/components/chat/Markdown.tsx` (`mdPrimitiveComponents`); awaits PR citation promotion. |
+| `useIsMarkdownCodeBlock` | Decision | — | — | Drives inline (`md-code--inline`) vs block (`md-code--block`) classes in `apps/studio/src/components/chat/Markdown.tsx`; awaits PR citation promotion. |
+| `CodeHeader` | Decision | — | — | Vendored in `apps/studio/src/vendor/components/assistant/code-header.tsx` with language label and clipboard copy; awaits PR citation promotion. |
 | `SyntaxHighlighter` | Decision | — | — | Shiki-backed highlighting. Our code blocks are plain `<pre><code>`; syntax highlighting is not a Studio need today. |
-| `StreamdownTextPrimitive` | Decision | — | — | The streaming variant of `MarkdownTextPrimitive`. Deferred until prose rendering moves to the library. |
-| Security posture (no `rehype-raw`, link allowlist) | Decision | — | — | Enforced by the hand-rolled renderer rather than adopted from the library: `rehype-raw` is never loaded, and `renderSpans` admits only `https?://` links and email addresses. Revisit if prose rendering moves to `MarkdownTextPrimitive`, where this becomes an Adopted row with a file and a PR. |
+| `StreamdownTextPrimitive` | Decision | — | — | The streaming variant of `MarkdownTextPrimitive`. Deferred until prose rendering moves to block-aware streaming. |
+| Security posture (no `rehype-raw`, link allowlist) | Adopted | `apps/studio/src/components/chat/Markdown.tsx` | #394 | `rehype-raw` is never loaded so raw HTML stays text, and `MarkdownLink` admits only `https?://` and `mailto:` links (`target="_blank" rel="noreferrer noopener"`). |
 
 ## Copy-in Elements
 
@@ -331,15 +331,15 @@ only the surface is missing.
 | Status | Rows |
 |---|---|
 | Adopted | 51 |
-| Partial | 9 |
+| Partial | 10 |
 | Planned | 13 |
 | Decision | 39 |
-| Rejected | 45 |
+| Rejected | 44 |
 | Total | 157 |
 
-Read it as: **60** of the library's 157 relevant capabilities already deliver
+Read it as: **61** of the library's 157 relevant capabilities already deliver
 something a person can use, **13** more are carried by open issues, **39** rows
-wait on a named decision, and **45** are rejected with a reason. Every row is
+wait on a named decision, and **44** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
 <!-- END GENERATED: assistant-ui-count -->
 
