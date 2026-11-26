@@ -527,7 +527,6 @@ cites the issue or PR that landed it.
 | `onRespondToToolApproval` | Adopted | `respondToApproval`, the write gate. | #238 |
 | `adapters.attachments` | Adopted | Text refused above 20k chars (not shortened, #652), images at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. | #238 |
 | runtime `suggestions` | Adopted | `suggestionsFor`, computed from canvas state. | #238 |
-| `ExternalThreadBranchAdapter` (`getBranches`, `switchToBranch`) | Partial | Branching works through `setMessages` and `head_id`; the dedicated adapter is unused, so the runtime infers branches from parent ids. | — |
 | `queue` adapter | Adopted | Keeps a follow-up while a reply runs. | #410 |
 | `groupPartByType` / `GroupedParts` | Partial | The fallback fired: the turn's work groups through `GroupedParts` (see the message table), but with our own `workGrouping`. `groupPartByType` keys by part type or tool name alone, so a pending approval — a `tool-call` part — would be folded into the row. | — |
 | `ThreadPrimitive.Root` | Adopted | The transcript's shell. | #238 |
@@ -551,7 +550,6 @@ cites the issue or PR that landed it.
 | `composer.quote` / `composer.queue` / `composer.dictation` / `composer.submission` / `composer.inTransit` | Partial | `quote` and `dictation` are read today; `queue` arrives with #410, and `submission`/`inTransit` matter to that issue's honesty: a sent message the thread does not show yet must not look lost. | — |
 | `ActionBarPrimitive.Root` / `.Copy` / `.Edit` / `.Reload` | Adopted | The reply's own controls. | #238 |
 | `ActionBarPrimitive.Speak` / `.StopSpeaking` | Adopted | Read a reply aloud, and **Stop reading** while it speaks. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken; a streaming reply is never spoken and speech is never persisted. | #432 |
-| `ActionBarPrimitive.ExportMarkdown` | Partial | Whole-conversation Markdown export exists and also serialises generated surfaces. Adopting the primitive for one reply would produce a second, weaker export format. | — |
 | `BranchPickerPrimitive.Root` / `.Previous` / `.Next` / `.Count` / `.Number` | Adopted | Exposed only when `branchCount > 1`. Branching, editing, and regenerating round-trip through the sidecar's `head_id`. | #238 |
 | Attachment adapter (`AttachmentAdapter`) | Adopted | Text extraction refused above 20k chars (not shortened, #652), images capped at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. | #238 |
 | Drop and paste | Adopted | The composer follows the same accept rules as the input. | #238 |

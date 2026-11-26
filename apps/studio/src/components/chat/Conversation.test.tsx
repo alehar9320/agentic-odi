@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useAui } from "@assistant-ui/react";
 
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
 import { formatClockTime } from "../../lib/relativeTime";
@@ -78,6 +79,8 @@ let restoreLayout: (() => void) | null = null;
 afterEach(() => {
   restoreLayout?.();
   restoreLayout = null;
+  delete (harness.state as Record<string, unknown>).conversationId;
+  delete (harness.state as Record<string, unknown>).openConversation;
 });
 
 describe("Conversation", () => {
@@ -716,5 +719,94 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     const notice = document.querySelector(".message--notice") as HTMLElement;
     expect(notice.tagName).toBe("ARTICLE");
     expect(notice.getAttribute("data-message-id")).toBe("s-1");
+  });
+
+  it("opens the reply overflow menu and exports the ODI message as Markdown", async () => {
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    let capturedBlob: Blob | null = null;
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn((blob: Blob) => {
+        capturedBlob = blob;
+        return "blob:odi-reply";
+      }),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      renderTurn([
+        { id: "u-1", parentId: null, role: "user", content: "Which bet next?" },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "Start with secret propagation.",
+          parts: [
+            { text: "Start with secret propagation.", kind: "text" },
+            { kind: "ui", id: "ui-1", node: outcomeCard() },
+          ],
+        },
+      ]);
+
+      const trigger = screen.getByRole("button", { name: "More reply actions" });
+      fireEvent.keyDown(trigger, { key: "Enter" });
+
+      const item = await screen.findByRole("menuitem", { name: "Export Markdown" });
+      fireEvent.click(item);
+
+      await waitFor(() => expect(capturedBlob).not.toBeNull());
+      expect(clickSpy).toHaveBeenCalledOnce();
+      const text = await capturedBlob!.text();
+      expect(text).toContain("# Agentic ODI reply");
+      expect(text).toContain("Start with secret propagation.");
+      expect(text).toContain('"type": "outcome-card"');
+    } finally {
+      clickSpy.mockRestore();
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalCreateObjectUrl,
+      });
+      Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalRevokeObjectUrl,
+      });
+    }
+  });
+
+  it("exposes refetchThread to threads.reloadMainThread when conversationId and openConversation exist", async () => {
+    const openConversation = vi.fn(async () => {});
+    Object.assign(harness.state, {
+      conversationId: "conv-9",
+      openConversation,
+    });
+    harness.state.messages = [{ id: "u-1", parentId: null, role: "user", content: "Hello" }];
+
+    let refetchCapability = false;
+    let reloadFn: (() => Promise<void>) | null = null;
+    function Probe() {
+      const aui = useAui();
+      refetchCapability = aui.thread().getState().capabilities.refetchThread;
+      reloadFn = () => aui.threads().reloadMainThread();
+      return null;
+    }
+
+    render(
+      <StudioRuntimeProvider>
+        <Probe />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(refetchCapability).toBe(true);
+    await reloadFn!();
+    expect(openConversation).toHaveBeenCalledWith("conv-9");
   });
 });

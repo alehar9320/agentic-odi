@@ -10,6 +10,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
+  ActionBarMorePrimitive,
   ActionBarPrimitive,
   AuiIf,
   BranchPickerPrimitive,
@@ -32,12 +33,13 @@ import {
   ToolPart,
   TypingPart,
 } from "../../assistant/parts";
+import { downloadMarkdown, messageFilename, messageToMarkdown } from "../../lib/export";
 import { formatDayHeading, formatTurnTime, startsNewDay } from "../../lib/relativeTime";
 import { useStudio } from "../../state/StudioContext";
 import type { ChatMessage, StudioError } from "../../types";
 import { UiActionContext } from "../../ui/actions";
 import { FailurePanel } from "../FailurePanel";
-import { CheckIcon, CopyIcon, SpeakerIcon } from "../icons";
+import { CheckIcon, CopyIcon, DownloadIcon, MoreIcon, SpeakerIcon } from "../icons";
 import { Markdown } from "./Markdown";
 import { PendingCalls } from "./PendingCalls";
 import { StallNotice } from "./StallNotice";
@@ -110,7 +112,7 @@ function DayDivider() {
 }
 
 function AssistantMessage() {
-  const { thinkingPhase, offlineReplyFor, sendMessage, dismissFailedTurn } = useStudio();
+  const { messages, thinkingPhase, offlineReplyFor, sendMessage, dismissFailedTurn } = useStudio();
   const id = useAuiState((state) => state.message.id);
   const stamp = useMessageStamp();
   const running = useAuiState((state) => state.message.status?.type === "running");
@@ -281,6 +283,31 @@ function AssistantMessage() {
             <ActionBarPrimitive.Reload className="quiet-action" aria-label="Regenerate reply">
               Regenerate
             </ActionBarPrimitive.Reload>
+            <ActionBarMorePrimitive.Root>
+              <ActionBarMorePrimitive.Trigger
+                className="quiet-action"
+                aria-label="More reply actions"
+              >
+                <MoreIcon size={14} />
+              </ActionBarMorePrimitive.Trigger>
+              <ActionBarMorePrimitive.Content className="message__more-menu" align="end">
+                <ActionBarMorePrimitive.Item asChild>
+                  <ActionBarPrimitive.ExportMarkdown
+                    className="message__more-item"
+                    onExport={(fallbackMarkdown) => {
+                      const match = messages.find((message) => message.id === id);
+                      downloadMarkdown(
+                        match ? messageToMarkdown(match) : fallbackMarkdown,
+                        messageFilename(),
+                      );
+                    }}
+                  >
+                    <DownloadIcon size={14} />
+                    Export Markdown
+                  </ActionBarPrimitive.ExportMarkdown>
+                </ActionBarMorePrimitive.Item>
+              </ActionBarMorePrimitive.Content>
+            </ActionBarMorePrimitive.Root>
           </ActionBarPrimitive.Root>
         ) : null}
       </div>

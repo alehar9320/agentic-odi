@@ -143,6 +143,8 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     respondToApproval,
     stopStreaming,
     queue,
+    conversationId,
+    openConversation,
   } = useStudio();
 
   const attachments = useMemo(() => createAttachmentAdapter(), []);
@@ -189,6 +191,9 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     onCancel: async () => {
       stopStreaming();
     },
+    ...(conversationId && openConversation
+      ? { onRefetchThread: () => openConversation(conversationId) }
+      : {}),
     setMessages: (next) => {
       switchBranch([...next]);
     },

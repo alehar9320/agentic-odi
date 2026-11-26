@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useThreadViewport } from "@assistant-ui/react";
+import { ThreadPrimitive, useThreadViewport } from "@assistant-ui/react";
 
 import { isFeatureEnabled } from "../../features/flags";
 import { canvasStatus } from "../../lib/canvasProvenance";
@@ -51,7 +51,6 @@ const VIEW_COMMANDS = new Set<string>([
  */
 function LatestMessageButton({ messageCount }: { messageCount: number }) {
   const isAtBottom = useThreadViewport((state) => state.isAtBottom);
-  const scrollToBottom = useThreadViewport((state) => state.scrollToBottom);
   // A reader who asked for less motion should land on the newest reply, not
   // watch the transcript animate past everything in between.
   const reducedMotion = useReducedMotion();
@@ -69,13 +68,12 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   return (
     <>
       {!isAtBottom && (
-        <button
-          type="button"
+        <ThreadPrimitive.ScrollToBottom
           className="chat__latest"
-          onClick={() => scrollToBottom({ behavior: reducedMotion ? "auto" : "smooth" })}
+          behavior={reducedMotion ? "auto" : "smooth"}
         >
           {arrivalLabel(arrived)}
-        </button>
+        </ThreadPrimitive.ScrollToBottom>
       )}
       {/* Always mounted, and updated only when the count changes, so a screen
           reader hears it once per arrival and never once per streamed token. */}
