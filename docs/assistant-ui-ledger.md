@@ -123,7 +123,7 @@ renderer so claim chips stay in place. The hand-written parser was deleted in #3
 | `CodeHeader` | Decision | — | — | Vendored in `apps/studio/src/vendor/components/assistant/code-header.tsx` with language label and clipboard copy; awaits PR citation promotion. |
 | `SyntaxHighlighter` | Decision | — | — | Shiki-backed highlighting. Our code blocks are plain `<pre><code>`; syntax highlighting is not a Studio need today. |
 | `StreamdownTextPrimitive` | Decision | — | — | The streaming variant of `MarkdownTextPrimitive`. Deferred until prose rendering moves to block-aware streaming. |
-| Security posture (no `rehype-raw`, link allowlist) | Adopted | `apps/studio/src/components/chat/Markdown.tsx` | #394 | `rehype-raw` is never loaded so raw HTML stays text, and `MarkdownLink` admits only `https?://` and `mailto:` links (`target="_blank" rel="noreferrer noopener"`). |
+| Security posture (no `rehype-raw`, link allowlist) | Adopted | `apps/studio/src/components/chat/Markdown.tsx` | #394 | `rehype-raw` is never loaded so raw HTML stays text, and `MarkdownLink` admits only `https?://` links and mailto links (`target="_blank" rel="noreferrer noopener"`). |
 
 ## Copy-in Elements
 
