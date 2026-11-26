@@ -190,7 +190,7 @@ must not leave them so.
 | `ActionBarPrimitive.Root` / `.Copy` / `.Edit` / `.Reload` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #238 | The reply's own controls. |
 | `ActionBarPrimitive.Speak` / `.StopSpeaking` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #432 | Read a reply aloud, and **Stop reading** while it speaks. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken; a streaming reply is never spoken and speech is never persisted. |
 | `ActionBarPrimitive.FeedbackPositive` / `.FeedbackNegative` | Planned | — | #414 | Local-only rating. |
-| `ActionBarPrimitive.ExportMarkdown` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #1361 | Single-reply Markdown download routed through `messageToMarkdown` (`apps/studio/src/lib/export.ts`), keeping stripped markers, claims, and serialized ODI surface JSON. |
+| `ActionBarPrimitive.ExportMarkdown` | Partial | `apps/studio/src/lib/export.ts` | — | The primitive disables itself unless a part is `text`, and an ODI reply's claims and surfaces are `data` parts, so it could not export the shape most replies arrive in. `messageToMarkdown` renders one reply — markers stripped, claims kept, surfaces as fenced JSON — and the overflow menu's **Export Markdown** item downloads it. |
 | `ActionBarMorePrimitive` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #1361 | Overflow menu (`More reply actions`) in `AssistantMessage` housing reply export and keeping hover visibility open while expanded. |
 
 ## Branch picker
@@ -330,8 +330,8 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 52 |
-| Partial | 8 |
+| Adopted | 51 |
+| Partial | 9 |
 | Planned | 13 |
 | Decision | 39 |
 | Rejected | 45 |

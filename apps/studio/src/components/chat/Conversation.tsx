@@ -17,6 +17,7 @@ import {
   ComposerPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
+  useAui,
   useAuiState,
 } from "@assistant-ui/react";
 
@@ -113,6 +114,7 @@ function DayDivider() {
 
 function AssistantMessage() {
   const { messages, thinkingPhase, offlineReplyFor, sendMessage, dismissFailedTurn } = useStudio();
+  const aui = useAui();
   const id = useAuiState((state) => state.message.id);
   const stamp = useMessageStamp();
   const running = useAuiState((state) => state.message.status?.type === "running");
@@ -291,20 +293,32 @@ function AssistantMessage() {
                 <MoreIcon size={14} />
               </ActionBarMorePrimitive.Trigger>
               <ActionBarMorePrimitive.Content className="message__more-menu" align="end">
+                {/* The export is ours rather than the primitive's: an ODI
+                    reply's claims and surfaces are `data` parts, and
+                    `ActionBarPrimitive.ExportMarkdown` disables itself when no
+                    part is text — the shape most replies arrive in. */}
                 <ActionBarMorePrimitive.Item asChild>
-                  <ActionBarPrimitive.ExportMarkdown
+                  <button
+                    type="button"
                     className="message__more-item"
-                    onExport={(fallbackMarkdown) => {
+                    onClick={() => {
                       const match = messages.find((message) => message.id === id);
                       downloadMarkdown(
-                        match ? messageToMarkdown(match) : fallbackMarkdown,
+                        messageToMarkdown(
+                          match ?? {
+                            id,
+                            parentId: null,
+                            role: "assistant",
+                            content: aui.message.getCopyText() ?? "",
+                          },
+                        ),
                         messageFilename(),
                       );
                     }}
                   >
                     <DownloadIcon size={14} />
                     Export Markdown
-                  </ActionBarPrimitive.ExportMarkdown>
+                  </button>
                 </ActionBarMorePrimitive.Item>
               </ActionBarMorePrimitive.Content>
             </ActionBarMorePrimitive.Root>

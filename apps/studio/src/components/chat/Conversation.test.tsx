@@ -782,6 +782,77 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     }
   });
 
+  it("exports a reply whose parts are claims only, with no text part", async () => {
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    let capturedBlob: Blob | null = null;
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn((blob: Blob) => {
+        capturedBlob = blob;
+        return "blob:odi-claims-reply";
+      }),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      renderTurn([
+        { id: "u-1", parentId: null, role: "user", content: "Which bet next?" },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "",
+          parts: [
+            {
+              kind: "claims",
+              content: "Start with [secret propagation](c-1).",
+              claims: [
+                {
+                  index: 0,
+                  text: "Start with secret propagation.",
+                  status: "cited",
+                  evidence: [{ id: "c-1", name: "Interview 4", source_name: "interview" }],
+                },
+              ],
+            },
+          ],
+        },
+      ]);
+
+      const trigger = screen.getByRole("button", { name: "More reply actions" });
+      fireEvent.keyDown(trigger, { key: "Enter" });
+
+      const item = await screen.findByRole("menuitem", { name: "Export Markdown" });
+      expect(item).toBeEnabled();
+      fireEvent.click(item);
+
+      await waitFor(() => expect(capturedBlob).not.toBeNull());
+      expect(clickSpy).toHaveBeenCalledOnce();
+      const text = await capturedBlob!.text();
+      expect(text).toContain("# Agentic ODI reply");
+      expect(text).toContain("Start with secret propagation.");
+    } finally {
+      clickSpy.mockRestore();
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalCreateObjectUrl,
+      });
+      Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalRevokeObjectUrl,
+      });
+    }
+  });
+
   it("exposes refetchThread to threads.reloadMainThread when conversationId and openConversation exist", async () => {
     const openConversation = vi.fn(async () => {});
     Object.assign(harness.state, {
@@ -808,5 +879,35 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     expect(refetchCapability).toBe(true);
     await reloadFn!();
     expect(openConversation).toHaveBeenCalledWith("conv-9");
+  });
+
+  it("never refetches the thread mid-reply, so a running answer is not aborted", async () => {
+    const openConversation = vi.fn(async () => {});
+    Object.assign(harness.state, {
+      conversationId: "conv-9",
+      openConversation,
+      streaming: true,
+    });
+    harness.state.messages = [{ id: "u-1", parentId: null, role: "user", content: "Hello" }];
+
+    let reloadFn: (() => Promise<void>) | null = null;
+    function Probe() {
+      const aui = useAui();
+      reloadFn = () => aui.threads().reloadMainThread();
+      return null;
+    }
+
+    try {
+      render(
+        <StudioRuntimeProvider>
+          <Probe />
+        </StudioRuntimeProvider>,
+      );
+
+      await reloadFn!();
+      expect(openConversation).not.toHaveBeenCalled();
+    } finally {
+      harness.state.streaming = false;
+    }
   });
 });

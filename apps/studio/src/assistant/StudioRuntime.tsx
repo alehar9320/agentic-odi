@@ -192,7 +192,17 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
       stopStreaming();
     },
     ...(conversationId && openConversation
-      ? { onRefetchThread: () => openConversation(conversationId) }
+      ? {
+          // Re-reading the thread must not cost a reply in flight:
+          // `openConversation` aborts the run and replaces the transcript with
+          // the sidecar's, so a reload waits until nothing is streaming.
+          onRefetchThread: async () => {
+            if (streaming) {
+              return;
+            }
+            await openConversation(conversationId);
+          },
+        }
       : {}),
     setMessages: (next) => {
       switchBranch([...next]);
