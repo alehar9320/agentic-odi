@@ -17,6 +17,7 @@ import { useStudio } from "../../state/StudioContext";
 import type { WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
+import { BlockedReasonNote } from "../BlockedReasonNote";
 import { ThreadElement } from "../../vendor/components/assistant/thread";
 import { Conversation } from "./Conversation";
 import { GuidanceHint } from "./GuidanceHint";
@@ -100,6 +101,7 @@ export function ChatStage() {
     settings,
     mcpReachable,
     llmHealth,
+    hostPolicyReason,
   } = useStudio();
 
   const empty = messages.length === 0;
@@ -206,6 +208,13 @@ export function ChatStage() {
     />
   );
 
+  // The page's own policy refused the configured provider. Say so where the
+  // person asks, not only in Settings, and keep the deterministic surfaces
+  // offered below it — local data still answers without a model (#1295).
+  const hostPolicyNote = hostPolicyReason ? (
+    <BlockedReasonNote capability="endpoint-model" />
+  ) : null;
+
   // One assistant-ui thread frame for both states: the Element owns the root,
   // the viewport, and the footer the composer docks into, so an empty stage and
   // a running thread share the same layout instead of two hand-built ones.
@@ -218,6 +227,7 @@ export function ChatStage() {
         welcome={
           <>
             <Hero />
+            {hostPolicyNote}
             {composer(true)}
           </>
         }
@@ -254,6 +264,7 @@ export function ChatStage() {
       composer={
         <>
           <GuidanceHint />
+          {hostPolicyNote}
           {composer()}
         </>
       }

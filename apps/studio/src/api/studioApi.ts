@@ -349,6 +349,32 @@ export async function fetchConfig(): Promise<StudioConfig> {
   }
 }
 
+/** Whether the sidecar holds a model key, and when it was set. Never the value. */
+export interface ModelKeyStatus {
+  configured: boolean;
+  set_at: string | null;
+}
+
+export function fetchModelKeyStatus(): Promise<ModelKeyStatus> {
+  return getJson<ModelKeyStatus>("/api/settings/model-key");
+}
+
+/** Store a model key once. The response reports its state, not its value. */
+export async function saveModelKey(value: string): Promise<ModelKeyStatus> {
+  const response = await fetch(apiUrl("/api/settings/model-key"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders() },
+    body: JSON.stringify({ value }),
+  });
+  if (!response.ok) {
+    const error = await studioError(response);
+    recordStudioError(error.error, "/api/settings/model-key");
+    throw error;
+  }
+  ensureApiPayload(response);
+  return (await response.json()) as ModelKeyStatus;
+}
+
 export interface SidecarDiagnostics {
   version: string;
   python: string;
@@ -501,6 +527,10 @@ export function updateOutcome(
         statement: payload.statement,
         importance: payload.importance,
         satisfaction: payload.satisfaction,
+        note: payload.note,
+        importance_n: payload.importance_n,
+        satisfaction_n: payload.satisfaction_n,
+        score_method: payload.score_method,
       }),
   );
 }
@@ -509,9 +539,13 @@ export function fetchOutcomeHistory(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<ScoreSnapshot[]> {
-  return getJson<{ result: ScoreSnapshot[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/history?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: ScoreSnapshot[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/history?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.data.listScoreHistory(outcomeId),
+  );
 }
 
 /**
@@ -519,14 +553,21 @@ export function fetchOutcomeHistory(
  * score carries no band at all — an estimate or an unscored outcome — which is
  * a distinct state from a zero-width band, so the caller must not treat null as
  * a tight band.
+ *
+ * A browser-only Studio records no survey band, so the local branch returns the
+ * no-band value rather than fabricating an interval (#1288).
  */
 export function fetchOutcomeInterval(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<OutcomeInterval> {
-  return getJson<{ result: OutcomeInterval }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/interval?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeInterval }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/interval?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    () => Promise.resolve<OutcomeInterval>({ outcome_id: outcomeId, band: null }),
+  );
 }
 
 /**

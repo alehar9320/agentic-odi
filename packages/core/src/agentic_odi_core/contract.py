@@ -107,6 +107,7 @@ class ToolName(str, Enum):
     LINKS_ADD = "links_add"
     LINKS_LIST = "links_list"
     LINKS_REMOVE = "links_remove"
+    LINKS_TRAVERSE = "links_traverse"
 
 
 class ToolEffect(str, Enum):
@@ -1010,7 +1011,9 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     ToolName.LINKS_LIST.value: ToolSpec(
         name="links_list",
         summary="List links, optionally filtered by source/target entity and relationship type.",
-        effect=_derive_effect("links_list"),
+        # A ``links_*`` name is not self-describing: the prefix rule would derive
+        # WRITE, but listing links is a pure read and must pass the consent gate.
+        effect=ToolEffect.READ,
         arguments=(
             "source_type",
             "source_id",
@@ -1029,6 +1032,29 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("link_id",),
         required=("link_id",),
         returns="True if the link was removed, False if not found.",
+    ),
+    ToolName.LINKS_TRAVERSE.value: ToolSpec(
+        name="links_traverse",
+        summary=(
+            "List the links touching one entity, naming the other endpoint on every row. "
+            "One hop, no traversal beyond it."
+        ),
+        # A ``links_*`` name derives WRITE from the prefix rule, but traversal
+        # only reads the graph, so it passes the consent gate like ``links_list``.
+        effect=ToolEffect.READ,
+        arguments=(
+            "source_type",
+            "source_id",
+            "relationship_type",
+            "direction",
+            "limit",
+        ),
+        required=("source_type", "source_id"),
+        returns=(
+            "A list of rows naming the other endpoint: entity_type, entity_id, "
+            "relationship_type, direction (outgoing | incoming), and preview when "
+            "the stored link carries one. Newest first, then id."
+        ),
     ),
 }
 

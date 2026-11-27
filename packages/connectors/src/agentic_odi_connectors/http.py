@@ -1,17 +1,36 @@
 """Shared HTTP client for connector traffic.
 
-Connector ingests can fan out to many REST endpoints at once. A single
-configured client keeps the connection pool, timeout, and retry budget
-predictable instead of inheriting httpx defaults that may be too small for
-concurrent ingest or too large for a constrained deployment.
+Connector ingests can fan out to many REST endpoints at once, so the client
+carries a configured connection pool, timeout, and retry budget instead of
+inheriting httpx defaults that may be too small for concurrent ingest or too
+large for a constrained deployment.
+
+``new_http_client()`` is a factory, not a singleton: every call builds a new
+client, and the caller owns its lifetime. Use it as an async context manager
+so the pool is closed when the ingest run ends::
+
+    async with new_http_client() as client:
+        ...
+
+A client left unclosed leaks its connection pool, so a loop that calls the
+factory per record without closing opens one pool per record. There is no
+process-wide client and nothing closes a client the caller forgot.
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
+import random
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
+
+RETRY_STATUSES = frozenset({429, 502, 503, 504})
+BACKOFF_BASE = 0.25
+BACKOFF_CAP = 4.0
+MAX_RETRY_AFTER = 10.0
 
 DEFAULT_POOL_SIZE = 10
 DEFAULT_TIMEOUT = 30.0
@@ -51,7 +70,16 @@ def _env_float(name: str, default: float, *, minimum: float) -> float:
 
 
 class ConnectorHTTPClient:
-    """An ``httpx.AsyncClient`` with a configured pool, timeout, and retries."""
+    """An ``httpx.AsyncClient`` with a configured pool, timeout, and retries.
+
+    The instance owns the underlying client: close it with ``aclose()``, or
+    enter it with ``async with`` so ``__aexit__`` closes it for you.
+
+    Retries are handled at two layers:
+    - httpx transport retries (connection errors, DNS, etc.) via ``retries=retries``
+    - Application-level status retries (429, 502, 503, 504) with jittered backoff
+      and ``Retry-After`` honouring in ``_request``.
+    """
 
     def __init__(
         self,
@@ -59,10 +87,12 @@ class ConnectorHTTPClient:
         pool_size: int = DEFAULT_POOL_SIZE,
         timeout: float = DEFAULT_TIMEOUT,
         retries: int = DEFAULT_RETRIES,
+        sleep: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
         self.pool_size = pool_size
         self.timeout = timeout
         self.retries = retries
+        self._sleep = sleep or asyncio.sleep
         self.client = httpx.AsyncClient(
             timeout=httpx.Timeout(timeout),
             transport=httpx.AsyncHTTPTransport(
@@ -74,11 +104,59 @@ class ConnectorHTTPClient:
             ),
         )
 
+    async def _request(
+        self,
+        method: str,
+        url: str,
+        **kwargs: Any,
+    ) -> httpx.Response:
+        attempt = 0
+        while True:
+            try:
+                response = await self.client.request(method, url, **kwargs)
+            except httpx.TransportError:
+                if attempt >= self.retries:
+                    raise
+                await self._sleep(self._backoff(attempt))
+                attempt += 1
+                continue
+
+            if response.status_code in RETRY_STATUSES and attempt < self.retries:
+                retry_after_delay = self._retry_after(response)
+                delay = (
+                    retry_after_delay if retry_after_delay is not None else self._backoff(attempt)
+                )
+                await self._sleep(delay)
+                attempt += 1
+                continue
+
+            return response
+
+    def _backoff(self, attempt: int) -> float:
+        delay = min(BACKOFF_CAP, BACKOFF_BASE * (2**attempt))
+        # Full jitter: random value in [0, delay]
+        return delay * random.random()  # nosec B311 - jitter, not security-sensitive
+
+    def _retry_after(self, response: httpx.Response) -> float | None:
+        retry_after = response.headers.get("Retry-After")
+        if retry_after is None:
+            return None
+        try:
+            seconds = float(retry_after)
+        except ValueError:
+            return None
+        if seconds < 0:
+            return None
+        return min(seconds, MAX_RETRY_AFTER)
+
     async def get(self, url: str, **kwargs: Any) -> httpx.Response:
-        return await self.client.get(url, **kwargs)
+        return await self._request("GET", url, **kwargs)
 
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
-        return await self.client.post(url, **kwargs)
+        # Connector ingestion POSTs are record-scoped and idempotent at the
+        # transport level (they can be safely retried). Callers that must not
+        # retry non-idempotent POSTs should implement their own logic.
+        return await self._request("POST", url, **kwargs)
 
     async def aclose(self) -> None:
         await self.client.aclose()
@@ -90,8 +168,13 @@ class ConnectorHTTPClient:
         await self.aclose()
 
 
-def get_http_client() -> ConnectorHTTPClient:
-    """Build a client from the connector HTTP environment variables."""
+def new_http_client() -> ConnectorHTTPClient:
+    """Build a new client from the connector HTTP environment variables.
+
+    This is a factory: each call returns a distinct client with its own
+    connection pool. The caller owns it and must close it — prefer
+    ``async with new_http_client() as client:`` so the pool is released.
+    """
     return ConnectorHTTPClient(
         pool_size=_env_int(POOL_SIZE_ENV, DEFAULT_POOL_SIZE, minimum=1),
         timeout=_env_float(TIMEOUT_ENV, DEFAULT_TIMEOUT, minimum=0.001),

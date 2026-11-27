@@ -693,6 +693,21 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["link_id"],
                 "type": "object",
             },
+            "links_traverse": {
+                "additionalProperties": False,
+                "properties": {
+                    "direction": {"default": "both", "type": "string"},
+                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": 50},
+                    "relationship_type": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "source_id": {"type": "string"},
+                    "source_type": {"type": "string"},
+                },
+                "required": ["source_id", "source_type"],
+                "type": "object",
+            },
             "list_alternative_links": {
                 "additionalProperties": False,
                 "properties": {"job_id": {"type": "string"}},
@@ -1649,7 +1664,7 @@ def test_declared_tool_surface_snapshot() -> None:
                     "target_id",
                     "target_type",
                 ],
-                "effect": "write",
+                "effect": "read",
                 "required": [],
                 "returns": "A list of Link records.",
                 "stage": None,
@@ -1662,6 +1677,20 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "True if the link was removed, False if not found.",
                 "stage": None,
                 "summary": "Remove a link by ID.",
+            },
+            "links_traverse": {
+                "arguments": [
+                    "direction",
+                    "limit",
+                    "relationship_type",
+                    "source_id",
+                    "source_type",
+                ],
+                "effect": "read",
+                "required": ["source_id", "source_type"],
+                "returns": "A list of rows naming the other endpoint: entity_type, entity_id, relationship_type, direction (outgoing | incoming), and preview when the stored link carries one. Newest first, then id.",
+                "stage": None,
+                "summary": "List the links touching one entity, naming the other endpoint on every row. One hop, no traversal beyond it.",
             },
             "list_alternative_links": {
                 "arguments": ["job_id"],
@@ -2593,6 +2622,12 @@ required interview link.\
                         "title": "Quote Id",
                         "type": "string",
                     },
+                    "quote_text": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "The verbatim quote this candidate came from; acceptance writes it as evidence",
+                        "title": "Quote Text",
+                    },
                     "rationale": {
                         "default": "",
                         "description": "Why the extractor proposed it, or the validator's reason when rejected",
@@ -2755,40 +2790,50 @@ field, because a filesystem/BLOB store would be a second record of truth.\
             },
             "Link": {
                 "$defs": {
+                    "EntityType": {
+                        "description": """\
+The kinds of ODI entity a link can point at.
+
+Closed on purpose: an open string lets one writer say ``serves`` and
+another ``implements`` for the same meaning, and the graph stops being
+queryable. There is no ``candidate`` member — no such model exists.\
+""",
+                        "enum": ["evidence", "job", "outcome", "segment", "step", "strategy"],
+                        "title": "EntityType",
+                        "type": "string",
+                    },
+                    "ExternalSystem": {
+                        "description": "A system outside Agentic ODI that a link can point at.",
+                        "enum": ["github", "jira", "jpd", "linear", "notion"],
+                        "title": "ExternalSystem",
+                        "type": "string",
+                    },
                     "RelationshipType": {
                         "description": """\
-Typed relationship between two domain entities.
+The closed vocabulary of typed edges between two ODI entities.
 
-Mirrors Jira-style issue links but is AI-native: links carry structured
-metadata that LLMs can traverse without guessing.\
+Five values, no more. An external target (a Jira ticket, a Linear issue)
+is ``relates_to`` plus ``external_system`` and ``external_id``, not a
+relationship value of its own.\
 """,
                         "enum": [
                             "blocked_by",
-                            "blocking",
                             "duplicates",
                             "evidence_for",
-                            "external_github",
-                            "external_jira",
-                            "external_jpd",
-                            "external_linear",
-                            "external_notion",
-                            "implements",
                             "outcome_of",
-                            "references",
                             "relates_to",
-                            "serves",
-                            "validates",
                         ],
                         "title": "RelationshipType",
                         "type": "string",
-                    }
+                    },
                 },
                 "description": """\
-A first-class typed link between two agentic-odi entities.
+A first-class typed edge between two ODI entities.
 
-Links connect jobs, steps, outcomes, evidence, candidates, segments, and
-strategies without changing ODI scoring or segmentation logic. A human
-must approve each link before it is written (human-in-the-loop).\
+A link says "this evidence supports that outcome" or "this outcome is a
+step of that job" as structured data a query can answer, instead of prose
+a reader has to interpret. A human approves each link before it is
+written; this model owns only the invariants it can check alone.\
 """,
                 "properties": {
                     "created_at": {
@@ -2800,14 +2845,13 @@ must approve each link before it is written (human-in-the-loop).\
                     "external_id": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
-                        "description": "External ID in the origin system, if any",
+                        "description": "Target ID inside that external system",
                         "title": "External Id",
                     },
                     "external_system": {
-                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "anyOf": [{"$ref": "#/$defs/ExternalSystem"}, {"type": "null"}],
                         "default": None,
-                        "description": "External system that originated the link, if any",
-                        "title": "External System",
+                        "description": "External system the target lives in, if any",
                     },
                     "id": {"title": "Id", "type": "string"},
                     "preview": {
@@ -2829,9 +2873,8 @@ must approve each link before it is written (human-in-the-loop).\
                         "type": "string",
                     },
                     "source_type": {
+                        "$ref": "#/$defs/EntityType",
                         "description": "The type of the source entity",
-                        "title": "Source Type",
-                        "type": "string",
                     },
                     "target_id": {
                         "description": "The ID of the target entity",
@@ -2839,9 +2882,8 @@ must approve each link before it is written (human-in-the-loop).\
                         "type": "string",
                     },
                     "target_type": {
+                        "$ref": "#/$defs/EntityType",
                         "description": "The type of the target entity",
-                        "title": "Target Type",
-                        "type": "string",
                     },
                 },
                 "required": [
@@ -3244,6 +3286,12 @@ a second outcome.\
                         "title": "Agent Id",
                         "type": "string",
                     },
+                    "attempts": {
+                        "default": 0,
+                        "description": "Consecutive failed attempts since the last success",
+                        "title": "Attempts",
+                        "type": "integer",
+                    },
                     "created_at": {"title": "Created At", "type": "string"},
                     "id": {"title": "Id", "type": "string"},
                     "job_id": {
@@ -3252,11 +3300,26 @@ a second outcome.\
                         "description": "Associated ODI Job ID, if any",
                         "title": "Job Id",
                     },
+                    "last_error": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "Type and message of the most recent run failure",
+                        "title": "Last Error",
+                    },
                     "last_run_at": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                         "description": "ISO timestamp of last execution",
                         "title": "Last Run At",
+                    },
+                    "last_status": {
+                        "anyOf": [
+                            {"enum": ["failed", "ok", "skipped"], "type": "string"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                        "description": "Outcome of the most recent run: ok, failed, or skipped",
+                        "title": "Last Status",
                     },
                     "name": {
                         "description": "Name or title of the scheduled work task",

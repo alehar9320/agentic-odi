@@ -290,6 +290,17 @@ Desired outcomes come back ranked by opportunity score (highest first, unscored
 last) unless a caller asks for insertion order. The Studio canvas falls back to
 the demo seed only in `mcp` mode when MCP is unreachable or returns no jobs. `local` mode returns exactly what is in the local database, including an empty canvas.
 
+An outcome's score history reads the same way in both modes. `fetchOutcomeHistory`
+and `fetchOutcomeInterval` go through the Studio API's `withLocal` seam: the
+sidecar answers when it is reachable, and a browser-only Studio falls back to the
+local BFF. The local BFF keeps one `ScoreSnapshot` per accepted score change in
+the `score_snapshots` IndexedDB store — `addOutcome` writes one, an
+`updateOutcome` that moves importance or satisfaction writes one more carrying
+its note, and a statement-only edit writes none — so a card can show how a score
+moved and the reason recorded with it without a server. `fetchOutcomeInterval`
+returns the no-band value locally: a browser records no survey band, and
+inventing one would be a lie.
+
 ## Configuration
 
 | Variable | Used by | Default |
