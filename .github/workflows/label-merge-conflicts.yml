@@ -99,6 +99,7 @@ jobs:
               [ "$state" != "UNKNOWN" ] && break
               sleep 6
             done
+            [ "$state" = "UNKNOWN" ] && echo "::notice::PR #$number: polled $attempt times, merge state still UNKNOWN"
 
             case "$state" in
               dirty)
