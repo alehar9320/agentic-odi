@@ -239,6 +239,27 @@ so that workflow is the only thing that keeps
   - If CI fails on formatting, run `uv run ruff format .` locally, commit the
     changes, and push again.
 
+## Pinned GitHub Actions
+
+Every external Action in `.github/workflows/` and `.github/actions/` is pinned
+to a full 40-character commit SHA, with the release tag it was resolved from in
+a trailing comment:
+
+```yaml
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+```
+
+Tags are mutable, so a moved upstream tag would otherwise change the code that
+runs with this repository's token. Local Actions (`./.github/actions/setup`)
+stay referenced by path.
+
+To update a pin, open the action's releases, confirm the tag still points at
+the commit, then replace both the SHA and the comment. Dependabot's
+`github-actions` entry in `.github/dependabot.yml` proposes these updates
+weekly and keeps the comment in step; review its pull requests like any other
+dependency bump. `tests/scripts/test_workflow_action_pins.py` fails when a
+mutable tag reference is added.
+
 ## Pre-commit hooks
 
 To run the checks automatically before each commit:
