@@ -2371,7 +2371,7 @@ def links_suggest(
     source = getattr(repository, _ENTITY_GETTERS[source_kind])(source_id)
     if source is None:
         return _fail(
-            NotFoundError(f"{source_kind.value} {source_id} not found"),
+            NotFoundError(resource_id=source_id, kind=source_kind.value),
             f"Error: {source_kind.value.capitalize()} with ID {source_id} not found.",
         )
 
