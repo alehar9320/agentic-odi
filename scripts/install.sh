@@ -109,7 +109,9 @@ main() {
   rm -rf "$tmp_ver"
   mkdir -p "$tmp_ver"
 
-  tar -xzf "${tmpdir}/${archive_name}" -C "$tmp_ver"
+  # Archives carry an enclosing `odi/` directory; strip it so the version dir
+  # itself holds the bundle.
+  tar -xzf "${tmpdir}/${archive_name}" -C "$tmp_ver" --strip-components=1
   rm -rf "$ver_dir"
   mv "$tmp_ver" "$ver_dir"
 
@@ -122,6 +124,12 @@ main() {
   for cmd in odi odipm odi-cli agentic-odi; do
     ln -sfn "${INSTALL_ROOT}/current/odi" "${BIN_DIR}/${cmd}"
   done
+
+  if [[ "$os" == "macos" ]]; then
+    # Gatekeeper quarantines the freshly downloaded bundle; without this the
+    # first run is blocked. Best-effort: a no-op where xattr is unavailable.
+    xattr -dr com.apple.quarantine "${ver_dir}" 2>/dev/null || true
+  fi
 
   if [[ ! ":$PATH:" == *":${BIN_DIR}:"* ]]; then
     echo "Add ${BIN_DIR} to your PATH (export PATH=\"${BIN_DIR}:\$PATH\")"

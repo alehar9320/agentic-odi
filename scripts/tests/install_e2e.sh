@@ -28,13 +28,14 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "PASS: $*"; }
 
 # --- fake release ------------------------------------------------------------
-mkdir -p "$WORK/release/download/v${VERSION}" "$WORK/bundle"
-cat > "$WORK/bundle/odi" <<'EOF'
+mkdir -p "$WORK/release/download/v${VERSION}" "$WORK/bundle/odi"
+cat > "$WORK/bundle/odi/odi" <<'EOF'
 #!/usr/bin/env bash
 echo "fake odi 0.3.0"
 EOF
-chmod +x "$WORK/bundle/odi"
-tar -C "$WORK/bundle" -czf "$WORK/release/download/v${VERSION}/${ARCHIVE}" .
+chmod +x "$WORK/bundle/odi/odi"
+# Mirror scripts/build_binary.sh: the bundle is wrapped in an `odi/` directory.
+tar -C "$WORK/bundle" -czf "$WORK/release/download/v${VERSION}/${ARCHIVE}" odi
 
 (
   cd "$WORK/release/download/v${VERSION}"
