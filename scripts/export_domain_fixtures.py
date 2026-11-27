@@ -178,6 +178,19 @@ def schedule_fixture() -> dict[str, Any]:
         }
     )
 
+    # An item the sidecar never stamped with `next_run_at` falls back to the
+    # expression judged against its last run — core's `is_due`.
+    cases.append(
+        {
+            "name": "no stamped next run falls back to the expression",
+            "items": [
+                _item("unstamped-relative-due", "+1h", last_run_at=NOW - timedelta(hours=2)),
+                _item("unstamped-cron-not-due", hourly, last_run_at=NOW),
+                _item("unstamped-never-run-not-due", "+1h"),
+            ],
+        }
+    )
+
     for case in cases:
         now = NOW
         due_ids = [item["id"] for item in case["items"] if _is_due(item, now)]

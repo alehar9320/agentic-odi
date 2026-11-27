@@ -22,6 +22,7 @@ def test_every_case_names_its_due_items_and_next_runs() -> None:
         "cancelled is never due",
         "completed one-shot has no next run",
         "mixed board selects only due items in input order",
+        "no stamped next run falls back to the expression",
     ]
     for case in cases:
         item_ids = [item["id"] for item in case["items"]]

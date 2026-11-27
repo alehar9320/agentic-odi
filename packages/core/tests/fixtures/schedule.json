@@ -175,6 +175,44 @@
         "d-due-relative": "2026-03-01T13:00:00+00:00",
         "e-failed": null
       }
+    },
+    {
+      "name": "no stamped next run falls back to the expression",
+      "items": [
+        {
+          "id": "unstamped-relative-due",
+          "name": "unstamped-relative-due",
+          "schedule_expression": "+1h",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": "2026-03-01T10:00:00+00:00"
+        },
+        {
+          "id": "unstamped-cron-not-due",
+          "name": "unstamped-cron-not-due",
+          "schedule_expression": "0 * * * *",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": "2026-03-01T12:00:00+00:00"
+        },
+        {
+          "id": "unstamped-never-run-not-due",
+          "name": "unstamped-never-run-not-due",
+          "schedule_expression": "+1h",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [
+        "unstamped-relative-due"
+      ],
+      "expected_next_run": {
+        "unstamped-relative-due": "2026-03-01T13:00:00+00:00",
+        "unstamped-cron-not-due": "2026-03-01T13:00:00+00:00",
+        "unstamped-never-run-not-due": "2026-03-01T13:00:00+00:00"
+      }
     }
   ]
 }
