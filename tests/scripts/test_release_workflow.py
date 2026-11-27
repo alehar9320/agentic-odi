@@ -74,11 +74,47 @@ def test_desktop_bundles_are_attached_to_the_resolved_tag() -> None:
     assert f"tagName: {RESOLVED_TAG}" in text
 
 
+def test_release_matrix_uses_known_runner_labels() -> None:
+    """`macos-15-intel` is not a GitHub runner; macOS 15 is Apple Silicon only."""
+    text = _normalized(RELEASE)
+    assert "macos-15-intel" not in text
+    runners = set(re.findall(r"runner: (\S+)", text))
+    assert runners == {
+        "ubuntu-latest",
+        "ubuntu-24.04-arm",
+        "macos-14",
+        "macos-13",
+        "windows-latest",
+    }, f"unexpected runner labels: {sorted(runners)}"
+
+
+def test_macos_x86_64_builds_on_an_intel_runner() -> None:
+    text = _normalized(RELEASE)
+    assert "runner: macos-13 target: macos_x86_64" in text
+
+
+def test_tarballs_carry_an_odi_directory_and_the_installer_strips_it() -> None:
+    build = (ROOT / "scripts" / "build_binary.sh").read_text(encoding="utf-8")
+    install = (ROOT / "scripts" / "install.sh").read_text(encoding="utf-8")
+    assert 'tar -C dist -czf "${ARCHIVE_NAME}.tar.gz" odi' in build
+    assert "--strip-components=1" in install
+
+
+def test_macos_bundles_are_ad_hoc_signed() -> None:
+    build = (ROOT / "scripts" / "build_binary.sh").read_text(encoding="utf-8")
+    assert "codesign --force --sign -" in build
+    assert '"$TARGET" == macos*' in build
+
+
+def test_installer_clears_the_macos_quarantine_flag() -> None:
+    install = (ROOT / "scripts" / "install.sh").read_text(encoding="utf-8")
+    assert "xattr -dr com.apple.quarantine" in install
+
+
 def test_release_page_instructions_are_published() -> None:
     text = _normalized(RELEASE)
     assert "release_instructions.py" in text
     assert "release-instructions:" in text
-
 
 @pytest.mark.parametrize("path", [RELEASE, TAURI], ids=["release", "tauri-release"])
 def test_workflow_run_only_triggers_asset_builds_after_successful_release_please(

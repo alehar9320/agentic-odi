@@ -135,8 +135,9 @@ jobs:
           - os: macos
             runner: macos-14
             target: macos_arm64
+          # macOS 15 runners are Apple Silicon only; x86_64 needs macos-13.
           - os: macos
-            runner: macos-15-intel
+            runner: macos-13
             target: macos_x86_64
           - os: windows
             runner: windows-latest

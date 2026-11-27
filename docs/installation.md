@@ -34,7 +34,9 @@ uses `~\AppData\Local\agentic-odi\` and copies `.exe` files to
 ## Prebuilt archives
 
 Prefer a direct archive? Pick the build for your machine and expand it. Every
-release carries each of these with a SHA-256 checksum in `checksums.txt`:
+release carries each of these with a SHA-256 checksum in `checksums.txt`. Each
+tarball expands into a single `odi/` directory holding the binary and its
+bundled files, so extraction never litters your current directory:
 
 **Direct download buttons:**
 
@@ -98,10 +100,13 @@ Environment variables: `AGENTIC_ODI_INSTALL_DIR` (override install root),
 
 ## Unsigned binaries
 
-macOS may quarantine downloaded binaries:
-`xattr -d com.apple.quarantine ~/.local/bin/odi` (if needed). Windows SmartScreen
-may show a warning for unsigned binaries; choose "More info → Run anyway" if you
-trust the release.
+macOS bundles are ad-hoc signed (`codesign -s -`) at build time, because Apple
+Silicon refuses to start an unsigned Mach-O binary. `install.sh` also clears the
+Gatekeeper quarantine flag on the installed bundle. If you extracted a tarball
+by hand instead, run
+`xattr -dr com.apple.quarantine odi/` (if needed). Windows SmartScreen may show a
+warning for unsigned binaries; choose "More info → Run anyway" if you trust the
+release.
 
 ## Release automation
 
