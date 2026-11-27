@@ -190,6 +190,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v5
       - name: Install actionlint
         run: |
           VERSION="1.7.7"
@@ -198,14 +199,13 @@ jobs:
       - name: Run actionlint
         run: |
           actionlint -color
-      - name: Install zizmor
-        run: |
-          VERSION="1.33.1"
-          curl -sSfL "https://github.com/zizmorcore/zizmor/releases/download/v${VERSION}/zizmor-${VERSION}-x86_64-unknown-linux-musl.tar.gz" | tar xz -C /tmp
-          echo "/tmp" >> "$GITHUB_PATH"
+      # zizmor's `known-vulnerable-actions` audit queries the GitHub advisories
+      # API, so a transient 5xx or a newly published advisory can flip an
+      # unchanged tree red. Run it for its SARIF output but keep it advisory
+      # (`|| true`) so the deterministic actionlint gate is what blocks a merge.
       - name: Run zizmor
         run: |
-          zizmor --format sarif .github/workflows/ 2>/dev/null | head -c 1000000
+          uvx zizmor==1.33.1 --format sarif .github/workflows/ 2>/dev/null | head -c 1000000 || true
 
   test:
     runs-on: ubuntu-24.04
