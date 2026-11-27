@@ -266,6 +266,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | The primitive hides the page behind from assistive technology (and marks |
 | `apps/studio/src/diagnostics/bundle.test.ts` | #800: About and diagnostics must report the same runtime facts, and those |
 | `apps/studio/src/diagnostics/redact.test.ts` | — |
+| `apps/studio/src/domain/schedule.test.ts` | The browser's schedule port, checked against the sidecar (issue #1296). |
 | `apps/studio/src/features/flags.test.ts` | — |
 | `apps/studio/src/install.test.ts` | `isInstalled()` answers one question — is the page running as its own |
 | `apps/studio/src/lib/blockedReason.test.ts` | Every id the capability registry models, spelled out so a new one fails here. */ |
@@ -454,6 +455,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_doc_churn.py` | ``scripts/doc_churn.py``, the instrument that makes conflicts measurable. |
 | `tests/scripts/test_doc_registers.py` | Ratchet: generated documentation registers cannot be hand-edited (issue #1045). |
 | `tests/scripts/test_docs_index.py` | Tests for scripts/docs_index.py. |
+| `tests/scripts/test_export_domain_fixtures.py` | The Studio's schedule port reads a fixture generated from core (issue #1296). |
 | `tests/scripts/test_gen_corpus.py` | The committed corpus generator produces the documented study, deterministically. |
 | `tests/scripts/test_gen_job_stages.py` | The Studio's eight job stages are generated from the core constant (issue #79). |
 | `tests/scripts/test_hosted_first_run_workflow.py` | The hosted probe has a schedule, a commit to compare against, and no vote. |
