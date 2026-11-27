@@ -75,29 +75,33 @@ def test_desktop_bundles_are_attached_to_the_resolved_tag() -> None:
 
 
 def test_release_matrix_uses_known_runner_labels() -> None:
-    """`macos-15-intel` is not a GitHub runner; macOS 15 is Apple Silicon only."""
+    """Retired labels queue forever instead of failing, so pin the live set."""
     text = _normalized(RELEASE)
-    assert "macos-15-intel" not in text
+    assert "macos-13" not in text, "macos-13 retired on 2025-12-04; jobs queue forever"
     runners = set(re.findall(r"runner: (\S+)", text))
     assert runners == {
         "ubuntu-latest",
         "ubuntu-24.04-arm",
         "macos-14",
-        "macos-13",
+        "macos-15-intel",
         "windows-latest",
     }, f"unexpected runner labels: {sorted(runners)}"
 
 
-def test_macos_x86_64_builds_on_an_intel_runner() -> None:
+def test_macos_x86_64_builds_on_the_last_intel_runner() -> None:
+    """`macos-15-intel` is GitHub's x86_64 macOS image, supported to Aug 2027."""
     text = _normalized(RELEASE)
-    assert "runner: macos-13 target: macos_x86_64" in text
+    assert "runner: macos-15-intel target: macos_x86_64" in text
 
 
-def test_tarballs_carry_an_odi_directory_and_the_installer_strips_it() -> None:
+def test_tarballs_carry_an_odi_directory_and_the_installer_flattens_it() -> None:
     build = (ROOT / "scripts" / "build_binary.sh").read_text(encoding="utf-8")
     install = (ROOT / "scripts" / "install.sh").read_text(encoding="utf-8")
     assert 'tar -C dist -czf "${ARCHIVE_NAME}.tar.gz" odi' in build
-    assert "--strip-components=1" in install
+    # The wrapper is detected, not blindly stripped: `--strip-components=1`
+    # drops the binary from a pre-change (flat) release.
+    assert "--strip-components" not in install
+    assert 'bundle="${unpack}/odi"' in install
 
 
 def test_macos_bundles_are_ad_hoc_signed() -> None:
