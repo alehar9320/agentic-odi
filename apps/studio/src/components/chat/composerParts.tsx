@@ -71,16 +71,18 @@ export function SuggestionPills() {
       <ul className="composer__starters" role="list" aria-label="Suggested next steps">
         {cards.map((card) => (
           <li key={card.id}>
-            <button
-              type="button"
-              className="suggestion suggestion--card"
-              aria-label={card.label}
-              onClick={card.run}
-            >
+            <button type="button" className="suggestion suggestion--card" onClick={card.run}>
               {card.icon}
               <div className="suggestion__copy">
                 <div className="suggestion__title">{card.label}</div>
-                {card.preview && <div className="suggestion__description">{card.preview}</div>}
+                {card.preview && (
+                  <div className="suggestion__description">
+                    <span className="suggestion__produces" aria-hidden="true">
+                      Produces
+                    </span>
+                    <span className="sr-only">Example:</span> {card.preview}
+                  </div>
+                )}
               </div>
             </button>
           </li>
