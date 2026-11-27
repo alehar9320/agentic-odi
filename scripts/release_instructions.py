@@ -183,7 +183,8 @@ def _manual_extract_lines(cli_artifacts: list[dict], version: str) -> list[str]:
         if unix:
             lines.append("```bash")
             lines.append(f"tar -xzf {unix}   # Linux / macOS")
-            lines.append("./odi --version")
+            # Tarballs carry an enclosing `odi/`, so the binary is one level in.
+            lines.append("./odi/odi --version")
             lines.append("```")
         if windows:
             lines.append("```powershell")
@@ -193,7 +194,7 @@ def _manual_extract_lines(cli_artifacts: list[dict], version: str) -> list[str]:
     else:
         lines.append("```bash")
         lines.append(f"tar -xzf odi_{version}_<platform>.tar.gz   # Linux / macOS")
-        lines.append("./odi --version")
+        lines.append("./odi/odi --version")
         lines.append("```")
         lines.append("```powershell")
         lines.append(f"Expand-Archive odi_{version}_windows_x86_64.zip -DestinationPath odi")

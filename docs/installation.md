@@ -36,7 +36,9 @@ uses `~\AppData\Local\agentic-odi\` and copies `.exe` files to
 Prefer a direct archive? Pick the build for your machine and expand it. Every
 release carries each of these with a SHA-256 checksum in `checksums.txt`. Each
 tarball expands into a single `odi/` directory holding the binary and its
-bundled files, so extraction never litters your current directory:
+bundled files, so extraction never litters your current directory. Archives
+published before that change — and the Windows `.zip` — stay flat; `install.sh`
+accepts either layout, so pinning an older version still works:
 
 **Direct download buttons:**
 
