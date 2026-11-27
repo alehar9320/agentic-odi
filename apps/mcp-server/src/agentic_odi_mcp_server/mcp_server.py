@@ -2310,6 +2310,16 @@ ENTITY_TEXT_FIELDS: dict[EntityType, tuple[str, ...]] = {
 MIN_SUGGESTION_CONFIDENCE = 0.35
 MAX_SUGGESTIONS = 20
 
+#: The edges an unfiltered suggestion may propose, most specific first. Shared
+#: vocabulary can show that two rows talk about the same thing; it cannot show
+#: that one *blocks* another or *duplicates* it, so those edges are proposed
+#: only when the caller names them, and ``relates_to`` is the neutral fallback.
+IMPLICIT_SUGGESTION_RELATIONSHIPS: tuple[RelationshipType, ...] = (
+    RelationshipType.EVIDENCE_FOR,
+    RelationshipType.OUTCOME_OF,
+    RelationshipType.RELATES_TO,
+)
+
 _ENTITY_GETTERS: dict[EntityType, str] = {
     EntityType.JOB: "get_job",
     EntityType.STEP: "get_step",
@@ -2357,10 +2367,20 @@ def links_suggest(
 ) -> str:
     """Propose typed links for one entity, ranked by shared vocabulary.
 
-    Candidates are the target types ``LINK_PAIR_RULES`` permits for the source.
+    ``source_type`` is one of ``job``, ``step``, ``outcome``, ``evidence``,
+    ``segment`` or ``strategy``, and ``source_id`` is that entity's id; a source
+    that does not exist is an error, not an empty list. Candidates are the
+    target types ``LINK_PAIR_RULES`` permits for the source.
+    ``relationship_type`` (``evidence_for``, ``outcome_of``, ``blocked_by``,
+    ``duplicates`` or ``relates_to``) narrows the proposal to one permitted
+    edge; when it is omitted the tool proposes only edges that shared
+    vocabulary can support, so a generic pair comes back as ``relates_to``
+    rather than as a claimed blocker. ``max_suggestions`` bounds the answer
+    (default 5, clamped to 1-20).
+
     A pair scores the Jaccard overlap of its normalised text, and anything below
     ``MIN_SUGGESTION_CONFIDENCE`` is dropped. Pairs that already carry a link,
-    in either direction, are excluded. Nothing is written.
+    in either direction, are excluded, and nothing is written.
     """
     try:
         source_kind = EntityType(source_type)
@@ -2378,8 +2398,8 @@ def links_suggest(
     if relationship_type is None:
         relationships = [
             relationship
-            for relationship, (sources, _) in LINK_PAIR_RULES.items()
-            if source_kind in sources
+            for relationship in IMPLICIT_SUGGESTION_RELATIONSHIPS
+            if source_kind in LINK_PAIR_RULES[relationship][0]
         ]
     else:
         try:

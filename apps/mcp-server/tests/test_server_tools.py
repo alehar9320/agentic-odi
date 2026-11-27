@@ -794,5 +794,36 @@ async def test_links_suggest_is_deterministic_and_writes_nothing():
         assert links == []
 
 
+@pytest.mark.asyncio
+async def test_links_suggest_without_a_relationship_claims_only_relates_to():
+    async with Client(mcp) as client:
+        source_res = await client.call_tool(
+            "add_job",
+            {
+                "name": "Release deploys",
+                "description": "Reduce the time it takes to deploy a release",
+            },
+        )
+        source_id = _extract_id(source_res.content[0].text)
+        assert source_id is not None
+        target_res = await client.call_tool(
+            "add_job",
+            {
+                "name": "Release deploys checklist",
+                "description": "Reduce the time it takes to deploy a release to staging",
+            },
+        )
+        target_id = _extract_id(target_res.content[0].text)
+        assert target_id is not None
+
+        res = await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": source_id}
+        )
+        rows = json.loads(res.content[0].text)
+
+        assert [row["target_id"] for row in rows] == [target_id]
+        assert rows[0]["relationship_type"] == "relates_to"
+
+
 def test_links_suggest_is_a_read_tool():
     assert TOOL_SPECS["links_suggest"].effect is ToolEffect.READ
