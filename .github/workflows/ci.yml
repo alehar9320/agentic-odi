@@ -158,11 +158,30 @@ jobs:
         # with "unsupported CVSS version: 4.0".
         run: cargo install cargo-audit --version 0.22.2 --locked
 
+      # cargo audit clones the live RustSec database on every run, so an
+      # advisory published upstream turns every open pull request red for a
+      # change it did not make, and an upstream correction turns the same tree
+      # green again (#1325). Pin the database to the last commit before today's
+      # UTC midnight: every run on the same day audits the same data, the data
+      # still refreshes daily, and the audited commit is in the log.
+      - name: Check out the RustSec advisory database at a per-day snapshot
+        run: |
+          db="$RUNNER_TEMP/rustsec-advisory-db"
+          git clone --quiet --filter=blob:none https://github.com/RustSec/advisory-db.git "$db"
+          ref="$(git -C "$db" rev-list -1 --before="$(date -u +%Y-%m-%dT00:00:00Z)" origin/main)"
+          if [ -z "$ref" ]; then
+            echo "::error::no RustSec advisory database commit before today's UTC midnight"
+            exit 1
+          fi
+          git -C "$db" checkout --quiet "$ref"
+          echo "RustSec advisory DB snapshot: $ref"
+
       - name: Audit the Tauri Cargo dependencies
         run: |
           ignore="$(uv run python scripts/audit_ignore.py --cargo-args)"
           # shellcheck disable=SC2086
-          cargo audit --file apps/studio/src-tauri/Cargo.lock $ignore
+          cargo audit --file apps/studio/src-tauri/Cargo.lock \
+            --db "$RUNNER_TEMP/rustsec-advisory-db" --no-fetch $ignore
 
   test:
     runs-on: ubuntu-24.04

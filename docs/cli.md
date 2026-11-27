@@ -570,8 +570,7 @@ agentic-odi spine             # which stages of the quote-to-measurement spine e
 agentic-odi spine --json      # the same, machine-readable
 ```
 
-`evaluate` returns the same verdict the `evaluate_outcome` MCP tool does, so the
-check works with or without a running server.
+`evaluate` returns the same verdict the `evaluate_outcome` MCP tool does — including the per-rule `checks` list — so the check works with or without a running server.
 
 `health` runs the `get_health` check against the configured backend and exits
 non-zero when the store is degraded, so it can gate a deployment.

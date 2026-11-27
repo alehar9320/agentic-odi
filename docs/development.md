@@ -41,6 +41,18 @@ npm --prefix apps/studio audit --omit=dev --audit-level=high
 cargo audit --file apps/studio/src-tauri/Cargo.lock
 ```
 
+The local `cargo audit` clones the live RustSec database. CI does not: the
+`dependencies` job checks the database out at the last commit before the current
+UTC midnight and audits with `--no-fetch`, so every run on the same day audits
+the same data and the audited commit appears in the log (#1325). To reproduce a
+CI result exactly, use the commit the failing run logged:
+
+```bash
+git clone --quiet https://github.com/RustSec/advisory-db.git /tmp/advisory-db
+git -C /tmp/advisory-db checkout --quiet <commit-from-the-ci-log>
+cargo audit --file apps/studio/src-tauri/Cargo.lock --db /tmp/advisory-db --no-fetch
+```
+
 An advisory the repository accepts rather than fixes is recorded in
 `security/audit-ignore.toml` with a reason and an `expires` date no more than 90
 days out; `scripts/audit_ignore.py` reads that ledger, builds the tools' ignore
@@ -558,8 +570,9 @@ A third project, `screenshots`, is added only when `PR_SCREENSHOTS=1` is set.
 It runs `e2e/pr-screenshots.spec.ts`, which writes one PNG per key screen into
 the `pr-screenshots` directory under `apps/studio` for human review. The
 default `test:e2e` run never sees it. The `pr-screenshots` workflow sets the
-variable, captures the screens against a live backend, and posts them as a
-single comment on the pull request. The job is advisory — `continue-on-error:
+variable, captures the screens against a live backend, pushes them to a
+per-PR `pr-screenshots/pr-<number>` branch (deleted when the PR closes), and
+embeds them inline in a single comment on the pull request. The job is advisory — `continue-on-error:
 true` and no membership in `ci-green`'s `needs` — so a screenshot failure
 cannot block a merge.
 

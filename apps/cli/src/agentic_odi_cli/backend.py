@@ -1443,6 +1443,9 @@ class LocalBackend(Backend):
     def _links_remove(self, args: dict[str, Any]) -> str:
         raise NotImplementedError("links_remove is not yet implemented")
 
+    def _links_traverse(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        raise NotImplementedError("links_traverse is not yet implemented")
+
 
 _LOCAL_HANDLERS = {
     "add_job": LocalBackend._add_job,
@@ -1538,6 +1541,7 @@ _LOCAL_HANDLERS = {
     "links_add": LocalBackend._links_add,
     "links_list": LocalBackend._links_list,
     "links_remove": LocalBackend._links_remove,
+    "links_traverse": LocalBackend._links_traverse,
     "get_health": LocalBackend._get_health,
 }
 

@@ -56,6 +56,16 @@ it landed.
   releases cannot parse the CVSS 4.0 vectors the RustSec database began
   carrying, and fail before auditing anything.
 
+## Amendment (2026-11-23, #1325)
+
+`cargo audit` cloned the live RustSec database on every run, so an advisory
+published upstream failed every open pull request for a change it did not make,
+and an upstream correction turned the same tree green again. The `dependencies`
+job now checks the database out at the last commit before the current UTC
+midnight, audits with `--no-fetch`, and logs the snapshot commit for triage. The
+gate stays blocking and the data still refreshes daily; what changed is that a
+run is reproducible for the day it ran.
+
 ## Alternatives considered
 
 - **Make the job blocking immediately.** Rejected: three live advisories would
