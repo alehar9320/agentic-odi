@@ -382,8 +382,44 @@ def set_profile(
         b.core_problem = core_problem
     if current_focus is not None:
         b.current_focus = current_focus
+    set_options_provided = any(
+        v is not None
+        for v in (product_name, domain, primary_user, business_model, core_problem, current_focus)
+    )
+    if not set_options_provided and not clear_fields:
+        typer.echo(
+            "Nothing to set. Pass at least one option or --clear <field>. "
+            "Run 'agentic-odi profile set --help' for usage.",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
     # Apply --clear after set-options so `--core-problem x --clear core_problem` ends unset.
     for name in clear_fields:
+        setattr(b, name, None)
+    p = save_baseline(b)
+    typer.echo(f"Profile saved to {p}")
+
+
+@app.command("unset")
+def unset_profile(
+    fields: Annotated[
+        list[str],
+        typer.Argument(help="Field(s) to unset: product_name, domain, primary_user, business_model, core_problem, current_focus"),
+    ],
+) -> None:
+    """Unset one or more profile fields."""
+    valid_clear_fields = _CLEARABLE_PROFILE_FIELDS
+    for name in fields:
+        if name not in valid_clear_fields:
+            typer.echo(
+                f"Unknown field to clear: {name}. Valid names: {', '.join(valid_clear_fields)}",
+                err=True,
+            )
+            raise typer.Exit(code=2)
+
+    b = _load_baseline_for_command() or Baseline(schema_version=1, source="cli")
+    for name in fields:
         setattr(b, name, None)
     p = save_baseline(b)
     typer.echo(f"Profile saved to {p}")
