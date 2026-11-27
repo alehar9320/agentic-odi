@@ -1164,7 +1164,6 @@ describe("StudioContext first run in a browser with no server", () => {
     await act(async () => {
       await result.current.sendMessage("what should I work on first?");
     });
-
     // The error surfaces on the assistant message; no local-served marker.
     await waitFor(() => {
       const last = result.current.messages.at(-1);
@@ -1176,6 +1175,42 @@ describe("StudioContext first run in a browser with no server", () => {
     expect(result.current.offlineReplyFor).toBeNull();
     // Only one attempt at /api/chat — no fall-through to the browser BFF.
     expect(chatAttempts).toBe(1);
+  });
+
+  it("falls back to the built-in assistant on transport failure (503)", async () => {
+    // A sidecar that answers 503 (service unavailable) is a transport failure.
+    // The request falls through to the local BFF, which answers deterministically.
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/chat") {
+        return new Response(
+          JSON.stringify({ detail: "Service unavailable" }),
+          { status: 503, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return route(input, init, configFails);
+    });
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+    await act(async () => {
+      await result.current.sendMessage("what should I work on first?");
+    });
+    await waitFor(() => {
+      expect((result.current.messages.at(-1)?.content ?? "").trim().length).toBeGreaterThan(0);
+    });
+    const last = result.current.messages.at(-1);
+    expect(last?.role).toBe("assistant");
+    expect(last?.error).toBeUndefined();
+    expect(last?.content.trim().length).toBeGreaterThan(0);
+    expect(result.current.offlineReplyFor).toBe(last?.id);
+    expect(result.current.messages.some((message) => message.role === "notice")).toBe(false);
   });
 
   it("calls nothing broken until the person asks", async () => {
