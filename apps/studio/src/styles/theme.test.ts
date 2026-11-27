@@ -156,22 +156,31 @@ describe("composer focus ring", () => {
   });
 });
 
-describe("starter card surface", () => {
-  it("gives the starter cards an explicit light-theme fill", () => {
-    // The dark rule is a white alpha, which is invisible over the light page.
-    // Light theme has to name a surface of its own, scoped to the starter set
-    // so the setup wizard's reply pills keep theirs.
+describe("starter cards", () => {
+  it("fills a starter card from the surface token in both themes", () => {
+    // A white alpha is invisible over the light page, so the card would read as
+    // an outline with no fill (#601). The surface token is defined per theme.
+    expect(readBlock(".suggestion {")).toMatch(/background:\s*var\(--surface\)/);
     expect(themeCss).toMatch(
-      /html\.theme-light \.composer__pills \.suggestion[^{]*\{[^}]*background:\s*var\(--surface\)/,
+      /\.suggestion:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--surface-hover\)/,
     );
   });
 
-  it("stacks the starter set into one column on a phone", () => {
+  it("gives a phone one full-width starter per line", () => {
+    // The row is a grid: one column below 720px, three above it. The 390px block
+    // then lets the card fill that column rather than stopping at its 260px cap.
+    expect(themeCss).toMatch(/\.composer__starters\s*\{[^}]*grid-template-columns:\s*1fr/);
+    expect(themeCss).toMatch(
+      /@media \(min-width: 720px\)\s*\{\s*\.composer__starters\s*\{[^}]*grid-template-columns:\s*repeat\(3, 1fr\)/,
+    );
+
     const phone = themeCss.match(/@media \(max-width: 390px\)\s*\{([\s\S]*?)\n\}/);
     expect(phone, "expected a 390px media block").not.toBeNull();
     const body = phone![1];
-    expect(body).toMatch(/\.composer__pills\s*\{[^}]*flex-direction:\s*column/);
-    expect(body).toMatch(/\.composer__pills \.suggestion\s*\{[^}]*width:\s*100%/);
+    expect(body).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*width:\s*100%/);
+    expect(body).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*max-width:\s*none/);
+    // The row's class was renamed; a rule naming the old one is silently dead.
+    expect(body).not.toContain(".composer__pills");
   });
 });
 
