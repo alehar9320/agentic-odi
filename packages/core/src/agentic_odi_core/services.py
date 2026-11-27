@@ -1375,7 +1375,15 @@ class ODIService:
                 "no linked outcome is underserved (opportunity score above 10); "
                 "refusing to record a solution for served outcomes"
             )
-        path = StrategyKind(strategy_path) if strategy_path else None
+        path: StrategyKind | None = None
+        if strategy_path is not None:
+            try:
+                path = StrategyKind(strategy_path)
+            except ValueError:
+                valid = ", ".join(kind.value for kind in StrategyKind)
+                raise ValidationError(
+                    f"invalid strategy_path {strategy_path!r}; use one of: {valid}"
+                ) from None
         solution = CandidateSolution(
             title=title,
             hypothesis=hypothesis,

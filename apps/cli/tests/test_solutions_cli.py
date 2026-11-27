@@ -204,6 +204,33 @@ def test_list_filters_by_status(tmp_path):
     assert accepted_solutions[0]["status"] == "accepted"
 
 
+def test_add_invalid_strategy_path_reports_error(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
+    job_id, outcome_id = _job_with_underserved_outcome(runner, db)
+
+    added = runner.invoke(
+        app,
+        [
+            "--db",
+            db,
+            "solutions",
+            "add",
+            "--title",
+            "Auto wizard",
+            "--hypothesis",
+            "Guided setup removes manual steps",
+            "--outcome-id",
+            outcome_id,
+            "--strategy-path",
+            "bogus",
+        ],
+    )
+    assert added.exit_code != 0
+    assert "strategy_path" in added.output.lower()
+    assert "differentiated" in added.output.lower()
+
+
 def test_update_invalid_status_reports_error(tmp_path):
     db = str(tmp_path / "odi.db")
     runner = CliRunner()
