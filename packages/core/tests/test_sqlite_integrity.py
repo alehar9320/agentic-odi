@@ -617,7 +617,9 @@ def test_a_zero_keep_falls_back_to_the_default(tmp_path, monkeypatch) -> None:
     backups = tmp_path / "backups"
     now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
     for index in range(recovery.DEFAULT_BACKUP_KEEP + 2):
-        _aged_backup(backups, f"odi-20260101T00{index:04d}Z.db", age_seconds=index * 60, now=now.timestamp())
+        _aged_backup(
+            backups, f"odi-20260101T00{index:04d}Z.db", age_seconds=index * 60, now=now.timestamp()
+        )
     monkeypatch.setenv("AGENTIC_ODI_BACKUP_KEEP", "0")
 
     recovery.prune_backups("/home/me/.agentic-odi/odi.db", directory=backups, now=now)
