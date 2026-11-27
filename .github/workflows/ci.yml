@@ -194,7 +194,7 @@ jobs:
         run: |
           VERSION="1.7.7"
           curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz" | tar xz -C /tmp
-          echo "/tmp" >> $GITHUB_PATH
+          echo "/tmp" >> "$GITHUB_PATH"
       - name: Run actionlint
         run: |
           actionlint -color
@@ -202,7 +202,7 @@ jobs:
         run: |
           VERSION="1.33.1"
           curl -sSfL "https://github.com/zizmorcore/zizmor/releases/download/v${VERSION}/zizmor-${VERSION}-x86_64-unknown-linux-musl.tar.gz" | tar xz -C /tmp
-          echo "/tmp" >> $GITHUB_PATH
+          echo "/tmp" >> "$GITHUB_PATH"
       - name: Run zizmor
         run: |
           zizmor --format sarif .github/workflows/ 2>/dev/null | head -c 1000000
