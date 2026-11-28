@@ -437,9 +437,6 @@ def get_data_status(request: Request) -> dict[str, Any]:
 #: type; a browser saves the file rather than rendering it.
 EXPORT_STORE_MEDIA_TYPE = "application/vnd.sqlite3"
 
-#: The stores a snapshot may be taken from.
-EXPORT_STORES = ("odi", "studio")
-
 
 @router.get("/data/export")
 def export_data(request: Request, store: str = Query("odi")) -> FileResponse:
@@ -448,8 +445,19 @@ def export_data(request: Request, store: str = Query("odi")) -> FileResponse:
     The snapshot is produced by SQLite's online backup into a temporary
     directory, so a concurrent write cannot tear it, and the temporary file is
     removed once the download finishes. Only the selected store is included.
+
+    The store name never reaches a filesystem path or response header: each
+    branch below assigns its own constant stem.
     """
-    if store not in EXPORT_STORES:
+    service = _service(request)
+    memory = _memory(request)
+    if store == "odi":
+        source = getattr(service.repo, "db_path", None)
+        stem = "odi"
+    elif store == "studio":
+        source = memory.db_path
+        stem = "studio"
+    else:
         raise StudioHTTPError(
             StudioError(
                 code=StudioErrorCode.VALIDATION,
@@ -457,9 +465,7 @@ def export_data(request: Request, store: str = Query("odi")) -> FileResponse:
                 suggestion="Choose one of: odi, studio.",
             )
         )
-    service = _service(request)
-    memory = _memory(request)
-    source = getattr(service.repo, "db_path", None) if store == "odi" else memory.db_path
+
     if source is None or str(source) == ":memory:":
         raise StudioHTTPError(
             StudioError(
@@ -468,8 +474,8 @@ def export_data(request: Request, store: str = Query("odi")) -> FileResponse:
                 suggestion="Start the sidecar with a file-backed store, then try again.",
             )
         )
-    folder = Path(tempfile.mkdtemp(prefix=f"agentic-odi-{store}-export-"))
-    destination = folder / f"{store}.db"
+    folder = Path(tempfile.mkdtemp(prefix="agentic-odi-export-"))
+    destination = folder / f"{stem}.db"
     try:
         export_snapshot(str(source), destination)
     except (FileNotFoundError, RuntimeError) as exc:
@@ -486,7 +492,7 @@ def export_data(request: Request, store: str = Query("odi")) -> FileResponse:
     return FileResponse(
         destination,
         media_type=EXPORT_STORE_MEDIA_TYPE,
-        filename=f"{store}-{stamp}.db",
+        filename=f"{stem}-{stamp}.db",
         background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
     )
 
