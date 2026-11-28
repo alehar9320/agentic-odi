@@ -402,12 +402,11 @@ export interface paths {
         };
         /**
          * Export Data
-         * @description Stream a consistent SQLite snapshot of one sidecar store.
+         * @description Download a consistent SQLite snapshot of one of the sidecar's stores.
          *
-         *     The copy is taken through SQLite's online backup API, so the live database
-         *     stays usable while it is written. The download is a real SQLite file named
-         *     ``<store>.db``. An unknown store or a missing database is a concise error
-         *     and leaves no partial file behind.
+         *     The snapshot is produced by SQLite's online backup into a temporary
+         *     directory, so a concurrent write cannot tear it, and the temporary file is
+         *     removed once the download finishes. Only the selected store is included.
          */
         get: operations["export_data_api_data_export_get"];
         put?: never;
@@ -3567,9 +3566,8 @@ export interface operations {
     };
     export_data_api_data_export_get: {
         parameters: {
-            query: {
-                /** @description Which sidecar store to snapshot: odi or studio. */
-                store: string;
+            query?: {
+                store?: string;
             };
             header?: never;
             path?: never;
@@ -3577,13 +3575,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Consistent SQLite snapshot download. */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/vnd.sqlite3": string;
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

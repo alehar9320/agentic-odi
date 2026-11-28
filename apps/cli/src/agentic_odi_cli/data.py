@@ -1,9 +1,9 @@
-"""`odi data` command group: inspect the local data files.
+"""`odi data` command group: inspect and export the local data files.
 
-The group exists so a person can find the exact files the *current*
-configuration uses, without guessing platform-specific defaults or reading
-environment configuration by hand. It never opens a database, prints
-credentials, or exports data — it only reports resolved paths.
+``data path`` reports the exact files the *current* configuration uses, without
+guessing platform-specific defaults or reading environment configuration by
+hand. ``data export`` writes a consistent SQLite snapshot of one store. Neither
+prints credentials.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from agentic_odi_cli import context
 
 data_app = typer.Typer(
     name="data",
-    help="Inspect the local ODI data files.",
+    help="Inspect and export the local ODI data files.",
 )
 
 
@@ -65,47 +65,39 @@ def path_cmd(
     typer.echo(f"Studio memory:  {studio}  ({studio_source})")
 
 
+STORES = ("odi", "studio")
+
+STORE_OPTION = typer.Option(
+    "odi", "--store", help="Which store to snapshot: odi or studio.", show_default=True
+)
+OUT_OPTION = typer.Option(..., "--out", help="Destination file for the snapshot.")
+
+
 @data_app.command(name="export")
 def export_cmd(
-    store: str = typer.Option(  # noqa: B008
-        ...,
-        "--store",
-        help="Which sidecar store to snapshot: odi or studio.",
-    ),
-    out: Path = typer.Option(  # noqa: B008
-        ...,
-        "--out",
-        help="Destination file for the snapshot.",
-    ),
+    store: str = STORE_OPTION,
+    out: Path = OUT_OPTION,
 ) -> None:
-    """Write a consistent SQLite snapshot of the ODI or Studio store.
+    """Write a consistent SQLite snapshot of one store to ``--out``.
 
-    The snapshot is taken through SQLite's online backup API, so the live
-    database stays usable while it is written. An existing destination is
-    refused and left untouched; no overwrite flag is offered.
+    The snapshot is taken through SQLite's online backup, so a running sidecar
+    may keep writing while it is copied. An existing destination is refused and
+    left untouched; remove it yourself if you mean to replace it.
     """
-    # Imported lazily so ``agentic-odi --version`` and ``--help`` stay
-    # lightweight: the CLI entrypoint must not pull in the core package at
-    # module load time (see test_startup_perf.py).
-    from agentic_odi_core.paths import default_odi_db_path, default_studio_db_path
-    from agentic_odi_core.recovery import snapshot_database
+    if store not in STORES:
+        typer.echo(f"error: unknown store {store!r}; choose one of: {', '.join(STORES)}", err=True)
+        raise typer.Exit(code=1)
 
-    if store not in ("odi", "studio"):
-        raise typer.BadParameter(f"unknown store: {store}", param_hint="--store")
+    from agentic_odi_core.paths import default_odi_db_path, default_studio_db_path
+    from agentic_odi_core.recovery import export_snapshot
 
     source = default_odi_db_path() if store == "odi" else default_studio_db_path()
     try:
-        snapshot_database(source, out)
-    except FileNotFoundError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1) from exc
-    except FileExistsError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1) from exc
-    except RuntimeError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1) from exc
-    typer.echo(f"Exported {store} snapshot to {out}")
+        destination = export_snapshot(str(source), out)
+    except (FileNotFoundError, FileExistsError, RuntimeError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"Exported the {store} store to {destination}")
 
 
 @data_app.callback(invoke_without_command=True)

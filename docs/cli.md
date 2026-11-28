@@ -625,6 +625,17 @@ flag, then the environment, then the platform default. The command never opens
 a database, prints credentials, or creates files: a missing parent directory
 shows up as a resolved path, nothing more.
 
+`data export` writes a consistent snapshot of one store through SQLite's
+online backup, so a running sidecar may keep writing while it is copied. It
+refuses an existing destination rather than replacing it, and never includes a
+model key — the key is not stored in either database.
+
+```bash
+agentic-odi data export --store odi --out ~/backups/odi.db
+agentic-odi data export --store studio --out ~/backups/studio.db
+```
+
+
 ## Inspect settings and feature flags
 
 ```bash

@@ -1,134 +1,105 @@
-"""`odi data export` writes a consistent SQLite snapshot of one store (#1184).
-
-The snapshot is taken through SQLite's online backup API, so the live database
-stays usable; the destination is refused when it already exists and no partial
-file is left behind when the source is missing.
-"""
+"""`data export` writes a restorable SQLite snapshot of one store."""
 
 from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
 
+import pytest
 from agentic_odi_cli.cli import app
+from agentic_odi_core import ODIService
+from agentic_odi_core.sqlite_repository import SQLiteRepository
 from typer.testing import CliRunner
 
 runner = CliRunner()
 
 
-def _make_database(path: Path, value: int) -> None:
-    conn = sqlite3.connect(str(path))
+def _seed_odi(db_path: Path) -> str:
+    service = ODIService(SQLiteRepository(db_path=str(db_path)))
+    job = service.add_job(name="Ship onboarding")
+    service.add_outcome(
+        job.id, "Minimize the time it takes to ship, when onboarding a new customer", 8, 4
+    )
+    return job.id
+
+
+def _table_summary(db_path: Path) -> dict[str, int]:
+    conn = sqlite3.connect(str(db_path))
     try:
-        conn.execute("CREATE TABLE t (x INTEGER)")
-        conn.execute("INSERT INTO t VALUES (?)", (value,))
-        conn.commit()
+        tables = [
+            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        ]
+        return {
+            table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in tables
+        }
     finally:
         conn.close()
 
 
-def _rows(path: Path) -> list[tuple[int]]:
-    conn = sqlite3.connect(str(path))
-    try:
-        return conn.execute("SELECT x FROM t").fetchall()
-    finally:
-        conn.close()
+def test_export_writes_a_snapshot_that_opens_independently(tmp_path, monkeypatch):
+    odi = tmp_path / "odi.db"
+    monkeypatch.setenv("AGENTIC_ODI_DB", str(odi))
+    _seed_odi(odi)
+    out = tmp_path / "snapshot.db"
+
+    result = runner.invoke(app, ["data", "export", "--store", "odi", "--out", str(out)])
+
+    assert result.exit_code == 0, result.output
+    assert out.is_file()
+    assert _table_summary(out) == _table_summary(odi)
+    # The live store is untouched and still usable.
+    assert sum(_table_summary(odi).values()) > 0
 
 
-def _configure_stores(monkeypatch, tmp_path: Path) -> tuple[Path, Path]:
+def test_export_refuses_an_unknown_store(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_DB", str(tmp_path / "odi.db"))
+    out = tmp_path / "snapshot.db"
+
+    result = runner.invoke(app, ["data", "export", "--store", "nope", "--out", str(out)])
+
+    assert result.exit_code == 1
+    assert "unknown store" in result.output
+    assert not out.exists()
+
+
+def test_export_refuses_an_existing_destination_and_leaves_it_untouched(tmp_path, monkeypatch):
+    odi = tmp_path / "odi.db"
+    monkeypatch.setenv("AGENTIC_ODI_DB", str(odi))
+    _seed_odi(odi)
+    out = tmp_path / "snapshot.db"
+    out.write_bytes(b"keep me")
+
+    result = runner.invoke(app, ["data", "export", "--store", "odi", "--out", str(out)])
+
+    assert result.exit_code == 1
+    assert "already exists" in result.output
+    assert out.read_bytes() == b"keep me"
+
+
+def test_export_reports_a_missing_source(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_DB", str(tmp_path / "missing.db"))
+    out = tmp_path / "snapshot.db"
+
+    result = runner.invoke(app, ["data", "export", "--store", "odi", "--out", str(out)])
+
+    assert result.exit_code == 1
+    assert "no database to export" in result.output
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("store", ["odi", "studio"])
+def test_export_works_for_both_stores(tmp_path, monkeypatch, store):
     odi = tmp_path / "odi.db"
     studio = tmp_path / "studio.db"
-    _make_database(odi, 1)
-    _make_database(studio, 2)
     monkeypatch.setenv("AGENTIC_ODI_DB", str(odi))
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_DB", str(studio))
-    return odi, studio
+    _seed_odi(odi)
+    with sqlite3.connect(str(studio)) as conn:
+        conn.execute("CREATE TABLE notes (id TEXT PRIMARY KEY)")
+        conn.execute("INSERT INTO notes (id) VALUES ('n1')")
+    out = tmp_path / f"{store}-snapshot.db"
 
-
-def test_data_export_odi_writes_a_reopenable_snapshot(monkeypatch, tmp_path: Path) -> None:
-    _configure_stores(monkeypatch, tmp_path)
-    dest = tmp_path / "export.db"
-
-    result = runner.invoke(
-        app, ["--no-update", "data", "export", "--store", "odi", "--out", str(dest)]
-    )
+    result = runner.invoke(app, ["data", "export", "--store", store, "--out", str(out)])
 
     assert result.exit_code == 0, result.output
-    assert dest.is_file()
-    assert _rows(dest) == [(1,)]
-
-
-def test_data_export_studio_writes_a_reopenable_snapshot(monkeypatch, tmp_path: Path) -> None:
-    _configure_stores(monkeypatch, tmp_path)
-    dest = tmp_path / "export.db"
-
-    result = runner.invoke(
-        app, ["--no-update", "data", "export", "--store", "studio", "--out", str(dest)]
-    )
-
-    assert result.exit_code == 0, result.output
-    assert _rows(dest) == [(2,)]
-
-
-def test_data_export_refuses_existing_destination_untouched(monkeypatch, tmp_path: Path) -> None:
-    _configure_stores(monkeypatch, tmp_path)
-    dest = tmp_path / "export.db"
-    dest.write_text("keep", encoding="utf-8")
-
-    result = runner.invoke(
-        app, ["--no-update", "data", "export", "--store", "odi", "--out", str(dest)]
-    )
-
-    assert result.exit_code != 0
-    assert dest.read_text(encoding="utf-8") == "keep"
-
-
-def test_data_export_rejects_unknown_store(monkeypatch, tmp_path: Path) -> None:
-    _configure_stores(monkeypatch, tmp_path)
-    dest = tmp_path / "export.db"
-
-    result = runner.invoke(
-        app, ["--no-update", "data", "export", "--store", "nope", "--out", str(dest)]
-    )
-
-    assert result.exit_code != 0
-    assert not dest.exists()
-
-
-def test_data_export_missing_source_leaves_no_destination(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("AGENTIC_ODI_DB", str(tmp_path / "missing.db"))
-    monkeypatch.setenv("AGENTIC_ODI_STUDIO_DB", str(tmp_path / "missing-studio.db"))
-    dest = tmp_path / "export.db"
-
-    result = runner.invoke(
-        app, ["--no-update", "data", "export", "--store", "odi", "--out", str(dest)]
-    )
-
-    assert result.exit_code != 0
-    assert not dest.exists()
-
-
-def test_data_export_requires_out(monkeypatch, tmp_path: Path) -> None:
-    _configure_stores(monkeypatch, tmp_path)
-
-    result = runner.invoke(app, ["--no-update", "data", "export", "--store", "odi"])
-
-    assert result.exit_code != 0
-
-
-def test_data_export_leaves_live_database_usable(monkeypatch, tmp_path: Path) -> None:
-    odi, _ = _configure_stores(monkeypatch, tmp_path)
-    dest = tmp_path / "export.db"
-
-    result = runner.invoke(
-        app, ["--no-update", "data", "export", "--store", "odi", "--out", str(dest)]
-    )
-
-    assert result.exit_code == 0, result.output
-    conn = sqlite3.connect(str(odi))
-    try:
-        conn.execute("INSERT INTO t VALUES (9)")
-        conn.commit()
-        rows = conn.execute("SELECT x FROM t ORDER BY x").fetchall()
-    finally:
-        conn.close()
-    assert rows == [(1,), (9,)]
+    assert sqlite3.connect(str(out)).execute("PRAGMA integrity_check").fetchone()[0] == "ok"

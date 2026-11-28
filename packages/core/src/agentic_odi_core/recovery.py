@@ -311,6 +311,41 @@ def snapshot_database(db_path: str | Path, dest: str | Path) -> Path:
     return destination
 
 
+def export_snapshot(db_path: str, destination: str | Path) -> Path:
+    """Write a verified snapshot of ``db_path`` to an explicit ``destination``.
+
+    Unlike :func:`backup_database`, the caller chooses the path and no rotation
+    or pruning happens, because this is a portable export rather than the
+    rotation history. SQLite's online backup is used so a concurrent writer
+    cannot produce a torn file, and an existing destination is refused rather
+    than replaced. A failed snapshot leaves no partial file behind.
+    """
+    source = Path(db_path)
+    if not source.is_file():
+        raise FileNotFoundError(f"no database to export: {source}")
+    dest = Path(destination)
+    if dest.exists():
+        raise FileExistsError(f"destination already exists: {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        src = sqlite3.connect(str(source))
+        try:
+            dst = sqlite3.connect(str(dest))
+            try:
+                src.backup(dst)
+                dst.commit()
+            finally:
+                dst.close()
+        finally:
+            src.close()
+        if not _integrity_ok(dest):
+            raise RuntimeError("snapshot failed integrity check")
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    return dest
+
+
 def restore_database(backup_path: str | Path, db_path: str) -> Path:
     """Verify ``backup_path``, keep current db as ``<name>.pre-restore``, swap.
 

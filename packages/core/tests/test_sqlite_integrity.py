@@ -675,3 +675,44 @@ def test_a_failed_backup_does_not_prune(tmp_path, monkeypatch) -> None:
 
 def test_prune_is_a_no_op_when_no_backup_exists(tmp_path) -> None:
     assert recovery.prune_backups("/home/me/.agentic-odi/odi.db", directory=tmp_path / "none") == []
+
+
+def test_export_snapshot_writes_a_verified_copy(tmp_path) -> None:
+    db = tmp_path / "odi.db"
+    _make_database(db)
+    out = tmp_path / "export.db"
+
+    written = recovery.export_snapshot(str(db), out)
+
+    assert written == out
+    assert sqlite3.connect(str(out)).execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    # The source is still usable after the copy.
+    assert sqlite3.connect(str(db)).execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_export_snapshot_refuses_an_existing_destination(tmp_path) -> None:
+    db = tmp_path / "odi.db"
+    _make_database(db)
+    out = tmp_path / "export.db"
+    out.write_bytes(b"keep me")
+
+    with pytest.raises(FileExistsError, match="already exists"):
+        recovery.export_snapshot(str(db), out)
+
+    assert out.read_bytes() == b"keep me"
+
+
+def test_export_snapshot_leaves_no_part_file_on_failure(tmp_path, monkeypatch) -> None:
+    db = tmp_path / "odi.db"
+    _make_database(db)
+    monkeypatch.setattr(recovery, "_integrity_ok", lambda path: False)
+
+    with pytest.raises(RuntimeError, match="integrity check"):
+        recovery.export_snapshot(str(db), tmp_path / "export.db")
+
+    assert not (tmp_path / "export.db").exists()
+
+
+def test_export_snapshot_reports_a_missing_source(tmp_path) -> None:
+    with pytest.raises(FileNotFoundError, match="no database to export"):
+        recovery.export_snapshot(str(tmp_path / "missing.db"), tmp_path / "export.db")

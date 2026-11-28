@@ -4043,16 +4043,15 @@
     },
     "/api/data/export": {
       "get": {
-        "description": "Stream a consistent SQLite snapshot of one sidecar store.\n\nThe copy is taken through SQLite's online backup API, so the live database\nstays usable while it is written. The download is a real SQLite file named\n``<store>.db``. An unknown store or a missing database is a concise error\nand leaves no partial file behind.",
+        "description": "Download a consistent SQLite snapshot of one of the sidecar's stores.\n\nThe snapshot is produced by SQLite's online backup into a temporary\ndirectory, so a concurrent write cannot tear it, and the temporary file is\nremoved once the download finishes. Only the selected store is included.",
         "operationId": "export_data_api_data_export_get",
         "parameters": [
           {
-            "description": "Which sidecar store to snapshot: odi or studio.",
             "in": "query",
             "name": "store",
-            "required": true,
+            "required": false,
             "schema": {
-              "description": "Which sidecar store to snapshot: odi or studio.",
+              "default": "odi",
               "title": "Store",
               "type": "string"
             }
@@ -4061,14 +4060,11 @@
         "responses": {
           "200": {
             "content": {
-              "application/vnd.sqlite3": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
+              "application/json": {
+                "schema": {}
               }
             },
-            "description": "Consistent SQLite snapshot download."
+            "description": "Successful Response"
           },
           "422": {
             "content": {
