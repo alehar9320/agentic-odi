@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS_DIR = ROOT / "docs"
 NAV_JSON = ROOT / "website" / "content" / "nav.json"
 README = ROOT / "README.md"
+MANIFEST = ROOT / ".release-please-manifest.json"
 TEST_MAP = "docs/reference/test-map.md"
 
 # --- README Documentation table + website/content/nav.json (docs block) ---
@@ -287,6 +288,22 @@ def render_packages(root: Path = ROOT) -> str:
     return "\n".join(lines)
 
 
+def _cli_version(root: Path = ROOT) -> str:
+    data = json.loads((root / ".release-please-manifest.json").read_text(encoding="utf-8"))
+    return str(data["."])
+
+
+def render_cli_downloads(root: Path = ROOT) -> str:
+    version = _cli_version(root)
+    lines = [
+        f"[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_linux_x86_64.tar.gz)",
+        f"[![Download macOS (Apple Silicon)](https://img.shields.io/badge/Download-macOS%20(Apple%20Silicon)-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_macos_arm64.tar.gz)",
+        f"[![Download macOS (Intel)](https://img.shields.io/badge/Download-macOS%20(Intel)-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_macos_x86_64.tar.gz)",
+        f"[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_windows_x86_64.zip)",
+    ]
+    return "\n".join(lines)
+
+
 # --- assistant-ui ledger: the count table and the Living Studio projection ---
 
 LEDGER_REL = "docs/assistant-ui-ledger.md"
@@ -366,6 +383,7 @@ LEDGER_BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
 # name, one renderer. ``#1041`` adds the docs/nav block here.
 BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
     ("packages", "README.md", render_packages),
+    ("cli-downloads", "README.md", render_cli_downloads),
 )
 
 
