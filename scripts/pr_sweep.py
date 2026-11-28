@@ -468,8 +468,13 @@ def render_report(payload: object) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _utcnow() -> datetime:
-    """The one place the sweep reads the clock, so a test can pin it."""
+def _now() -> datetime:
+    """The wall clock, in one place so a test can pin it.
+
+    The buckets age pull requests against ``timedelta`` windows, so a suite that
+    called ``datetime.now()`` directly would start failing on its own once the
+    fixtures grew past the abandonment window.
+    """
     return datetime.now(timezone.utc)
 
 
@@ -525,7 +530,7 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
         print(f"invalid --since: {error}", file=sys.stderr)
         return 2
 
-    now = now or _utcnow()
+    now = _now()
     try:
         if args.live:
             payload = fetch_live(args.repo)
