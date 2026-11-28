@@ -231,6 +231,13 @@ def test_manual_install_uses_real_archive_names_when_available():
     assert "\n./odi --version" not in section
 
 
+def test_quarantine_note_targets_the_odi_directory():
+    """`odi` is the enclosing directory now, so the note must clear it recursively."""
+    section = build_instructions_section("v0.12.0", "alehar9320/agentic-odi", CLI_ARTIFACTS, "")
+    assert "xattr -dr com.apple.quarantine odi/`" in section
+    assert "xattr -d com.apple.quarantine odi`" not in section
+
+
 STUDIO_ARTIFACTS = [
     {
         "name": "Agentic ODI Living Studio_0.12.0_amd64.deb",
