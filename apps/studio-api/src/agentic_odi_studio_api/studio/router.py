@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
@@ -39,10 +41,12 @@ from agentic_odi_core import (
     manual_claim_check,
 )
 from agentic_odi_core.funnel import count_reset, read_counts
+from agentic_odi_core.recovery import export_snapshot
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
+from starlette.background import BackgroundTask
 
 from agentic_odi_studio_api.studio.approvals import (
     ApprovalDecision,
@@ -427,6 +431,64 @@ def get_data_status(request: Request) -> dict[str, Any]:
             {"id": "studio", **store_status(memory.db_path)},
         ]
     }
+
+
+#: The content type for a downloaded SQLite snapshot. SQLite's own registered
+#: type; a browser saves the file rather than rendering it.
+EXPORT_STORE_MEDIA_TYPE = "application/vnd.sqlite3"
+
+#: The stores a snapshot may be taken from.
+EXPORT_STORES = ("odi", "studio")
+
+
+@router.get("/data/export")
+def export_data(request: Request, store: str = Query("odi")) -> FileResponse:
+    """Download a consistent SQLite snapshot of one of the sidecar's stores.
+
+    The snapshot is produced by SQLite's online backup into a temporary
+    directory, so a concurrent write cannot tear it, and the temporary file is
+    removed once the download finishes. Only the selected store is included.
+    """
+    if store not in EXPORT_STORES:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message=f"Unknown store {store!r}.",
+                suggestion="Choose one of: odi, studio.",
+            )
+        )
+    service = _service(request)
+    memory = _memory(request)
+    source = getattr(service.repo, "db_path", None) if store == "odi" else memory.db_path
+    if source is None or str(source) == ":memory:":
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.UNAVAILABLE,
+                message=f"The {store} store has no file to export.",
+                suggestion="Start the sidecar with a file-backed store, then try again.",
+            )
+        )
+    folder = Path(tempfile.mkdtemp(prefix=f"agentic-odi-{store}-export-"))
+    destination = folder / f"{store}.db"
+    try:
+        export_snapshot(str(source), destination)
+    except (FileNotFoundError, RuntimeError) as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.UNAVAILABLE,
+                message=f"The {store} store could not be exported.",
+                detail=str(exc),
+                suggestion="Check that the store file exists and is readable, then try again.",
+            )
+        ) from None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return FileResponse(
+        destination,
+        media_type=EXPORT_STORE_MEDIA_TYPE,
+        filename=f"{store}-{stamp}.db",
+        background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
+    )
 
 
 @router.get("/stats")

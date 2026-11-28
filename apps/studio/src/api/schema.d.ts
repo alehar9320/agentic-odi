@@ -45,7 +45,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Config */
+        /**
+         * Get Config
+         * @description Defaults for the client. The model key is reported as a state, never a value.
+         */
         get: operations["get_config_api_config_get"];
         put?: never;
         /**
@@ -57,6 +60,30 @@ export interface paths {
          *     cache for base_url or model_name changes, which do not include the key.
          */
         post: operations["save_config_api_config_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/model-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Model Key
+         * @description Whether a model key is set, and when -- the value is never returned.
+         */
+        get: operations["get_model_key_api_settings_model_key_get"];
+        /**
+         * Put Model Key
+         * @description Store a model key once. The response reports its state, not its value.
+         */
+        put: operations["put_model_key_api_settings_model_key_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -99,6 +126,30 @@ export interface paths {
          *     unavailable size and modification time rather than inventing values.
          */
         get: operations["get_data_status_api_data_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Data
+         * @description Download a consistent SQLite snapshot of one of the sidecar's stores.
+         *
+         *     The snapshot is produced by SQLite's online backup into a temporary
+         *     directory, so a concurrent write cannot tear it, and the temporary file is
+         *     removed once the download finishes. Only the selected store is included.
+         */
+        get: operations["export_data_api_data_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2137,6 +2188,17 @@ export interface components {
             ttl_days?: number | null;
         };
         /**
+         * ModelKeyRequest
+         * @description A model key on its way to the sidecar's write-only store.
+         *
+         *     The value travels in the body and is never echoed back: the response to a
+         *     write reports only whether a key is set and when it was set.
+         */
+        ModelKeyRequest: {
+            /** Value */
+            value: string;
+        };
+        /**
          * ModelListRequest
          * @description Which backend to ask for its model ids. The key travels in the body, not
          *     the query string, so it never lands in a URL or an access log.
@@ -2361,6 +2423,8 @@ export interface components {
             url: string;
             /** Expires At */
             expires_at: string;
+            /** Shareable */
+            shareable: boolean;
         };
         /**
          * SharedArtifactResponse
@@ -2722,6 +2786,63 @@ export interface operations {
             };
         };
     };
+    get_model_key_api_settings_model_key_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    put_model_key_api_settings_model_key_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_diagnostics_api_diagnostics_get: {
         parameters: {
             query?: never;
@@ -2762,6 +2883,37 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    export_data_api_data_export_get: {
+        parameters: {
+            query?: {
+                store?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

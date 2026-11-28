@@ -48,6 +48,7 @@
     "/api/config": {
       "get": {
         "summary": "Get Config",
+        "description": "Defaults for the client. The model key is reported as a state, never a value.",
         "operationId": "get_config_api_config_get",
         "responses": {
           "200": {
@@ -104,6 +105,66 @@
         }
       }
     },
+    "/api/settings/model-key": {
+      "get": {
+        "summary": "Get Model Key",
+        "description": "Whether a model key is set, and when -- the value is never returned.",
+        "operationId": "get_model_key_api_settings_model_key_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Model Key Api Settings Model Key Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Model Key",
+        "description": "Store a model key once. The response reports its state, not its value.",
+        "operationId": "put_model_key_api_settings_model_key_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Put Model Key Api Settings Model Key Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/diagnostics": {
       "get": {
         "summary": "Get Diagnostics",
@@ -139,6 +200,45 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Get Data Status Api Data Status Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data/export": {
+      "get": {
+        "summary": "Export Data",
+        "description": "Download a consistent SQLite snapshot of one of the sidecar's stores.\n\nThe snapshot is produced by SQLite's online backup into a temporary\ndirectory, so a concurrent write cannot tear it, and the temporary file is\nremoved once the download finishes. Only the selected store is included.",
+        "operationId": "export_data_api_data_export_get",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "odi",
+              "title": "Store"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -6156,6 +6256,22 @@
         "title": "MintShareRequest",
         "description": "Mint one scoped, expiring, read-only link for one artifact."
       },
+      "ModelKeyRequest": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "title": "ModelKeyRequest",
+        "description": "A model key on its way to the sidecar's write-only store.\n\nThe value travels in the body and is never echoed back: the response to a\nwrite reports only whether a key is set and when it was set."
+      },
       "ModelListRequest": {
         "properties": {
           "base_url": {
@@ -6659,6 +6775,10 @@
           "expires_at": {
             "type": "string",
             "title": "Expires At"
+          },
+          "shareable": {
+            "type": "boolean",
+            "title": "Shareable"
           }
         },
         "type": "object",
@@ -6666,7 +6786,8 @@
           "id",
           "token",
           "url",
-          "expires_at"
+          "expires_at",
+          "shareable"
         ],
         "title": "ShareMintResponse",
         "description": "The one time the raw token is shown. Only its hash is stored."
