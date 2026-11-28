@@ -338,8 +338,9 @@ def build_instructions_section(
         lines.append("")
 
     lines.append(
-        "> macOS may quarantine the downloaded binary "
-        "(`xattr -d com.apple.quarantine odi` if needed). "
+        "> macOS may quarantine the extracted bundle; clear the flag on the "
+        "`odi/` directory before the first run "
+        "(`xattr -dr com.apple.quarantine odi/` if needed). "
         'Windows SmartScreen may warn for unsigned binaries; choose "More info → Run anyway" '
         "if you trust the release."
     )
