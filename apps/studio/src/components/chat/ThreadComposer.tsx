@@ -14,7 +14,7 @@ import {
   useAui,
   useAuiState,
 } from "@assistant-ui/react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import {
   ATTACHMENT_ACCEPT,
@@ -68,12 +68,49 @@ function AttachmentThumb({ file }: { file?: File }) {
   }, [url]);
 
   if (!url) {
-    return null;
+    return <AttachmentPrimitive.unstable_Thumb className="attachment-chip__thumb" aria-hidden="true" />;
   }
   return <img className="attachment-chip__thumb" src={url} alt="" />;
 }
 
-function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
+function ComposerAttachmentChip({
+  attachment,
+  index,
+  onRemove,
+}: {
+  attachment: { id: string; name: string; file?: File };
+  index: number;
+  onRemove?: (index: number) => void;
+}) {
+  const size = formatFileSize(attachment.file?.size ?? 0);
+  return (
+    <ComposerPrimitive.AttachmentByIndex
+      index={index}
+      components={{
+        Attachment: () => (
+          <AttachmentPrimitive.Root className="attachment-chip" role="listitem">
+            <AttachmentThumb file={attachment.file} />
+            <span className="attachment-chip__meta">
+              <span className="attachment-chip__name"><AttachmentPrimitive.Name /></span>
+              {size ? <span className="attachment-chip__size">{size}</span> : null}
+            </span>
+            <AttachmentPrimitive.Remove
+              className="attachment-chip__remove"
+              aria-label={`Remove ${attachment.name}`}
+              onClick={() => onRemove?.(index)}
+            />
+          </AttachmentPrimitive.Root>
+        ),
+      }}
+    />
+  );
+}
+
+function AttachmentRow({
+  onRemove,
+}: {
+  onRemove?: (index: number) => void;
+}) {
   const attachments = useAuiState((state) => state.composer.attachments);
 
   if (attachments.length === 0) {
@@ -85,49 +122,14 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
       <p className="attachment-count" aria-live="polite">
         {attachments.length} of {MAX_ATTACHMENTS} files
       </p>
-      {/* `Attachments` scopes each chip to its own attachment, so `Root`,
-          `Name` and `Remove` read and act on the right one; the extraction
-          state, the refusal reason and the size ride inside `Root` as children. */}
-      <ComposerPrimitive.Attachments>
-        {({ attachment }) => {
-          const status = attachment.status;
-          const failed = status.type === "incomplete" && status.reason === "error";
-          const failureMessage =
-            status.type === "incomplete" && status.reason === "error" && status.message
-              ? status.message
-              : ATTACHMENT_READ_FAILURE;
-          const size = failed ? "" : formatFileSize(attachment.file?.size ?? 0);
-          return (
-            <AttachmentPrimitive.Root
-              className={`attachment-chip${failed ? " attachment-chip--failed" : ""}`}
-              role="listitem"
-            >
-              {isImageLike(attachment.contentType ?? "") ? (
-                <AttachmentPrimitive.unstable_Thumb>
-                  <AttachmentThumb file={attachment.file} />
-                </AttachmentPrimitive.unstable_Thumb>
-              ) : null}
-              <span className="attachment-chip__meta">
-                <span className="attachment-chip__name">
-                  <AttachmentPrimitive.Name />
-                </span>
-                {failed ? (
-                  <span className="attachment-chip__failure">{failureMessage}</span>
-                ) : size ? (
-                  <span className="attachment-chip__size">{size}</span>
-                ) : null}
-              </span>
-              <AttachmentPrimitive.Remove
-                className="attachment-chip__remove"
-                aria-label={`Remove ${attachment.name}`}
-                onClick={() => onRemove?.()}
-              >
-                ✕
-              </AttachmentPrimitive.Remove>
-            </AttachmentPrimitive.Root>
-          );
-        }}
-      </ComposerPrimitive.Attachments>
+      {attachments.map((attachment, index) => (
+        <ComposerAttachmentChip
+          key={attachment.id}
+          attachment={attachment}
+          index={index}
+          onRemove={onRemove}
+        />
+      ))}
     </div>
   );
 }
@@ -439,11 +441,8 @@ export function ThreadComposer(props: {
 }) {
   const aui = useAui();
   const { pushToast } = useStudio();
-  const [dragging, setDragging] = useState(false);
-  // dragenter/dragleave fire for every child; count depth so moving over the
-  // textarea does not flicker the drop state off and on.
-  const dragDepth = useRef(0);
   const attachments = useAuiState((state) => state.composer.attachments);
+  const [dragging, setDragging] = useState(false);
   // A refusal names the refused file and the limit and stays on screen until the
   // person makes room, so a screen reader can reach it (a toast alone expires).
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -470,47 +469,53 @@ export function ThreadComposer(props: {
 
   return (
     <ComposerPrimitive.Root
-      className={`composer${dragging ? " is-dragging" : ""}`}
+      className="composer"
       onDragEnter={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
+        if (!hasFiles(event)) return;
         event.preventDefault();
-        dragDepth.current += 1;
         setDragging(true);
       }}
       onDragOver={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        // Without this the browser opens the dropped file instead.
+        if (!hasFiles(event)) return;
         event.preventDefault();
-      }}
-      onDragLeave={() => {
-        // Leave events often carry no types, so this only ever removes depth we
-        // added on a file drag.
-        dragDepth.current = Math.max(dragDepth.current - 1, 0);
-        if (dragDepth.current === 0) {
-          setDragging(false);
-        }
       }}
       onDrop={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
+        if (!hasFiles(event)) return;
         event.preventDefault();
-        dragDepth.current = 0;
         setDragging(false);
         attachFiles(Array.from(event.dataTransfer.files));
       }}
     >
-      {dragging ? <p className="composer__drop-hint">Drop to attach</p> : null}
-      <ComposerBody
-        {...props}
-        onFiles={attachFiles}
-        attachmentRefusal={refusal}
-        onClearAttachmentRefusal={() => setRefusal(null)}
-      />
+      <ComposerPrimitive.AttachmentDropzone
+        className="composer__dropzone"
+        onDragEnterCapture={(event) => {
+          if (hasFiles(event)) setDragging(true);
+        }}
+        onDragLeaveCapture={(event) => {
+          const next = event.relatedTarget;
+          if (next && event.currentTarget.contains(next as Node)) return;
+          setDragging(false);
+        }}
+        onDropCapture={(event) => {
+          setDragging(false);
+          if (!hasFiles(event)) return;
+          attachFiles(Array.from(event.dataTransfer.files));
+          try {
+            Object.defineProperty(event.dataTransfer, "files", {
+              value: Object.assign([], { item: () => null }),
+              configurable: true,
+            });
+          } catch { /* ignore */ }
+        }}
+      >
+        {dragging ? <p className="composer__drop-hint">Drop to attach</p> : null}
+        <ComposerBody
+          {...props}
+          onFiles={attachFiles}
+          attachmentRefusal={refusal}
+          onClearAttachmentRefusal={() => setRefusal(null)}
+        />
+      </ComposerPrimitive.AttachmentDropzone>
     </ComposerPrimitive.Root>
   );
 }
