@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import sys
 import tempfile
@@ -143,6 +144,8 @@ from agentic_odi_studio_api.studio.sharing import (
     ShareService,
     UnknownArtifactError,
 )
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 
@@ -479,6 +482,20 @@ def export_data(request: Request, store: str = Query("odi")) -> FileResponse:
     try:
         export_snapshot(str(source), destination)
     except (FileNotFoundError, RuntimeError) as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.UNAVAILABLE,
+                message=f"The {store} store could not be exported.",
+                detail=str(exc),
+                suggestion="Check that the store file exists and is readable, then try again.",
+            )
+        ) from None
+    except Exception as exc:
+        # Any other failure (SQLite, filesystem, ...) must not leave the
+        # temporary export directory behind, and must surface as a clean error
+        # rather than a raw traceback.
+        log.exception("export of the %s store failed", store)
         shutil.rmtree(folder, ignore_errors=True)
         raise StudioHTTPError(
             StudioError(
