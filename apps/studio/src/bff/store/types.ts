@@ -1,3 +1,4 @@
+import type { Notice } from "../../notices/types";
 import type {
   Conversation,
   ConversationTurn,
@@ -222,6 +223,20 @@ export interface LocalStore {
   getInterviewDraft(id: string): Promise<InterviewDraft | undefined>;
   putInterviewDraft(draft: InterviewDraft): Promise<void>;
   deleteInterviewDraft(id: string): Promise<void>;
+  /**
+   * The notice history, newest first. Notices are a durable record of what the
+   * studio announced, so they survive a reload; they are deliberately outside
+   * `WorkspaceSnapshot`, which is the ODI workspace, not the notice log.
+   */
+  listNotices(): Promise<Notice[]>;
+  /**
+   * Insert or replace these notices by id. It never removes a row it was not
+   * given: a list is what one tab knows, not the whole truth about the store,
+   * so a whole-list write would let a stale tab erase another tab's rows.
+   */
+  putNotices(notices: Notice[]): Promise<void>;
+  /** Remove one notice, permanently. */
+  deleteNotice(id: string): Promise<void>;
   /** Serialize every stored workspace record for export. */
   snapshot(): Promise<WorkspaceSnapshot>;
   /** Replace every stored workspace record with the imported snapshot. */

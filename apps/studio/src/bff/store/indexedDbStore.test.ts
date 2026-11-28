@@ -7,6 +7,7 @@ import { IndexedDbLocalStore } from "./indexedDbStore";
 import { DB_NAME, DB_VERSION } from "./migrations";
 import { MemoryLocalStore } from "./memoryStore";
 import type { LocalStore, StoredJob, StoredOutcome, StoredStep, StoredTurn } from "./types";
+import type { Notice } from "../../notices/types";
 
 async function makeStore() {
   const store = await IndexedDbLocalStore.open();
@@ -268,6 +269,7 @@ describe("IndexedDbLocalStore", () => {
     expect(after.evidence).toEqual([]);
     expect(after.interview_drafts).toEqual([]);
     expect(after.score_snapshots).toEqual([]);
+    expect(after.notices).toEqual([]);
     store.close();
 
     // The migrated schema equals a fresh database: same stores, key paths,
@@ -389,6 +391,94 @@ describe("IndexedDbLocalStore", () => {
       "c-last",
       "c-middle",
       "c-first",
+    ]);
+    indexed.close();
+  });
+
+  it("keeps the notice history across store instances, newest first", async () => {
+    const first = await makeStore();
+    await first.putNotices([
+      { id: "n-old", severity: "info", title: "Old", detail: "", context: "Banner: x", at: 1_000, read: true },
+      { id: "n-new", severity: "critical", title: "New", detail: "", context: "Banner: y", at: 2_000, read: false },
+    ]);
+    first.close();
+
+    const second = await makeStore();
+    const notices = await second.listNotices();
+    expect(notices.map((notice) => notice.id)).toEqual(["n-new", "n-old"]);
+    // A dismissal is a delete of one row, so it must survive a reopen.
+    await second.deleteNotice("n-new");
+    second.close();
+
+    const third = await makeStore();
+    expect((await third.listNotices()).map((notice) => notice.id)).toEqual(["n-old"]);
+    third.close();
+  });
+
+  it("upserts notices without removing a row it was not given", async () => {
+    const store = await makeStore();
+    await store.putNotices([
+      { id: "n-old", severity: "info", title: "Old", detail: "", context: "c", at: 1_000, read: false },
+      { id: "n-new", severity: "critical", title: "New", detail: "", context: "c", at: 2_000, read: false },
+    ]);
+
+    // A second tab only knows about one row and writes it back read; that write
+    // must not erase the row it never saw.
+    await store.putNotices([
+      { id: "n-new", severity: "critical", title: "New", detail: "", context: "c", at: 2_000, read: true },
+    ]);
+
+    const after = await store.listNotices();
+    expect(after.map((notice) => notice.id)).toEqual(["n-new", "n-old"]);
+    expect(after.find((notice) => notice.id === "n-new")?.read).toBe(true);
+    store.close();
+  });
+
+  it("deletes one notice and leaves its neighbours", async () => {
+    const store = await makeStore();
+    await store.putNotices([
+      { id: "n-a", severity: "info", title: "A", detail: "", context: "c", at: 1_000, read: false },
+      { id: "n-b", severity: "info", title: "B", detail: "", context: "c", at: 2_000, read: false },
+    ]);
+
+    await store.deleteNotice("n-a");
+
+    expect((await store.listNotices()).map((notice) => notice.id)).toEqual(["n-b"]);
+    store.close();
+  });
+
+  it("restores a workspace without clearing the notice history", async () => {
+    const store = await makeStore();
+    await store.putNotices([
+      { id: "n-keep", severity: "info", title: "Kept", detail: "", context: "c", at: 1_000, read: true },
+    ]);
+    const snapshot = await store.snapshot();
+
+    await store.restore(snapshot);
+
+    expect((await store.listNotices()).map((notice) => notice.id)).toEqual(["n-keep"]);
+    // A full reset is still a full reset: it is the one path that clears them.
+    await store.clearAll();
+    expect(await store.listNotices()).toEqual([]);
+    store.close();
+  });
+
+  it("orders notices the same way the in-memory store does", async () => {
+    const rows: Notice[] = [
+      { id: "n-middle", severity: "info", title: "M", detail: "", context: "c", at: 5, read: false },
+      { id: "n-last", severity: "warning", title: "L", detail: "", context: "c", at: 9, read: false },
+      { id: "n-first", severity: "success", title: "F", detail: "", context: "c", at: 1, read: true },
+    ];
+    const indexed = await makeStore();
+    const inMemory = new MemoryLocalStore();
+    await indexed.putNotices(rows);
+    await inMemory.putNotices(rows);
+
+    expect(await indexed.listNotices()).toEqual(await inMemory.listNotices());
+    expect((await indexed.listNotices()).map((notice) => notice.id)).toEqual([
+      "n-last",
+      "n-middle",
+      "n-first",
     ]);
     indexed.close();
   });
@@ -549,6 +639,12 @@ function expectedSchema() {
       keyPath: "key",
       autoIncrement: false,
       indexes: [],
+    },
+    {
+      store: "notices",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-at"],
     },
     {
       store: "observations",

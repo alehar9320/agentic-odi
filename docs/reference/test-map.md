@@ -197,6 +197,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/ShareAction.test.tsx` | — |
 | `apps/studio/src/components/ShareSheet.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
 | `apps/studio/src/components/SharedArtifact.test.tsx` | An ISO timestamp `ms` from now, so the expiry wording is stable in the test. */ |
+| `apps/studio/src/components/activity/ActivityCentre.test.tsx` | A centre whose api really removes the row it dismisses, so focus behaviour |
 | `apps/studio/src/components/brief/BriefLens.test.tsx` | The brief sheet is the one place the document is read, so these tests hold it |
 | `apps/studio/src/components/canvas/Dashboard.test.tsx` | A signal from a month ago is in "All time" but not in "This week". |
 | `apps/studio/src/components/canvas/DirectCapture.test.tsx` | The capture form is where a score is born, and it showed two decimals while |
@@ -303,6 +304,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |
+| `apps/studio/src/notices/ActivityProvider.test.tsx` | A probe that records one notice on demand, so the provider can be driven |
+| `apps/studio/src/notices/recorder.test.ts` | A counter that restarts at zero on every page load would hand out |
 | `apps/studio/src/onboarding/FirstRunWizard.test.tsx` | Render and let the user ask for the tour, the only way it can open. */ |
 | `apps/studio/src/onboarding/LandScene.test.tsx` | — |
 | `apps/studio/src/onboarding/machine.test.ts` | — |

@@ -54,6 +54,19 @@ vi.mock("../lib/swUpdate", () => ({
   reloadForUpdate: swUpdate.reloadForUpdate,
 }));
 
+/** The recorder is observed, not driven: the bridge is what decides what to record. */
+const activity = vi.hoisted(() => ({ record: vi.fn() }));
+
+vi.mock("../notices/ActivityProvider", () => ({
+  useActivityOptional: () => ({
+    notices: [],
+    unread: 0,
+    record: activity.record,
+    dismiss: vi.fn(),
+    markAllRead: vi.fn(),
+  }),
+}));
+
 /** The real shell wiring: bridge in, dispatcher out. */
 function Shell() {
   const { view } = useBanner();
@@ -84,6 +97,7 @@ describe("BannerBridge", () => {
     studio.streaming = false;
     swUpdate.ready = false;
     swUpdate.dismissed = false;
+    activity.record.mockClear();
     setOnLine(true);
   });
 
@@ -92,6 +106,23 @@ describe("BannerBridge", () => {
     if (originalOnLine) {
       Object.defineProperty(window.navigator, "onLine", originalOnLine);
     }
+  });
+
+  it("records a condition-driven banner as a notice", () => {
+    renderShell();
+    goOffline();
+
+    expect(activity.record).toHaveBeenCalledWith(
+      expect.objectContaining({ context: "Banner: offline" }),
+    );
+  });
+
+  it("offers the update without recording it, because #406 excludes it", () => {
+    swUpdate.ready = true;
+    renderShell();
+
+    expect(screen.getByText(/A new version of the Studio is ready/i)).toBeInTheDocument();
+    expect(activity.record).not.toHaveBeenCalled();
   });
 
   it("raises nothing while the model is healthy", () => {
