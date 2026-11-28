@@ -71,7 +71,7 @@ export interface StudioDb extends DBSchema {
   interview_drafts: {
     key: string;
     value: InterviewDraft;
-    indexes: { "by-updated": string; "by-job": string };
+    indexes: { "by-job": string; "by-updated": string };
   };
   score_snapshots: {
     key: string;
@@ -128,14 +128,11 @@ export const MIGRATIONS: Record<number, Migration> = {
     evidence.createIndex("by-seq", "seq");
   },
   4: (db) => {
-    // A half-finished interview is a draft, not a workspace record: it lives in
-    // its own store so a reload can resume it (#402) without it counting as a
-    // canvas write or appearing in a snapshot. Ordered by `updatedAt` for the
-    // "most recent draft for this job" read, and indexed by job so another job's
-    // draft is never restored.
+    // Interview drafts persist the conductor's answers so a half-answered
+    // interview resumes at the same question after a reload (#402).
     const drafts = db.createObjectStore("interview_drafts", { keyPath: "id" });
-    drafts.createIndex("by-updated", "updatedAt");
     drafts.createIndex("by-job", "jobId");
+    drafts.createIndex("by-updated", "updatedAt");
   },
   5: (db) => {
     // One accepted score state per row, so the browser can show how an outcome's
