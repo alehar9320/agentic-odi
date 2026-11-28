@@ -44,7 +44,7 @@ def _frozen_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     eventually outranks the buckets the CLI tests assert on, purely because the
     suite runs on a later day.
     """
-    monkeypatch.setattr(pr_sweep, "_utcnow", lambda: NOW)
+    monkeypatch.setattr(pr_sweep, "_now", lambda: NOW)
 
 
 # The fixture names #1090 as already merged; everything else is open.
@@ -338,11 +338,13 @@ def test_main_json_prints_the_report(
 
 
 def test_main_buckets_a_superseded_pull_request_from_the_offline_fixtures(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """End to end: the sibling merged fixture drives the superseded bucket."""
-    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
+    # `main()` ages the fixtures, so pin the clock: #1102's `updated_at` would
+    # otherwise cross the 14-day abandonment window as real time moves on and
+    # the pull request would land in `abandoned` instead of `green-superseded`.
+    monkeypatch.setattr(pr_sweep, "_now", lambda: NOW)
     assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
