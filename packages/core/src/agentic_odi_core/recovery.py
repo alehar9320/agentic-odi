@@ -23,6 +23,8 @@ from pathlib import Path
 
 from agentic_odi_core.errors import StoreCorrupt
 
+log = logging.getLogger(__name__)
+
 #: Where backups live. Beside the database, so a person who moves the database
 #: moves its history with it and a restore does not depend on a platform path.
 DEFAULT_BACKUP_DIR = "~/.agentic-odi/backups"
@@ -340,7 +342,8 @@ def export_snapshot(db_path: str, destination: str | Path) -> Path:
             src.close()
         if not _integrity_ok(dest):
             raise RuntimeError("snapshot failed integrity check")
-    except BaseException:
+    except Exception:
+        log.exception("snapshot failed for %s", dest)
         dest.unlink(missing_ok=True)
         raise
     return dest

@@ -41,7 +41,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_context.py` | Tests for the CLI's global backend context. |
 | `apps/cli/tests/test_customer_outcomes_cli.py` | Customer Outcomes CLI: local backend, aliases, output, and errors. |
 | `apps/cli/tests/test_data_export.py` | `data-export` writes a restorable snapshot of the local store. |
-| `apps/cli/tests/test_data_export_snapshot.py` | `odi data export` writes a consistent SQLite snapshot of one store (#1184). |
+| `apps/cli/tests/test_data_export_snapshot.py` | `data export` writes a restorable SQLite snapshot of one store. |
 | `apps/cli/tests/test_data_path.py` | `odi data path` prints the resolved ODI and Studio database paths. |
 | `apps/cli/tests/test_demo_cli.py` | Tests for ``odi demo`` — the labelled sample workspace. |
 | `apps/cli/tests/test_desired_outcomes_cli.py` | Tests for desired Outcomes CLI commands. |
@@ -120,7 +120,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_connectors_router.py` | — |
 | `apps/studio-api/tests/test_studio_conversations.py` | Conversations keep a branch tree, and old rows still open. |
 | `apps/studio-api/tests/test_studio_csp.py` | Content-Security-Policy headers on sidecar responses. |
-| `apps/studio-api/tests/test_studio_data_export.py` | `GET /api/data/export` returns a downloadable SQLite snapshot (#1184). |
+| `apps/studio-api/tests/test_studio_data_export.py` | `GET /api/data/export` downloads a consistent snapshot of one store. |
 | `apps/studio-api/tests/test_studio_data_status.py` | Metadata-only status for the sidecar's two SQLite stores. |
 | `apps/studio-api/tests/test_studio_diagnostics.py` | Tests for the Studio's metadata-only diagnostics endpoint. |
 | `apps/studio-api/tests/test_studio_error_status_map.py` | Status-to-error-code mapping and retryability for sidecar HTTP errors. |
