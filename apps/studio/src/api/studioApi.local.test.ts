@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchCanvas, fetchMemory, isTransportFailure, listConversations, renameConversation, streamChat } from "./studioApi";
+import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchCanvas, fetchMemory, fetchOutcomeHistory, fetchOutcomeInterval, isTransportFailure, listConversations, renameConversation, streamChat } from "./studioApi";
 import type { OutboxRecord } from "../bff/store/types";
 
 const outbox: OutboxRecord[] = [];
 
 const bff = {
-  data: { fetchCanvas: vi.fn() },
+  data: { fetchCanvas: vi.fn(), listScoreHistory: vi.fn() },
   memory: {
     listObservations: vi.fn(),
     listConversations: vi.fn(),
@@ -73,6 +73,7 @@ beforeEach(() => {
   outbox.length = 0;
   vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({})));
   vi.mocked(bff.data.fetchCanvas).mockReset();
+  vi.mocked(bff.data.listScoreHistory).mockReset();
   vi.mocked(bff.memory.listObservations).mockReset();
   vi.mocked(bff.memory.listConversations).mockReset();
   vi.mocked(bff.memory.renameConversation).mockReset();
@@ -185,6 +186,83 @@ describe("fetchMemory fallback", () => {
 
     await fetchMemory();
     expect(bff.memory.listObservations).toHaveBeenCalled();
+  });
+});
+
+describe("outcome history and interval fallback", () => {
+  it("falls back to the local BFF history when the sidecar returns 502", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ detail: "Sidecar unreachable" }, 502));
+    vi.mocked(bff.data.listScoreHistory).mockResolvedValueOnce([
+      {
+        id: "s-1",
+        outcome_id: "o-1",
+        at: "2026-01-01T00:00:00Z",
+        importance: 8,
+        satisfaction: 3,
+        opportunity_score: 13,
+        note: null,
+      },
+    ]);
+
+    const history = await fetchOutcomeHistory("o-1", "http://mcp");
+
+    expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
+    expect(bff.data.listScoreHistory).toHaveBeenCalledWith("o-1");
+  });
+
+  it("serves the sidecar history while the sidecar answers", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({
+        result: [
+          {
+            id: "s-2",
+            outcome_id: "o-1",
+            at: "2026-01-01T00:00:00Z",
+            importance: 2,
+            satisfaction: 9,
+            opportunity_score: 9,
+            note: "re-scored",
+          },
+        ],
+      }),
+    );
+
+    const history = await fetchOutcomeHistory("o-1", "http://mcp");
+
+    expect(history.map((snapshot) => snapshot.id)).toEqual(["s-2"]);
+    expect(bff.data.listScoreHistory).not.toHaveBeenCalled();
+  });
+
+  it("returns the no-band interval locally instead of fabricating one", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ detail: "Sidecar unreachable" }, 502));
+
+    const interval = await fetchOutcomeInterval("o-1", "http://mcp");
+
+    expect(interval).toEqual({ outcome_id: "o-1", band: null });
+  });
+
+  it("serves the sidecar interval while the sidecar answers", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({
+        result: {
+          outcome_id: "o-1",
+          band: {
+            low: 1,
+            high: 2,
+            n: 1,
+            confidence_level: 0.9,
+            seed: 1,
+            method: "survey",
+            computed_at: "2026-01-01T00:00:00Z",
+            stale: false,
+          },
+        },
+      }),
+    );
+
+    const interval = await fetchOutcomeInterval("o-1", "http://mcp");
+
+    expect(interval.band?.n).toBe(1);
   });
 });
 

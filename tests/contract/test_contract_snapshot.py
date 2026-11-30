@@ -693,6 +693,21 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["link_id"],
                 "type": "object",
             },
+            "links_traverse": {
+                "additionalProperties": False,
+                "properties": {
+                    "direction": {"default": "both", "type": "string"},
+                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": 50},
+                    "relationship_type": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "source_id": {"type": "string"},
+                    "source_type": {"type": "string"},
+                },
+                "required": ["source_id", "source_type"],
+                "type": "object",
+            },
             "list_alternative_links": {
                 "additionalProperties": False,
                 "properties": {"job_id": {"type": "string"}},
@@ -1662,6 +1677,20 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "True if the link was removed, False if not found.",
                 "stage": None,
                 "summary": "Remove a link by ID.",
+            },
+            "links_traverse": {
+                "arguments": [
+                    "direction",
+                    "limit",
+                    "relationship_type",
+                    "source_id",
+                    "source_type",
+                ],
+                "effect": "read",
+                "required": ["source_id", "source_type"],
+                "returns": "A list of rows naming the other endpoint: entity_type, entity_id, relationship_type, direction (outgoing | incoming), and preview when the stored link carries one. Newest first, then id.",
+                "stage": None,
+                "summary": "List the links touching one entity, naming the other endpoint on every row. One hop, no traversal beyond it.",
             },
             "list_alternative_links": {
                 "arguments": ["job_id"],
@@ -3257,6 +3286,12 @@ a second outcome.\
                         "title": "Agent Id",
                         "type": "string",
                     },
+                    "attempts": {
+                        "default": 0,
+                        "description": "Consecutive failed attempts since the last success",
+                        "title": "Attempts",
+                        "type": "integer",
+                    },
                     "created_at": {"title": "Created At", "type": "string"},
                     "id": {"title": "Id", "type": "string"},
                     "job_id": {
@@ -3265,11 +3300,26 @@ a second outcome.\
                         "description": "Associated ODI Job ID, if any",
                         "title": "Job Id",
                     },
+                    "last_error": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "Type and message of the most recent run failure",
+                        "title": "Last Error",
+                    },
                     "last_run_at": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                         "description": "ISO timestamp of last execution",
                         "title": "Last Run At",
+                    },
+                    "last_status": {
+                        "anyOf": [
+                            {"enum": ["failed", "ok", "skipped"], "type": "string"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                        "description": "Outcome of the most recent run: ok, failed, or skipped",
+                        "title": "Last Status",
                     },
                     "name": {
                         "description": "Name or title of the scheduled work task",

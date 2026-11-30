@@ -85,6 +85,7 @@ isolation, and coverage rules stay in
 | `apps/mcp-server/tests/test_odi.py` | — |
 | `apps/mcp-server/tests/test_parity.py` | — |
 | `apps/mcp-server/tests/test_port_config.py` | The MCP server port must be overridable for dev and multi-instance runs. |
+| `apps/mcp-server/tests/test_resources.py` | The read-only ``odi://`` surface: parity, paging, errors, and honesty. |
 | `apps/mcp-server/tests/test_segments.py` | Stage 5 and Stage 6 round-trip through the live MCP registry. |
 | `apps/mcp-server/tests/test_server_tools.py` | — |
 | `apps/mcp-server/tests/test_signals.py` | The three signal tools round-trip through the live MCP registry. |
@@ -136,6 +137,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_probes.py` | Tests for endpoint probing and LLM health classification. |
 | `apps/studio-api/tests/test_studio_proposals.py` | The proposal routes: mine evidence, review it, approve or reject it. |
 | `apps/studio-api/tests/test_studio_router.py` | Tests for successful passthrough responses from the Studio router. |
+| `apps/studio-api/tests/test_studio_schedule_retry.py` | The schedule route tells the truth about a failed run, not just its status. |
 | `apps/studio-api/tests/test_studio_secrets.py` | The model key leaves the browser for the sidecar's write-only store. |
 | `apps/studio-api/tests/test_studio_segments.py` | Stages 5 and 6 through the sidecar: the same records under both backends. |
 | `apps/studio-api/tests/test_studio_sharing.py` | The scoped share token: one artifact, read-only, expiring, revocable. |
@@ -176,6 +178,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
+| `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
 | `apps/studio/src/bff/index.test.ts` | The records are the caller's to show now. |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
 | `apps/studio/src/bff/outbox.test.ts` | A LockManager that grants `ifAvailable` requests and refuses otherwise. */ |
@@ -188,6 +191,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/BootFailurePage.test.tsx` | — |
 | `apps/studio/src/components/ChangelogModal.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
 | `apps/studio/src/components/FailurePanel.visual.test.tsx` | The build table would otherwise name this `FailurePanel.visual` after the |
+| `apps/studio/src/components/LinkPreview.test.tsx` | — |
 | `apps/studio/src/components/OdiMascot.test.tsx` | — |
 | `apps/studio/src/components/SettingsPanel.test.tsx` | The key control asks the sidecar for a key's state on mount; the panel tests |
 | `apps/studio/src/components/ShareAction.test.tsx` | — |
@@ -206,7 +210,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/canvas/OutcomeCardBand.test.tsx` | — |
 | `apps/studio/src/components/canvas/OutcomeCardNote.test.tsx` | The note is a value, so it must never be parsed as markup. |
 | `apps/studio/src/components/canvas/OutcomeCardSample.test.tsx` | — |
-| `apps/studio/src/components/canvas/SchedulePanel.test.tsx` | — |
+| `apps/studio/src/components/canvas/SchedulePanel.test.tsx` | The retry time is formatted from the record, never computed here. |
 | `apps/studio/src/components/canvas/ScorePopover.test.tsx` | A consistent record: 8.6 + max(8.6 − 7.2, 0) = 10.0, right on the line. |
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The unscored member still appears, with no invented score. |
 | `apps/studio/src/components/canvas/ThesisAction.test.tsx` | The card lists the records captured against its outcome; give it an |
@@ -271,6 +275,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/canvasProvenance.test.ts` | — |
 | `apps/studio/src/lib/changelogRead.test.ts` | — |
 | `apps/studio/src/lib/commands.test.ts` | — |
+| `apps/studio/src/lib/cspViolation.test.ts` | — |
 | `apps/studio/src/lib/dashboard.test.ts` | The days really held zero signals, so a flat zero line is honest here — |
 | `apps/studio/src/lib/download.test.ts` | The download helper defers blob-URL revocation (issue #1134). |
 | `apps/studio/src/lib/export.test.ts` | The list item lost its terminal punctuation, so the claim cannot be |
@@ -283,6 +288,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/odi.test.ts` | The fixture is the contract between the Python service and the TypeScript |
 | `apps/studio/src/lib/offlinePage.test.ts` | #546: the offline shell is a page, not a React route, so the only way to keep |
 | `apps/studio/src/lib/onlineStatus.test.tsx` | jsdom's `navigator.onLine` is a plain property; redefine it per test and put |
+| `apps/studio/src/lib/palette.test.ts` | — |
 | `apps/studio/src/lib/records.test.ts` | The shape the person opening the file in a spreadsheet sees: one header, then each |
 | `apps/studio/src/lib/relativeTime.test.ts` | — |
 | `apps/studio/src/lib/sampleLoop.test.ts` | Bundled sample data, never the person's live canvas. |
@@ -317,6 +323,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/styles/theme.test.ts` | Colour and token guards for the theme. |
 | `apps/studio/src/styles/tokens.test.ts` | The typographic and scalar foundation, asserted from the stylesheet source |
 | `apps/studio/src/test/a11y.test.tsx` | The accessibility gate for every surface that ships. |
+| `apps/studio/src/test/buttonType.test.ts` | Every `<button>` states its `type`. |
 | `apps/studio/src/test/contrast.test.ts` | The walker's own tests (issue #543, parent #331). |
 | `apps/studio/src/test/e2eQuarantine.test.ts` | The ratchet on `apps/studio/e2e/quarantine.ts` (#1118, from #1092). |
 | `apps/studio/src/test/keyboard.test.tsx` | The children keep one control each, so the tab order asserted below is the |
@@ -341,6 +348,7 @@ isolation, and coverage rules stay in
 | `packages/connectors/tests/test_factory.py` | — |
 | `packages/connectors/tests/test_http_client.py` | — |
 | `packages/connectors/tests/test_http_client_lifecycle.py` | The HTTP client factory owns nothing; its callers own the client. |
+| `packages/connectors/tests/test_http_retries.py` | The client spends one bounded retry budget across transient statuses and connection failures. |
 | `packages/connectors/tests/test_mapping.py` | — |
 | `packages/connectors/tests/test_marketplace.py` | Marketplace normalization, trust matching, caching, and fallback. |
 | `packages/connectors/tests/test_mcp_connector.py` | — |
@@ -446,6 +454,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_dev_main.py` | Tests for the launcher lifecycle: start, poll, and shut down both services. |
 | `tests/scripts/test_doc_check.py` | Unit tests for scripts/doc_check.py (issue #97). |
 | `tests/scripts/test_doc_churn.py` | ``scripts/doc_churn.py``, the instrument that makes conflicts measurable. |
+| `tests/scripts/test_doc_registers.py` | Ratchet: generated documentation registers cannot be hand-edited (issue #1045). |
 | `tests/scripts/test_docs_index.py` | Tests for scripts/docs_index.py. |
 | `tests/scripts/test_gen_corpus.py` | The committed corpus generator produces the documented study, deterministically. |
 | `tests/scripts/test_gen_job_stages.py` | The Studio's eight job stages are generated from the core constant (issue #79). |

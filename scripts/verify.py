@@ -37,6 +37,12 @@ PYTHON_PACKAGES = set(WORKSPACE_MEMBERS)
 STUDIO_DIR = "apps/studio"
 WEBSITE_DIR = "website"
 
+#: Files release-please writes the released version into. Their contract lives in
+#: tests/scripts/test_version_sync.py, so an edit to one selects the root suite.
+_RELEASE_SURFACE_FILES = frozenset(
+    {"release-please-config.json", ".release-please-manifest.json", "wrangler.jsonc"}
+)
+
 BUDGET_CEILING_SECONDS = 300  # per command ceiling
 TOTAL_BUDGET_MINUTES = 30  # total including cold uv sync
 
@@ -199,6 +205,12 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
             # The accepted-advisory ledger is read by tests/scripts/test_audit_ignore.py,
             # so an edit to it is covered by the same target as the script that parses it.
             targets["scripts"] = True
+            mapped = True
+            continue
+        if path in _RELEASE_SURFACE_FILES:
+            # release-please's declared surface. The versions these files carry are
+            # pinned by tests/scripts/test_version_sync.py in the root suite.
+            targets["tests_root"] = True
             mapped = True
             continue
         if path.startswith("tests/"):

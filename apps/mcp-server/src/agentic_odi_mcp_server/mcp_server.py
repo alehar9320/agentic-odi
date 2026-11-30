@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -30,11 +31,13 @@ from agentic_odi_core import (
     EvidenceNotFoundError,
     InterviewNotFoundError,
     InvalidOutcomeStatementError,
+    Job,
     JobNotFoundError,
     JobStage,
     Link,
     OdiError,
     ODIService,
+    Outcome,
     OutcomeNotFoundError,
     OutcomeStatementError,
     ProposalStatus,
@@ -54,9 +57,11 @@ from agentic_odi_core import (
     configure_logging,
     error_envelope,
     evaluate_outcome_statement,
+    evidence_not_found,
     invalid_strategy_request,
     job_not_found,
     odi_schema,
+    outcome_not_found,
     scheduled_work_not_found,
 )
 from agentic_odi_core import (
@@ -74,6 +79,7 @@ from agentic_odi_core import (
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
+from fastmcp.exceptions import ResourceError
 from fastmcp.server.middleware import Middleware
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -290,6 +296,201 @@ def _evidence_not_found(evidence_id: str, hint: str | None = None) -> str:
     if hint:
         message = f"{message} {hint}"
     return _fail(EvidenceNotFoundError(evidence_id, hint), message)
+
+
+# ---------------------------------------------------------------------------
+# Read-only resources. Every one has a read-tool twin and calls the same
+# ODIService method, so browsing clients and tool-only clients cannot disagree.
+# ---------------------------------------------------------------------------
+
+_RESOURCE_PAGE_DEFAULT = 25
+_RESOURCE_PAGE_MAX = 100
+
+
+def _resource_page(limit: int | None, offset: int) -> tuple[int, int]:
+    """Validate the body-level page window shared by every list resource."""
+    if offset < 0:
+        raise ResourceError(f"offset must be 0 or greater, got {offset}.")
+    page_limit = _RESOURCE_PAGE_DEFAULT if limit is None else limit
+    if not 1 <= page_limit <= _RESOURCE_PAGE_MAX:
+        raise ResourceError(f"limit must be between 1 and {_RESOURCE_PAGE_MAX}, got {page_limit}.")
+    return page_limit, offset
+
+
+def _envelope(
+    items: list[dict[str, Any]], *, limit: int, offset: int, total: int
+) -> dict[str, Any]:
+    next_offset = offset + len(items)
+    return {
+        "items": items,
+        "page": {
+            "limit": limit,
+            "offset": offset,
+            "total": total,
+            "next_offset": next_offset if next_offset < total else None,
+        },
+    }
+
+
+def _outcomes_by_score(outcomes: list[Outcome]) -> list[dict[str, Any]]:
+    ranked = sorted(
+        outcomes,
+        key=lambda item: (item.opportunity_score is None, -(item.opportunity_score or 0.0)),
+    )
+    return [item.model_dump(mode="json") for item in ranked]
+
+
+def _landscape_document(jobs: Sequence[Job]) -> dict[str, Any]:
+    """Every job and its outcomes, capped per job but counted in full.
+
+    A job can hold more outcomes than one body should carry, so the document
+    returns at most ``_RESOURCE_PAGE_MAX`` rows per job. ``counts`` still
+    describes the whole store: a capped list that reported its own length as
+    the total would read as "this is everything" when it is not.
+    """
+    returned: list[Outcome] = []
+    total: list[Outcome] = []
+    documents: list[dict[str, Any]] = []
+    for job in jobs:
+        outcomes = get_service().get_outcomes(job_id=job.id)
+        total.extend(outcomes)
+        returned.extend(outcomes[:_RESOURCE_PAGE_MAX])
+        documents.append(job.model_dump(mode="json"))
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source": "local",
+        "jobs": documents,
+        "outcomes": _outcomes_by_score(returned),
+        "counts": {
+            "jobs": len(jobs),
+            "outcomes": len(total),
+            "underserved": sum(
+                1
+                for item in total
+                if item.opportunity_score is not None and item.opportunity_score > 10
+            ),
+        },
+    }
+
+
+@mcp.resource(
+    "odi://schema",
+    name="odi-schema",
+    description="The canonical JSON schema for every ODI entity.",
+    mime_type="application/schema+json",
+)
+def odi_schema_resource() -> dict[str, Any]:
+    return odi_schema()
+
+
+@mcp.resource(
+    "odi://capabilities",
+    description="The generated manifest of the MCP tool surface.",
+    mime_type="application/json",
+)
+def capabilities_resource() -> dict[str, Any]:
+    return capability_manifest()
+
+
+@mcp.resource(
+    "odi://framework",
+    description="The ODI framework guidelines as Markdown.",
+    mime_type="text/markdown",
+)
+def framework_resource() -> str:
+    return ODI_FRAMEWORK_GUIDELINES
+
+
+@mcp.resource(
+    "odi://landscape",
+    description="Every job and its ranked outcomes, with counts.",
+    mime_type="application/json",
+)
+def landscape_resource() -> dict[str, Any]:
+    return _landscape_document(get_service().get_jobs())
+
+
+@mcp.resource(
+    "odi://vision",
+    description="The Studio brief. Not stored on the MCP server yet.",
+    mime_type="application/json",
+)
+def vision_resource() -> dict[str, Any]:
+    # No server-side brief store exists. An empty 200 would read as "no vision".
+    raise ResourceError(
+        "Vision is not stored on the MCP server yet: no brief store exists. "
+        "Capture it in the Studio; this resource will return it once it persists."
+    )
+
+
+@mcp.resource(
+    "odi://jobs/{job_id}",
+    description="One Job-to-be-Done by id.",
+    mime_type="application/json",
+)
+def job_resource(job_id: str) -> dict[str, Any]:
+    job = get_service().get_job(job_id)
+    if job is None:
+        raise ResourceError(job_not_found(job_id))
+    return job.model_dump(mode="json")
+
+
+@mcp.resource(
+    "odi://jobs/{job_id}/landscape",
+    description="One job's outcomes, ranked, with counts.",
+    mime_type="application/json",
+)
+def job_landscape_resource(job_id: str) -> dict[str, Any]:
+    job = get_service().get_job(job_id)
+    if job is None:
+        raise ResourceError(job_not_found(job_id))
+    return _landscape_document([job])
+
+
+@mcp.resource(
+    "odi://outcomes/{outcome_id}",
+    description="One desired outcome by id.",
+    mime_type="application/json",
+)
+def outcome_resource(outcome_id: str) -> dict[str, Any]:
+    outcome = get_service().get_outcome(outcome_id)
+    if outcome is None:
+        raise ResourceError(outcome_not_found(outcome_id))
+    return outcome.model_dump(mode="json")
+
+
+@mcp.resource(
+    "odi://evidence/{evidence_id}",
+    description="One captured evidence record by id.",
+    mime_type="application/json",
+)
+def evidence_resource(evidence_id: str) -> dict[str, Any]:
+    evidence = get_service().get_evidence(evidence_id)
+    if evidence is None:
+        raise ResourceError(evidence_not_found(evidence_id))
+    return evidence.model_dump(mode="json")
+
+
+@mcp.resource(
+    "odi://evidence{?job_id,outcome_id,limit,offset}",
+    description="Evidence records, filtered and paged.",
+    mime_type="application/json",
+)
+def evidence_list_resource(
+    job_id: str | None = None,
+    outcome_id: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> dict[str, Any]:
+    page_limit, page_offset = _resource_page(limit, offset)
+    records = get_service().list_evidence(job_id=job_id, outcome_id=outcome_id)
+    window = records[page_offset : page_offset + page_limit]
+    return _envelope(
+        [record.model_dump(mode="json") for record in window],
+        limit=page_limit,
+        offset=page_offset,
+        total=len(records),
+    )
 
 
 def _interview_not_found(interview_id: str) -> str:
@@ -1959,6 +2160,75 @@ def links_remove(link_id: str) -> str:
     """Remove a link by ID."""
     removed = get_repository().remove_link(link_id)
     return json.dumps(removed)
+
+
+#: The directions ``links_traverse`` accepts, in the order it reports them.
+TRAVERSE_DIRECTIONS: tuple[str, ...] = ("outgoing", "incoming", "both")
+
+
+@mcp.tool
+def links_traverse(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    direction: str = "both",
+    limit: int | None = 50,
+) -> str:
+    """List the links touching one entity, naming the other endpoint on each row.
+
+    One hop only. ``outgoing`` means the entity is the link's source, so the
+    row names the target; ``incoming`` means it is the target, so the row names
+    the source; ``both`` is the union and every row says which it is. Ordering
+    is newest ``created_at`` first, then ``id``, so two identical calls agree.
+    ``limit`` bounds the whole answer, never each direction.
+    """
+    if direction not in TRAVERSE_DIRECTIONS:
+        return _fail(
+            CoreValidationError(
+                f"direction must be one of {', '.join(TRAVERSE_DIRECTIONS)}: got {direction!r}"
+            )
+        )
+
+    repository = get_repository()
+    hits: list[tuple[str, Link]] = []
+    if direction in ("outgoing", "both"):
+        for link in repository.list_links(
+            source_type=source_type,
+            source_id=source_id,
+            relationship_type=relationship_type,
+            limit=limit,
+        ):
+            hits.append(("outgoing", link))
+    if direction in ("incoming", "both"):
+        for link in repository.list_links(
+            target_type=source_type,
+            target_id=source_id,
+            relationship_type=relationship_type,
+            limit=limit,
+        ):
+            hits.append(("incoming", link))
+
+    hits.sort(key=lambda hit: hit[1].id)
+    hits.sort(key=lambda hit: hit[1].created_at, reverse=True)
+
+    rows: list[dict[str, Any]] = []
+    for walked, link in hits:
+        if walked == "outgoing":
+            entity_type, entity_id = link.target_type, link.target_id
+        else:
+            entity_type, entity_id = link.source_type, link.source_id
+        row: dict[str, Any] = {
+            "entity_type": entity_type.value,
+            "entity_id": entity_id,
+            "relationship_type": link.relationship_type.value,
+            "direction": walked,
+        }
+        if link.preview is not None:
+            row["preview"] = link.preview
+        rows.append(row)
+        if limit is not None and len(rows) >= limit:
+            break
+    return json.dumps(rows)
 
 
 @mcp.tool

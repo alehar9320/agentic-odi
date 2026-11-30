@@ -67,6 +67,19 @@ export function blockedReason(capability: CapabilityId): BlockedReason {
   return REASONS[capability];
 }
 
+/**
+ * The same sentence shape for a model endpoint the hosted page's own
+ * content-security policy refuses to call. The origin is named because that is
+ * the only fact that tells a person which provider was rejected; the action
+ * opens model settings, where a supported provider is one click away.
+ */
+export function hostPolicyBlockedReason(origin: string): BlockedReason {
+  return {
+    sentence: `This hosted page can only call approved model providers. ${origin} isn't one of them.`,
+    action: { label: "Use a supported provider", kind: "add-model" },
+  };
+}
+
 /** Every reason, so a test can prove no registry key is left without wording. */
 export function blockedReasons(): ReadonlyArray<[CapabilityId, BlockedReason]> {
   return Object.entries(REASONS) as ReadonlyArray<[CapabilityId, BlockedReason]>;
