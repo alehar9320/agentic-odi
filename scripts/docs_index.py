@@ -36,6 +36,7 @@ DOCS_DIR = ROOT / "docs"
 NAV_JSON = ROOT / "website" / "content" / "nav.json"
 README = ROOT / "README.md"
 TEST_MAP = "docs/reference/test-map.md"
+MANIFEST = ROOT / ".release-please-manifest.json"
 
 # --- README Documentation table + website/content/nav.json (docs block) ---
 
@@ -287,6 +288,44 @@ def render_packages(root: Path = ROOT) -> str:
     return "\n".join(lines)
 
 
+def render_cli_downloads(root: Path = ROOT) -> str:
+    """The Developer CLI download badges, version from the release manifest.
+
+    Reads the version from ``.release-please-manifest.json`` (the same source
+    ``scripts/check_version_parity.py`` uses) and emits the four badge lines
+    byte-stably in a fixed order: Linux, macOS Apple Silicon, macOS Intel,
+    Windows. Only the version inside the asset URL changes.
+
+    If the manifest is absent (e.g., in a test fixture), returns a stable
+    placeholder so the block does not change unexpectedly.
+    """
+    manifest_path = root / ".release-please-manifest.json"
+    if not manifest_path.is_file():
+        # Test fixture without a manifest — return a stable placeholder.
+        return (
+            "[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)]"
+            "(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.0.0_linux_x86_64.tar.gz)\n"
+            "[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)]"
+            "(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.0.0_macos_arm64.tar.gz)\n"
+            "[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)]"
+            "(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.0.0_macos_x86_64.tar.gz)\n"
+            "[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)]"
+            "(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.0.0_windows_x86_64.zip)"
+        )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    version = manifest["."]
+    return (
+        f"[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)]"
+        f"(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_linux_x86_64.tar.gz)\n"
+        f"[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)]"
+        f"(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_macos_arm64.tar.gz)\n"
+        f"[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)]"
+        f"(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_macos_x86_64.tar.gz)\n"
+        f"[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)]"
+        f"(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_{version}_windows_x86_64.zip)"
+    )
+
+
 # --- assistant-ui ledger: the count table and the Living Studio projection ---
 
 LEDGER_REL = "docs/assistant-ui-ledger.md"
@@ -366,6 +405,7 @@ LEDGER_BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
 # name, one renderer. ``#1041`` adds the docs/nav block here.
 BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
     ("packages", "README.md", render_packages),
+    ("cli-downloads", "README.md", render_cli_downloads),
 )
 
 
@@ -491,13 +531,22 @@ def _standalone_content(
 
 
 def expected(root: Path = ROOT) -> dict[str, str]:
-    """``relative path -> generated content`` for every generated block."""
+    """``relative path -> generated content`` for every generated block.
+
+    Only processes blocks whose markers are present in the target file.
+    This allows test fixtures to include only the blocks they exercise.
+    """
     rendered: dict[str, str] = {}
     for name, relative, render in BLOCKS + LEDGER_BLOCKS:
         path = root / relative
         if not path.is_file():
             continue
         text = rendered.get(relative) or path.read_text(encoding="utf-8")
+        begin, end = BEGIN.format(name=name), END.format(name=name)
+        if begin not in text or end not in text:
+            # Markers for this block not present; leave the file as-is.
+            rendered[relative] = text
+            continue
         rendered[relative] = replace_block(text, name, render(root))
     return rendered
 
