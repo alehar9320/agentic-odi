@@ -714,8 +714,8 @@ def test_cli_downloads_check_fails_on_stale_badge_version(tmp_path: Path) -> Non
         f"{docs_index.BEGIN.format(name='packages')}\n{docs_index.render_packages(tmp_path)}\n"
         f"{docs_index.END.format(name='packages')}\n\n"
         f"{docs_index.BEGIN.format(name='cli-downloads')}\n"
-        '[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)]'
-        '(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_linux_x86_64.tar.gz)\n'
+        "[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)]"
+        "(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_linux_x86_64.tar.gz)\n"
         f"{docs_index.END.format(name='cli-downloads')}\n",
         encoding="utf-8",
     )
