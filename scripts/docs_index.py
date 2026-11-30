@@ -287,6 +287,35 @@ def render_packages(root: Path = ROOT) -> str:
     return "\n".join(lines)
 
 
+# --- README CLI download badges (cli-downloads block, #1044) ---
+
+RELEASE_MANIFEST = ROOT / ".release-please-manifest.json"
+
+
+def _manifest_version(root: Path = ROOT) -> str:
+    """Read the release version from .release-please-manifest.json."""
+    manifest_path = root / ".release-please-manifest.json"
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    return data["."]
+
+
+def render_cli_downloads(root: Path = ROOT) -> str:
+    """The four Developer CLI download badges, versioned from the release manifest.
+
+    The badge text, colour, logo, and style=for-the-badge query string are
+    preserved exactly; only the version inside the release asset URL changes.
+    """
+    version = _manifest_version(root)
+    base = "https://github.com/alehar9320/agentic-odi/releases/latest/download"
+    lines = [
+        f"[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)]({base}/odi_{version}_linux_x86_64.tar.gz)",
+        f"[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)]({base}/odi_{version}_macos_arm64.tar.gz)",
+        f"[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)]({base}/odi_{version}_macos_x86_64.tar.gz)",
+        f"[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)]({base}/odi_{version}_windows_x86_64.zip)",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 # --- assistant-ui ledger: the count table and the Living Studio projection ---
 
 LEDGER_REL = "docs/assistant-ui-ledger.md"
@@ -367,6 +396,9 @@ LEDGER_BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
 BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
     ("packages", "README.md", render_packages),
 )
+
+CLI_DOWNLOADS_BEGIN = "<!-- BEGIN GENERATED: cli-downloads -->"
+CLI_DOWNLOADS_END = "<!-- END GENERATED: cli-downloads -->"
 
 
 def replace_block(text: str, name: str, body: str) -> str:
@@ -548,6 +580,18 @@ def write(root: Path = ROOT) -> list[str]:
                 nav_json_path.write_text(new_nav, encoding="utf-8")
                 changed.append(nav_json_path.relative_to(root).as_posix())
 
+    # CLI downloads block: README badge lines. Only active when the README
+    # carries the cli-downloads GENERATED markers.
+    readme = readme_path.read_text(encoding="utf-8")
+    if CLI_DOWNLOADS_BEGIN in readme and CLI_DOWNLOADS_END in readme:
+        before, rest = readme.split(CLI_DOWNLOADS_BEGIN, 1)
+        _, after = rest.split(CLI_DOWNLOADS_END, 1)
+        new_readme = f"{before}{CLI_DOWNLOADS_BEGIN}\n{render_cli_downloads(root)}{CLI_DOWNLOADS_END}{after}"
+        if readme != new_readme:
+            readme_path.write_text(new_readme, encoding="utf-8")
+            if "README.md" not in changed:
+                changed.append("README.md")
+
     return changed
 
 
@@ -588,6 +632,14 @@ def check(root: Path = ROOT) -> list[str]:
             current = json.loads(nav_json_path.read_text(encoding="utf-8"))
             if current != build_nav(guides):
                 issues.append(f"{nav_json_path.relative_to(root)} is stale")
+
+    # CLI downloads block (only when the README carries the cli-downloads markers).
+    readme = readme_path.read_text(encoding="utf-8")
+    if CLI_DOWNLOADS_BEGIN in readme and CLI_DOWNLOADS_END in readme:
+        _, rest = readme.split(CLI_DOWNLOADS_BEGIN, 1)
+        current_badges, _ = rest.split(CLI_DOWNLOADS_END, 1)
+        if current_badges.strip() != render_cli_downloads(root).strip():
+            issues.append("README.md cli-downloads block is stale; run scripts/docs_index.py --write")
 
     return issues
 
