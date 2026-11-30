@@ -417,3 +417,11 @@ export function briefFilename(exportedAt: Date = new Date()): string {
 export function downloadMarkdown(markdown: string, filename: string): void {
   downloadFile(markdown, filename, "text/markdown;charset=utf-8");
 }
+
+export function downloadJson(json: string, filename: string): void {
+  downloadFile(json, filename, "application/json");
+}
+
+export function workspaceExportFilename(exportedAt: Date = new Date()): string {
+  return `agentic-odi-workspace-${exportedAt.toISOString().slice(0, 10)}.json`;
+}
