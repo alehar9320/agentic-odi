@@ -468,12 +468,11 @@ def render_report(payload: object) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _utcnow() -> datetime:
-    """The one place the sweep reads the clock, so a test can pin it."""
-    return datetime.now(timezone.utc)
+def main(argv: list[str] | None = None, *, now: datetime | None = None) -> int:
+    """Sweep the queue; ``now`` is injected in tests so the report is deterministic.
 
-
-def main(argv: list[str] | None = None) -> int:
+    In production (and ``__main__``) it defaults to the real wall clock.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--since",
@@ -524,7 +523,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"invalid --since: {error}", file=sys.stderr)
         return 2
 
-    now = _utcnow()
+    now = now or datetime.now(timezone.utc)
     try:
         if args.live:
             payload = fetch_live(args.repo)
