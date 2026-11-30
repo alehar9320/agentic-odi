@@ -169,6 +169,10 @@ export class StudioBff {
       statement?: string;
       importance?: number | null;
       satisfaction?: number | null;
+      note?: string | null;
+      importance_n?: number | null;
+      satisfaction_n?: number | null;
+      score_method?: "estimate" | "survey" | "import";
     },
   ): Promise<Outcome> {
     const outcome = await this.data.updateOutcome(outcomeId, payload);
