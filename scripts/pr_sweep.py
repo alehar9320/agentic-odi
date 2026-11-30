@@ -468,6 +468,11 @@ def render_report(payload: object) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _utcnow() -> datetime:
+    """The one place the sweep reads the clock, so a test can pin it."""
+    return datetime.now(timezone.utc)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -519,7 +524,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"invalid --since: {error}", file=sys.stderr)
         return 2
 
-    now = datetime.now(timezone.utc)
+    now = _utcnow()
     try:
         if args.live:
             payload = fetch_live(args.repo)
