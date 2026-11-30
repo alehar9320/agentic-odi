@@ -291,7 +291,9 @@ def test_the_same_input_twice_gives_identical_output() -> None:
 
 
 def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--since", "10000d"]) == 0
+    # The clock is pinned to the fixture's capture date; a real "now" would let
+    # the 14-day ``abandoned`` rule overtake the buckets these fixtures record.
+    assert main(["--since", "10000d"], now=NOW) == 0
     output = capsys.readouterr().out
 
     assert "open pull request(s) within --since 10000d" in output
@@ -299,7 +301,7 @@ def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[s
 
 
 def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--since", "10000d", "--json"]) == 0
+    assert main(["--since", "10000d", "--json"], now=NOW) == 0
     payload = json.loads(capsys.readouterr().out)
 
     assert payload["counts"]["draft"] == 2
@@ -310,7 +312,7 @@ def test_main_buckets_a_superseded_pull_request_from_the_offline_fixtures(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """End to end: the sibling merged fixture drives the superseded bucket."""
-    assert main(["--since", "10000d", "--json"]) == 0
+    assert main(["--since", "10000d", "--json"], now=NOW) == 0
     payload = json.loads(capsys.readouterr().out)
 
     assert payload["counts"]["green-superseded"] == 1
