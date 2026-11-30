@@ -468,7 +468,12 @@ def render_report(payload: object) -> str:
 # ---------------------------------------------------------------------------
 
 
-def main(argv: list[str] | None = None, *, now: datetime | None = None) -> int:
+def _utcnow() -> datetime:
+    """The one place the sweep reads the clock, so a test can pin it."""
+    return datetime.now(timezone.utc)
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--since",
@@ -519,12 +524,7 @@ def main(argv: list[str] | None = None, *, now: datetime | None = None) -> int:
         print(f"invalid --since: {error}", file=sys.stderr)
         return 2
 
-    # ``now`` is injectable so the offline fixtures can be bucketed against the
-    # moment they were captured. Without it a fixture rots as wall-clock time
-    # advances: the PRs in ``open_prs.json`` are dated 2026-11-14, so the 14-day
-    # ``abandoned`` rule claims them before the ``superseded`` rule can, and the
-    # offline suite fails a fortnight after the capture.
-    now = now or datetime.now(timezone.utc)
+    now = _utcnow()
     try:
         if args.live:
             payload = fetch_live(args.repo)

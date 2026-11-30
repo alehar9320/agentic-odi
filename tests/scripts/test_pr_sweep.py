@@ -11,6 +11,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pr_sweep
 import pytest
 from pr_sweep import (
     ABANDONED_AFTER,
@@ -33,6 +34,19 @@ from pr_sweep import (
 
 # A fixed clock, so nothing here depends on the day the suite runs.
 NOW = datetime(2026, 11, 16, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the clock the command line reads, so the fixture cannot age out.
+
+    The fixtures carry fixed dates. Without this, the 14-day abandonment check
+    eventually outranks the buckets the CLI tests assert on, purely because the
+    suite runs on a later day.
+    """
+    monkeypatch.setattr(pr_sweep, "_utcnow", lambda: NOW)
+
+
 # The fixture names #1090 as already merged; everything else is open.
 MERGED = frozenset({1090})
 
@@ -291,9 +305,7 @@ def test_the_same_input_twice_gives_identical_output() -> None:
 
 
 def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[str]) -> None:
-    # The clock is pinned to the fixture's capture date; a real "now" would let
-    # the 14-day ``abandoned`` rule overtake the buckets these fixtures record.
-    assert main(["--since", "10000d"], now=NOW) == 0
+    assert main(["--since", "10000d"]) == 0
     output = capsys.readouterr().out
 
     assert "open pull request(s) within --since 10000d" in output
@@ -301,7 +313,7 @@ def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[s
 
 
 def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--since", "10000d", "--json"], now=NOW) == 0
+    assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
     assert payload["counts"]["draft"] == 2
@@ -312,7 +324,7 @@ def test_main_buckets_a_superseded_pull_request_from_the_offline_fixtures(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """End to end: the sibling merged fixture drives the superseded bucket."""
-    assert main(["--since", "10000d", "--json"], now=NOW) == 0
+    assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
     assert payload["counts"]["green-superseded"] == 1
