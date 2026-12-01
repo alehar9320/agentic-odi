@@ -51,6 +51,9 @@ function stateFor(id: CapabilityId, probed: Capability | undefined): CapabilityS
   // is not evidence that anything is missing or that anything is present.
   if (!probed) return "unknown";
   if (probed.status === "available") return "works";
+  // A probe can answer "unknown" itself — configured, but not proven (#515).
+  // That is not a failed probe, so it may not be turned into a requirement.
+  if (probed.status === "unknown") return "unknown";
   const requirement = REQUIREMENT[id];
   if (requirement === "model") return "needs-model";
   if (requirement === "service") return "needs-service";
@@ -78,12 +81,17 @@ export function describeCapabilities(capabilities: Capability[]): CapabilityRow[
  * badge and no red dot: the state lives in the label text alone.
  */
 export function CapabilityPopover() {
-  const { capabilities, openSetup } = useStudio();
+  const { capabilities, openSetup, refreshCapabilities } = useStudio();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const rows = describeCapabilities(capabilities ?? []);
   const needsService = rows.some((row) => row.state === "needs-service");
+  // A probe that ran and failed is worth running again; one that never ran is
+  // not, so only a reported reason counts as a failure here.
+  const probeFailed = (capabilities ?? []).some(
+    (capability) => capability.status === "unavailable" && Boolean(capability.reason),
+  );
 
   useFocusTrap(dialogRef, open);
 
@@ -145,7 +153,7 @@ export function CapabilityPopover() {
               </li>
             ))}
           </ul>
-          {needsService && (
+          {needsService ? (
             <button
               type="button"
               className="capability-popover__action"
@@ -156,7 +164,15 @@ export function CapabilityPopover() {
             >
               Start the local service
             </button>
-          )}
+          ) : probeFailed ? (
+            <button
+              type="button"
+              className="capability-popover__action"
+              onClick={() => void refreshCapabilities()}
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       )}
     </div>

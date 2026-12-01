@@ -8,11 +8,13 @@ vi.mock("../../state/StudioContext", () => ({
 }));
 
 import { useStudio } from "../../state/StudioContext";
+import { expectAccessible } from "../../test/axe";
 import { CapabilityPopover, describeCapabilities } from "./CapabilityPopover";
 
 const stubContext = (overrides: Record<string, unknown> = {}) => ({
   capabilities: [] as Capability[],
   openSetup: vi.fn(),
+  refreshCapabilities: vi.fn(async () => undefined),
   ...overrides,
 });
 
@@ -23,7 +25,7 @@ function renderPopover(overrides: Record<string, unknown> = {}) {
 
 function probed(
   id: string,
-  status: "available" | "unavailable",
+  status: "available" | "unavailable" | "unknown",
   reason?: string,
 ): Capability {
   const entry = capabilityCatalogue.find((capability) => capability.id === id)!;
@@ -65,6 +67,15 @@ describe("describeCapabilities", () => {
   it("says a missing model capability needs a model", () => {
     const rows = describeCapabilities([probed("endpoint-model", "unavailable")]);
     expect(rows.find((entry) => entry.id === "endpoint-model")?.word).toBe("Needs a model");
+  });
+
+  it("keeps a probe's own unknown instead of inventing a requirement", () => {
+    // The registry reports `unknown` for a configured but unproven capability
+    // (#515). Turning that into "Needs a model" would claim more than it knows.
+    const rows = describeCapabilities([probed("endpoint-model", "unknown")]);
+    const row = rows.find((entry) => entry.id === "endpoint-model");
+    expect(row?.state).toBe("unknown");
+    expect(row?.word).toBe("Unknown — not checked yet");
   });
 
   it("never claims a capability works when no probe has reached it", () => {
@@ -138,12 +149,48 @@ describe("CapabilityPopover", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("offers no service action when nothing needs the service", () => {
+  it("offers Retry, not the service action, when a model probe failed", () => {
+    const refreshCapabilities = vi.fn(async () => undefined);
+    renderPopover({
+      refreshCapabilities,
+      capabilities: [probed("endpoint-model", "unavailable", "This endpoint is on your machine.")],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "What works here" }));
+
+    expect(screen.queryByRole("button", { name: "Start the local service" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refreshCapabilities).toHaveBeenCalledOnce();
+  });
+
+  it("offers no footer action when nothing needs the service and no probe failed", () => {
     renderPopover({
       capabilities: capabilityCatalogue.map((entry) => probed(entry.id, "available")),
     });
     fireEvent.click(screen.getByRole("button", { name: "What works here" }));
 
     expect(screen.queryByRole("button", { name: "Start the local service" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("passes the accessibility sweep while the dialog is open", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          probed("local-data", "available"),
+          probed("endpoint-model", "unknown"),
+          probed("sidecar-mcp", "unavailable"),
+        ],
+      }) as never,
+    );
+    const { container } = render(
+      <main>
+        <h1>Studio</h1>
+        <CapabilityPopover />
+      </main>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "What works here" }));
+    expect(screen.getByRole("dialog", { name: "What works here" })).toBeInTheDocument();
+
+    await expectAccessible(container);
   });
 });
