@@ -127,13 +127,20 @@ const DEFAULT_LLM_ORIGINS = [
   "http://127.0.0.1:*",
 ];
 
-function buildConnectSrc(env: Env): string {
+/** The exact source list `connect-src` carries. One function answers both the
+ * header and the `/api/capabilities` manifest, so the page's pre-flight cannot
+ * disagree with the policy the browser enforces (#1295). */
+function connectSrcSources(env: Env): string[] {
   const configured = env.LLM_ORIGINS
     ? String(env.LLM_ORIGINS)
         .split(/[,;\s]+/)
         .filter(Boolean)
     : [];
-  return [...DEFAULT_LLM_ORIGINS, ...configured].join(" ");
+  return [...DEFAULT_LLM_ORIGINS, ...configured];
+}
+
+function buildConnectSrc(env: Env): string {
+  return connectSrcSources(env).join(" ");
 }
 
 function securityHeaders(env: Env): Record<string, string> {
@@ -229,7 +236,12 @@ function sidecarError(
 }
 
 function localCapabilitiesResponse(env: Env): Response {
-  return secure(Response.json(LOCAL_CAPABILITIES), env);
+  // The manifest states the origins the header allows, so the SPA can explain a
+  // refusal before the first call fails instead of after a silent block (#1295).
+  return secure(
+    Response.json({ ...LOCAL_CAPABILITIES, llm_origins: connectSrcSources(env) }),
+    env,
+  );
 }
 
 export default {

@@ -30,6 +30,10 @@ const harness = vi.hoisted(() => ({
     settings: { base_url: "http://llm", api_key: "k", model_name: "m", mcp_url: "http://mcp" },
     mcpReachable: true,
     llmHealth: { healthy: true, message: "ok" },
+    hostPolicyReason: null as null | {
+      sentence: string;
+      action: { label: string; kind: "add-model" };
+    },
     connectorSuggestions: [] as string[],
     presets: [] as unknown[],
     dismissConnectorSuggestion: vi.fn(),
@@ -74,7 +78,28 @@ describe("ChatStage", () => {
     harness.state.streaming = false;
     harness.state.brief = null;
     harness.state.canvas = null;
+    harness.state.hostPolicyReason = null;
     vi.restoreAllMocks();
+  });
+
+  it("names a model endpoint the page's policy refused, beside the composer", () => {
+    // #1295: with no model, the chat still has its local surfaces — but the
+    // reason the provider is unreachable is the page's own policy, and that is
+    // what the note says.
+    harness.state.hostPolicyReason = {
+      sentence:
+        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+      action: { label: "Use a supported provider", kind: "add-model" },
+    };
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.getByText(/approved model providers/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use a supported provider" })).toBeInTheDocument();
   });
 
   it("shows a jump-to-latest control when the viewport is detached during a run", async () => {

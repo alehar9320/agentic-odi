@@ -144,6 +144,15 @@ export function StudioBar({
     onNew();
   }
 
+  function goHome() {
+    if (streaming) {
+      setAskOpen((open) => !open);
+      return;
+    }
+    onHome();
+    onNew();
+  }
+
   function onAskKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Escape" || !askOpen) {
       return;
@@ -344,8 +353,10 @@ export function StudioBar({
         <button
           type="button"
           className="brand brand--home"
-          onClick={onHome}
+          onClick={goHome}
           aria-label={`${PRODUCT_NAME}, go to home`}
+          aria-haspopup={streaming ? "dialog" : undefined}
+          aria-expanded={streaming ? askOpen : undefined}
           title="Home"
         >
           <span className="brand__mark" aria-hidden="true">
@@ -415,6 +426,7 @@ export function StudioBar({
                 onClick={() => {
                   setAskOpen(false);
                   onNew({ stop: true });
+                  onHome();
                 }}
               >
                 Stop and start

@@ -462,6 +462,7 @@ describe("StudioBar new thread control (#319)", () => {
 
   function renderBar(overrides: Record<string, unknown> = {}) {
     const onNew = vi.fn();
+    const onHome = vi.fn();
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
         streaming: false,
@@ -471,8 +472,8 @@ describe("StudioBar new thread control (#319)", () => {
         ...overrides,
       }) as never,
     );
-    render(<StudioBar onHome={() => {}} onNew={onNew} onChangelog={() => {}} />);
-    return { onNew };
+    render(<StudioBar onHome={onHome} onNew={onNew} onChangelog={() => {}} />);
+    return { onNew, onHome };
   }
 
   it("says the words New thread where there is room for them", () => {
@@ -575,6 +576,42 @@ describe("StudioBar new thread control (#319)", () => {
     expect(onNew).toHaveBeenCalledTimes(1);
     expect(onNew).not.toHaveBeenCalledWith({ stop: true });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("home button calls onNew and onHome when clicked on a saved thread", () => {
+    const { onNew, onHome } = renderBar({ messages: transcript });
+
+    fireEvent.click(screen.getByRole("button", { name: /go to home/i }));
+
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(onHome).toHaveBeenCalledTimes(1);
+  });
+
+  it("home button opens the ask mid-stream and only Stop and start fires both", () => {
+    const { onNew, onHome } = renderBar({ messages: transcript, streaming: true });
+
+    fireEvent.click(screen.getByRole("button", { name: /go to home/i }));
+
+    // Ask is open, and the home control says so
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /go to home/i }).getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(onNew).not.toHaveBeenCalled();
+    expect(onHome).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /keep writing/i }));
+    expect(onNew).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /go to home/i }).getAttribute("aria-expanded"),
+    ).toBe("false");
+
+    // Re-open and stop
+    fireEvent.click(screen.getByRole("button", { name: /go to home/i }));
+    fireEvent.click(screen.getByRole("button", { name: /stop and start/i }));
+    expect(onNew).toHaveBeenCalledWith({ stop: true });
+    expect(onHome).toHaveBeenCalledTimes(1);
   });
 });
 

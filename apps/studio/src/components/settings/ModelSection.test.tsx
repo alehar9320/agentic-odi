@@ -93,7 +93,7 @@ describe("ModelSection", () => {
     fireEvent.blur(baseUrl);
 
     expect(props.saveSettings).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent(/not saved/i);
+    expect((screen.getByRole("alert")).textContent).toMatch(/not saved/i);
     expect(screen.queryByText("Saved")).toBeNull();
   });
 });
