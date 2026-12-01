@@ -977,9 +977,21 @@ a {
 }
 
 .suggestion__description {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
   color: var(--faint);
   font-size: 0.71rem;
   line-height: 1.35;
+}
+
+.suggestion__produces {
+  margin-right: 6px;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .suggestion:hover:not(:disabled) {
