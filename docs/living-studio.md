@@ -43,6 +43,8 @@ SPA never contacts MCP or the LLM directly.
 
 The Studio opens as a conversation, not a dashboard.
 
+Functional type never goes below `--text-sm` (0.78rem). Anything a person must read to use a control — the model name, the composer hint, attachment details, action labels, the message clock, the health chip — sits at that step or larger. `--text-xs` and `--text-2xs` are for decoration, never for a label.
+
 | Surface | What it does |
 |---|---|
 | **First paint** | The window opens already the right colour. `apps/studio/index.html` carries an inline `<style>` with the background and the shell grid (bar, rail, stage) and a short inline script that resolves the theme — the stored `studio.settings` choice, or `prefers-color-scheme` when nothing is stored — and sets the class on `<html>` before the module bundle parses. React replaces the shell on its first commit, so there is no white flash and no dark-then-light flip. The inline colours are copies of `--bg` and `--line` in `src/styles/theme.css`, and `src/styles/bootShell.test.ts` fails if the two drift apart. |
@@ -548,6 +550,7 @@ cites the issue or PR that landed it.
 | Security posture (no `rehype-raw`, link allowlist) | Adopted | `rehype-raw` is never loaded so raw HTML stays text, and `MarkdownLink` admits only `https?://` links and mailto links (`target="_blank" rel="noreferrer noopener"`). | #394 |
 | `thread` Element | Partial | The frame is copied in: the thread root, the scrolling viewport, and the viewport footer the composer docks into, so the empty stage and a running thread share one layout (#993). The Element's message, composer, attachment, markdown, reasoning, and tool-group sections are not taken — `Conversation`/`parts.tsx`, `ThreadComposer`, and `Markdown.tsx` own those, and the arrival count, branch picker, and part renderers are product concerns the Element would not carry. The copy's provenance header and `vendor.lock.json` entry record exactly what was dropped. | — |
 | `button` Element | Adopted | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. | #383 |
+| `elements-draft-restore` (`DraftRestore`) | Adopted | Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`). | #1378 |
 | `ComposerPrimitive.Root` / `.Input` / `.Send` / `.Cancel` | Adopted | The composer's skeleton. | #238 |
 | `ComposerPrimitive.AddAttachment` / `.Attachments` | Adopted | Bounded by `apps/studio/src/assistant/attachments.ts`. | #238 |
 | `ComposerPrimitive.AttachmentDropzone` | Partial | Dropping works: the composer has its own `onDragOver`/`onDrop` with the same accept rules as `attachmentRejection`. Adopting the primitive would only relocate the same logic. | — |

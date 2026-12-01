@@ -12,6 +12,7 @@ import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } 
 import { formatRelativeTime, groupByDay } from "../../lib/relativeTime";
 import { resolveTheme } from "../../lib/theme";
 import { formatRetryCountdown } from "../../state/probeBreaker";
+import { startComposerCommand } from "../../lib/composerFocus";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { fetchChangelog } from "../../api/studioApi";
 import { dialogOpen } from "../../lib/composerFocus";
@@ -32,6 +33,7 @@ import {
   PencilIcon,
   PlugIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
   SunIcon,
   TrashIcon,
@@ -488,6 +490,15 @@ export function StudioBar({
             </div>
           )}
         </div>
+        <button
+          type="button"
+          className="icon-button bar__palette"
+          aria-label="Open command palette"
+          title="Commands (⌘K)"
+          onClick={startComposerCommand}
+        >
+          <SearchIcon size={17} />
+        </button>
         <div className="bar__menu" ref={historyRef}>
           <button
             type="button"

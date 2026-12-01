@@ -158,6 +158,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/consequence.test.ts` | — |
 | `apps/studio/src/assistant/convert.test.ts` | — |
 | `apps/studio/src/assistant/dictation.test.ts` | — |
+| `apps/studio/src/assistant/draftPersistence.test.ts` | — |
 | `apps/studio/src/assistant/extract/common.test.ts` | — |
 | `apps/studio/src/assistant/extract/docx.test.ts` | Vitest runs with the studio package as its working directory. |
 | `apps/studio/src/assistant/extract/pdf.test.ts` | Vitest runs with the studio package as its working directory. |
@@ -179,6 +180,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/BannerToasts.test.tsx` | — |
 | `apps/studio/src/banners/catalog.test.ts` | A persistent banner with no key would dedupe by kind only; the copy has to |
 | `apps/studio/src/banners/store.test.ts` | — |
+| `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
@@ -187,6 +189,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
 | `apps/studio/src/bff/outbox.test.ts` | A LockManager that grants `ifAvailable` requests and refuses otherwise. */ |
 | `apps/studio/src/bff/storageFacts.test.ts` | — |
+| `apps/studio/src/bff/store/identityMigration.test.ts` | The identity backfill (#1294) must finish after an open that died partway |
 | `apps/studio/src/bff/store/indexedDbStore.test.ts` | Every store and index the v2 schema declares, read from a live connection. */ |
 | `apps/studio/src/bff/store/migrations.test.ts` | The registry is the contract that keeps a version bump honest. These tests |
 | `apps/studio/src/bff/store/storageFull.test.ts` | Each shape a browser uses for the same full-disk condition. */ |
@@ -227,6 +230,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/Composer.test.tsx` | The starter cards are list items too now (#600); count only the attachments. |
 | `apps/studio/src/components/chat/Conversation.test.tsx` | The clamp reads real layout, which jsdom does not compute. Each test that |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
+| `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
 | `apps/studio/src/components/chat/ModelPicker.test.tsx` | The state rides aria-selected; the visible mark is a glyph so the menu |
 | `apps/studio/src/components/chat/PendingCalls.test.tsx` | The pending-call strip (issue #390). |
@@ -296,6 +300,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/offlinePage.test.ts` | #546: the offline shell is a page, not a React route, so the only way to keep |
 | `apps/studio/src/lib/onlineStatus.test.tsx` | jsdom's `navigator.onLine` is a plain property; redefine it per test and put |
 | `apps/studio/src/lib/palette.test.ts` | — |
+| `apps/studio/src/lib/paletteRecents.test.ts` | — |
 | `apps/studio/src/lib/records.test.ts` | The shape the person opening the file in a spreadsheet sees: one header, then each |
 | `apps/studio/src/lib/relativeTime.test.ts` | — |
 | `apps/studio/src/lib/sampleLoop.test.ts` | Bundled sample data, never the person's live canvas. |
