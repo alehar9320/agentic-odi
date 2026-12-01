@@ -1761,7 +1761,8 @@ a {
 }
 
 .message:hover .message__actions,
-.message:focus-within .message__actions {
+.message:focus-within .message__actions,
+.message__actions:has([data-state="open"]) {
   opacity: 1;
 }
 
@@ -1820,6 +1821,43 @@ a {
 .quiet-action:hover {
   background: rgba(255, 255, 255, 0.055);
   color: var(--text);
+}
+
+.message__more-menu {
+  z-index: 60;
+  min-width: 170px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.message__more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.message__more-item:hover:not(:disabled),
+.message__more-item[data-highlighted]:not([data-disabled]) {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.message__more-item:disabled,
+.message__more-item[data-disabled] {
+  color: var(--faint);
+  cursor: not-allowed;
 }
 
 /* Run activity: what the turn is doing, and what it did */
