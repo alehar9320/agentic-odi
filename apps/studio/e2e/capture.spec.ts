@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { banners, offlineNotice, openStudio, rail } from "./helpers";
+import { offlineNotice, openStudio, resetRepository, workbench } from "./helpers";
 
 /**
  * Capturing an outcome by hand is the promise the Studio makes when no model
@@ -33,8 +33,8 @@ test.describe("capturing an outcome", () => {
     await expect(banners(page).filter({ hasText: "Outcome captured" })).toBeVisible();
 
     // The outcome is now part of the canvas.
-    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
+    const landscape = page.getByRole("complementary", { name: "Opportunity landscape" });
     await expect(landscape).toBeVisible();
     await expect(landscape).toContainText("Minimize the time to deploy a service");
   });

@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { openStudio, rail, seedOutcomes } from "./helpers";
+import { openStudio, resetRepository, seedOutcomes, workbench } from "./helpers";
 
 /**
  * The Opportunity Landscape is where scored outcomes are read. These tests
@@ -26,8 +26,8 @@ test.describe("the opportunity landscape", () => {
     await seedOutcomes(request, [UNDERSERVED, SERVED]);
     await openStudio(page);
 
-    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
+    const landscape = page.getByRole("complementary", { name: "Opportunity landscape" });
     await expect(landscape).toBeVisible();
 
     await expect(landscape.getByText("Active Job Map Contexts")).toBeVisible();
@@ -39,8 +39,8 @@ test.describe("the opportunity landscape", () => {
     await seedOutcomes(request, [UNDERSERVED, SERVED]);
     await openStudio(page);
 
-    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
+    const landscape = page.getByRole("complementary", { name: "Opportunity landscape" });
 
     // The cards view shows every outcome, unlike the matrix, which shows one
     // at a time.
@@ -56,8 +56,8 @@ test.describe("the opportunity landscape", () => {
     await seedOutcomes(request, [UNDERSERVED, SERVED]);
     await openStudio(page);
 
-    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
+    const landscape = page.getByRole("complementary", { name: "Opportunity landscape" });
 
     // The table view lists each outcome by statement.
     await landscape.getByRole("button", { name: "📋 Table View" }).click();
@@ -74,8 +74,8 @@ test.describe("the opportunity landscape", () => {
     await seedOutcomes(request, [UNDERSERVED, SERVED]);
     await openStudio(page);
 
-    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
+    const landscape = page.getByRole("complementary", { name: "Opportunity landscape" });
 
     await expect(landscape.getByRole("button", { name: "📊 Matrix" })).toBeVisible();
 
