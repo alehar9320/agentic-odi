@@ -314,9 +314,7 @@ def compute_merge_readiness(facts: dict) -> MergeReadiness:
         reasons.append("checks are " + checks["state"] + ": " + checks["reason"])
 
     if checks["advisory"]:
-        notes.append(
-            "advisory checks failed (not blocking): " + ", ".join(checks["advisory"])
-        )
+        notes.append("advisory checks failed (not blocking): " + ", ".join(checks["advisory"]))
 
     ready = not reasons
     if ready:
@@ -368,9 +366,7 @@ def plan_actions(readiness: MergeReadiness, labels, armed: bool) -> dict:
 
 def _gh(args: list[str]) -> str:
     """Run one read-only ``gh`` command and return stdout."""
-    completed = subprocess.run(
-        ["gh", *args], capture_output=True, text=True, check=False
-    )
+    completed = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
     if completed.returncode != 0:
         raise RuntimeError(completed.stderr.strip() or f"gh {' '.join(args)} failed")
     return completed.stdout
@@ -416,7 +412,9 @@ def gather_facts(number: int, repo: str, run=_gh) -> dict:
         "body": meta.get("body"),
         "commits": [],
         "files": [],
-        "labels": [entry.get("name") for entry in meta.get("labels") or [] if isinstance(entry, dict)],
+        "labels": [
+            entry.get("name") for entry in meta.get("labels") or [] if isinstance(entry, dict)
+        ],
         "state": meta.get("state"),
         "draft": meta.get("isDraft"),
         "base": meta.get("baseRefName"),
@@ -507,7 +505,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(json.dumps(decision, indent=2, sort_keys=True))
             return 0
-        print(f"PR #{decision['number']} ({decision['head'] or 'unknown head'}): {decision['state']}")
+        print(
+            f"PR #{decision['number']} ({decision['head'] or 'unknown head'}): {decision['state']}"
+        )
         for reason in decision["reasons"]:
             print(f"  blocked: {reason}")
         for note in decision["notes"]:
