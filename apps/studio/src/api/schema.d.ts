@@ -393,6 +393,31 @@ export interface paths {
         patch: operations["patch_customer_outcome_api_customer_outcomes__outcome_id__patch"];
         trace?: never;
     };
+    "/api/data/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Data
+         * @description Stream a consistent SQLite snapshot of one sidecar store.
+         *
+         *     The copy is taken through SQLite's online backup API, so the live database
+         *     stays usable while it is written. The download is a real SQLite file named
+         *     ``<store>.db``. An unknown store or a missing database is a concise error
+         *     and leaves no partial file behind.
+         */
+        get: operations["export_data_api_data_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/data/status": {
         parameters: {
             query?: never;
@@ -3527,6 +3552,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_data_api_data_export_get: {
+        parameters: {
+            query: {
+                /** @description Which sidecar store to snapshot: odi or studio. */
+                store: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
