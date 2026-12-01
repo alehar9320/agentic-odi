@@ -292,6 +292,8 @@ const SIGNAL_POLL_INTERVAL_MS = 60_000;
 
 /** How long the studio waits before probing what it is connected to. */
 const PROBE_IDLE_TIMEOUT_MS = 2_000;
+/** A boot restore that never answers must not hold the hero forever (#695 D17). */
+const RESTORE_TIMEOUT_MS = 5_000;
 
 /** The lens that can show a signal's subject. Unwired kinds navigate nowhere. */
 const PANEL_FOR_SUBJECT: Partial<Record<SignalSubjectKind, WorkspacePanelId>> = {
@@ -418,6 +420,14 @@ export interface StudioContextValue {
   /** Measure the same three connections for one panel, without changing what the studio believes. */
   surveyConnections: (override?: Partial<StudioConfig>) => Promise<ConnectionReport>;
   messages: ChatMessage[];
+  /**
+   * True while boot is still deciding whether a stored thread should be shown.
+   * The stage holds off the hero until this is false, so a reload with a saved
+   * conversation never paints home first and then swap it out (#695 D17).
+   */
+  threadRestoring: boolean;
+  /** Set when reopening the stored thread threw; home says so once, quietly. */
+  restoreFailed: boolean;
   streaming: boolean;
   thinkingPhase: string | null;
   toolActivity: ToolActivity[];
@@ -794,6 +804,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [migrationError, setMigrationError] = useState<StudioError | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  // Starts true: boot has not yet read the store. It settles to false once the
+  // latest conversation has been looked for, whether or not one was found.
+  const [threadRestoring, setThreadRestoring] = useState(true);
+  /** Set when reopening the stored thread threw; home says so once, quietly. */
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [memory, setMemory] = useState<Observation[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
@@ -1016,6 +1031,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
   const threadSnapshot = useRef<ThreadSnapshot | null>(null);
+  // A restore that lands after the person has started work must not replace it,
+  // and one that never answers must not hide the hero forever (#695 D17).
+  const restoreAbandoned = useRef(false);
 
   /** Put the thread back exactly as the snapshot left it, and stop offering Undo. */
   const undoNewThread = useCallback(() => {
@@ -1051,6 +1069,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const startNewThread = useCallback(
     (options?: { stop?: boolean }) => {
+      // Starting fresh ends both the restore and the note about the one that
+      // failed: the person has moved on from that thread (#695 D17).
+      restoreAbandoned.current = true;
+      setThreadRestoring(false);
+      setRestoreFailed(false);
       if (streaming) {
         if (!options?.stop) {
           return null;
@@ -2005,6 +2028,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         return;
       }
 
+      // The person is writing, so boot's restore is no longer the truth: a late
+      // tree would replace the turn they just started (#695 D17).
+      restoreAbandoned.current = true;
+      setThreadRestoring(false);
+
       // Sending is the only evidence that matters here. streamChat asks the
       // sidecar first and the browser second, so the first message of a first run
       // is answered whether or not a local server exists. Refusing to try at all
@@ -2728,6 +2756,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const openConversation = useCallback(
     async (targetId: string) => {
+      // Choosing a thread is a restore of its own; boot's must not overwrite it.
+      restoreAbandoned.current = true;
+      setThreadRestoring(false);
       abortRef.current?.abort();
       abortRef.current = null;
       setStreaming(false);
@@ -2835,6 +2866,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
 
+    // A restore that never answers must not hide the hero forever: after a
+    // bounded wait the home stage owns the screen and a late result is ignored.
+    const restoreTimer = window.setTimeout(() => {
+      restoreAbandoned.current = true;
+      if (!cancelled) {
+        setThreadRestoring(false);
+      }
+    }, RESTORE_TIMEOUT_MS);
+
     // Capture a legacy key a previous version left in the browser *before*
     // anything else: it must survive a config failure and must not be raced by
     // saveSettings. It is captured lazily in state above and handed to the
@@ -2850,19 +2890,36 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       void refreshMemory();
       void refreshConversations();
       const { conversation } = await fetchLatestConversation();
-      if (cancelled || !conversation) {
+      if (cancelled || restoreAbandoned.current) {
         return;
       }
-      setConversationId(conversation.id);
+      if (!conversation) {
+        // Nothing to reopen: home paints once, and it is the truth.
+        setThreadRestoring(false);
+        return;
+      }
       // The tree, not the flat turn list: a conversation with branches
       // must open on the branch that was visible when it was left.
       const tree = await fetchConversationTree(conversation.id);
-      if (cancelled) {
+      if (cancelled || restoreAbandoned.current) {
         return;
       }
+      // The thread is named only once its turns are in hand: a tree that fails
+      // leaves no id behind, so the next turn starts fresh rather than appending
+      // to the thread that could not be reopened (#695 D17).
+      setConversationId(conversation.id);
       setMessages(turnsToMessages(tree.messages, tree.head_id));
+      window.clearTimeout(restoreTimer);
+      setThreadRestoring(false);
     };
-    void loadLocalData().catch(() => undefined);
+    void loadLocalData().catch(() => {
+      // A restore that fails still paints home; the flag must settle either way.
+      window.clearTimeout(restoreTimer);
+      if (!cancelled && !restoreAbandoned.current) {
+        setRestoreFailed(true);
+        setThreadRestoring(false);
+      }
+    });
 
     // Configuration is a convenience, not a gate. It may fill defaults for a
     // browser that has none; a failure is silent, because a hosted studio with no
@@ -2915,6 +2972,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(restoreTimer);
       const handle = idleProbeRef.current;
       idleProbeRef.current = null;
       handle?.cancel();
@@ -3202,6 +3260,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       checkConnections,
       surveyConnections,
       messages,
+      threadRestoring,
+      restoreFailed,
       streaming,
       thinkingPhase,
       toolActivity,
@@ -3325,6 +3385,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       checkConnections,
       surveyConnections,
       messages,
+      threadRestoring,
+      restoreFailed,
       streaming,
       thinkingPhase,
       toolActivity,

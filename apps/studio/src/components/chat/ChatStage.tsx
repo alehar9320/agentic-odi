@@ -87,6 +87,8 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
 export function ChatStage() {
   const {
     messages,
+    threadRestoring,
+    restoreFailed,
     sendMessage,
     pushNotice,
     openPanel,
@@ -224,7 +226,18 @@ export function ChatStage() {
         aria-label="Studio conversation"
         welcome={
           <>
-            <Hero />
+            {/* Hold the hero until boot has looked for a stored thread, so a
+                reload with one never paints home first (#695 D17). */}
+            {threadRestoring ? null : (
+              <>
+                <Hero />
+                {restoreFailed ? (
+                  <p className="chat__restore-note">
+                    Your last thread could not be reopened. Starting fresh here.
+                  </p>
+                ) : null}
+              </>
+            )}
             {hostPolicyNote}
             {composer(true)}
           </>
