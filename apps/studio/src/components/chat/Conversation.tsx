@@ -140,6 +140,7 @@ function AssistantMessage() {
           the same `article` the turn had before. */}
       <MessagePrimitive.Root
         className="message message--assistant"
+        data-message-id={id}
         aria-busy={running}
         render={<article />}
       >
@@ -332,6 +333,7 @@ function AssistantMessage() {
 
 function UserMessage() {
   const { displayName } = useStudio();
+  const messageId = useAuiState((state) => state.message.id);
   const copied = useAuiState((state) => state.message.isCopied);
   const stamp = useMessageStamp();
   // One name source: the same `displayName` the greeting and settings use.
@@ -358,7 +360,11 @@ function UserMessage() {
   return (
     <>
       <DayDivider />
-      <MessagePrimitive.Root className="message message--user" render={<article />}>
+      <MessagePrimitive.Root
+        className="message message--user"
+        data-message-id={messageId}
+        render={<article />}
+      >
       <div className="message__column message__column--user">
       <p className="message__byline">{name}</p>
       <div
@@ -429,10 +435,15 @@ function UserMessage() {
 }
 
 function SystemMessage() {
+  const messageId = useAuiState((state) => state.message.id);
   return (
     <>
       <DayDivider />
-      <MessagePrimitive.Root className="message message--notice" render={<article />}>
+      <MessagePrimitive.Root
+        className="message message--notice"
+        data-message-id={messageId}
+        render={<article />}
+      >
         <MessagePrimitive.Parts components={{ Text: TextPart }} />
       </MessagePrimitive.Root>
     </>
