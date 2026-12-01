@@ -4041,6 +4041,49 @@
         "summary": "Patch Customer Outcome"
       }
     },
+    "/api/data/export": {
+      "get": {
+        "description": "Stream a consistent SQLite snapshot of one sidecar store.\n\nThe copy is taken through SQLite's online backup API, so the live database\nstays usable while it is written. The download is a real SQLite file named\n``<store>.db``. An unknown store or a missing database is a concise error\nand leaves no partial file behind.",
+        "operationId": "export_data_api_data_export_get",
+        "parameters": [
+          {
+            "description": "Which sidecar store to snapshot: odi or studio.",
+            "in": "query",
+            "name": "store",
+            "required": true,
+            "schema": {
+              "description": "Which sidecar store to snapshot: odi or studio.",
+              "title": "Store",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.sqlite3": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A consistent SQLite snapshot, named ``<store>.db``."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Data"
+      }
+    },
     "/api/data/status": {
       "get": {
         "description": "Report the resolved paths and sizes of the sidecar's two SQLite stores.\n\nMetadata only: no entity rows, no credentials, no record counts. A store\nwhose file does not yet exist reports its resolved configuration path with\nunavailable size and modification time rather than inventing values.",

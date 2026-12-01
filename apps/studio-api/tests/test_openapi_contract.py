@@ -46,7 +46,16 @@ def _success_schema(operation: dict) -> dict | None:
         if code == "204":
             return {"__empty__": True}
         content = response.get("content", {})
-        return content.get("application/json", {}).get("schema")
+        if "application/json" in content:
+            return content["application/json"].get("schema")
+        # A download names its media type instead of a JSON model. A body
+        # declared as binary is typed by that declaration — nothing about it is
+        # an open object a renamed field could fall out of — so it is not what
+        # this ratchet counts. Streams declare no schema and stay counted.
+        for body in content.values():
+            if (body.get("schema") or {}).get("format") == "binary":
+                return {"type": "string", "format": "binary"}
+        return None
     return None
 
 
