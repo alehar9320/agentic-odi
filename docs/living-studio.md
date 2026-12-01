@@ -43,6 +43,8 @@ SPA never contacts MCP or the LLM directly.
 
 The Studio opens as a conversation, not a dashboard.
 
+Functional type never goes below `--text-sm` (0.78rem). Anything a person must read to use a control — the model name, the composer hint, attachment details, action labels, the message clock, the health chip — sits at that step or larger. `--text-xs` and `--text-2xs` are for decoration, never for a label.
+
 | Surface | What it does |
 |---|---|
 | **First paint** | The window opens already the right colour. `apps/studio/index.html` carries an inline `<style>` with the background and the shell grid (bar, rail, stage) and a short inline script that resolves the theme — the stored `studio.settings` choice, or `prefers-color-scheme` when nothing is stored — and sets the class on `<html>` before the module bundle parses. React replaces the shell on its first commit, so there is no white flash and no dark-then-light flip. The inline colours are copies of `--bg` and `--line` in `src/styles/theme.css`, and `src/styles/bootShell.test.ts` fails if the two drift apart. |
@@ -59,7 +61,8 @@ The Studio opens as a conversation, not a dashboard.
 | **Rail** | Above the conversation, and only once the thread has produced something: `Records · N`, `Where to focus · N`, `Steps in the job · N`, `Who this is for · N`, `What customers said · N`, `What I know · N`. The names are the plain-language destinations from #637; the panel ids, the slash commands and the older search keywords stay as they were, so nothing a person already learned stops working. Every item is derived from the canvas and the memory, so the strip is a record of the work rather than a fixed menu. |
 | **Lens** | A view docks to the right of the thread on wide screens and becomes a full-height sheet on narrow ones. The transcript and the composer stay on screen and stay usable; `Esc`, **Close**, or the rail chip closes it. The header names the detail and, when a real step backs it, its place in the job above the title — *Step 2 of 4 • Locate* — with **Expand**/restore and **Close** beside it; the width the person last chose comes back on the next open. Closing puts focus back on the chip that opened the lens, so `Esc` never drops the caret into the composer behind it — that only happens when nothing else is open. Every lens ends in one sentence that re-enters the conversation — *Ask which to chase*, *Walk me through the job*, *Weigh the evidence* — so leaving a view is never a return to a menu. Settings and catch-up use the same lens. In the Records lens a row is a button: it opens that one record below the tables with every field the store holds, its id behind **Copy id**, and each parent that exists as a filter that narrows the tables without leaving the lens. Where the store knows nothing it says so — `—` for an absent value, `unscored` for an outcome with no score, and the plain line *This record stores only the fields above — no author and no timestamp.* |
 
-Replies render Markdown (headings, lists, emphasis, inline and fenced code).
+Replies render Markdown (headings, lists, emphasis, inline and fenced code;
+fenced code blocks carry a header with the language and a copy control).
 While a turn has produced no text yet, an activity line names the phase (*Waking
 the model*, *Opening your studio tools*, *Thinking*) with a shimmer and an
 elapsed hint; the phase is announced once to assistive technology, and the reply
@@ -540,6 +543,11 @@ cites the issue or PR that landed it.
 | `MessagePrimitive.Quote` | Adopted | Renders the quoted passage on a sent turn. | #435 |
 | `MessagePrimitive.GroupedParts` | Adopted | The reasoning and tool calls of one run fold into a single disclosure; `indicator="never"` keeps the activity line and caret where the `components` map put them. | #392 |
 | `MessagePartPrimitive.Text` / `.Image` / `.File` | Partial | Rendered through the `components` map (custom `TextPart`, `FilePart`) rather than the bare primitives, which cannot show claim chips or extraction state. | — |
+| `MarkdownTextPrimitive` (`preprocess`, `remarkPlugins`, `rehypeComponents`, `components`, `componentsByLanguage`, `smooth`, `defer`) | Adopted | Renders transcript prose (`TextPart`) and reasoning (`ReasoningPart`) through `memoizeMarkdownComponents` and `remarkGfm`, hiding claim markers via `preprocess={hideMarkers}`. | #394 |
+| `memoizeMarkdownComponents` | Adopted | Memoizes `mdPrimitiveComponents` markdown component renderers (`CodeHeader`, block `MarkdownCode`) so streamed tokens do not remount code headers; verified in `Markdown.test.tsx`. | #1358 |
+| `useIsMarkdownCodeBlock` | Adopted | Splits inline (`md-code--inline`) and fenced block (`md-code--block`) code elements in `MarkdownCode`; verified in `Markdown.test.tsx`. | #1358 |
+| `CodeHeader` | Adopted | Vendored header showing fenced block language label and clipboard copy control via `useCopyToClipboard`; verified in `code-header.test.tsx` and `Markdown.test.tsx`. | #1358 |
+| Security posture (no `rehype-raw`, link allowlist) | Adopted | `rehype-raw` is never loaded so raw HTML stays text, and `MarkdownLink` admits only `https?://` links and mailto links (`target="_blank" rel="noreferrer noopener"`). | #394 |
 | `thread` Element | Partial | The frame is copied in: the thread root, the scrolling viewport, and the viewport footer the composer docks into, so the empty stage and a running thread share one layout (#993). The Element's message, composer, attachment, markdown, reasoning, and tool-group sections are not taken — `Conversation`/`parts.tsx`, `ThreadComposer`, and `Markdown.tsx` own those, and the arrival count, branch picker, and part renderers are product concerns the Element would not carry. The copy's provenance header and `vendor.lock.json` entry record exactly what was dropped. | — |
 | `button` Element | Adopted | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. | #383 |
 | `elements-draft-restore` (`DraftRestore`) | Adopted | Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`). | #1378 |
@@ -689,7 +697,9 @@ Conversations are stored beside the memory. On launch the SPA asks
 turns, and continues with the same `conversation_id` on the next message. **New
 conversation** starts a fresh one without touching the memory; **Forget
 everything** removes both. The composer stays usable while the restore is in
-flight, and a restore failure simply leaves the room empty.
+flight, the hero is held back until boot has looked, so a reload with a stored
+thread never paints home first, and a restore failure leaves the room empty with
+one quiet line saying the thread could not be reopened.
 
 ### Scheduled work says what happened
 
@@ -716,7 +726,8 @@ name is not a reason to move the person off the reply they were reading.
 
 ### Printing and export
 
-The bar's overflow menu has **Export → Markdown**. The file labels every
+The bar has one **Export as Markdown** button (⌘⇧E / Ctrl+Shift+E), inert with
+nothing to export. The file labels every
 speaker, keeps the prose as Markdown, and writes each agent-composed surface as
 a fenced JSON block, so a thread can be pasted into a doc or a ticket without
 the reader needing the Studio. A reply that arrived with claims keeps them: each

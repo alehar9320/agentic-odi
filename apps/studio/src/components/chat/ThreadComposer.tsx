@@ -28,9 +28,12 @@ import {
 } from "../../assistant/attachments";
 import { dictationSupported } from "../../assistant/dictation";
 import { recallAnnouncement, useComposerHistory } from "../../assistant/composerHistory";
-import { isSlashCommand, matchCommands, type StudioCommand } from "../../lib/commands";
+import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
+import { buildPaletteItems } from "../../lib/palette";
+import { readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { useStudio } from "../../state/StudioContext";
+import type { PaletteItem } from "../../lib/palette";
 import { ArrowUpIcon, MicIcon, PaperclipIcon, StopIcon } from "../icons";
 import {
   CommandPalette,
@@ -176,16 +179,37 @@ function ComposerBody({
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const matches = useMemo(() => (paletteOpenFor(text) ? matchCommands(text) : []), [text]);
+  const recents = useMemo(() => readPaletteRecents(), []);
+  const paletteItems = useMemo(() => {
+    if (!paletteOpenFor(text)) {
+      return [];
+    }
+    const query = text.trim().replace(/^\//, "").toLowerCase();
+    return buildPaletteItems(query, recents);
+  }, [text, recents]);
   const open = paletteOpenFor(text) && dismissedFor !== text;
-  const activeIndex = Math.min(highlight, Math.max(matches.length - 1, 0));
-  const activeCommand = matches[activeIndex];
+  const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
+  const activeItem = paletteItems[activeIndex];
 
-  function choose(command: StudioCommand) {
+  function choose(item: PaletteItem) {
     aui.composer.setText("");
     setHighlight(0);
     setDismissedFor("");
-    onCommand(command);
+    // Convert PaletteItem to StudioCommand for onCommand callback
+    const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
+    if (command) {
+      onCommand(command);
+    } else {
+      // Panel destination not in STUDIO_COMMANDS - construct minimal command
+      const panelCommand = {
+        id: item.id as StudioCommand["id"],
+        name: `/${item.id}`,
+        label: item.title,
+        description: "Open panel",
+        category: "Explore",
+      } as StudioCommand;
+      onCommand(panelCommand);
+    }
   }
 
   // The runtime owns the textarea, so the shell's shortcuts reach it through
@@ -219,16 +243,16 @@ function ComposerBody({
       }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        if (!matches.length) {
+        if (!paletteItems.length) {
           return;
         }
         const delta = event.key === "ArrowDown" ? 1 : -1;
-        setHighlight((index) => (index + delta + matches.length) % matches.length);
+        setHighlight((index) => (index + delta + paletteItems.length) % paletteItems.length);
         return;
       }
-      if ((event.key === "Enter" || event.key === "Tab") && activeCommand) {
+      if ((event.key === "Enter" || event.key === "Tab") && activeItem) {
         event.preventDefault();
-        choose(activeCommand);
+        choose(activeItem);
         return;
       }
       if (event.key === "Escape") {
@@ -292,7 +316,7 @@ function ComposerBody({
       <CommandPalette
         id={paletteId}
         open={open}
-        matches={matches}
+        items={paletteItems}
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
