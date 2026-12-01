@@ -4061,14 +4061,11 @@
         "responses": {
           "200": {
             "content": {
-              "application/vnd.sqlite3": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
+              "application/json": {
+                "schema": {}
               }
             },
-            "description": "A consistent SQLite snapshot, named ``<store>.db``."
+            "description": "Successful Response"
           },
           "422": {
             "content": {

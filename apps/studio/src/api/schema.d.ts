@@ -3577,13 +3577,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A consistent SQLite snapshot, named ``<store>.db``. */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/vnd.sqlite3": string;
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

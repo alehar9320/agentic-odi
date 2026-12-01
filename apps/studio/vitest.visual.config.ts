@@ -25,6 +25,11 @@ import { defineConfig } from "vitest/config";
 // `vite.config.ts`, and `optimizeDeps.include` pre-bundles the heavy deps up
 // front so the optimized set stays stable for the whole visual run.
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
+    },
+  },
   optimizeDeps: {
     include: [
       "@assistant-ui/react",
@@ -45,13 +50,6 @@ export default defineConfig({
       pauseAnimationAtEnd: true,
     }),
   ],
-  // The same `@` alias as `vite.config.ts`: copied components import
-  // `@/components/ui/…`, and a capture that renders one cannot load without it.
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
-    },
-  },
   test: {
     include: ["src/**/*.visual.test.tsx"],
     browser: {
