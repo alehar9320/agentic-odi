@@ -146,6 +146,7 @@ that was looked at and declined is *Rejected* with the reason.
 | `reasoning` Element | Decision | — | — | The reasoning Element. Our reasoning folds into `GroupedParts` with `workGrouping`, which ends a run at an unanswered approval. Vendor question: does the Element know an approval is still asking? |
 | `button` Element | Adopted | `apps/studio/src/vendor/components/ui/button.tsx` | #383 | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. |
 | `elements-conversation-search` (`ConversationSearch`) | Adopted | `apps/studio/src/vendor/components/assistant/conversation-search.tsx` | #1377 | Vendored `ConversationSearch` Element in `ChatStage.tsx` / `ConversationSearchBar.tsx` with match counter, snippet preview, tick rail, and reduced-motion scroll to `[data-message-id]`. |
+| `elements-draft-restore` (`DraftRestore`) | Adopted | `apps/studio/src/vendor/components/assistant/draft-restore.tsx` | #1378 | Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`). |
 
 ## Templates
 
@@ -331,14 +332,14 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 57 |
+| Adopted | 58 |
 | Partial | 9 |
 | Planned | 13 |
 | Decision | 34 |
 | Rejected | 45 |
-| Total | 158 |
+| Total | 159 |
 
-Read it as: **66** of the library's 158 relevant capabilities already deliver
+Read it as: **67** of the library's 159 relevant capabilities already deliver
 something a person can use, **13** more are carried by open issues, **34** rows
 wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.

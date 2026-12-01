@@ -19,6 +19,15 @@
       "integrity": "sha256-37c00290304b9ad73b3273dfefb717884cc4d2e07d278687459bbd5c59e605f1",
       "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-conversation-search classes and added optional messageId/onClose plus Enter/Escape keyboard navigation while preserving SearchHit and ConversationSearch props"
     },
+    "components/assistant/draft-restore.tsx": {
+      "source": "https://r.assistant-ui.com/elements-draft-restore.json",
+      "retrievedBy": "fetched the assistant-ui `elements-draft-restore` registry item",
+      "retrieved": "2026-11-30",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-draft-restore",
+      "integrity": "sha256-e28a02ee4278a006da96036befdb357ee5aae426215b4350b9ad52451fb3a6d3",
+      "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls"
+    },
     "components/assistant/thread.tsx": {
       "source": "https://r.assistant-ui.com/thread.json",
       "retrievedBy": "fetched the assistant-ui `thread` registry item",
