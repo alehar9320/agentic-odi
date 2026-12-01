@@ -50,13 +50,6 @@ export default defineConfig({
       pauseAnimationAtEnd: true,
     }),
   ],
-  // The same `@` alias as `vite.config.ts`: copied components import
-  // `@/components/ui/…`, and a capture that renders one cannot load without it.
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
-    },
-  },
   test: {
     include: ["src/**/*.visual.test.tsx"],
     browser: {
