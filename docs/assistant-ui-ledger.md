@@ -147,6 +147,8 @@ that was looked at and declined is *Rejected* with the reason.
 | `button` Element | Adopted | `apps/studio/src/vendor/components/ui/button.tsx` | #383 | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. |
 | `elements-conversation-search` (`ConversationSearch`) | Adopted | `apps/studio/src/vendor/components/assistant/conversation-search.tsx` | #1377 | Vendored `ConversationSearch` Element in `ChatStage.tsx` / `ConversationSearchBar.tsx` with match counter, snippet preview, tick rail, and reduced-motion scroll to `[data-message-id]`. |
 | `elements-draft-restore` (`DraftRestore`) | Adopted | `apps/studio/src/vendor/components/assistant/draft-restore.tsx` | #1378 | Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`). |
+| `sources` Element | Adopted | `apps/studio/src/vendor/components/assistant/sources.tsx` | #1366 | Vendored `Sources` element wired through `SourcePart` in `apps/studio/src/assistant/parts.tsx`, keeping local-first initial icons, Studio `.source-chip` styling, and safe URL filtering via `href.ts`. |
+| `elements-href` (`safeHref`, `hostOf`, `canPreload`, `safeBackgroundImage`) | Adopted | `apps/studio/src/vendor/utils/href.ts` | #1366 | Vendored URL/preload security helpers blocking `javascript:`, `data:`, and indirect CSS across assistant-ui Elements (`href.test.ts`). |
 
 ## Templates
 
@@ -332,14 +334,14 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 63 |
+| Adopted | 65 |
 | Partial | 9 |
 | Planned | 8 |
 | Decision | 34 |
 | Rejected | 45 |
-| Total | 159 |
+| Total | 161 |
 
-Read it as: **72** of the library's 159 relevant capabilities already deliver
+Read it as: **74** of the library's 161 relevant capabilities already deliver
 something a person can use, **8** more are carried by open issues, **34** rows
 wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.

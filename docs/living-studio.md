@@ -553,6 +553,8 @@ cites the issue or PR that landed it.
 | `button` Element | Adopted | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. | #383 |
 | `elements-conversation-search` (`ConversationSearch`) | Adopted | Vendored `ConversationSearch` Element in `ChatStage.tsx` / `ConversationSearchBar.tsx` with match counter, snippet preview, tick rail, and reduced-motion scroll to `[data-message-id]`. | #1377 |
 | `elements-draft-restore` (`DraftRestore`) | Adopted | Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`). | #1378 |
+| `sources` Element | Adopted | Vendored `Sources` element wired through `SourcePart` in `apps/studio/src/assistant/parts.tsx`, keeping local-first initial icons, Studio `.source-chip` styling, and safe URL filtering via `href.ts`. | #1366 |
+| `elements-href` (`safeHref`, `hostOf`, `canPreload`, `safeBackgroundImage`) | Adopted | Vendored URL/preload security helpers blocking `javascript:`, `data:`, and indirect CSS across assistant-ui Elements (`href.test.ts`). | #1366 |
 | `ComposerPrimitive.Root` / `.Input` / `.Send` / `.Cancel` | Adopted | The composer's skeleton. | #238 |
 | `ComposerPrimitive.AddAttachment` / `.Attachments` | Adopted | Bounded by `apps/studio/src/assistant/attachments.ts`. | #238 |
 | `ComposerPrimitive.AttachmentDropzone` | Partial | Dropping works: the composer has its own `onDragOver`/`onDrop` with the same accept rules as `attachmentRejection`. Adopting the primitive would only relocate the same logic. | — |
