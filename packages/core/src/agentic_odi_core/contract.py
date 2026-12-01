@@ -678,7 +678,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         returns="Items, the pre-pagination total, and facet counts for the current filters.",
         stage="2",
     ),
-},
 }
 
 TOOL_NAMES: tuple[str, ...] = tuple(TOOL_SPECS)

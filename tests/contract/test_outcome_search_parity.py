@@ -104,6 +104,11 @@ def test_an_unshared_store_answers_the_same_on_both_surfaces(tmp_path) -> None:
 
 
 def _api_search(client: TestClient, query: dict[str, Any]) -> dict[str, Any]:
-    response = client.get("/api/outcomes/search", params=query)
+    token = client.app.state.studio_token
+    response = client.get(
+        "/api/outcomes/search",
+        params=query,
+        headers={"Authorization": f"Bearer {token}"},
+    )
     assert response.status_code == 200, response.text
     return response.json()
