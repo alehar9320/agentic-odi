@@ -330,16 +330,16 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 54 |
-| Partial | 10 |
+| Adopted | 56 |
+| Partial | 9 |
 | Planned | 13 |
-| Decision | 36 |
-| Rejected | 44 |
+| Decision | 34 |
+| Rejected | 45 |
 | Total | 157 |
 
-Read it as: **64** of the library's 157 relevant capabilities already deliver
-something a person can use, **13** more are carried by open issues, **36** rows
-wait on a named decision, and **44** are rejected with a reason. Every row is
+Read it as: **65** of the library's 157 relevant capabilities already deliver
+something a person can use, **13** more are carried by open issues, **34** rows
+wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
 <!-- END GENERATED: assistant-ui-count -->
 
