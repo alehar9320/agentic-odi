@@ -611,14 +611,21 @@ def _add_solution(
     service: ODIService, title: str, outcome_ids: list[str], status: str = "proposed"
 ) -> CandidateSolution:
     return service.repo.add_candidate(
-        CandidateSolution(title=title, hypothesis=f"{title} serves the job", outcome_ids=outcome_ids, status=status)
+        CandidateSolution(
+            title=title,
+            hypothesis=f"{title} serves the job",
+            outcome_ids=outcome_ids,
+            status=status,
+        )
     )
 
 
 def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: ODIService) -> None:
     served_job = service.add_job("Onboard a customer")
     other_job = service.add_job("Renew a contract")
-    served = service.add_outcome(served_job.id, "Minimize the time it takes to onboard when signing up")
+    served = service.add_outcome(
+        served_job.id, "Minimize the time it takes to onboard when signing up"
+    )
     elsewhere = service.add_outcome(other_job.id, "Minimize the cost of renewal when the term ends")
 
     inside = _add_solution(service, "Guided setup", [served.id])
@@ -627,7 +634,9 @@ def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: 
 
     titles = [solution.title for solution in service.list_solutions(job_id=served_job.id)]
     assert titles == ["Both jobs", "Guided setup"]
-    assert outside.id not in {solution.id for solution in service.list_solutions(job_id=served_job.id)}
+    assert outside.id not in {
+        solution.id for solution in service.list_solutions(job_id=served_job.id)
+    }
     assert inside.id in {solution.id for solution in service.list_solutions()}
     assert [s.title for s in service.list_solutions(status="accepted")] == ["Both jobs"]
 

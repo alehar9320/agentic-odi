@@ -1697,7 +1697,9 @@ class ODIService:
         if job_id is not None:
             job_outcomes = {outcome.id for outcome in self.get_outcomes(job_id=job_id)}
             solutions = [
-                solution for solution in solutions if job_outcomes.intersection(solution.outcome_ids)
+                solution
+                for solution in solutions
+                if job_outcomes.intersection(solution.outcome_ids)
             ]
         solutions.sort(key=lambda solution: solution.created_at, reverse=True)
         if offset:
