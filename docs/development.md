@@ -438,6 +438,36 @@ python3 scripts/pr_ai_authorize.py --facts facts.json   # print the label or not
 python3 scripts/pr_ai_authorize.py --managed            # list owned labels
 ```
 
+### Merge readiness is computed (`pr-merge-autopilot.yml`)
+
+`compute_merge_readiness()` in `scripts/pr_ai_authorize.py` decides whether
+branch protection would accept a pull request: required checks green,
+`mergeable`, open, non-draft, targeting `main`, and no human-override label
+(`do-not-merge`, `needs human review`). Readiness is never an input — no label
+event and no human action is required — and an advisory check such as a red
+`End-to-end` is recorded as a note, never as a blocking reason. GitHub reports
+`UNSTABLE` while any non-required check is red, so requiring a `clean` merge
+state is what made `ready-for-merge` unreachable.
+
+The [merge autopilot](.github/workflows/pr-merge-autopilot.yml) is the sole
+owner of the merge labels and the arming state. It wakes on pull request
+activity, on `CI` and `PR guardrails` completing, and on a 15-minute schedule —
+never on a `labeled` event, which GitHub does not deliver when `GITHUB_TOKEN`
+applied the label. It keys `concurrency` on the pull request or head commit,
+passes `--limit` to every `gh pr list`, posts one summary row per pull request,
+and skips (and never arms) a pull request that edits the autopilot itself.
+
+```bash
+python3 scripts/pr_ai_authorize.py --decide 1246 --repo owner/name        # decision, writes nothing
+python3 scripts/pr_ai_authorize.py --decide 1246 --repo owner/name --json # machine-readable
+```
+
+Writes sit behind `dry_run`: a manual `workflow_dispatch` defaults to a dry
+run, every automatic trigger applies the decision. The older
+`pr-ai-merge.yml`, `pr-ai-authorize.yml`, `pr-ai-merge-act.yml` and
+`label-merge-conflicts.yml` workflows remain until the autopilot has landed one
+real pull request; they are removed in the follow-up (#1267).
+
 ### Auto-merge (Phase 2)
 
 The [PR AI merge act workflow](.github/workflows/pr-ai-merge-act.yml) arms
