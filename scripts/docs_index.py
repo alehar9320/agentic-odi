@@ -581,12 +581,17 @@ def write(root: Path = ROOT) -> list[str]:
                 changed.append(nav_json_path.relative_to(root).as_posix())
 
     # CLI downloads block: README badge lines. Only active when the README
-    # carries the cli-downloads GENERATED markers.
+    # carries the cli-downloads GENERATED markers *and* a release manifest is
+    # available to version the badges; a fixture that writes a partial README
+    # needs neither a manifest nor the markers.
     readme = readme_path.read_text(encoding="utf-8")
-    if CLI_DOWNLOADS_BEGIN in readme and CLI_DOWNLOADS_END in readme:
+    manifest_path = root / ".release-please-manifest.json"
+    if CLI_DOWNLOADS_BEGIN in readme and CLI_DOWNLOADS_END in readme and manifest_path.is_file():
         before, rest = readme.split(CLI_DOWNLOADS_BEGIN, 1)
         _, after = rest.split(CLI_DOWNLOADS_END, 1)
-        new_readme = f"{before}{CLI_DOWNLOADS_BEGIN}\n{render_cli_downloads(root)}{CLI_DOWNLOADS_END}{after}"
+        new_readme = (
+            f"{before}{CLI_DOWNLOADS_BEGIN}\n{render_cli_downloads(root)}{CLI_DOWNLOADS_END}{after}"
+        )
         if readme != new_readme:
             readme_path.write_text(new_readme, encoding="utf-8")
             if "README.md" not in changed:
@@ -633,13 +638,18 @@ def check(root: Path = ROOT) -> list[str]:
             if current != build_nav(guides):
                 issues.append(f"{nav_json_path.relative_to(root)} is stale")
 
-    # CLI downloads block (only when the README carries the cli-downloads markers).
+    # CLI downloads block (only when the README carries the cli-downloads
+    # markers and a release manifest is available to version the badges; a
+    # partial-README fixture needs neither).
     readme = readme_path.read_text(encoding="utf-8")
-    if CLI_DOWNLOADS_BEGIN in readme and CLI_DOWNLOADS_END in readme:
+    manifest_path = root / ".release-please-manifest.json"
+    if CLI_DOWNLOADS_BEGIN in readme and CLI_DOWNLOADS_END in readme and manifest_path.is_file():
         _, rest = readme.split(CLI_DOWNLOADS_BEGIN, 1)
         current_badges, _ = rest.split(CLI_DOWNLOADS_END, 1)
         if current_badges.strip() != render_cli_downloads(root).strip():
-            issues.append("README.md cli-downloads block is stale; run scripts/docs_index.py --write")
+            issues.append(
+                "README.md cli-downloads block is stale; run scripts/docs_index.py --write"
+            )
 
     return issues
 
