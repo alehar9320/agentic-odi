@@ -47,7 +47,11 @@ def _success_schema(operation: dict) -> dict | None:
         if code == "204":
             return {"__empty__": True}
         content = response.get("content", {})
-        return content.get("application/json", {}).get("schema")
+        if "application/json" in content:
+            return content["application/json"].get("schema")
+        if len(content) == 1:
+            return next(iter(content.values())).get("schema")
+        return None
     return None
 
 
@@ -102,3 +106,30 @@ def test_untyped_success_responses_only_shrink() -> None:
         "existing route — lower OPEN_RESPONSE_MODEL_CEILING in the same change.\n"
         "Untyped operations: " + ", ".join(untyped)
     )
+
+
+def test_non_json_binary_response_schema_is_checked() -> None:
+    typed_binary: dict[str, object] = {
+        "responses": {
+            "200": {
+                "content": {
+                    "application/vnd.sqlite3": {
+                        "schema": {"type": "string", "format": "binary"},
+                    }
+                }
+            }
+        }
+    }
+    untyped_binary: dict[str, object] = {
+        "responses": {
+            "200": {
+                "content": {
+                    "application/vnd.sqlite3": {
+                        "schema": {},
+                    }
+                }
+            }
+        }
+    }
+    assert _is_typed(_success_schema(typed_binary))
+    assert not _is_typed(_success_schema(untyped_binary))
