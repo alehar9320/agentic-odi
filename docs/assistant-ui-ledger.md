@@ -56,7 +56,7 @@ by the presence of one handler.
 | `onRespondToToolApproval` | Adopted | `apps/studio/src/assistant/StudioRuntime.tsx` | #238 | `respondToApproval`, the write gate. |
 | `adapters.attachments` | Adopted | `apps/studio/src/assistant/attachments.ts` | #238 | Text refused above 20k chars (not shortened, #652), images at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. |
 | runtime `suggestions` | Adopted | `apps/studio/src/assistant/StudioRuntime.tsx` | #238 | `suggestionsFor`, computed from canvas state. |
-| `ExternalThreadBranchAdapter` (`getBranches`, `switchToBranch`) | Partial | `apps/studio/src/state/StudioContext.tsx` | — | Branching works through `setMessages` and `head_id`; the dedicated adapter is unused, so the runtime infers branches from parent ids. |
+| `ExternalThreadBranchAdapter` (`getBranches`, `switchToBranch`) | Rejected | — | — | Branching already round-trips through `setMessages`, `MessageRepository` parent trees, and sidecar `head_id` (#238); an external branch adapter would replace parent-id tree inference with a parallel branch index. |
 | `queue` adapter | Adopted | `apps/studio/src/assistant/queue.ts` | #410 | Keeps a follow-up while a reply runs. |
 | `onResume` / `thread.canResume` | Planned | — | #424 | Continues a dropped run. |
 | `adapters.threadList` switch bridge | Planned | — | #408 | The same row as the Thread list group's `adapters.threadList`, listed here because the runtime side is where the handlers switch on. |
@@ -81,7 +81,7 @@ by the presence of one handler.
 | `ThreadPrimitive.Messages` | Adopted | `apps/studio/src/components/chat/ChatStage.tsx` | #238 | The message map. |
 | `ThreadPrimitive.Empty` | Rejected | — | — | Deprecated; `AuiIf` on `state.thread.isEmpty` is the replacement, and `ChatStage` should move to it the next time it changes (see #408 task 6). |
 | `ThreadPrimitive.If` | Decision | — | — | We use `AuiIf`; do not mix two conditional idioms in one tree. |
-| `ThreadPrimitive.ScrollToBottom` | Decision | — | — | `LatestMessageButton` is hand-rolled over `useThreadViewport` because it carries the arrival count. Adopt only if the primitive keeps the reduced-motion behavior and the count. |
+| `ThreadPrimitive.ScrollToBottom` | Adopted | `apps/studio/src/components/chat/ChatStage.tsx` | #1361 | `LatestMessageButton` delegates jump-to-bottom scrolling and `reducedMotion` (`auto` vs `smooth`) to `ThreadPrimitive.ScrollToBottom` while keeping the live unread arrival count. |
 | `ThreadPrimitive.LoadEarlier` / `thread.hasEarlier` | Decision | — | — | Needs sidecar paging over a branch tree. Worth it only for very long threads; measure first. |
 | `ThreadPrimitive.ViewportFooter` | Decision | — | — | The composer is outside the viewport by design; no problem to solve. |
 | `ThreadPrimitive.ViewportProvider` | Rejected | — | — | One viewport; the provider exists for multiple viewports on one thread. |
@@ -190,8 +190,8 @@ must not leave them so.
 | `ActionBarPrimitive.Root` / `.Copy` / `.Edit` / `.Reload` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #238 | The reply's own controls. |
 | `ActionBarPrimitive.Speak` / `.StopSpeaking` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #432 | Read a reply aloud, and **Stop reading** while it speaks. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken; a streaming reply is never spoken and speech is never persisted. |
 | `ActionBarPrimitive.FeedbackPositive` / `.FeedbackNegative` | Planned | — | #414 | Local-only rating. |
-| `ActionBarPrimitive.ExportMarkdown` | Partial | `apps/studio/src/lib/export.ts` | — | Whole-conversation Markdown export exists and also serialises generated surfaces. Adopting the primitive for one reply would produce a second, weaker export format. |
-| `ActionBarMorePrimitive` | Decision | — | — | An overflow menu earns its place only when the action row exceeds ~5 buttons; #412 and #414 add two. Revisit after both land. |
+| `ActionBarPrimitive.ExportMarkdown` | Partial | `apps/studio/src/lib/export.ts` | — | The primitive disables itself unless a part is `text`, and an ODI reply's claims and surfaces are `data` parts, so it could not export the shape most replies arrive in. `messageToMarkdown` renders one reply — markers stripped, claims kept, surfaces as fenced JSON — and the overflow menu's **Export Markdown** item downloads it. |
+| `ActionBarMorePrimitive` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #1361 | Overflow menu (`More reply actions`) in `AssistantMessage` housing reply export and keeping hover visibility open while expanded. |
 
 ## Branch picker
 
@@ -330,16 +330,16 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 49 |
-| Partial | 10 |
+| Adopted | 51 |
+| Partial | 9 |
 | Planned | 13 |
-| Decision | 41 |
-| Rejected | 44 |
+| Decision | 39 |
+| Rejected | 45 |
 | Total | 157 |
 
-Read it as: **59** of the library's 157 relevant capabilities already deliver
-something a person can use, **13** more are carried by open issues, **41** rows
-wait on a named decision, and **44** are rejected with a reason. Every row is
+Read it as: **60** of the library's 157 relevant capabilities already deliver
+something a person can use, **13** more are carried by open issues, **39** rows
+wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
 <!-- END GENERATED: assistant-ui-count -->
 

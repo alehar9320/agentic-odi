@@ -443,15 +443,14 @@ def test_a_stale_description_fails_check(tmp_path: Path) -> None:
 
 
 def test_a_block_missing_its_markers_is_an_error(tmp_path: Path) -> None:
-    """expected() handles missing markers gracefully (lenient for test fixtures).
-
-    The real repo is verified by test_the_committed_readme_matches_a_fresh_render.
-    """
     (tmp_path / "README.md").write_text("## Code Overview\n\nNo markers here.\n", encoding="utf-8")
 
-    # expected() no longer raises; it returns the file unchanged for missing blocks.
-    result = docs_index.expected(tmp_path)
-    assert result == {"README.md": "## Code Overview\n\nNo markers here.\n"}
+    try:
+        docs_index.expected(tmp_path)
+    except ValueError as error:
+        assert "packages" in str(error)
+    else:  # pragma: no cover - the assert above is the point
+        raise AssertionError("a missing marker pair must be reported")
 
 
 def test_write_is_byte_stable_across_two_runs(tmp_path: Path) -> None:
@@ -628,43 +627,39 @@ def test_generated_blocks_are_byte_stable(tmp_path: Path) -> None:
 # --- cli-downloads block (#1044) ---
 
 
-def test_cli_downloads_renders_four_badges_with_manifest_version(tmp_path: Path) -> None:
-    """render_cli_downloads emits four badge lines with the manifest version."""
+def _cli_downloads_fixture(tmp_path: Path) -> tuple[Path, Path]:
+    """A README.md fixture with cli-downloads markers, plus a manifest."""
     manifest = tmp_path / ".release-please-manifest.json"
-    manifest.write_text('{".": "0.15.0"}', encoding="utf-8")
-
+    manifest.write_text('{ ".": "1.2.3" }\n', encoding="utf-8")
+    # Also add a dummy packages block so expected() doesn't fail
     readme = tmp_path / "README.md"
     readme.write_text(
-        f"{docs_index.BEGIN.format(name='packages')}\n{docs_index.render_packages(tmp_path)}\n"
-        f"{docs_index.END.format(name='packages')}\n\n"
+        f"{docs_index.BEGIN.format(name='packages')}\n"
+        "| Path | Distribution | Description |\n|---|---|---|\n"
+        f"{docs_index.END.format(name='packages')}\n"
         f"{docs_index.BEGIN.format(name='cli-downloads')}\nplaceholder\n"
         f"{docs_index.END.format(name='cli-downloads')}\n",
         encoding="utf-8",
     )
+    return readme, manifest
 
-    original_root = docs_index.ROOT
-    original_manifest = docs_index.MANIFEST
-    original_readme = docs_index.README
-    docs_index.ROOT = tmp_path
-    docs_index.MANIFEST = manifest
-    docs_index.README = readme
-    try:
-        rendered = docs_index.render_cli_downloads(tmp_path)
-    finally:
-        docs_index.ROOT = original_root
-        docs_index.MANIFEST = original_manifest
-        docs_index.README = original_readme
 
+def test_cli_downloads_renders_four_badges_with_manifest_version(tmp_path: Path) -> None:
+    """render_cli_downloads emits four badges, all carrying the manifest version."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "1.2.3" }\n', encoding="utf-8")
+
+    rendered = docs_index.render_cli_downloads(tmp_path)
     lines = rendered.strip().split("\n")
     assert len(lines) == 4
     for line in lines:
-        assert "odi_0.15.0_" in line
-    # Order: Linux, macOS Apple Silicon, macOS Intel, Windows
-    assert "odi_0.15.0_linux_x86_64.tar.gz" in lines[0]
-    assert "odi_0.15.0_macos_arm64.tar.gz" in lines[1]
-    assert "odi_0.15.0_macos_x86_64.tar.gz" in lines[2]
-    assert "odi_0.15.0_windows_x86_64.zip" in lines[3]
-    # Badge text and style preserved exactly
+        assert "odi_1.2.3_" in line
+    # Order is load-bearing: Linux, macOS Arm, macOS Intel, Windows
+    assert "linux_x86_64.tar.gz" in lines[0]
+    assert "macos_arm64.tar.gz" in lines[1]
+    assert "macos_x86_64.tar.gz" in lines[2]
+    assert "windows_x86_64.zip" in lines[3]
+    # Badge text, colour, logo, style preserved
     assert "style=for-the-badge" in lines[0]
     assert "logo=linux" in lines[0]
     assert "logo=apple" in lines[1]
@@ -672,71 +667,39 @@ def test_cli_downloads_renders_four_badges_with_manifest_version(tmp_path: Path)
     assert "logo=windows" in lines[3]
 
 
-def test_cli_downloads_write_is_byte_stable_across_two_runs(tmp_path: Path) -> None:
-    """Two --write runs produce no second diff for cli-downloads."""
-    manifest = tmp_path / ".release-please-manifest.json"
-    manifest.write_text('{".": "0.15.0"}', encoding="utf-8")
+def test_cli_downloads_write_is_byte_stable(tmp_path: Path) -> None:
+    """Two --write runs produce no second diff."""
+    readme, _ = _cli_downloads_fixture(tmp_path)
 
+    assert docs_index.write(tmp_path) == ["README.md"]
+    first = readme.read_text(encoding="utf-8")
+
+    assert docs_index.write(tmp_path) == []
+    assert readme.read_text(encoding="utf-8") == first
+
+
+def test_cli_downloads_check_names_readme_when_stale(tmp_path: Path) -> None:
+    """--check fails and names README.md when the badge version is stale."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "2.0.0" }\n', encoding="utf-8")
     readme = tmp_path / "README.md"
     readme.write_text(
-        f"{docs_index.BEGIN.format(name='packages')}\n{docs_index.render_packages(tmp_path)}\n"
-        f"{docs_index.END.format(name='packages')}\n\n"
-        f"{docs_index.BEGIN.format(name='cli-downloads')}\nplaceholder\n"
-        f"{docs_index.END.format(name='cli-downloads')}\n",
-        encoding="utf-8",
-    )
-
-    original_root = docs_index.ROOT
-    original_manifest = docs_index.MANIFEST
-    original_readme = docs_index.README
-    docs_index.ROOT = tmp_path
-    docs_index.MANIFEST = manifest
-    docs_index.README = readme
-    try:
-        assert docs_index.write(tmp_path) == ["README.md"]
-        first = readme.read_text(encoding="utf-8")
-
-        assert docs_index.write(tmp_path) == []
-        assert readme.read_text(encoding="utf-8") == first
-    finally:
-        docs_index.ROOT = original_root
-        docs_index.MANIFEST = original_manifest
-        docs_index.README = original_readme
-
-
-def test_cli_downloads_check_fails_on_stale_badge_version(tmp_path: Path) -> None:
-    """--check fails and names README.md when badge version is stale."""
-    manifest = tmp_path / ".release-please-manifest.json"
-    manifest.write_text('{".": "0.16.0"}', encoding="utf-8")
-
-    readme = tmp_path / "README.md"
-    readme.write_text(
-        f"{docs_index.BEGIN.format(name='packages')}\n{docs_index.render_packages(tmp_path)}\n"
-        f"{docs_index.END.format(name='packages')}\n\n"
+        f"{docs_index.BEGIN.format(name='packages')}\n"
+        "| Path | Distribution | Description |\n|---|---|---|\n"
+        f"{docs_index.END.format(name='packages')}\n"
         f"{docs_index.BEGIN.format(name='cli-downloads')}\n"
-        "[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)]"
-        "(https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_linux_x86_64.tar.gz)\n"
+        "[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_1.0.0_linux_x86_64.tar.gz)\n"
         f"{docs_index.END.format(name='cli-downloads')}\n",
         encoding="utf-8",
     )
 
-    original_root = docs_index.ROOT
-    original_manifest = docs_index.MANIFEST
-    original_readme = docs_index.README
-    docs_index.ROOT = tmp_path
-    docs_index.MANIFEST = manifest
-    docs_index.README = readme
-    try:
-        issues = docs_index.check(tmp_path)
-        assert any("README.md is stale" in issue for issue in issues)
-    finally:
-        docs_index.ROOT = original_root
-        docs_index.MANIFEST = original_manifest
-        docs_index.README = original_readme
+    issues = docs_index.check(tmp_path)
+    assert any("cli-downloads" in issue for issue in issues)
 
 
-def test_the_committed_readme_cli_downloads_matches_fresh_render() -> None:
-    """The committed README's cli-downloads block is up to date."""
-    issues = docs_index.check(ROOT)
-    cli_downloads_issues = [i for i in issues if "cli-downloads" in i or "README.md is stale" in i]
-    assert cli_downloads_issues == [], f"cli-downloads stale: {cli_downloads_issues}"
+def test_manifest_version_reads_from_release_please_manifest(tmp_path: Path) -> None:
+    """_manifest_version reads the version from the manifest JSON."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "3.2.1" }\n', encoding="utf-8")
+
+    assert docs_index._manifest_version(tmp_path) == "3.2.1"
