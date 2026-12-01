@@ -50,6 +50,7 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "studio.token",
   "studio.update.autoCheck",
   "studio.update.skippedVersion",
+  "studio.workspace.id",
 ];
 
 /** Keys the app writes under a namespace it does not enumerate in advance. */
