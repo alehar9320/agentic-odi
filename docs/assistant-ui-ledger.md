@@ -145,7 +145,7 @@ that was looked at and declined is *Rejected* with the reason.
 | `quote` Element | Decision | — | — | The quote Element. Our quote renders through `MessagePrimitive.Quote` in `quote.tsx` and persists in turn metadata. Vendor question: does the Element persist, or only display? |
 | `reasoning` Element | Decision | — | — | The reasoning Element. Our reasoning folds into `GroupedParts` with `workGrouping`, which ends a run at an unanswered approval. Vendor question: does the Element know an approval is still asking? |
 | `button` Element | Adopted | `apps/studio/src/vendor/components/ui/button.tsx` | #383 | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. |
-| `elements-conversation-search` (`ConversationSearch`) | Decision | — | — | Registry Element for in-thread find with snippet preview and match tick rail; vendor with Studio tokens and keyboard navigation when wired to `Conversation.tsx` message anchors. |
+| `elements-conversation-search` (`ConversationSearch`) | Adopted | `apps/studio/src/vendor/components/assistant/conversation-search.tsx` | #1377 | Vendored `ConversationSearch` Element in `ChatStage.tsx` / `ConversationSearchBar.tsx` with match counter, snippet preview, tick rail, and reduced-motion scroll to `[data-message-id]`. |
 
 ## Templates
 
@@ -331,15 +331,15 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 56 |
+| Adopted | 57 |
 | Partial | 9 |
 | Planned | 13 |
-| Decision | 35 |
+| Decision | 34 |
 | Rejected | 45 |
 | Total | 158 |
 
-Read it as: **65** of the library's 158 relevant capabilities already deliver
-something a person can use, **13** more are carried by open issues, **35** rows
+Read it as: **66** of the library's 158 relevant capabilities already deliver
+something a person can use, **13** more are carried by open issues, **34** rows
 wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
 <!-- END GENERATED: assistant-ui-count -->
