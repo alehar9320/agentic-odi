@@ -11,10 +11,12 @@ correct when none exists yet.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import sqlite3
 import stat
+from contextlib import suppress
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -246,6 +248,43 @@ def backup_database(db_path: str, *, directory=None) -> Path:
     # history untouched.
     prune_backups(db_path, directory=folder)
     return dest
+
+
+def snapshot_database(db_path: str | Path, dest: str | Path) -> Path:
+    """Write a consistent snapshot of ``db_path`` to ``dest`` via SQLite's backup API.
+
+    The live database is only ever read through :meth:`sqlite3.Connection.backup`,
+    never copied as a file, so concurrent writes cannot produce a corrupt
+    snapshot. The destination is never left partially written: it is refused
+    when it already exists (and left untouched), and removed again if the copy
+    or its integrity check fails. Returns the destination path on success.
+    """
+    source = Path(db_path)
+    if not source.is_file():
+        raise FileNotFoundError(f"no database to back up: {source}")
+    destination = Path(dest)
+    if destination.exists():
+        raise FileExistsError(f"refusing to overwrite existing file: {destination}")
+    src = sqlite3.connect(str(source))
+    try:
+        dst = sqlite3.connect(str(destination))
+        try:
+            src.backup(dst)
+            dst.commit()
+        finally:
+            dst.close()
+    except BaseException:
+        logging.exception("snapshot failed; removing partial destination %s", destination)
+        with suppress(OSError):
+            destination.unlink()
+        raise
+    finally:
+        src.close()
+    if not _integrity_ok(destination):
+        with suppress(OSError):
+            destination.unlink()
+        raise RuntimeError("snapshot failed integrity check")
+    return destination
 
 
 def restore_database(backup_path: str | Path, db_path: str) -> Path:

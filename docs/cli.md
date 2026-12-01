@@ -593,6 +593,18 @@ record is the same `model_dump()` shape the MCP tools return, so each entry can
 be re-validated with the corresponding core Pydantic model. The default
 filename carries a UTC ISO 8601 timestamp (`YYYYMMDDTHHMMSSZ`).
 
+```bash
+agentic-odi data export --store odi --out odi.db.snapshot    # snapshot the ODI store
+agentic-odi data export --store studio --out studio.bak      # snapshot the Studio store
+```
+
+`data export` writes a consistent SQLite snapshot of one sidecar store through
+SQLite's online backup API, so the live database stays usable while the copy is
+taken. `--store` is `odi` or `studio`; `--out` is the destination file and is
+refused (left untouched) when it already exists. The snapshot opens as an
+ordinary SQLite database. Restore, encryption, and cross-device transfer are
+out of scope for this command.
+
 ## Inspect the data files
 
 ```bash
