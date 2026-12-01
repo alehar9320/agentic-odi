@@ -1,6 +1,15 @@
 {
   "$comment": "Ledger for apps/studio/src/vendor. Rule 3 of docs/architecture/vendor.md: every vendored file carries a provenance header and an entry here, so its licence is auditable and a re-copy diff stays possible. `src/vendor/ledger.test.ts` fails the suite if a file in that tree is missing from both lists, or if a header stops agreeing with its entry. `tests/scripts/test_vendor_policy.py` holds every licence to the SPDX ids we may ship and keeps both sections sorted by path, so a refresh diffs as what changed rather than as a reordering. Upstream registry items have no commit, so `integrity` is the sha256 of the artefact fetched from `source` \u2014 the handle a refresh diffs against.",
   "vendored": {
+    "components/assistant/draft-restore.tsx": {
+      "source": "https://r.assistant-ui.com/elements-draft-restore.json",
+      "retrievedBy": "fetched the assistant-ui `elements-draft-restore` registry item",
+      "retrieved": "2026-11-30",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-draft-restore",
+      "integrity": "sha256-e28a02ee4278a006da96036befdb357ee5aae426215b4350b9ad52451fb3a6d3",
+      "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls"
+    },
     "components/assistant/thread.tsx": {
       "source": "https://r.assistant-ui.com/thread.json",
       "retrievedBy": "fetched the assistant-ui `thread` registry item",

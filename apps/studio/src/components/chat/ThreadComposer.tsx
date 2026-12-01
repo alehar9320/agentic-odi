@@ -40,6 +40,7 @@ import {
   SuggestionPills,
   paletteOpenFor,
 } from "./composerParts";
+import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
 import { ModelPicker } from "./ModelPicker";
 
@@ -298,6 +299,7 @@ function ComposerBody({
       />
       <ConnectorChips />
       <ContextChip />
+      <DraftRestoreBanner />
       <QueueLane />
       <AttachmentRow onRemove={onClearAttachmentRefusal} />
       {attachmentRefusal && (
