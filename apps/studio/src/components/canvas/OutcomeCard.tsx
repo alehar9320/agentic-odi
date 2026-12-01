@@ -161,9 +161,15 @@ export function OutcomeCard({
   const showConfidence = scored && !sample;
 
   return (
-    <article className={`card${underserved ? " card--hot" : ""}`} aria-label={`Outcome ${outcomeId}`}>
+    <article
+      className={`card${underserved ? " card--hot" : ""}`}
+      aria-label={`Outcome ${outcomeId}`}
+      title={detail ? undefined : outcome.id}
+    >
       <header className="card__head">
-        <span className="card__id">{outcomeId}</span>
+        {detail ? (
+          <span className="card__id">{outcomeId}</span>
+        ) : null}
         <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
         {showConfidence && (
           <button

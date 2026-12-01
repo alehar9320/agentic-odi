@@ -87,6 +87,16 @@ and stops there. `APP_STORAGE_KEYS` and `APP_STORAGE_PREFIXES` are that
 inventory, and a test fails when a writer uses a `studio.*` or `agentic-odi.*`
 key that the inventory does not cover.
 
+A full origin is a fourth fact, and it changes the write path rather than the
+inventory. `apps/studio/src/bff/store/storageFull.ts` wraps every store write;
+the first `QuotaExceededError` (or the Firefox `NS_ERROR_DOM_QUOTA_REACHED`)
+becomes one `StorageFullError`, and the guard pauses every later write before it
+reaches IndexedDB. Reads are not routed through the guard, so the work already
+stored stays readable and exportable, and the Studio raises one `storage-full`
+notice whose only action is Export. Nothing is cleared to make room, and a quota
+failure is never retried on a timer — the pause clears when the person frees
+space or takes the work with them.
+
 ## Runtime facts
 
 `apps/studio/src/bridge/runtime.ts` answers "which host am I in?" from one pure
@@ -300,6 +310,26 @@ its note, and a statement-only edit writes none — so a card can show how a sco
 moved and the reason recorded with it without a server. `fetchOutcomeInterval`
 returns the no-band value locally: a browser records no survey band, and
 inventing one would be a lie.
+
+The sidecar's HTTP surface is described by one generated contract.
+`apps/studio/openapi.json` is produced from the running FastAPI app by
+`uv run python -m agentic_odi_studio_api.openapi --write`, and the SPA's
+`src/api/schema.d.ts` is generated from it by `npm run gen:api-types`. Neither is
+edited by hand: CI runs the `--check` form in the `docs` job (a required input to
+`CI green`), so a route the app serves and the contract does not describe fails
+the build. The SPA fallback (`/{full_path:path}`) is registered only when a built
+Studio is on disk and is therefore left out of the generated file, so the same
+checkout produces the same contract with or without `npm run build`.
+
+The generated types are load-bearing, not decorative.
+`apps/studio/src/api/contract.ts` asserts that the hand-written interfaces in
+`apps/studio/src/types.ts` satisfy the server's declared models
+(`Observation`, `Conversation`, `ConversationSummary`). A required field the
+server renames or removes fails `npm run typecheck`, which the `studio` CI job
+runs; `contract.ts` emits no JavaScript. The remaining gap is the 77 of 97 operations
+that still answer with an open object (no `response_model`); the ceiling for
+that count lives in `apps/studio-api/tests/test_openapi_contract.py` and may only
+go down.
 
 ## Configuration
 

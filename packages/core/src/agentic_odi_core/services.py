@@ -38,6 +38,7 @@ from agentic_odi_core.models import (
     Alternative,
     AlternativeLink,
     BusinessValue,
+    CandidateSolution,
     CandidateStatus,
     ClaimCheck,
     ClaimSkip,
@@ -49,6 +50,7 @@ from agentic_odi_core.models import (
     InterviewQuote,
     Job,
     JobStage,
+    Link,
     Outcome,
     OutcomeAlignment,
     OutcomeCandidate,
@@ -442,6 +444,17 @@ def _reject_estimate_with_a_sample(
             "score_method 'estimate' cannot carry a sample count above 1; "
             "use 'survey' or 'import' when people were asked"
         )
+
+
+def _candidate_status(value: Any) -> CandidateStatus:
+    """Coerce a solution status, naming the accepted values when it is unknown."""
+    try:
+        return CandidateStatus(value)
+    except ValueError:
+        accepted = ", ".join(status.value for status in CandidateStatus)
+        raise ValidationError(
+            f"Unknown solution status {value!r}; use one of: {accepted}."
+        ) from None
 
 
 class ODIService:
@@ -1664,6 +1677,56 @@ class ODIService:
         if not self.repo.delete_outcome_candidate(candidate_id):
             raise CandidateNotFoundError(candidate_id)
 
+    # -- Candidate solutions: the proposed bets that serve underserved outcomes.
+
+    def list_solutions(
+        self,
+        job_id: str | None = None,
+        status: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[CandidateSolution]:
+        """Return proposed solutions, newest first.
+
+        ``job_id`` narrows by derivation, not by a stored column: a solution
+        qualifies when any of its outcomes belongs to the job.
+        """
+        wanted = _candidate_status(status) if status is not None else None
+        solutions = self.repo.list_candidates()
+        if wanted is not None:
+            solutions = [solution for solution in solutions if solution.status == wanted]
+        if job_id is not None:
+            job_outcomes = {outcome.id for outcome in self.get_outcomes(job_id=job_id)}
+            solutions = [
+                solution
+                for solution in solutions
+                if job_outcomes.intersection(solution.outcome_ids)
+            ]
+        solutions.sort(key=lambda solution: solution.created_at, reverse=True)
+        if offset:
+            solutions = solutions[offset:]
+        if limit is not None:
+            solutions = solutions[:limit]
+        return solutions
+
+    def update_solution(self, candidate_id: str, updates: dict[str, Any]) -> CandidateSolution:
+        """Apply a status change (or another field) to a proposed solution."""
+        if not updates:
+            raise ValidationError(
+                "update_solution needs at least one field to change, such as status."
+            )
+        cleaned = dict(updates)
+        if "status" in cleaned:
+            cleaned["status"] = _candidate_status(cleaned["status"])
+        if self.repo.get_candidate(candidate_id) is None:
+            raise CandidateNotFoundError(candidate_id)
+        updated = self.repo.update_candidate(candidate_id, cleaned)
+        if updated is None:
+            raise ValidationError(
+                f"Solution {candidate_id} could not be updated with {sorted(cleaned)}."
+            )
+        return updated
+
     def promote_evidence(
         self,
         evidence_id: str,
@@ -2299,6 +2362,40 @@ class ODIService:
             if outcome is not None
             for alignment in outcome.trace
         ]
+
+    def add_link(self, link: Link) -> Link:
+        """Create a typed link between two entities.
+
+        Duplicate links (same source, target, and relationship) raise
+        ``ConflictError``. The model validates the relationship type and
+        entity types.
+        """
+        return self.repo.add_link(link)
+
+    def list_links(
+        self,
+        source_type: str | None = None,
+        source_id: str | None = None,
+        target_type: str | None = None,
+        target_id: str | None = None,
+        relationship_type: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Link]:
+        """List links, optionally filtered by source/target entity and relationship type."""
+        return self.repo.list_links(
+            source_type=source_type,
+            source_id=source_id,
+            target_type=target_type,
+            target_id=target_id,
+            relationship_type=relationship_type,
+            limit=limit,
+            offset=offset,
+        )
+
+    def remove_link(self, link_id: str) -> bool:
+        """Remove a link by ID. Returns ``True`` if removed, ``False`` if not found."""
+        return self.repo.remove_link(link_id)
 
     def traceability_report(self) -> TraceabilityReport:
         """The three failures: orphans, unfunded objectives, and drift.
