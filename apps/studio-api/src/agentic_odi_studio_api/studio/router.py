@@ -439,7 +439,7 @@ def get_data_status(request: Request) -> dict[str, Any]:
 SQLITE_MEDIA_TYPE = "application/vnd.sqlite3"
 
 
-@router.get("/data/export")
+@router.get("/data/export", response_class=FileResponse)
 def export_data(
     request: Request,
     store: str = Query(..., description="Which sidecar store to snapshot: odi or studio."),

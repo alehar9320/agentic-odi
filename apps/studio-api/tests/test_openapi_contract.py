@@ -13,9 +13,11 @@ Three properties, checked here so a green build means them:
 3. The number of operations that answer with an open object does not grow. A
    route with no ``response_model`` exports ``additionalProperties: true``, so
    the generated TypeScript types it as an open object and a renamed field
-   becomes ``undefined`` at runtime instead of a compile error. The count is a
-   ratchet, not a licence: it may only go down, and typing a route lowers
-   ``OPEN_RESPONSE_MODEL_CEILING`` in the same change.
+   becomes ``undefined`` at runtime instead of a compile error. A route that
+   answers with a file declares ``response_class=FileResponse`` and so carries
+   no JSON content at all, which the SPA cannot type and this ratchet does not
+   count. The count is a ratchet, not a licence: it may only go down, and typing
+   a route lowers ``OPEN_RESPONSE_MODEL_CEILING`` in the same change.
 """
 
 from __future__ import annotations
@@ -46,7 +48,11 @@ def _success_schema(operation: dict) -> dict | None:
         if code == "204":
             return {"__empty__": True}
         content = response.get("content", {})
-        return content.get("application/json", {}).get("schema")
+        if "application/json" not in content:
+            # A download answers with a file, not JSON: the contract exports no
+            # object for the SPA to compile against, open or otherwise.
+            return {"__no_json__": True}
+        return content["application/json"].get("schema")
     return None
 
 
@@ -54,7 +60,7 @@ def _is_typed(schema: dict | None) -> bool:
     """True when the schema names a shape rather than an open object."""
     if schema is None:
         return False
-    if schema.get("__empty__"):
+    if schema.get("__empty__") or schema.get("__no_json__"):
         return True
     if "$ref" in schema or schema.get("properties"):
         return True
@@ -101,3 +107,13 @@ def test_untyped_success_responses_only_shrink() -> None:
         "existing route — lower OPEN_RESPONSE_MODEL_CEILING in the same change.\n"
         "Untyped operations: " + ", ".join(untyped)
     )
+
+
+def test_a_download_is_not_an_open_object() -> None:
+    # `GET /api/data/export` answers with a SQLite file (#1184). It declares
+    # `response_class=FileResponse`, so its success response carries no JSON
+    # content and the SPA has no type to compile against it — the ratchet is
+    # about open objects, and a file is not one.
+    operation = {"responses": {"200": {"description": "Successful Response"}}}
+    assert _is_typed(_success_schema(operation)) is True
+    assert _untyped_success_responses({"paths": {"/api/download": {"get": operation}}}) == []
