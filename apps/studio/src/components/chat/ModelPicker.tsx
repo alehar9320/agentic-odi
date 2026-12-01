@@ -213,7 +213,7 @@ export function ModelPicker() {
           }
         }}
       >
-        <span className="model-picker__label">Model</span>
+        <span className="model-picker__label">Model:</span>{" "}
         <span className="model-picker__value">{settings.model_name || "Not set"}</span>
         <ChevronDownIcon size={13} />
       </button>

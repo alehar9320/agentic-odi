@@ -50,6 +50,14 @@
     display: block;
   }
 
+  .stage__canvas {
+    display: block;
+  }
+
+  .stage__composer-dock {
+    display: none !important;
+  }
+
   .chat__scroll {
     padding: 0;
   }

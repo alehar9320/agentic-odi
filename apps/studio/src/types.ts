@@ -570,6 +570,18 @@ export interface FocusSubject {
   id: string;
 }
 
+/** The stage's layout mode. In canvas mode the lens fills the stage and the
+ * transcript collapses to a composer dock; in thread mode the transcript owns
+ * the stage (today's `stage__split`). */
+export type StageMode = "thread" | "canvas";
+
+/** What a card selection peeks: a drawer over the canvas that never reflows it. */
+export interface PeekTarget {
+  kind: "card";
+  id: string;
+  label?: string;
+}
+
 /**
  * A record the sidecar can read back from its own store.
  *

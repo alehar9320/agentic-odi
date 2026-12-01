@@ -39,6 +39,7 @@ vi.mock("../components/chat/ChatStage", () => ({
       <textarea id="mock-composer" />
     </div>
   ),
+  useStudioCommands: () => ({ runCommand: vi.fn(), submitCommand: vi.fn() }),
 }));
 vi.mock("../components/workspace/WorkbenchRail", () => ({
   WorkbenchRail: () => (

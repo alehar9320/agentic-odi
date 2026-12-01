@@ -114,9 +114,11 @@ import type {
   MarketplaceSearch,
   Observation,
   Outcome,
+  PeekTarget,
   Segment,
   Signal,
   SignalSubjectKind,
+  StageMode,
   Strategy,
   StudioBrief,
   StudioConfig,
@@ -517,6 +519,15 @@ export interface StudioContextValue {
     },
   ) => Promise<void>;
   activePanel: WorkspacePanelId | null;
+  /** `thread` unless a lens is open; then the lens is the stage. */
+  stageMode: StageMode;
+  /** The card a peek drawer is showing, if any. */
+  peek: PeekTarget | null;
+  setPeek: (target: PeekTarget | null) => void;
+  /** The control that opened the open lens, kept in context so it survives the
+   *  canvas-to-thread switch when WorkspacePanel unmounts and remounts. */
+  returnFocusTarget: HTMLElement | null;
+  setReturnFocusTarget: (target: HTMLElement | null) => void;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
   /**
@@ -808,6 +819,17 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // The right region holds exactly one detail; its panel id is what the lens
   // renders. Kept derived so no caller can set one without the other.
   const activePanel: WorkspacePanelId | null = regions.detail?.panel ?? null;
+  /** The stage's layout mode. Canvas exactly when a lens on the conversation is
+   *  open, so it is derived from the region detail rather than stored in a
+   *  second place. Settings is a control surface rather than a lens, so it keeps
+   *  the split: the composer stays where the person left it behind the form. */
+  const stageMode: StageMode = activePanel && activePanel !== "settings" ? "canvas" : "thread";
+  /** What a card has selected for the peek drawer. Survives closing the lens
+   *  so reopening it restores the selection. */
+  const [peek, setPeek] = useState<PeekTarget | null>(null);
+  /** The control that opened the open lens. Lives in context so it survives the
+   *  canvas-to-thread switch, when WorkspacePanel unmounts and remounts. */
+  const [returnFocusTarget, setReturnFocusTarget] = useState<HTMLElement | null>(null);
   const [connectors, setConnectors] = useState<ConnectorListItem[]>([]);
   const [presets, setPresets] = useState<ConnectorPreset[]>([]);
   const [presetError, setPresetError] = useState<StudioError | null>(null);
@@ -3234,6 +3256,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openPanel,
       closePanel,
       ask,
+      stageMode,
+      peek,
+      setPeek,
+      returnFocusTarget,
+      setReturnFocusTarget,
       pushToast,
       dismissToast,
       connectors,
@@ -3357,6 +3384,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openPanel,
       closePanel,
       ask,
+      stageMode,
+      peek,
+      setPeek,
+      returnFocusTarget,
+      setReturnFocusTarget,
       pushToast,
       dismissToast,
       connectors,

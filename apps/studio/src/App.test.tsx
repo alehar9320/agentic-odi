@@ -66,6 +66,7 @@ vi.mock("./api/studioApi", () => ({
   dismissSignal: vi.fn(async () => ({ id: "sig-1" })),
   fetchConnectorCatalog: vi.fn(async () => []),
   fetchConnectors: vi.fn(async () => []),
+  fetchModelKeyStatus: vi.fn(async () => ({ configured: false, set_at: null })),
   // The probe breaker (#536) asks this to tell a flaky network from a refusal.
   isTransportFailure: () => false,
   asStudioError: (error: unknown) => {
@@ -929,6 +930,78 @@ describe("composer shortcuts (#692)", () => {
       expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
     });
     expect(composer).not.toHaveFocus();
+  });
+});
+
+describe("the canvas stage", () => {
+  it("opens a lens in canvas mode: the composer docks and the transcript steps aside", async () => {
+    render(<App />);
+    await screen.findByRole("textbox", { name: /message the studio/i });
+
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
+    await screen.findByRole("heading", { name: /opportunity landscape/i });
+
+    // Canvas mode: the lens is the stage; the composer is a dock; the thread is hidden.
+    expect(document.querySelector(".stage__split")).toBeNull();
+    expect(document.querySelector(".stage__canvas")).not.toBeNull();
+    expect(document.querySelector(".stage__composer-dock")).not.toBeNull();
+    // The transcript stays mounted (hidden), not unmounted.
+    expect(document.querySelector(".stage__thread--hidden")).not.toBeNull();
+  });
+
+  it("keeps the thread when Settings opens, because Settings is not a lens", async () => {
+    render(<App />);
+    await screen.findByRole("textbox", { name: /message the studio/i });
+
+    fireEvent.click(await screen.findByRole("button", { name: /open settings/i }));
+    await screen.findByRole("heading", { name: /^settings$/i });
+
+    // A control surface keeps the split: the form is not the stage, and the
+    // composer stays docked beside it rather than moving under it.
+    expect(document.querySelector(".stage__canvas")).toBeNull();
+    expect(document.querySelector(".stage__split")).not.toBeNull();
+  });
+
+  it("returns to the thread on Escape from canvas mode and focuses the composer", async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
+    await screen.findByRole("heading", { name: /opportunity landscape/i });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(document.querySelector(".stage__canvas")).toBeNull();
+    });
+    expect(document.querySelector(".stage__split")).not.toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: /message the studio/i }),
+    ).toHaveFocus();
+  });
+
+  it("opens a peek drawer over the canvas when an outcome is selected", async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
+    await screen.findByRole("heading", { name: /opportunity landscape/i });
+
+    // Canvas mode is active.
+    expect(document.querySelector(".stage__canvas")).not.toBeNull();
+
+    // Selecting the plotted outcome opens the peek drawer (canvas mode only).
+    fireEvent.click(screen.getByRole("button", { name: /O-1, Minimize the time/ }));
+
+    const drawer = await screen.findByRole("region", { name: /Peek detail/i });
+    expect(drawer).toBeInTheDocument();
+    // The drawer takes focus when it opens, so Escape and the close control act
+    // on it rather than on the composer behind it.
+    expect(drawer).toHaveFocus();
+    // The drawer overlays; it does not shrink the canvas.
+    expect(document.querySelector(".stage__canvas")).not.toBeNull();
+
+    // Escape clears the peek.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: /Peek detail/i })).toBeNull();
   });
 });
 

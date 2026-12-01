@@ -9,7 +9,8 @@ import { BannerStack } from "./banners/BannerStack";
 import { BannerToasts } from "./banners/BannerToasts";
 import { BootFailurePage } from "./components/BootFailurePage";
 import { ChangelogModal } from "./components/ChangelogModal";
-import { ChatStage } from "./components/chat/ChatStage";
+import { ChatStage, useStudioCommands } from "./components/chat/ChatStage";
+import { ThreadComposer } from "./components/chat/ThreadComposer";
 import { ConnectorSuggestionModal } from "./components/customize/ConnectorSuggestionModal";
 import { CustomizePage } from "./components/customize/CustomizePage";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -45,18 +46,24 @@ function StudioShell() {
     startNewThread,
     streaming,
     stopStreaming,
+    peek,
+    setPeek,
     bootError,
     recheckBoot,
     migrationError,
     retryLegacyMigration,
+    stageMode,
   } = useStudio();
+  // Canvas mode docks the composer over the lens, so the shell needs the same
+  // command handlers the thread's composer uses.
+  const { runCommand, submitCommand } = useStudioCommands();
   const { view, raise, resolve } = useBanner();
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
   const [showChangelog, setShowChangelog] = useState(false);
 
   function goHome() {
-    // Home closes what is open; `newThread` starts the new one, so the bar
-    // calls both and this half stays the surface-closing half.
+    // Home closes what is open and leaves the thread alone. Discarding it is
+    // the other control's job, and only after asking what is being lost.
     closePanel();
     closeSetup();
     closeCustomize();
@@ -104,10 +111,19 @@ function StudioShell() {
         if (dialogOpen()) {
           return;
         }
+        // Close a peek drawer before anything else: it overlays the canvas and
+        // owns focus while open.
+        if (peek) {
+          setPeek(null);
+          return;
+        }
+        // A running reply stops before the lens closes, so Escape never loses
+        // an in-flight answer to a stray key (#692, #1331).
         if (streaming) {
           stopStreaming();
           return;
         }
+        // A lens owns Escape: close it once the reply has settled.
         if (activePanel) {
           closePanel();
           return;
@@ -119,7 +135,7 @@ function StudioShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activePanel, closePanel, streaming, stopStreaming]);
+  }, [activePanel, closePanel, streaming, stopStreaming, peek, setPeek]);
 
   // Capture the install prompt as early as possible so the browser's
   // beforeinstallprompt event is not missed before Settings is opened.
@@ -218,6 +234,23 @@ function StudioShell() {
       <main id="studio-stage" className="stage" tabIndex={-1}>
         {customizeOpen ? (
           <CustomizePage />
+        ) : stageMode === "canvas" ? (
+          // Canvas mode: the lens fills the stage, the transcript stays mounted
+          // but hidden (scroll preserved), and the composer is a dock along the
+          // bottom. The lens stops sharing stage__split with the thread.
+          <div className="stage__canvas">
+            <WorkspacePanel />
+            <div className="stage__composer-dock">
+              <ThreadComposer
+                onCommand={runCommand}
+                onSlashCommand={submitCommand}
+                suggestions={false}
+              />
+            </div>
+            <div className="stage__thread--hidden" aria-hidden="true">
+              <ChatStage hideComposer />
+            </div>
+          </div>
         ) : (
           <div className="stage__split">
             <ResizablePanelGroup orientation="horizontal" className="stage__split-group">

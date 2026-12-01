@@ -26,7 +26,10 @@ test.describe("the workspace", () => {
     await expect(lens(page, "Where to focus")).toBeVisible();
   });
 
-  test("marks the open view as current", async ({ page, request }) => {
+  test("makes the open view the stage, and the rail comes back with the thread", async ({
+    page,
+    request,
+  }) => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
@@ -34,7 +37,15 @@ test.describe("the workspace", () => {
     await expect(landscape).not.toHaveAttribute("aria-current", "page");
 
     await landscape.click();
-    await expect(landscape).toHaveAttribute("aria-current", "page");
+    await expect(lens(page, "Where to focus")).toBeVisible();
+    // The lens is the stage now, so the rail is not beside it to mark the
+    // current view; the lens announces itself by its heading instead.
+    await expect(page.getByRole("heading", { name: "Where to focus" })).toBeVisible();
+    await expect(rail(page)).toBeHidden();
+
+    await page.getByRole("button", { name: "Close workspace view" }).click();
+    await expect(landscape).toBeVisible();
+    await expect(landscape).not.toHaveAttribute("aria-current", "page");
   });
 
   test("closes the open view", async ({ page, request }) => {

@@ -45,6 +45,8 @@ export function OpportunityLandscape() {
     deleteThesis,
     openPanel,
     refreshCanvas,
+    setPeek,
+    stageMode,
     theses,
     focusedSubject,
     focusSubject,
@@ -224,6 +226,16 @@ export function OpportunityLandscape() {
     } else {
       setScoringOutcomeId(null);
     }
+    selectCard(next);
+  }
+
+  /** Select an outcome in canvas mode: open its peek drawer without reflowing
+   *  the canvas. Stored so reopening the lens restores the selection. */
+  function selectCard(id: string | null) {
+    if (stageMode !== "canvas" || !id) {
+      return;
+    }
+    setPeek({ kind: "card", id, label: undefined });
   }
 
   function scoreOutcome(id: string) {
@@ -263,9 +275,9 @@ export function OpportunityLandscape() {
     <section className="fade-in">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 12 }}>
         <div>
-          <p className="section-title" style={{ margin: 0, fontSize: "1.4rem", fontWeight: 700, letterSpacing: "-0.02em" }}>
+          <h2 className="section-title" style={{ margin: 0, fontSize: "1.4rem", fontWeight: 700, letterSpacing: "-0.02em" }}>
             Opportunity Landscape
-          </p>
+          </h2>
           <p className="caption" style={{ marginTop: 4, margin: 0, color: "var(--studio-muted)" }}>
             Interactive 2D Opportunity Matrix mapping Importance vs. Satisfaction. Scores above 10 mark underserved market needs and pulse as primary innovation levers.
           </p>
@@ -474,7 +486,12 @@ export function OpportunityLandscape() {
       ) : sortedOutcomes.length ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {sortedOutcomes.map((outcome, index) => (
-            <OutcomeCard outcome={outcome} sample={sample} key={outcome.id ?? index} />
+            <OutcomeCard
+              outcome={outcome}
+              sample={sample}
+              key={outcome.id ?? index}
+              onSelect={(id) => toggleOutcome(id)}
+            />
           ))}
         </div>
       ) : (
