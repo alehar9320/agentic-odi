@@ -166,9 +166,14 @@ describe("selection and caret", () => {
 });
 
 describe("touch reveal and target size", () => {
-  it("declares the touch reveal after the rules that hide the actions", () => {
-    const hideAt = themeCss.indexOf(".message__actions--user {");
-    expect(hideAt, "missing .message__actions--user").toBeGreaterThanOrEqual(0);
+  it("declares the touch reveal after every rule that hides the actions", () => {
+    const hideRules = Array.from(
+      themeCss.matchAll(
+        /\.message__(?:actions|actions--user|time)\s*\{[^}]*opacity:\s*0[^}]*\}/g,
+      ),
+    );
+    expect(hideRules.length, "no rule hides the message actions").toBeGreaterThan(0);
+    const lastHideAt = Math.max(...hideRules.map((rule) => rule.index ?? -1));
 
     const touchBlocks = Array.from(
       themeCss.matchAll(/@media \(hover: none\) \{[\s\S]*?\n\}/g),
@@ -176,8 +181,8 @@ describe("touch reveal and target size", () => {
 
     expect(touchBlocks.length, "no touch reveal for the message actions").toBeGreaterThan(0);
     for (const block of touchBlocks) {
-      expect(block.index ?? -1, "the touch reveal is declared before the rule it overrides")
-        .toBeGreaterThan(hideAt);
+      expect(block.index ?? -1, "the touch reveal is declared before a rule that hides the actions")
+        .toBeGreaterThan(lastHideAt);
       expect(block[0], "the touch reveal misses the user row").toContain(".message__actions--user");
     }
   });
@@ -189,6 +194,29 @@ describe("touch reveal and target size", () => {
     }
     for (const selector of [".composer__model-select {", ".quiet-action {"]) {
       expect(readBlock(selector), `${selector} is under 24px tall`).toMatch(/min-height:\s*24px/);
+    }
+  });
+});
+
+describe("functional type floor", () => {
+  const FUNCTIONAL_TYPE = [
+    ".bar__health {",
+    ".composer__hint {",
+    ".composer__model-caret {",
+    ".composer__model-select {",
+    ".attach__meta {",
+    ".attach__remove {",
+    ".message__time {",
+    ".quiet-action {",
+  ];
+
+  it("keeps every functional label on the smallest readable step", () => {
+    for (const selector of FUNCTIONAL_TYPE) {
+      const declared = readBlock(selector).match(/font-size:\s*([^;]+);/)?.[1]?.trim();
+      expect(declared, `${selector} has no font-size`).toBeTruthy();
+      expect(["var(--text-sm)", "var(--text-base)"], `${selector} is below the floor`).toContain(
+        declared,
+      );
     }
   });
 });
