@@ -35,6 +35,8 @@ import {
   TypingPart,
 } from "../../assistant/parts";
 import { downloadMarkdown, messageFilename, messageToMarkdown } from "../../lib/export";
+import { MENTION_DIRECTIVE_FORMATTER } from "../../assistant/mentions";
+import { createDirectiveText } from "../../vendor/components/assistant/directive-text";
 import { formatDayHeading, formatTurnTime, startsNewDay } from "../../lib/relativeTime";
 import { useStudio } from "../../state/StudioContext";
 import type { ChatMessage, StudioError } from "../../types";
@@ -331,6 +333,14 @@ function AssistantMessage() {
   );
 }
 
+const UserMentionText = createDirectiveText(MENTION_DIRECTIVE_FORMATTER);
+
+function UserTextPart() {
+  const text = useAuiState((state) => (state.part.type === "text" ? state.part.text : ""));
+  const hasMention = MENTION_DIRECTIVE_FORMATTER.parse(text).some((seg) => seg.kind === "mention");
+  return hasMention ? <UserMentionText text={text} /> : <TextPart />;
+}
+
 function UserMessage() {
   const { displayName } = useStudio();
   const messageId = useAuiState((state) => state.message.id);
@@ -371,7 +381,7 @@ function UserMessage() {
         ref={bubbleRef}
         className={`message__bubble${clamped && !expanded ? " is-clamped" : ""}`}
       >
-        <MessagePrimitive.Parts components={{ Text: TextPart }} />
+        <MessagePrimitive.Parts components={{ Text: UserTextPart }} />
       </div>
       {clamped && (
         <button

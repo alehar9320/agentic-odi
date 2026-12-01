@@ -552,12 +552,16 @@ cites the issue or PR that landed it.
 | `button` Element | Adopted | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. | #383 |
 | `elements-conversation-search` (`ConversationSearch`) | Adopted | Vendored `ConversationSearch` Element in `ChatStage.tsx` / `ConversationSearchBar.tsx` with match counter, snippet preview, tick rail, and reduced-motion scroll to `[data-message-id]`. | #1377 |
 | `elements-draft-restore` (`DraftRestore`) | Adopted | Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`). | #1378 |
+| `badge` Element | Adopted | Copied UI badge pill styled with Studio `.aui-badge` tokens; backs inline `@<id>` mention chips. | #426 |
+| `composer-trigger-popover` Element | Adopted | Vendored `@` mention popover surface wired inside `ThreadComposer.tsx` over `ComposerPrimitive.TriggerPopover`. | #426 |
+| `elements-directive-text` (`DirectiveText` / `createDirectiveText`) | Adopted | Renders inline `@<id>` record chips inside sent user turns in `Conversation.tsx` without mutating plain prose or email addresses. | #426 |
 | `ComposerPrimitive.Root` / `.Input` / `.Send` / `.Cancel` | Adopted | The composer's skeleton. | #238 |
 | `ComposerPrimitive.AddAttachment` / `.Attachments` | Adopted | Bounded by `apps/studio/src/assistant/attachments.ts`. | #238 |
 | `ComposerPrimitive.AttachmentDropzone` | Partial | Dropping works: the composer has its own `onDragOver`/`onDrop` with the same accept rules as `attachmentRejection`. Adopting the primitive would only relocate the same logic. | — |
 | `ComposerPrimitive.Queue` | Adopted | Renders the pending lane. | #410 |
 | `ComposerPrimitive.Quote` / `.QuoteText` / `.QuoteDismiss` | Adopted | Shows and clears the quote before send. | #435 |
 | `ComposerPrimitive.Dictate` / `.StopDictation` / `.DictationTranscript` | Adopted | Dictation, hidden where unsupported. | #433 |
+| `ComposerPrimitive.TriggerPopover` (and its `Root`/`Items`/`Item`/`Categories`/`CategoryItem`/`Back`) | Adopted | `@` canvas record mention popover driven by `toMentionItems(canvas)` with IME composition guards in `ComposerPrimitive.Input`; `/` commands keep `CommandPalette` over `lib/commands.ts`. | #426 |
 | `composer.quote` / `composer.queue` / `composer.dictation` / `composer.submission` / `composer.inTransit` | Partial | `quote` and `dictation` are read today; `queue` arrives with #410, and `submission`/`inTransit` matter to that issue's honesty: a sent message the thread does not show yet must not look lost. | — |
 | `ActionBarPrimitive.Root` / `.Copy` / `.Edit` / `.Reload` | Adopted | The reply's own controls. | #238 |
 | `ActionBarPrimitive.Speak` / `.StopSpeaking` | Adopted | Read a reply aloud, and **Stop reading** while it speaks. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken; a streaming reply is never spoken and speech is never persisted. | #432 |
@@ -579,6 +583,7 @@ cites the issue or PR that landed it.
 | `useAuiState` | Adopted | Read across the transcript and composer. | #238 |
 | `useAui` | Adopted | Imperative actions. | #238 |
 | `AuiIf` | Adopted | The conditional idiom in use. | #238 |
+| `unstable_useMentionAdapter` / `unstable_useSlashCommandAdapter` | Adopted | Canvas `@` mention adapter (`useCanvasMentionAdapter`) wraps `unstable_useMentionAdapter` with exact-id, prefix, recency ordering and 50-item cap; `/` commands stay on `CommandPalette` in `composerParts.tsx`. | #426 |
 | `unstable_useComposerInputHistory` | Adopted | ArrowUp recall. | #430 |
 | `useThreadViewport` (viewport state) | Adopted | `isAtBottom` / `scrollToBottom` drive the jump-to-latest affordance; the arrival count lives in `arrivalCount.ts`. | #245 |
 | Tool approval gate | Adopted | Plus the sidecar approval registry; a pending write blocks the turn. | #238 |

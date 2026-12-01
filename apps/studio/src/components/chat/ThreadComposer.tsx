@@ -11,10 +11,14 @@ import {
   AttachmentPrimitive,
   AuiIf,
   ComposerPrimitive,
+  unstable_useTriggerPopoverAriaProps,
   useAui,
   useAuiState,
 } from "@assistant-ui/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+
+import { useCanvasMentionAdapter } from "../../assistant/mentions";
+import { ComposerTriggerPopover } from "../../vendor/components/assistant/composer-trigger-popover";
 
 import {
   ATTACHMENT_ACCEPT,
@@ -136,6 +140,19 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
   );
 }
 
+function MentionPopover() {
+  const { canvas } = useStudio();
+  const mention = useCanvasMentionAdapter(canvas);
+  return (
+    <ComposerTriggerPopover
+      char="@"
+      aria-label="Mention a studio record"
+      emptyItemsLabel="No matching records"
+      {...mention}
+    />
+  );
+}
+
 function ComposerBody({
   onCommand,
   onSlashCommand,
@@ -155,6 +172,9 @@ function ComposerBody({
 }) {
   const aui = useAui();
   const { llmHealth } = useStudio();
+  const triggerAria = unstable_useTriggerPopoverAriaProps();
+  const mentionOpen = Boolean(triggerAria["aria-controls"]);
+  const mentionHasMatch = Boolean(triggerAria["aria-activedescendant"]);
   const history = useComposerHistory();
   const [recall, setRecall] = useState("");
   // A page can mount more than one composer, so every id and description needs
@@ -234,6 +254,10 @@ function ComposerBody({
     // recall history, or send. `keyCode === 229` covers WebKit shells that leave
     // `isComposing` unset on the keydown that commits the candidate.
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      return;
+    }
+
+    if (mentionOpen && (mentionHasMatch || event.key === "Escape")) {
       return;
     }
 
@@ -321,6 +345,7 @@ function ComposerBody({
         onHover={setHighlight}
         onChoose={choose}
       />
+      {text !== "" ? <MentionPopover /> : null}
       <ConnectorChips />
       <ContextChip />
       <DraftRestoreBanner />
@@ -495,48 +520,50 @@ export function ThreadComposer(props: {
   }
 
   return (
-    <ComposerPrimitive.Root
-      className={`composer${dragging ? " is-dragging" : ""}`}
-      onDragEnter={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        event.preventDefault();
-        dragDepth.current += 1;
-        setDragging(true);
-      }}
-      onDragOver={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        // Without this the browser opens the dropped file instead.
-        event.preventDefault();
-      }}
-      onDragLeave={() => {
-        // Leave events often carry no types, so this only ever removes depth we
-        // added on a file drag.
-        dragDepth.current = Math.max(dragDepth.current - 1, 0);
-        if (dragDepth.current === 0) {
+    <ComposerPrimitive.TriggerPopoverRoot>
+      <ComposerPrimitive.Root
+        className={`composer${dragging ? " is-dragging" : ""}`}
+        onDragEnter={(event) => {
+          if (!hasFiles(event)) {
+            return;
+          }
+          event.preventDefault();
+          dragDepth.current += 1;
+          setDragging(true);
+        }}
+        onDragOver={(event) => {
+          if (!hasFiles(event)) {
+            return;
+          }
+          // Without this the browser opens the dropped file instead.
+          event.preventDefault();
+        }}
+        onDragLeave={() => {
+          // Leave events often carry no types, so this only ever removes depth we
+          // added on a file drag.
+          dragDepth.current = Math.max(dragDepth.current - 1, 0);
+          if (dragDepth.current === 0) {
+            setDragging(false);
+          }
+        }}
+        onDrop={(event) => {
+          if (!hasFiles(event)) {
+            return;
+          }
+          event.preventDefault();
+          dragDepth.current = 0;
           setDragging(false);
-        }
-      }}
-      onDrop={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        event.preventDefault();
-        dragDepth.current = 0;
-        setDragging(false);
-        attachFiles(Array.from(event.dataTransfer.files));
-      }}
-    >
-      {dragging ? <p className="composer__drop-hint">Drop to attach</p> : null}
-      <ComposerBody
-        {...props}
-        onFiles={attachFiles}
-        attachmentRefusal={refusal}
-        onClearAttachmentRefusal={() => setRefusal(null)}
-      />
-    </ComposerPrimitive.Root>
+          attachFiles(Array.from(event.dataTransfer.files));
+        }}
+      >
+        {dragging ? <p className="composer__drop-hint">Drop to attach</p> : null}
+        <ComposerBody
+          {...props}
+          onFiles={attachFiles}
+          attachmentRefusal={refusal}
+          onClearAttachmentRefusal={() => setRefusal(null)}
+        />
+      </ComposerPrimitive.Root>
+    </ComposerPrimitive.TriggerPopoverRoot>
   );
 }

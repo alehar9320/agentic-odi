@@ -147,6 +147,9 @@ that was looked at and declined is *Rejected* with the reason.
 | `button` Element | Adopted | `apps/studio/src/vendor/components/ui/button.tsx` | #383 | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. |
 | `elements-conversation-search` (`ConversationSearch`) | Adopted | `apps/studio/src/vendor/components/assistant/conversation-search.tsx` | #1377 | Vendored `ConversationSearch` Element in `ChatStage.tsx` / `ConversationSearchBar.tsx` with match counter, snippet preview, tick rail, and reduced-motion scroll to `[data-message-id]`. |
 | `elements-draft-restore` (`DraftRestore`) | Adopted | `apps/studio/src/vendor/components/assistant/draft-restore.tsx` | #1378 | Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`). |
+| `badge` Element | Adopted | `apps/studio/src/vendor/components/ui/badge.tsx` | #426 | Copied UI badge pill styled with Studio `.aui-badge` tokens; backs inline `@<id>` mention chips. |
+| `composer-trigger-popover` Element | Adopted | `apps/studio/src/vendor/components/assistant/composer-trigger-popover.tsx` | #426 | Vendored `@` mention popover surface wired inside `ThreadComposer.tsx` over `ComposerPrimitive.TriggerPopover`. |
+| `elements-directive-text` (`DirectiveText` / `createDirectiveText`) | Adopted | `apps/studio/src/vendor/components/assistant/directive-text.tsx` | #426 | Renders inline `@<id>` record chips inside sent user turns in `Conversation.tsx` without mutating plain prose or email addresses. |
 
 ## Templates
 
@@ -180,7 +183,7 @@ must not leave them so.
 | `ComposerPrimitive.Quote` / `.QuoteText` / `.QuoteDismiss` | Adopted | `apps/studio/src/components/chat/ThreadComposer.tsx` | #435 | Shows and clears the quote before send. |
 | `ComposerPrimitive.Dictate` / `.StopDictation` / `.DictationTranscript` | Adopted | `apps/studio/src/assistant/dictation.ts` | #433 | Dictation, hidden where unsupported. |
 | `ComposerPrimitive.Resume` | Planned | — | #424 | Appears only with a checkpoint. |
-| `ComposerPrimitive.TriggerPopover` (and its `Root`/`Items`/`Item`/`Categories`/`CategoryItem`/`Back`) | Planned | — | #426 | `@` mentions and `/` commands. |
+| `ComposerPrimitive.TriggerPopover` (and its `Root`/`Items`/`Item`/`Categories`/`CategoryItem`/`Back`) | Adopted | `apps/studio/src/components/chat/ThreadComposer.tsx` | #426 | `@` canvas record mention popover driven by `toMentionItems(canvas)` with IME composition guards in `ComposerPrimitive.Input`; `/` commands keep `CommandPalette` over `lib/commands.ts`. |
 | `ComposerPrimitive.If` | Decision | — | — | `AuiIf` is the idiom already in use. |
 | `ComposerPrimitive.AttachmentByIndex` | Rejected | — | — | The composer renders chips through `ComposerPrimitive.Attachments`, which scopes each to its attachment; the bare by-index form stays unused. |
 | `composer.quote` / `composer.queue` / `composer.dictation` / `composer.submission` / `composer.inTransit` | Partial | `apps/studio/src/components/chat/ThreadComposer.tsx` | — | `quote` and `dictation` are read today; `queue` arrives with #410, and `submission`/`inTransit` matter to that issue's honesty: a sent message the thread does not show yet must not look lost. |
@@ -278,7 +281,7 @@ only the surface is missing.
 | `useAui` | Adopted | `apps/studio/src/components/chat/ThreadComposer.tsx` | #238 | Imperative actions. |
 | `AuiIf` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #238 | The conditional idiom in use. |
 | `useAuiEvent` | Decision | — | — | Events are for cross-surface coordination; one surface has nothing to coordinate yet. |
-| `unstable_useMentionAdapter` / `unstable_useSlashCommandAdapter` | Planned | — | #426 | Composer triggers. |
+| `unstable_useMentionAdapter` / `unstable_useSlashCommandAdapter` | Adopted | `apps/studio/src/assistant/mentions.ts` | #426 | Canvas `@` mention adapter (`useCanvasMentionAdapter`) wraps `unstable_useMentionAdapter` with exact-id, prefix, recency ordering and 50-item cap; `/` commands stay on `CommandPalette` in `composerParts.tsx`. |
 | `unstable_useComposerInputHistory` | Adopted | `apps/studio/src/assistant/composerHistory.ts` | #430 | ArrowUp recall. |
 | `useSmooth` | Decision | — | — | Smoothes bursty SSE text. Might read as deliberate rather than laggy — needs a comparison, not a guess. |
 | `useThreadViewport` (viewport state) | Adopted | `apps/studio/src/components/chat/ChatStage.tsx` | #245 | `isAtBottom` / `scrollToBottom` drive the jump-to-latest affordance; the arrival count lives in `arrivalCount.ts`. |
@@ -332,15 +335,15 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 58 |
+| Adopted | 63 |
 | Partial | 9 |
-| Planned | 13 |
+| Planned | 11 |
 | Decision | 34 |
 | Rejected | 45 |
-| Total | 159 |
+| Total | 162 |
 
-Read it as: **67** of the library's 159 relevant capabilities already deliver
-something a person can use, **13** more are carried by open issues, **34** rows
+Read it as: **72** of the library's 162 relevant capabilities already deliver
+something a person can use, **11** more are carried by open issues, **34** rows
 wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
 <!-- END GENERATED: assistant-ui-count -->

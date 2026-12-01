@@ -910,4 +910,23 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
       harness.state.streaming = false;
     }
   });
+
+  it("renders word-boundary @id mentions as directive chips while leaving emails as text (#426)", () => {
+    const { container } = renderTurn([
+      {
+        id: "u-mention-1",
+        parentId: null,
+        role: "user",
+        content: "Review @OUT-1 with alice@example.com",
+      },
+    ]);
+
+    const chip = container.querySelector('[data-slot="directive-text-chip"]');
+    expect(chip).not.toBeNull();
+    expect(chip).toHaveAttribute("data-directive-id", "OUT-1");
+    expect(chip).toHaveTextContent("@OUT-1");
+    expect(container.querySelector(".message--user .message__bubble")?.textContent).toBe(
+      "Review @OUT-1 with alice@example.com",
+    );
+  });
 });
