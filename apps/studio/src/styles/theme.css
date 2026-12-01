@@ -25,9 +25,12 @@
   --bg-raised: #0e1014;
   --text: #f1f2f4;
   --muted: #a2a7b3;
-  --faint: #7d828c;
+  --faint: #9096a2;
   --accent: #8b8cf8;
   --accent-strong: #6366f1;
+  /* The ink that sits on an accent fill. Dark theme accents are light, so the
+     readable ink is dark; the light theme flips it back to white. */
+  --accent-contrast: #05060a;
   --green: #4ade80;
   --amber: #f0b34a;
   --red: #f87171;
@@ -146,11 +149,12 @@ html.theme-light {
   --bg-raised: #ffffff;
   --text: #15171c;
   --muted: #565d6b;
-  --faint: #687080;
-  --accent: #5b5bd6;
+  --faint: #5f6675;
+  --accent: #4a4ac0;
   --accent-strong: #4f46e5;
+  --accent-contrast: #ffffff;
   --green: #15803d;
-  --amber: #b45309;
+  --amber: #9a4a06;
   --red: #b91c1c;
   --line: rgba(15, 23, 42, 0.09);
   --line-strong: rgba(15, 23, 42, 0.18);
@@ -339,7 +343,7 @@ a {
   border-radius: 999px;
   background: transparent;
   color: var(--faint);
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -431,6 +435,33 @@ a {
   border-color: transparent;
   background: var(--accent);
   color: var(--accent-contrast, var(--text));
+}
+
+.bar__palette {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.bar__palette:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+@media (max-width: 390px) {
+  .bar__palette {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 .bar__menu-list {
@@ -1040,7 +1071,12 @@ a {
   animation: fade-in var(--motion-fast) ease;
 }
 
-.palette__group-title {
+.palette__group {
+  display: flex;
+  flex-direction: column;
+}
+
+.palette__group-label {
   margin: 10px 10px 4px;
   color: var(--faint);
   font-size: 10px;
@@ -1049,8 +1085,13 @@ a {
   text-transform: uppercase;
 }
 
-.palette__group-title:first-child {
+.palette__group:first-child .palette__group-label {
   margin-top: 4px;
+}
+
+.palette__item.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .palette__item {
@@ -1185,6 +1226,48 @@ a {
     max-width: none;
     width: 100%;
   }
+
+  /* Mobile palette sheet: full-height overlay */
+  .palette {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 100;
+    max-height: none;
+    border-radius: 0;
+    border: none;
+    padding: 16px;
+    padding-bottom: env(safe-area-inset-bottom, 16px);
+    background: var(--bg);
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .palette::before {
+    content: "";
+    position: sticky;
+    top: 0;
+    height: 8px;
+    background: var(--bg);
+    z-index: 1;
+  }
+
+  .palette__group-label {
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    padding-top: 8px;
+    padding-bottom: 4px;
+    z-index: 1;
+    border-bottom: 1px solid var(--line);
+    margin-left: -16px;
+    margin-right: -16px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
 }
 
 @media (pointer: coarse) {
@@ -1261,7 +1344,7 @@ a {
   gap: 12px;
   margin: 0 8px;
   color: var(--faint);
-  font-size: 0.7rem;
+  font-size: var(--text-sm);
 }
 
 .composer__hint kbd {
@@ -1342,7 +1425,7 @@ a {
 
 .attach__meta {
   color: var(--faint);
-  font-size: 0.66rem;
+  font-size: var(--text-sm);
 }
 
 .attach__remove {
@@ -1355,7 +1438,7 @@ a {
   border-radius: 50%;
   background: transparent;
   color: var(--faint);
-  font-size: 0.68rem;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -1629,7 +1712,7 @@ a {
   background: transparent;
   color: var(--faint);
   font-family: inherit;
-  font-size: 0.66rem;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   cursor: pointer;
   appearance: none;
@@ -1652,9 +1735,9 @@ a {
 
 .composer__model-caret {
   position: absolute;
-  right: 2px;
+  right: 3px;
   color: var(--faint);
-  font-size: 0.62rem;
+  font-size: var(--text-sm);
   pointer-events: none;
 }
 
@@ -1780,7 +1863,7 @@ a {
   align-self: center;
   margin-right: 2px;
   color: var(--faint);
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   opacity: 0;
   transition: opacity var(--motion-fast) ease;
@@ -1822,7 +1905,7 @@ a {
   border-radius: 6px;
   background: transparent;
   color: var(--faint);
-  font-size: 0.74rem;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -3559,7 +3642,7 @@ button.message__tag:hover {
   padding: 0 4px;
   border-radius: 999px;
   background: var(--accent-strong);
-  color: #ffffff;
+  color: var(--accent-contrast);
   font-size: 0.62rem;
   font-weight: 700;
   box-shadow: 0 0 8px rgba(99, 102, 241, 0.6);
@@ -3869,7 +3952,7 @@ html.theme-fading *::after {
 
 .studio-button--primary {
   background: linear-gradient(135deg, var(--studio-indigo) 0%, var(--studio-indigo-strong) 100%);
-  color: #ffffff;
+  color: var(--accent-contrast);
   box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
 }
 
@@ -4357,7 +4440,7 @@ html.theme-fading *::after {
 .ui-action--primary {
   background: var(--studio-indigo-strong);
   border-color: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  color: var(--accent-contrast);
 }
 
 .ui-action--primary:hover {
@@ -4749,18 +4832,18 @@ html.theme-fading *::after {
 /* Discrete Changelog Modal (Steve Jobs Quality)                     */
 /* ------------------------------------------------------------------ */
 .pill-changelog {
-  background: rgba(129, 140, 248, 0.18);
-  color: #a5b4fc;
-  border: 1px solid rgba(129, 140, 248, 0.4);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
   cursor: pointer;
   transition: all var(--motion-base) ease;
 }
 
 .pill-changelog:hover {
-  background: rgba(129, 140, 248, 0.3);
-  border-color: #818cf8;
-  color: #ffffff;
-  box-shadow: 0 0 12px rgba(129, 140, 248, 0.25);
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 /* The unread dot on "What's New": one accent mark, no count, cleared the moment
@@ -4819,7 +4902,7 @@ html.theme-fading *::after {
   font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.1em;
-  color: #818cf8;
+  color: var(--accent);
   margin-bottom: 4px;
 }
 
@@ -4829,7 +4912,7 @@ html.theme-fading *::after {
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--accent-strong);
-  color: #ffffff;
+  color: var(--accent-contrast);
   font-size: 0.68rem;
   font-weight: 700;
 }
@@ -4840,7 +4923,7 @@ html.theme-fading *::after {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #818cf8;
+  color: var(--accent);
 }
 
 .changelog-modal__title {
@@ -5597,7 +5680,7 @@ details[open] summary {
   gap: 8px;
   padding: 12px 18px 16px;
   border-top: 1px solid var(--line);
-  background: linear-gradient(to top, rgba(10, 11, 14, 0.9), transparent);
+  background: linear-gradient(to top, var(--bg) 90%, transparent);
 }
 
 .lens__note {
@@ -6180,7 +6263,7 @@ details[open] summary {
 .approval__allow {
   background: var(--accent-strong);
   border-color: transparent;
-  color: #fff;
+  color: var(--accent-contrast);
 }
 
 .approval__allow:hover:not(:disabled),
@@ -6792,7 +6875,7 @@ details[open] summary {
 .banner__action--primary {
   border-color: transparent;
   background: var(--accent-strong);
-  color: #fff;
+  color: var(--accent-contrast);
 }
 
 .banner__dismiss {
@@ -7320,7 +7403,7 @@ details[open] summary {
 
 .suggestion-modal__primary {
   background: var(--accent-strong);
-  color: #ffffff;
+  color: var(--accent-contrast);
 }
 
 /* ------------------------------------------------------------------ */
@@ -7747,7 +7830,7 @@ details[open] summary {
 
 .share-sheet__primary {
   background: var(--accent-strong);
-  color: #ffffff;
+  color: var(--accent-contrast);
 }
 
 .share-sheet__note {

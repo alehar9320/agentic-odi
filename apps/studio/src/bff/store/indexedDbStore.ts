@@ -7,6 +7,7 @@ import {
   DB_NAME,
   DB_VERSION,
   migrationSteps,
+  runIdentityBackfill,
   type MetaValue,
   type StudioDb,
 } from "./migrations";
@@ -58,7 +59,14 @@ export class IndexedDbLocalStore implements LocalStore {
         }
       },
     });
-    return new IndexedDbLocalStore(db);
+    const store = new IndexedDbLocalStore(db);
+    // The identity backfill (#1294) runs on the open connection because an
+    // await inside the upgrade transaction would deactivate it. It runs on
+    // every open by design: a run that died partway through the stores left a
+    // marker in `meta`, and this call finishes the rest. A finished backfill
+    // costs one `meta` read.
+    await runIdentityBackfill(db);
+    return store;
   }
 
   get needsReload(): boolean {
