@@ -593,19 +593,37 @@ record is the same `model_dump()` shape the MCP tools return, so each entry can
 be re-validated with the corresponding core Pydantic model. The default
 filename carries a UTC ISO 8601 timestamp (`YYYYMMDDTHHMMSSZ`).
 
+```bash
+agentic-odi data export --store odi --out odi.db.snapshot    # snapshot the ODI store
+agentic-odi data export --store studio --out studio.bak      # snapshot the Studio store
+```
+
+`data export` writes a consistent SQLite snapshot of one sidecar store through
+SQLite's online backup API, so the live database stays usable while the copy is
+taken. `--store` is `odi` or `studio`; `--out` is the destination file and is
+refused (left untouched) when it already exists. The snapshot opens as an
+ordinary SQLite database. Restore, encryption, and cross-device transfer are
+out of scope for this command.
+
 ## Inspect the data files
 
 ```bash
 agentic-odi data path                 # both resolved paths
 agentic-odi data path --json          # machine-readable JSON
+agentic-odi --db ./odi.db data path   # a --db override wins over the environment
 ```
 
 `data path` prints the exact files the *current* configuration uses — the
-`AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB` environment overrides included —
-so a person can find the two local SQLite files without guessing
-platform-specific defaults. It never opens a database, prints credentials, or
-creates files: a missing parent directory shows up as a resolved path, nothing
-more.
+global `--db` option plus the `AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB`
+environment overrides included — so a person can find the two local SQLite
+files without guessing platform-specific defaults. Each line ends with the
+option that decided it (`--db`, the variable name, or `default`), so a
+surprising path explains itself; `--json` reports the same two facts as
+`odi_source` and `studio_source`. `--db` names the file the local backend
+opens, so it takes the same precedence here that it takes everywhere else: the
+flag, then the environment, then the platform default. The command never opens
+a database, prints credentials, or creates files: a missing parent directory
+shows up as a resolved path, nothing more.
 
 ## Inspect settings and feature flags
 
@@ -739,6 +757,23 @@ agentic-odi schedule list --json
 agentic-odi schedule show <work-id>
 agentic-odi schedule trigger <work-id>
 agentic-odi schedule cancel <work-id>
+```
+
+## Typed links between entities
+
+`links` records typed relationships between ODI entities (jobs, outcomes, evidence, and more). Links are stored in the local SQLite store and can be filtered by source, target, or relationship type.
+
+```bash
+# Create a typed link between two entities
+agentic-odi links add --source-type job --source-id <id> --target-type job --target-id <id> --relationship-type relates_to
+
+# List links (optionally filtered by source, target, or relationship type)
+agentic-odi links list
+agentic-odi links list --source-id <id> --json
+agentic-odi links list --relationship-type relates_to --limit 10 --offset 0
+
+# Remove a link by ID
+agentic-odi links remove --link-id <link-id>
 ```
 
 ## Connectors

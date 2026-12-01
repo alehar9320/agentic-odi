@@ -9,6 +9,11 @@ vi.mock("../../state/StudioContext", () => ({
   useStudio: vi.fn(),
 }));
 
+vi.mock("../../api/studioApi", () => ({
+  fetchChangelog: vi.fn(async () => ({ releases: [] })),
+}));
+
+import { fetchChangelog } from "../../api/studioApi";
 import { useStudio } from "../../state/StudioContext";
 import { useUpdateSnapshot } from "../../updater";
 import type { UpdateSnapshot } from "../../updater/types";
@@ -217,7 +222,7 @@ describe("StudioBar", () => {
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ theme: "light" }));
   });
 
-  it("exports the conversation as Markdown from the overflow menu", () => {
+  it("exports the conversation as Markdown from the bar", () => {
     vi.useFakeTimers();
     const createObjectURL = vi.fn(() => "blob:conversation");
     const revokeObjectURL = vi.fn();
@@ -241,8 +246,7 @@ describe("StudioBar", () => {
     );
 
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /export.*markdown/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Export as Markdown" }));
 
     expect(createObjectURL).toHaveBeenCalledOnce();
     expect(click).toHaveBeenCalledOnce();
@@ -789,6 +793,84 @@ describe("history is grouped by day (#694 D13)", () => {
   });
 });
 
+describe("What's New unread dot (#695 D19)", () => {
+  beforeEach(() => {
+    vi.mocked(useUpdateSnapshot).mockReturnValue(stubSnapshot() as never);
+    window.localStorage.clear();
+  });
+
+  it("shows one dot with an sr-only label when a release is unread", async () => {
+    vi.mocked(fetchChangelog).mockResolvedValue({
+      releases: [{ version: "0.16.0", date: "2026-11-01", notes: [] }],
+    } as never);
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />,
+    );
+
+    expect(await screen.findByText("new release notes")).toBeInTheDocument();
+    expect(container.querySelectorAll(".changelog-dot")).toHaveLength(1);
+    // The label overrides the dot's text, so the cue has to ride in the name.
+    expect(
+      screen.getByRole("button", { name: /open what's new changelog, new release notes/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the dot cleared when the read lands before the fetch answers", async () => {
+    let answer: (value: { releases: { version: string; date: string; notes: never[] }[] }) => void =
+      () => {};
+    vi.mocked(fetchChangelog).mockImplementation(
+      () => new Promise((resolve) => { answer = resolve; }) as never,
+    );
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />,
+    );
+
+    fireEvent(window, new Event("agentic-odi:changelog-read"));
+    answer({ releases: [{ version: "0.16.0", date: "2026-11-01", notes: [] }] });
+
+    await waitFor(() => {
+      expect(fetchChangelog).toHaveBeenCalled();
+    });
+    expect(container.querySelectorAll(".changelog-dot")).toHaveLength(0);
+  });
+
+  it("clears the dot the moment the releases are marked read", async () => {
+    vi.mocked(fetchChangelog).mockResolvedValue({
+      releases: [{ version: "0.16.0", date: "2026-11-01", notes: [] }],
+    } as never);
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />,
+    );
+    await screen.findByText("new release notes");
+
+    fireEvent(window, new Event("agentic-odi:changelog-read"));
+
+    await waitFor(() => {
+      expect(container.querySelectorAll(".changelog-dot")).toHaveLength(0);
+    });
+  });
+
+  it("draws no dot when the fetch fails", async () => {
+    vi.mocked(fetchChangelog).mockRejectedValue(new Error("sidecar down"));
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />,
+    );
+
+    await waitFor(() => {
+      expect(fetchChangelog).toHaveBeenCalled();
+    });
+    expect(container.querySelectorAll(".changelog-dot")).toHaveLength(0);
+  });
+});
+
 describe("StudioBar delete conversation (#643)", () => {
   const conversations = [
     conversation("c-2", "Current thread", new Date(2026, 9, 22, 9, 0).toISOString(), 4),
@@ -990,5 +1072,64 @@ describe("the bar answers what works here (#509)", () => {
     const dialog = screen.getByRole("dialog", { name: "What works here" });
     expect(within(dialog).getByText("Works here")).toBeInTheDocument();
     expect(within(dialog).getByText("Needs the local service")).toBeInTheDocument();
+  });
+});
+
+describe("StudioBar export (#695 D20)", () => {
+  const aThread = {
+    messages: [{ id: "m-1", parentId: null, role: "user", content: "A question" }],
+  };
+
+  beforeEach(() => {
+    vi.mocked(useUpdateSnapshot).mockReturnValue(stubSnapshot() as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // The real download path, observed where it leaves the component: one blob
+  // URL and one anchor click per export.
+  function stubDownload() {
+    const createObjectURL = vi.fn(() => "blob:conversation");
+    Object.defineProperty(URL, "createObjectURL", {
+      value: createObjectURL,
+      configurable: true,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    return createObjectURL;
+  }
+
+  it("is one labelled button, not a menu", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Export as Markdown" })).toBeEnabled();
+    // The one-item overflow menu is gone, with the role that made it a menu.
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    expect(screen.queryByRole("menu", { name: "More actions" })).toBeNull();
+  });
+
+  it("exports on Meta/Ctrl+Shift+E when a thread exists", () => {
+    const createObjectURL = stubDownload();
+    vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+    fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true });
+
+    expect(createObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it("is inert with nothing to export", () => {
+    const createObjectURL = stubDownload();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ messages: [] }) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Export as Markdown" })).toBeDisabled();
+    fireEvent.keyDown(window, { key: "e", ctrlKey: true, shiftKey: true });
+    expect(createObjectURL).not.toHaveBeenCalled();
   });
 });

@@ -39,6 +39,7 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "studio.intro",
   "studio.lensWidth",
   "studio.onboarding",
+  "studio.palette.recents",
   "studio.session",
   "studio.settings",
   "studio.settings.section",
@@ -50,6 +51,7 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "studio.token",
   "studio.update.autoCheck",
   "studio.update.skippedVersion",
+  "studio.workspace.id",
 ];
 
 /** Keys the app writes under a namespace it does not enumerate in advance. */
