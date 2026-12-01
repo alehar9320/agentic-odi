@@ -46,10 +46,8 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   static async open(): Promise<IndexedDbLocalStore> {
-    let upgradedFrom = DB_VERSION;
     const db = await openDB<StudioDb>(DB_NAME, DB_VERSION, {
       upgrade(database, oldVersion, newVersion) {
-        upgradedFrom = oldVersion;
         // Run the registered ladder from the version the person has up to the
         // one this build ships. A v1 database runs only `MIGRATIONS[2]`; a fresh
         // one runs 1 then 2. `migrationSteps` throws by name if a version has no
@@ -60,12 +58,12 @@ export class IndexedDbLocalStore implements LocalStore {
       },
     });
     const store = new IndexedDbLocalStore(db);
-    // The identity backfill (#1294) only matters for a database that predates
-    // the seam; it runs on the open connection because an await inside the
-    // upgrade transaction would deactivate it.
-    if (upgradedFrom < 6) {
-      await runIdentityBackfill(db);
-    }
+    // The identity backfill (#1294) runs on the open connection because an
+    // await inside the upgrade transaction would deactivate it. It runs on
+    // every open by design: a run that died partway through the stores left a
+    // marker in `meta`, and this call finishes the rest. A finished backfill
+    // costs one `meta` read.
+    await runIdentityBackfill(db);
     return store;
   }
 

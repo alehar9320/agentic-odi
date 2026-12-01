@@ -23,7 +23,19 @@ export const DB_NAME = "agentic-odi-studio";
  */
 export const DB_VERSION = 6;
 
-export type MetaValue = number | DrainLease;
+/**
+ * How far the identity backfill (#1294) got, recorded in `meta`. A store is
+ * named only after its transaction committed, so an open that dies partway
+ * through the stores leaves a marker the next open resumes from.
+ */
+export interface IdentityBackfillState {
+  /** The schema version the marker was written for; a bump makes it stale. */
+  version: number;
+  /** The stores already stamped, in the order they finished. */
+  stores: string[];
+}
+
+export type MetaValue = number | DrainLease | IdentityBackfillState;
 
 /**
  * The database shape, in one place: the store reads it and the migration
@@ -82,6 +94,9 @@ export interface StudioDb extends DBSchema {
 
 /** One step in the ladder. It creates or alters stores; it never clears them. */
 export type Migration = (db: IDBPDatabase<StudioDb>) => void;
+
+/** The `meta` key that records which stores the identity backfill stamped. */
+export const IDENTITY_BACKFILL_KEY = "identity_backfill";
 
 /** Every store that holds a workspace record and therefore an owner (#1294). */
 export const IDENTITY_STORES = [
@@ -185,18 +200,62 @@ export const MIGRATIONS: Record<number, Migration> = {
   },
 };
 
+export function isIdentityBackfillState(
+  value: MetaValue | undefined,
+): value is IdentityBackfillState {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const state = value as IdentityBackfillState;
+  return typeof state.version === "number" && Array.isArray(state.stores);
+}
+
+/** What this database has already finished stamping, or null when nothing ran. */
+export async function readIdentityBackfill(
+  db: IDBPDatabase<StudioDb>,
+): Promise<IdentityBackfillState | null> {
+  const stored = (await db.get("meta", IDENTITY_BACKFILL_KEY))?.value;
+  return isIdentityBackfillState(stored) ? stored : null;
+}
+
 /**
- * Stamp every record written before the identity seam (#1294). Idempotent: a
- * record that already carries an owner keeps it, so a re-run changes nothing.
+ * The stores whose records still have to be stamped, in ladder order. A missing
+ * marker, or one written for another schema version, means all of them: only a
+ * marker for this version can speak for rows this build reads.
+ */
+export function pendingIdentityStores(
+  state: IdentityBackfillState | null,
+): (typeof IDENTITY_STORES)[number][] {
+  if (!state || state.version !== DB_VERSION) {
+    return [...IDENTITY_STORES];
+  }
+  return IDENTITY_STORES.filter((name) => !state.stores.includes(name));
+}
+
+/**
+ * Stamp every record written before the identity seam (#1294). Resumable: each
+ * store commits on its own and is then named in the `meta` marker, so an open
+ * that dies partway through the stores is finished by the next one instead of
+ * being skipped because the schema is already current. Idempotent too: a record
+ * that already carries an owner keeps it, so a re-run changes nothing.
  */
 export async function runIdentityBackfill(db: IDBPDatabase<StudioDb>): Promise<void> {
-  for (const name of IDENTITY_STORES) {
+  const recorded = await readIdentityBackfill(db);
+  let finished = recorded && recorded.version === DB_VERSION ? [...recorded.stores] : [];
+  for (const name of pendingIdentityStores(recorded)) {
     const rows = (await db.getAll(name as "jobs")) as unknown as Record<string, unknown>[];
     const tx = db.transaction(name as "jobs", "readwrite");
     for (const row of rows) {
       await tx.store.put(stampIdentity(row) as never);
     }
     await tx.done;
+    // Named only once its writes have landed: a marker that ran ahead of its
+    // store would tell the next open those rows are done when they are not.
+    finished = [...finished, name];
+    await db.put("meta", {
+      key: IDENTITY_BACKFILL_KEY,
+      value: { version: DB_VERSION, stores: finished },
+    });
   }
 }
 
