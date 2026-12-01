@@ -11,6 +11,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pr_sweep
 import pytest
 from pr_sweep import (
     ABANDONED_AFTER,
@@ -33,6 +34,19 @@ from pr_sweep import (
 
 # A fixed clock, so nothing here depends on the day the suite runs.
 NOW = datetime(2026, 11, 16, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the clock the command line reads, so the fixture cannot age out.
+
+    The fixtures carry fixed dates. Without this, the 14-day abandonment check
+    eventually outranks the buckets the CLI tests assert on, purely because the
+    suite runs on a later day.
+    """
+    monkeypatch.setattr(pr_sweep, "_utcnow", lambda: NOW)
+
+
 # The fixture names #1090 as already merged; everything else is open.
 MERGED = frozenset({1090})
 

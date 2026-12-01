@@ -11,11 +11,13 @@ correct when none exists yet.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
 import sqlite3
 import stat
+from contextlib import suppress
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -39,9 +41,6 @@ BACKUP_DAILY_DAYS = 7
 #: The prefix a database's backups share, keyed by the database file's stem.
 _BACKUP_PREFIXES = {"odi": "odi", "studio": "studio"}
 
-#: The stamp in a backup's name, plus the ``-N`` suffix a same-second collision adds.
-_BACKUP_STAMP = re.compile(r"(?P<stamp>\d{8}T\d{6}Z)(?:-(?P<collision>\d+))?$")
-
 
 def backups_dir() -> Path:
     """Resolve the directory backups are written to."""
@@ -61,34 +60,42 @@ def backup_prefix(db_path: str) -> str:
     return _BACKUP_PREFIXES.get(stem, stem)
 
 
-def _newest_first_key(path: Path) -> tuple[int, str, int]:
-    """Order by the file's own mtime, then its stamp, then its collision suffix.
+_COLLISION_SUFFIX = re.compile(r"^(?P<stamp>.+)-(?P<index>\d+)\.db$")
 
-    The filename stamp has one-second resolution, so two writes in the same
-    second share it and differ only by the ``-N`` suffix, which means "written
-    after" and therefore has to be read as a number. Sorting the whole name as
-    text would put ``odi-<stamp>.db`` above ``odi-<stamp>-1.db`` (``.`` sorts
-    after ``-``) and call the older snapshot the newer one.
+
+def _name_order(path: Path) -> tuple[str, int]:
+    """Order a backup name as its stamp and, if it has one, collision suffix.
+
+    ``odi-<stamp>.db`` and ``odi-<stamp>-1.db`` share a stamp; the suffixed file
+    is the later write, so it must sort after the unsuffixed one. A plain string
+    comparison puts ``-1`` first, and then a ``keep=1`` prune deletes the backup
+    it just wrote whenever the pair's timestamps tie.
     """
-    match = _BACKUP_STAMP.search(path.stem)
-    stamp = match.group("stamp") if match else ""
-    collision = match.group("collision") if match else None
-    return (path.stat().st_mtime_ns, stamp, int(collision) if collision else 0)
+    match = _COLLISION_SUFFIX.match(path.name)
+    if match is None:
+        return (path.stem, 0)
+    return (match.group("stamp"), int(match.group("index")) + 1)
 
 
 def _backups_newest_first(db_path: str, folder: Path) -> list[Path]:
     """Every backup of ``db_path`` under ``folder``, newest first.
 
     Newest is by modification time, with the filename as a tiebreaker. The
-    filename stamp has one-second resolution, and a filesystem may stamp two
-    writes with the same mtime, so the stamp and its collision suffix are what
-    break the tie: the suffix is the only evidence of which came second.
+    filename stamp has one-second resolution, so a pair written in the same
+    second differ only by their collision suffix and the clock cannot order
+    them; the file's own mtime can. When two writes land in the same filesystem
+    tick the mtimes tie too, and the suffix decides: the higher suffix is the
+    later write.
     """
     if not folder.is_dir():
         return []
     prefix = backup_prefix(db_path)
     candidates = [path for path in folder.glob(f"{prefix}-*.db") if path.is_file()]
-    return sorted(candidates, key=_newest_first_key, reverse=True)
+    return sorted(
+        candidates,
+        key=lambda path: (path.stat().st_mtime_ns, _name_order(path)),
+        reverse=True,
+    )
 
 
 def latest_backup(db_path: str, *, directory: Path | None = None) -> Path | None:
@@ -265,6 +272,43 @@ def backup_database(db_path: str, *, directory=None) -> Path:
     # history untouched.
     prune_backups(db_path, directory=folder)
     return dest
+
+
+def snapshot_database(db_path: str | Path, dest: str | Path) -> Path:
+    """Write a consistent snapshot of ``db_path`` to ``dest`` via SQLite's backup API.
+
+    The live database is only ever read through :meth:`sqlite3.Connection.backup`,
+    never copied as a file, so concurrent writes cannot produce a corrupt
+    snapshot. The destination is never left partially written: it is refused
+    when it already exists (and left untouched), and removed again if the copy
+    or its integrity check fails. Returns the destination path on success.
+    """
+    source = Path(db_path)
+    if not source.is_file():
+        raise FileNotFoundError(f"no database to back up: {source}")
+    destination = Path(dest)
+    if destination.exists():
+        raise FileExistsError(f"refusing to overwrite existing file: {destination}")
+    src = sqlite3.connect(str(source))
+    try:
+        dst = sqlite3.connect(str(destination))
+        try:
+            src.backup(dst)
+            dst.commit()
+        finally:
+            dst.close()
+    except BaseException:
+        logging.exception("snapshot failed; removing partial destination %s", destination)
+        with suppress(OSError):
+            destination.unlink()
+        raise
+    finally:
+        src.close()
+    if not _integrity_ok(destination):
+        with suppress(OSError):
+            destination.unlink()
+        raise RuntimeError("snapshot failed integrity check")
+    return destination
 
 
 def restore_database(backup_path: str | Path, db_path: str) -> Path:

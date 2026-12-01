@@ -83,8 +83,8 @@ test.describe("a host policy that refuses the configured provider", () => {
     }, ENDPOINT);
 
     // Settings: the capability list says what happened beside the model. The
-    // panel renders one section at a time, and the list lives in Connections,
-    // so open that section through the index before reading it.
+    // panel opens one named section at a time, and the capabilities live in
+    // Connections, one click away through the index.
     await page
       .getByRole("navigation", { name: "Settings sections" })
       .getByRole("button", { name: "Connections", exact: true })
