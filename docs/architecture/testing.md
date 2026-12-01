@@ -55,26 +55,26 @@ cgroup allows a fraction of them, and oversubscribing makes the run slower than
 serial. Name the count instead — `uv run pytest -n 4` — when the machine is
 shared, and keep `-n auto` for CI's dedicated runner.
 
-Measured on a 4 vCPU runner at this branch's head, with 3,787 tests: serial
-267 s, `-n auto` (four workers) 68 s, and `-n auto` with CI's five `--cov*`
-flags 104 s — with identical counts every time (`3,787 passed, 1 xfailed`).
-That coverage run combined correctly to `89.83%` — above the `fail_under = 89`
+Measured on a 4 vCPU container at this branch's head, with 3,842 tests: serial
+340 s, `-n auto` (four workers) 86 s, and `-n auto` with CI's five `--cov*`
+flags 157 s — with identical counts every time (`3,842 passed, 1 xfailed`).
+Both coverage runs combined correctly to `89.55%` — above the `fail_under = 89`
 floor — and wrote `coverage.xml`, because pytest-cov merges the per-worker data
 files.
 
-Two real order dependencies surfaced when the suite first ran distributed, and
-both were fixed rather than pinned to one worker:
+One real order dependency surfaced when the suite first ran distributed, and it
+was fixed rather than pinned to one worker: the live-registry contract tests
+depended on `test_mcp_contract.py` having called `mcp_server.configure()` in the
+same process. `tests/contract/conftest.py` now names a store for every test in
+that directory, so the dependency no longer rests on collection order or worker
+assignment.
 
-- `recovery._backups_newest_first` broke a same-second tie by comparing the
-  whole filename, which ranks `odi-<stamp>.db` above its own `odi-<stamp>-1.db`
-  collision sibling (`.` sorts after `-`). A filesystem can stamp both writes
-  with the same mtime, so `prune_backups` could delete the snapshot the backup
-  had just written. The tie now breaks on the stamp and the collision suffix
-  read as a number.
-- The live-registry contract tests depended on `test_mcp_contract.py` having
-  called `mcp_server.configure()` in the same process. `tests/contract/conftest.py`
-  now names a store for every test in that directory, so the dependency no
-  longer rests on collection order or worker assignment.
+Distributed runs also exposed a same-second backup-ordering bug: `recovery`
+ranked `odi-<stamp>.db` above its own `odi-<stamp>-1.db` sibling when the two
+mtimes tied (`.` sorts after `-`), so `prune_backups` could delete the snapshot
+it had just written. `main` fixed that ordering in #1166; this branch keeps
+`test_a_collision_suffix_wins_when_the_mtime_ties`, which forces the identical
+mtimes the serial suite never produced.
 
 The suite is in-memory and each xdist worker is its own process, so the seven
 `conftest.py` files' module-level state and `monkeypatch` fixtures stay
