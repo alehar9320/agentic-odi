@@ -17,7 +17,32 @@ import { defineConfig } from "vitest/config";
  * Chromium instance at the same viewport. Adding a component to visual review
  * is therefore an explicit, reviewable act: one new file, not a wider glob.
  */
+// The CodeHeader PR imports `@assistant-ui/react-markdown` and `lucide-react`
+// into the Studio module graph, and `code-header.tsx` imports the `@/hooks/…`
+// path alias. Without the alias in this config, vite's dependency scan fails,
+// skips pre-bundling entirely, then lazily optimizes deps mid-run ("optimized
+// dependencies changed → reloading"), which destabilises the Chromium iframe
+// ("iframe did not become ready within 60000ms"). The alias mirrors
+// `vite.config.ts`, and `optimizeDeps.include` pre-bundles the heavy deps up
+// front so the optimized set stays stable for the whole visual run.
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
+    },
+  },
+  optimizeDeps: {
+    include: [
+      "@assistant-ui/react",
+      "@assistant-ui/react-markdown",
+      "idb",
+      "lucide-react",
+      "mammoth",
+      "pdfjs-dist/legacy/build/pdf.mjs",
+      "react-markdown",
+      "remark-gfm",
+    ],
+  },
   plugins: [
     react(),
     // The cascade test reads computed styles, so the utilities it measures have
@@ -29,12 +54,6 @@ export default defineConfig({
       pauseAnimationAtEnd: true,
     }),
   ],
-  resolve: {
-    // Copied components keep the import paths they shipped with.
-    alias: {
-      "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
-    },
-  },
   test: {
     include: ["src/**/*.visual.test.tsx"],
     browser: {

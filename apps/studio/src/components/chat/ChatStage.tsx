@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useThreadViewport } from "@assistant-ui/react";
+import { ThreadPrimitive, useThreadViewport } from "@assistant-ui/react";
 
 import { isFeatureEnabled } from "../../features/flags";
 import { canvasStatus } from "../../lib/canvasProvenance";
@@ -51,7 +51,6 @@ const VIEW_COMMANDS = new Set<string>([
  */
 function LatestMessageButton({ messageCount }: { messageCount: number }) {
   const isAtBottom = useThreadViewport((state) => state.isAtBottom);
-  const scrollToBottom = useThreadViewport((state) => state.scrollToBottom);
   // A reader who asked for less motion should land on the newest reply, not
   // watch the transcript animate past everything in between.
   const reducedMotion = useReducedMotion();
@@ -69,13 +68,12 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   return (
     <>
       {!isAtBottom && (
-        <button
-          type="button"
+        <ThreadPrimitive.ScrollToBottom
           className="chat__latest"
-          onClick={() => scrollToBottom({ behavior: reducedMotion ? "auto" : "smooth" })}
+          behavior={reducedMotion ? "auto" : "smooth"}
         >
           {arrivalLabel(arrived)}
-        </button>
+        </ThreadPrimitive.ScrollToBottom>
       )}
       {/* Always mounted, and updated only when the count changes, so a screen
           reader hears it once per arrival and never once per streamed token. */}
@@ -89,6 +87,8 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
 export function ChatStage() {
   const {
     messages,
+    threadRestoring,
+    restoreFailed,
     sendMessage,
     pushNotice,
     openPanel,
@@ -226,7 +226,18 @@ export function ChatStage() {
         aria-label="Studio conversation"
         welcome={
           <>
-            <Hero />
+            {/* Hold the hero until boot has looked for a stored thread, so a
+                reload with one never paints home first (#695 D17). */}
+            {threadRestoring ? null : (
+              <>
+                <Hero />
+                {restoreFailed ? (
+                  <p className="chat__restore-note">
+                    Your last thread could not be reopened. Starting fresh here.
+                  </p>
+                ) : null}
+              </>
+            )}
             {hostPolicyNote}
             {composer(true)}
           </>
