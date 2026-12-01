@@ -468,7 +468,14 @@ def render_report(payload: object) -> str:
 # ---------------------------------------------------------------------------
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, now: datetime | None = None) -> int:
+    """Sweep the queue and print the report.
+
+    ``now`` is injectable so a test of the offline fixtures can pin the clock.
+    The fixtures are a frozen snapshot: without a fixed clock a pull request
+    crosses ``ABANDONED_AFTER`` as the wall clock advances, and the suite fails
+    on the day that happens rather than on a change.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--since",
@@ -519,7 +526,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"invalid --since: {error}", file=sys.stderr)
         return 2
 
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     try:
         if args.live:
             payload = fetch_live(args.repo)
