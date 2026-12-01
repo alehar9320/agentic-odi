@@ -14,7 +14,13 @@
         {"type": "json", "path": "apps/studio/package.json", "jsonpath": "$.version"},
         {"type": "json", "path": "apps/studio/src-tauri/tauri.conf.json", "jsonpath": "$.version"},
         {"type": "toml", "path": "apps/studio/src-tauri/Cargo.toml", "jsonpath": "$.package.version"},
-        {"type": "generic", "path": "wrangler.jsonc"}
+        {"type": "generic", "path": "wrangler.jsonc"},
+        {"type": "toml", "path": "uv.lock", "jsonpath": "$.package[?(@.name.value=='agentic-odi')].version"},
+        {"type": "toml", "path": "uv.lock", "jsonpath": "$.package[?(@.name.value=='agentic-odi-core')].version"},
+        {"type": "toml", "path": "uv.lock", "jsonpath": "$.package[?(@.name.value=='agentic-odi-connectors')].version"},
+        {"type": "toml", "path": "uv.lock", "jsonpath": "$.package[?(@.name.value=='agentic-odi-cli')].version"},
+        {"type": "toml", "path": "uv.lock", "jsonpath": "$.package[?(@.name.value=='agentic-odi-mcp-server')].version"},
+        {"type": "toml", "path": "uv.lock", "jsonpath": "$.package[?(@.name.value=='agentic-odi-studio-api')].version"}
       ]
     }
   }

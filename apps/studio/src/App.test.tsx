@@ -2,7 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
-import { fetchConfig, healthLlm, saveModelKey } from "./api/studioApi";
+import {
+  fetchConfig,
+  fetchConversationTree,
+  fetchLatestConversation,
+  fetchUnreadSignalCount,
+  healthLlm,
+  saveModelKey,
+} from "./api/studioApi";
 import { PROBE_BASE_MS, PROBE_JITTER } from "./state/scheduleProbe";
 
 vi.mock("./api/studioApi", () => ({
@@ -83,6 +90,7 @@ vi.mock("./api/studioApi", () => ({
   },
   fetchChangelog: vi.fn(async () => ({ releases: [] })),
   fetchLatestConversation: vi.fn(async () => ({ conversation: null, turns: [] })),
+  fetchConversationTree: vi.fn(async () => ({ conversation: null, messages: [], head_id: null })),
   listConversations: vi.fn(async () => []),
   createConversation: vi.fn(async () => ({
     id: "c-new",
@@ -955,6 +963,61 @@ describe("the bar's new thread can be undone (#319)", () => {
     await waitFor(() => {
       expect(screen.getByText("Where do I start?")).toBeInTheDocument();
     });
+  });
+});
+
+describe("the window title follows the work (#695 D18)", () => {
+  it("is the product and maker at home", async () => {
+    vi.mocked(fetchUnreadSignalCount).mockResolvedValue(0);
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: /message the studio/i });
+    await waitFor(() => {
+      expect(document.title).toBe("The Living Studio | Agentic ODI");
+    });
+  });
+
+  it("prefixes the unread count when signals are waiting", async () => {
+    vi.mocked(fetchUnreadSignalCount).mockResolvedValue(3);
+    render(<App />);
+
+    // The probe reports signals on boot; the title leads with the count.
+    await waitFor(() => {
+      expect(document.title).toMatch(/^\(\d+\) The Living Studio \| Agentic ODI$/);
+    });
+  });
+});
+
+describe("the boot restore (#695 D17)", () => {
+  it("does not let a late restore replace a turn the person already started", async () => {
+    let answerLatest: (value: unknown) => void = () => {};
+    vi.mocked(fetchLatestConversation).mockImplementation(
+      () => new Promise((resolve) => { answerLatest = resolve; }) as never,
+    );
+
+    render(<App />);
+
+    const composer = await screen.findByRole("textbox", { name: /message the studio/i });
+    fireEvent.change(composer, { target: { value: "A question I typed first" } });
+    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await screen.findByText("A question I typed first");
+
+    // Boot's answer arrives after the person is already writing.
+    answerLatest({
+      conversation: {
+        id: "c-old",
+        title: "The thread that was left behind",
+        created_at: "2026-10-22T10:00:00+00:00",
+        updated_at: "2026-10-22T10:00:00+00:00",
+      },
+      turns: [],
+    });
+
+    // The guard is what stops the tree read, so the old thread can never land
+    // on top of the turn the person just sent.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchConversationTree).not.toHaveBeenCalled();
+    expect(screen.getByText("A question I typed first")).toBeInTheDocument();
   });
 });
 

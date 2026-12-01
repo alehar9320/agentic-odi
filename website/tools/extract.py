@@ -512,4 +512,6 @@ TOOL_PURPOSES: dict[str, str] = {
     "unlink_outcome": "Remove an Outcome's link to a method or measure.",
     "get_outcome_alignments": "Read how each Outcome lines up with the V2MOM.",
     "get_traceability_report": "Report which outcomes trace to a method and which do not.",
+    "list_solutions": "List proposed solutions, filtered by job or status, newest first.",
+    "update_solution": "Move a proposed solution through its life (proposed, accepted, rejected, parked).",
 }
