@@ -598,14 +598,20 @@ filename carries a UTC ISO 8601 timestamp (`YYYYMMDDTHHMMSSZ`).
 ```bash
 agentic-odi data path                 # both resolved paths
 agentic-odi data path --json          # machine-readable JSON
+agentic-odi --db ./odi.db data path   # a --db override wins over the environment
 ```
 
 `data path` prints the exact files the *current* configuration uses — the
-`AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB` environment overrides included —
-so a person can find the two local SQLite files without guessing
-platform-specific defaults. It never opens a database, prints credentials, or
-creates files: a missing parent directory shows up as a resolved path, nothing
-more.
+global `--db` option plus the `AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB`
+environment overrides included — so a person can find the two local SQLite
+files without guessing platform-specific defaults. Each line ends with the
+option that decided it (`--db`, the variable name, or `default`), so a
+surprising path explains itself; `--json` reports the same two facts as
+`odi_source` and `studio_source`. `--db` names the file the local backend
+opens, so it takes the same precedence here that it takes everywhere else: the
+flag, then the environment, then the platform default. The command never opens
+a database, prints credentials, or creates files: a missing parent directory
+shows up as a resolved path, nothing more.
 
 ## Inspect settings and feature flags
 
