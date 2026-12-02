@@ -124,6 +124,7 @@ export function LeftDrawer({
   const wasOpenRef = useRef(open);
   const hasScrolledForOpenRef = useRef(false);
   const suppressReturnFocusRef = useRef(false);
+  const studioMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
   const [prevScope, setPrevScope] = useState({ open, streaming });
   if (prevScope.open !== open || prevScope.streaming !== streaming) {
@@ -677,9 +678,10 @@ export function LeftDrawer({
             <SettingsIcon size={16} />
           </button>
 
-          <DropdownMenuPrimitive.Root>
+          <DropdownMenuPrimitive.Root modal={false}>
             <DropdownMenuPrimitive.Trigger asChild>
               <button
+                ref={studioMenuTriggerRef}
                 type="button"
                 className={`icon-button drawer__foot-btn${customizeOpen ? " is-active" : ""}`}
                 aria-label={updateReady ? "Studio menu, update ready" : "Studio menu"}
@@ -727,7 +729,12 @@ export function LeftDrawer({
 
                 <DropdownMenuPrimitive.Item
                   className="drawer__popover-item"
-                  onSelect={() => runNavAction(onChangelog)}
+                  onSelect={() => {
+                    // Focus the trigger before the modal captures activeElement,
+                    // because the menuitem unmounts as soon as the menu closes.
+                    studioMenuTriggerRef.current?.focus();
+                    runNavAction(onChangelog);
+                  }}
                 >
                   <SparkIcon size={15} />
                   <span className="drawer__popover-label">What&apos;s New</span>

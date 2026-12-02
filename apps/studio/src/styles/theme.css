@@ -8561,12 +8561,6 @@ textarea,
   background: var(--line);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .drawer__popover {
-    animation: none;
-  }
-}
-
 .rail--drawer {
   padding: 0;
 }
