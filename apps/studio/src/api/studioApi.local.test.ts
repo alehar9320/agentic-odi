@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchCanvas, fetchMemory, fetchOutcomeHistory, fetchOutcomeInterval, isTransportFailure, listConversations, renameConversation, streamChat } from "./studioApi";
 import type { OutboxRecord } from "../bff/store/types";
+import { setDataPort } from "./dataPort";
 
 const outbox: OutboxRecord[] = [];
 
@@ -88,6 +89,28 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setDataPort("sidecar");
+});
+
+describe("local-primary data port", () => {
+  it("calls the local BFF without touching /api and reports the write as saved", async () => {
+    setDataPort("local");
+    vi.mocked(bff.data.fetchCanvas).mockResolvedValueOnce({
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      source: "local",
+    });
+    vi.mocked(bff.createJob).mockResolvedValueOnce({ id: "j-1", name: "Retention" });
+
+    const canvas = await fetchCanvas("http://mcp");
+    expect(canvas.source).toBe("local");
+
+    const job = await createJob({ name: "Retention", mcp_url: "http://mcp" });
+    expect(job.pending).toBe(false);
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("isTransportFailure", () => {
