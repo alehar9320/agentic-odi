@@ -1,0 +1,71 @@
+import type { RefObject } from "react";
+
+import { useStudio } from "../../state/StudioContext";
+import { PanelLeftIcon, PanelRightIcon } from "../icons";
+
+/**
+ * Minimal center-stage chrome: toggles for the Left Navigation Drawer (when
+ * collapsed or on mobile) and the Right Detail Drawer. All navigation lives in
+ * LeftDrawer.
+ */
+export function ShellBar({
+  leftDrawerOpen,
+  rightDrawerOpen,
+  isMobile = false,
+  leftToggleRef,
+  onToggleLeftDrawer,
+  onToggleRightDrawer,
+}: {
+  leftDrawerOpen: boolean;
+  rightDrawerOpen: boolean;
+  isMobile?: boolean;
+  leftToggleRef?: RefObject<HTMLButtonElement | null>;
+  onToggleLeftDrawer: () => void;
+  onToggleRightDrawer: () => void;
+}) {
+  const { unreadSignalCount } = useStudio();
+  const showLeftToggle = !leftDrawerOpen || isMobile;
+
+  return (
+    <header className="bar bar--minimal">
+      <div className="bar__left">
+        {showLeftToggle && (
+          <button
+            ref={leftToggleRef}
+            type="button"
+            className="icon-button"
+            aria-label="Show navigation"
+            aria-expanded={leftDrawerOpen}
+            aria-controls={leftDrawerOpen ? "studio-left-drawer" : undefined}
+            title="Show navigation"
+            onClick={onToggleLeftDrawer}
+          >
+            <PanelLeftIcon size={17} />
+          </button>
+        )}
+      </div>
+
+      <div className="bar__right">
+        <button
+          type="button"
+          className={`icon-button${rightDrawerOpen ? " is-active" : ""}`}
+          aria-label={rightDrawerOpen ? "Hide details panel" : "Show details panel"}
+          aria-expanded={rightDrawerOpen}
+          aria-controls={rightDrawerOpen ? "studio-right-drawer" : undefined}
+          title={rightDrawerOpen ? "Hide details" : "Show details"}
+          onClick={onToggleRightDrawer}
+        >
+          <PanelRightIcon size={17} />
+        </button>
+      </div>
+
+      {/* Live region stays mounted in the center bar so unread count updates
+          announce even while the left drawer is collapsed. */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {unreadSignalCount > 0
+          ? `${unreadSignalCount} new ${unreadSignalCount === 1 ? "notification" : "notifications"}`
+          : ""}
+      </p>
+    </header>
+  );
+}

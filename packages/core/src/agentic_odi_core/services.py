@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, TypeVar
 
 from pydantic import ValidationError as PydanticValidationError
@@ -37,6 +38,7 @@ from agentic_odi_core.models import (
     Alternative,
     AlternativeLink,
     BusinessValue,
+    CandidateSolution,
     CandidateStatus,
     ClaimCheck,
     ClaimSkip,
@@ -48,6 +50,7 @@ from agentic_odi_core.models import (
     InterviewQuote,
     Job,
     JobStage,
+    Link,
     Outcome,
     OutcomeAlignment,
     OutcomeCandidate,
@@ -62,6 +65,7 @@ from agentic_odi_core.models import (
     SignalKind,
     Step,
     Strategy,
+    StrategyKind,
     Study,
     StudyStatus,
     compute_opportunity_score,
@@ -103,6 +107,9 @@ from agentic_odi_core.trust import (
 
 #: The two artifacts that carry a derivation stamp and a read-time ``stale`` flag.
 _Artifact = TypeVar("_Artifact", Segment, Strategy)
+
+
+log = logging.getLogger(__name__)
 
 
 class JobNotFoundError(NotFoundError):
@@ -393,6 +400,20 @@ def _first_line(text: str) -> str:
     return ""
 
 
+def _describe_run_error(exc: BaseException, limit: int = 500) -> str:
+    """The exception's type and message, truncated — never a traceback or payload.
+
+    A scheduled run's failure is shown to the person, so it carries only what
+    names the problem: ``RuntimeError: model unreachable``. Tracebacks and the
+    request payload are deliberately dropped.
+    """
+    message = str(exc).strip()
+    text = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+    if len(text) > limit:
+        text = text[: limit - 1] + "…"
+    return text
+
+
 def _opportunity_crossing(before: float | None, after: float | None) -> tuple[str, str] | None:
     """Did the opportunity score enter or leave the underserved bucket?
 
@@ -424,6 +445,17 @@ def _reject_estimate_with_a_sample(
             "score_method 'estimate' cannot carry a sample count above 1; "
             "use 'survey' or 'import' when people were asked"
         )
+
+
+def _candidate_status(value: Any) -> CandidateStatus:
+    """Coerce a solution status, naming the accepted values when it is unknown."""
+    try:
+        return CandidateStatus(value)
+    except ValueError:
+        accepted = ", ".join(status.value for status in CandidateStatus)
+        raise ValidationError(
+            f"Unknown solution status {value!r}; use one of: {accepted}."
+        ) from None
 
 
 class ODIService:
@@ -1311,6 +1343,57 @@ class ODIService:
         """
         return _solution_state(self.outcome_alternatives(outcome_id))
 
+    def add_solution(
+        self,
+        title: str,
+        hypothesis: str,
+        outcome_ids: list[str],
+        evidence_ids: list[str] | None = None,
+        strategy_path: str | None = None,
+    ) -> CandidateSolution:
+        """Propose a solution for one or more underserved outcomes (Stage 6).
+
+        The underserved gate lives here: at least one linked outcome must carry
+        an opportunity score above 10, otherwise the proposal is refused.
+        """
+        if not outcome_ids:
+            raise ValidationError("a solution must serve at least one outcome")
+        underserved = False
+        for outcome_id in outcome_ids:
+            outcome = self.repo.get_outcome(outcome_id)
+            if outcome is None:
+                raise NotFoundError(outcome_id, "Outcome")
+            importance = outcome.importance
+            satisfaction = outcome.satisfaction
+            if importance is None or satisfaction is None:
+                # An outcome with no recorded scores cannot be underserved.
+                continue
+            if compute_opportunity_score(importance, satisfaction) > 10:
+                underserved = True
+        if not underserved:
+            raise ValidationError(
+                "no linked outcome is underserved (opportunity score above 10); "
+                "refusing to record a solution for served outcomes"
+            )
+        path: StrategyKind | None = None
+        if strategy_path is not None:
+            try:
+                path = StrategyKind(strategy_path)
+            except ValueError:
+                valid = ", ".join(kind.value for kind in StrategyKind)
+                raise ValidationError(
+                    f"invalid strategy_path {strategy_path!r}; use one of: {valid}"
+                ) from None
+        solution = CandidateSolution(
+            title=title,
+            hypothesis=hypothesis,
+            outcome_ids=list(outcome_ids),
+            evidence_ids=list(evidence_ids or []),
+            status=CandidateStatus.PROPOSED,
+            strategy_path=path,
+        )
+        return self.repo.add_candidate(solution)
+
     def job_outcome_alternatives(
         self, job_id: str
     ) -> list[tuple[str, Alternative, AlternativeLink]]:
@@ -1646,6 +1729,56 @@ class ODIService:
         if not self.repo.delete_outcome_candidate(candidate_id):
             raise CandidateNotFoundError(candidate_id)
 
+    # -- Candidate solutions: the proposed bets that serve underserved outcomes.
+
+    def list_solutions(
+        self,
+        job_id: str | None = None,
+        status: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[CandidateSolution]:
+        """Return proposed solutions, newest first.
+
+        ``job_id`` narrows by derivation, not by a stored column: a solution
+        qualifies when any of its outcomes belongs to the job.
+        """
+        wanted = _candidate_status(status) if status is not None else None
+        solutions = self.repo.list_candidates()
+        if wanted is not None:
+            solutions = [solution for solution in solutions if solution.status == wanted]
+        if job_id is not None:
+            job_outcomes = {outcome.id for outcome in self.get_outcomes(job_id=job_id)}
+            solutions = [
+                solution
+                for solution in solutions
+                if job_outcomes.intersection(solution.outcome_ids)
+            ]
+        solutions.sort(key=lambda solution: solution.created_at, reverse=True)
+        if offset:
+            solutions = solutions[offset:]
+        if limit is not None:
+            solutions = solutions[:limit]
+        return solutions
+
+    def update_solution(self, candidate_id: str, updates: dict[str, Any]) -> CandidateSolution:
+        """Apply a status change (or another field) to a proposed solution."""
+        if not updates:
+            raise ValidationError(
+                "update_solution needs at least one field to change, such as status."
+            )
+        cleaned = dict(updates)
+        if "status" in cleaned:
+            cleaned["status"] = _candidate_status(cleaned["status"])
+        if self.repo.get_candidate(candidate_id) is None:
+            raise CandidateNotFoundError(candidate_id)
+        updated = self.repo.update_candidate(candidate_id, cleaned)
+        if updated is None:
+            raise ValidationError(
+                f"Solution {candidate_id} could not be updated with {sorted(cleaned)}."
+            )
+        return updated
+
     def promote_evidence(
         self,
         evidence_id: str,
@@ -1943,6 +2076,74 @@ class ODIService:
             raise ScheduledWorkNotFoundError(work_id)
         return updated
 
+    def run_scheduled_work(
+        self,
+        work_id: str,
+        runner: Callable[[ScheduledWork], Any],
+        *,
+        now: datetime | None = None,
+    ) -> ScheduledWork:
+        """Execute one scheduled run and record its outcome honestly.
+
+        A run that raises is recorded as ``failed`` with the exception's type and
+        message, a consecutive-attempt count, and a bounded backoff; it is never
+        recorded as completed. After ``MAX_RETRY_ATTEMPTS`` consecutive failures
+        the item stops being scheduled and is marked ``needs attention`` so a
+        permanent failure does not retry forever. A success resets the counter.
+        """
+        from .schedule import MAX_RETRY_ATTEMPTS, retry_delay_minutes
+
+        work = self.repo.get_scheduled_work(work_id)
+        if work is None:
+            raise ScheduledWorkNotFoundError(work_id)
+        if now is None:
+            now = datetime.now(timezone.utc)
+        now_str = now.isoformat()
+        try:
+            runner(work)
+        except Exception as exc:  # noqa: BLE001 - any failure is a failed run
+            attempts = work.attempts + 1
+            error = _describe_run_error(exc)
+            log.warning("scheduled work %s failed: %s", work_id, error)
+            if attempts >= MAX_RETRY_ATTEMPTS:
+                next_str = None
+                summary = (
+                    f"Failed at {now_str} — {error} · attempt {attempts} of "
+                    f"{MAX_RETRY_ATTEMPTS} · needs attention"
+                )
+                status = ScheduledWorkStatus.FAILED
+            else:
+                next_run = now + timedelta(minutes=retry_delay_minutes(attempts))
+                next_str = next_run.isoformat()
+                summary = (
+                    f"Failed at {now_str} — {error} · attempt {attempts} of "
+                    f"{MAX_RETRY_ATTEMPTS} · retrying at {next_str}"
+                )
+                status = ScheduledWorkStatus.SCHEDULED
+            updates = {
+                "status": status,
+                "last_run_at": now_str,
+                "last_status": "failed",
+                "attempts": attempts,
+                "last_error": error,
+                "next_run_at": next_str,
+                "result_summary": summary,
+            }
+        else:
+            updates = {
+                "status": ScheduledWorkStatus.COMPLETED,
+                "last_run_at": now_str,
+                "last_status": "ok",
+                "attempts": 0,
+                "last_error": None,
+                "next_run_at": None,
+                "result_summary": f"Ran at {now_str}.",
+            }
+        updated = self.repo.update_scheduled_work(work_id, updates)
+        if updated is None:
+            raise ScheduledWorkNotFoundError(work_id)
+        return updated
+
     def trigger_scheduled_work(self, work_id: str) -> ScheduledWork:
         from datetime import datetime, timezone
 
@@ -2213,6 +2414,40 @@ class ODIService:
             if outcome is not None
             for alignment in outcome.trace
         ]
+
+    def add_link(self, link: Link) -> Link:
+        """Create a typed link between two entities.
+
+        Duplicate links (same source, target, and relationship) raise
+        ``ConflictError``. The model validates the relationship type and
+        entity types.
+        """
+        return self.repo.add_link(link)
+
+    def list_links(
+        self,
+        source_type: str | None = None,
+        source_id: str | None = None,
+        target_type: str | None = None,
+        target_id: str | None = None,
+        relationship_type: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Link]:
+        """List links, optionally filtered by source/target entity and relationship type."""
+        return self.repo.list_links(
+            source_type=source_type,
+            source_id=source_id,
+            target_type=target_type,
+            target_id=target_id,
+            relationship_type=relationship_type,
+            limit=limit,
+            offset=offset,
+        )
+
+    def remove_link(self, link_id: str) -> bool:
+        """Remove a link by ID. Returns ``True`` if removed, ``False`` if not found."""
+        return self.repo.remove_link(link_id)
 
     def traceability_report(self) -> TraceabilityReport:
         """The three failures: orphans, unfunded objectives, and drift.

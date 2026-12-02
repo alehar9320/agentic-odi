@@ -1,9 +1,11 @@
-import type { CanvasData, Evidence, Job, Outcome, Step } from "../../types";
+import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Step } from "../../types";
 import { opportunityScore } from "../../lib/odi";
+import { LocalAnonymousSession, type AuthSession } from "../auth/session";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
 import type {
   LocalStore,
+  OwnedRecord,
   StoredEvidence,
   StoredJob,
   StoredOutcome,
@@ -75,7 +77,25 @@ function validateOrder(value: number): number {
 }
 
 export class LocalDataService {
-  constructor(private readonly store: LocalStore) {}
+  constructor(
+    private readonly store: LocalStore,
+    private readonly session: AuthSession = new LocalAnonymousSession(),
+  ) {}
+
+  /** The owner every created record carries (#1294). */
+  private async owned(): Promise<OwnedRecord> {
+    const [workspace_id, actor] = await Promise.all([
+      this.session.workspaceId(),
+      this.session.actor(),
+    ]);
+    return { workspace_id, created_by: actor.id, updated_by: actor.id };
+  }
+
+  /** Only `updated_by` moves on an edit; the creator and workspace are fixed. */
+  private async editor(): Promise<{ updated_by: string }> {
+    const actor = await this.session.actor();
+    return { updated_by: actor.id };
+  }
 
   async fetchCanvas(): Promise<CanvasData> {
     const [jobs, steps, outcomes, evidence] = await Promise.all([
@@ -108,6 +128,7 @@ export class LocalDataService {
   async createJob(input: { name: string; description?: string }): Promise<Job> {
     const now = nowIso();
     const job: StoredJob = {
+      ...(await this.owned()),
       id: newId(),
       name: validateName(input.name, "Job name"),
       description: (input.description ?? "").trim(),
@@ -129,6 +150,7 @@ export class LocalDataService {
     }
     const next: StoredJob = {
       ...existing,
+      ...(await this.editor()),
       name: input.name === undefined ? existing.name : validateName(input.name, "Job name"),
       description:
         input.description === undefined ? existing.description : input.description.trim(),
@@ -160,6 +182,7 @@ export class LocalDataService {
     }
     const now = nowIso();
     const step: StoredStep = {
+      ...(await this.owned()),
       id: newId(),
       job_id: input.job_id,
       name: validateName(input.name, "Step name"),
@@ -182,6 +205,7 @@ export class LocalDataService {
     }
     const next: StoredStep = {
       ...existing,
+      ...(await this.editor()),
       name: input.name === undefined ? existing.name : validateName(input.name, "Step name"),
       order: input.order === undefined ? existing.order : validateOrder(input.order),
       updated_at: nowIso(),
@@ -225,6 +249,7 @@ export class LocalDataService {
     const satisfaction = validateScore(input.satisfaction, "Satisfaction");
     const now = nowIso();
     const outcome: StoredOutcome = {
+      ...(await this.owned()),
       id: newId(),
       job_id: input.job_id,
       step_id: input.step_id ?? null,
@@ -240,6 +265,7 @@ export class LocalDataService {
       updated_at: now,
     };
     await this.store.putOutcome(outcome);
+    await this.recordScoreSnapshot(outcome, null);
     return stripOutcome(outcome);
   }
 
@@ -249,6 +275,10 @@ export class LocalDataService {
       statement?: string;
       importance?: number | null;
       satisfaction?: number | null;
+      note?: string | null;
+      importance_n?: number | null;
+      satisfaction_n?: number | null;
+      score_method?: "estimate" | "survey" | "import";
     },
   ): Promise<Outcome> {
     const existing = await this.store.getOutcome(outcomeId);
@@ -265,6 +295,7 @@ export class LocalDataService {
         : validateScore(input.satisfaction, "Satisfaction");
     const next: StoredOutcome = {
       ...existing,
+      ...(await this.editor()),
       statement:
         input.statement === undefined
           ? existing.statement
@@ -278,6 +309,17 @@ export class LocalDataService {
       updated_at: nowIso(),
     };
     await this.store.putOutcome(next);
+    // A score change is the event a history records; a statement-only edit is not
+    // a score state and writes no snapshot (#1288).
+    const scoreChanged =
+      importance !== existing.importance || satisfaction !== existing.satisfaction;
+    if (scoreChanged) {
+      await this.recordScoreSnapshot(next, input.note ?? null, {
+        importance_n: input.importance_n,
+        satisfaction_n: input.satisfaction_n,
+        method: input.score_method,
+      });
+    }
     return stripOutcome(next);
   }
 
@@ -285,8 +327,38 @@ export class LocalDataService {
     if (!(await this.store.getOutcome(outcomeId))) {
       throw notFound("Outcome", outcomeId);
     }
+    await this.store.deleteScoreSnapshots(outcomeId);
     await this.store.deleteOutcome(outcomeId);
     return { deleted: outcomeId };
+  }
+
+  /** An outcome's accepted score snapshots, oldest first (#1288). */
+  async listScoreHistory(outcomeId: string): Promise<ScoreSnapshot[]> {
+    return this.store.listScoreSnapshots(outcomeId);
+  }
+
+  private async recordScoreSnapshot(
+    outcome: StoredOutcome,
+    note: string | null,
+    sample?: {
+      importance_n?: number | null;
+      satisfaction_n?: number | null;
+      method?: "estimate" | "survey" | "import";
+    },
+  ): Promise<void> {
+    const snapshot: ScoreSnapshot = {
+      id: newId(),
+      outcome_id: outcome.id,
+      at: outcome.updated_at,
+      importance: outcome.importance,
+      satisfaction: outcome.satisfaction,
+      opportunity_score: outcome.opportunity_score,
+      importance_n: sample?.importance_n ?? null,
+      satisfaction_n: sample?.satisfaction_n ?? null,
+      method: sample?.method,
+      note,
+    };
+    await this.store.putScoreSnapshot(snapshot);
   }
 
   async addEvidence(input: {
@@ -305,6 +377,7 @@ export class LocalDataService {
     }
     const now = nowIso();
     const record: StoredEvidence = {
+      ...(await this.owned()),
       id: newId(),
       source_name: input.source_name,
       source_kind: input.source_kind,
