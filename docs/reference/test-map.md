@@ -63,6 +63,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_segments_cli.py` | Tests for the segments and strategy CLI groups (Stages 5 and 6). |
 | `apps/cli/tests/test_settings_cli.py` | Tests for settings and feature flags CLI commands. |
 | `apps/cli/tests/test_signals_cli.py` | Tests for the signals CLI group. |
+| `apps/cli/tests/test_solutions_cli.py` | Tests for the solutions CLI group. |
 | `apps/cli/tests/test_startup_perf.py` | Guard against importing heavy dependencies at CLI module load time. |
 | `apps/cli/tests/test_stats_cli.py` | `odi stats` — the funnel, printed from the machine that counted it. |
 | `apps/cli/tests/test_steps_cli.py` | — |
