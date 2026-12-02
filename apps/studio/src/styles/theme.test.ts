@@ -18,6 +18,24 @@ function readBlock(selector: string): string {
   return themeCss.slice(open + 1, themeCss.indexOf("}", open));
 }
 
+/**
+ * The body of the `@media (max-width: 390px)` block that carries `selector`.
+ *
+ * The stylesheet holds more than one phone block — the bar's palette control
+ * has its own — so a bare `match` takes whichever comes first. Picking the
+ * block by a rule it has to hold keeps a guard pointed at the right one when
+ * another 390px block lands above it.
+ */
+function phoneBlock(selector: string): string {
+  const blocks = Array.from(
+    themeCss.matchAll(/@media \(max-width: 390px\)\s*\{([\s\S]*?)\n\}/g),
+    (match) => match[1],
+  );
+  const body = blocks.find((block) => block.includes(selector));
+  expect(body, `no 390px block carries ${selector}`).toBeDefined();
+  return body!;
+}
+
 function colorTokens(body: string): Record<string, string> {
   return Object.fromEntries(
     Array.from(body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;/g), (match) => [
@@ -174,13 +192,11 @@ describe("starter cards", () => {
       /@media \(min-width: 720px\)\s*\{\s*\.composer__starters\s*\{[^}]*grid-template-columns:\s*repeat\(3, 1fr\)/,
     );
 
-    const phone = themeCss.match(/@media \(max-width: 390px\)\s*\{([\s\S]*?)\n\}/);
-    expect(phone, "expected a 390px media block").not.toBeNull();
-    const body = phone![1];
-    expect(body).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*width:\s*100%/);
-    expect(body).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*max-width:\s*none/);
+    const phone = phoneBlock(".composer__starters .suggestion--card");
+    expect(phone).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*width:\s*100%/);
+    expect(phone).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*max-width:\s*none/);
     // The row's class was renamed; a rule naming the old one is silently dead.
-    expect(body).not.toContain(".composer__pills");
+    expect(themeCss).not.toContain(".composer__pills");
   });
 });
 
@@ -190,5 +206,28 @@ describe("selection and caret", () => {
       /::selection\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--accent\)/,
     );
     expect(themeCss).toMatch(/caret-color:\s*var\(--accent\)/);
+  });
+});
+
+describe("functional type floor", () => {
+  const FUNCTIONAL_TYPE = [
+    ".bar__health {",
+    ".composer__hint {",
+    ".composer__model-caret {",
+    ".composer__model-select {",
+    ".attach__meta {",
+    ".attach__remove {",
+    ".message__time {",
+    ".quiet-action {",
+  ];
+
+  it("keeps every functional label on the smallest readable step", () => {
+    for (const selector of FUNCTIONAL_TYPE) {
+      const declared = readBlock(selector).match(/font-size:\s*([^;]+);/)?.[1]?.trim();
+      expect(declared, `${selector} has no font-size`).toBeTruthy();
+      expect(["var(--text-sm)", "var(--text-base)"], `${selector} is below the floor`).toContain(
+        declared,
+      );
+    }
   });
 });

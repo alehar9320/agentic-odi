@@ -507,8 +507,10 @@ export function OpportunityLandscape() {
                   borderRadius: 8,
                 }}
               >
-                <span style={{ color: "var(--studio-text)" }}>
-                  {outcome.id ? <b style={{ color: "var(--studio-indigo)" }}>{outcome.id} </b> : null}
+                <span
+                  style={{ color: "var(--studio-text)" }}
+                  title={outcome.id || undefined}
+                >
                   {outcome.statement ?? "Untitled outcome"}
                 </span>
                 <button
@@ -533,9 +535,9 @@ export function OpportunityLandscape() {
           </p>
           <div className="stack" style={{ marginTop: 12 }}>
             {theses.map((thesis) => (
-              <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`}>
+              <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`} title={thesis.outcome_id}>
                 <header className="card__head">
-                  <span className="card__id">{thesis.outcome_id}</span>
+                  <span className="card__id">Thesis</span>
                   <span className="badge badge--blue">
                     Opportunity {formatOpportunityScore(thesis.opportunity_score)}
                   </span>
@@ -626,6 +628,18 @@ const underservedPolygonPoints = (() => {
   points.push([PLOT_RIGHT, PLOT_TOP]);
   return points.map(([x, y]) => `${x},${y}`).join(" ");
 })();
+
+/**
+ * A plot label has to fit between neighbouring points: the SVG is not clipped, so a
+ * full statement would run across the matrix. The full text stays in the table, the
+ * card and the node's accessible name.
+ */
+const PLOT_LABEL_MAX = 28;
+
+function plotLabel(statement: string | undefined): string {
+  const label = (statement ?? "").trim() || "Outcome";
+  return label.length > PLOT_LABEL_MAX ? `${label.slice(0, PLOT_LABEL_MAX - 1)}…` : label;
+}
 
 export function OpportunityPlot({
   outcomes,
@@ -897,7 +911,7 @@ export function OpportunityPlot({
                     <title>{`${outcome.id} · ${formatSample(outcome)}`}</title>
                   </circle>
 
-                  {/* Node ID Label */}
+                  {/* Node Label */}
                   <text
                     x={cx}
                     y={cy - 12}
@@ -906,7 +920,7 @@ export function OpportunityPlot({
                     fontWeight={isSelected || isHovered ? "700" : "500"}
                     textAnchor="middle"
                   >
-                    {outcome.id}
+                    {plotLabel(outcome.statement)}
                   </text>
                 </g>
               );
@@ -1028,7 +1042,6 @@ function OpportunityTableView({
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem", textAlign: "left" }}>
         <thead>
           <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid var(--studio-border)", color: "var(--studio-muted)" }}>
-            <th style={{ padding: "10px 14px" }}>ID</th>
             <th style={{ padding: "10px 14px" }}>Desired Outcome Statement</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Importance</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Satisfaction</th>
@@ -1054,6 +1067,7 @@ function OpportunityTableView({
                 role="row"
                 tabIndex={0}
                 aria-selected={isSelected}
+                title={outcome.id ?? undefined}
                 onClick={() => outcome.id && onSelectOutcome(outcome.id)}
                 onKeyDown={(event) => {
                   if ((event.key === "Enter" || event.key === " ") && outcome.id) {
@@ -1072,9 +1086,6 @@ function OpportunityTableView({
                   transition: "background 0.15s ease",
                 }}
               >
-                <td style={{ padding: "10px 14px", fontWeight: 700, color: "var(--studio-indigo)" }}>
-                  {outcome.id}
-                </td>
                 <td style={{ padding: "10px 14px", color: "var(--studio-text)" }}>
                   {outcome.statement}
                 </td>

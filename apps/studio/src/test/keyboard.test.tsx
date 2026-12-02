@@ -20,6 +20,11 @@ vi.mock("../state/StudioContext", () => ({
     closeCustomize: vi.fn(),
     streaming: false,
     stopStreaming: vi.fn(),
+    // The shell's document-title effect reads where you are (#695 D18).
+    conversationId: null,
+    conversations: [],
+    messages: [],
+    unreadSignalCount: 0,
   }),
 }));
 // The children keep one control each, so the tab order asserted below is the
