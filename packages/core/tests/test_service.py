@@ -24,6 +24,7 @@ from agentic_odi_core.services import (
     ODIService,
     OutcomeNotFoundError,
     StepNotFoundError,
+    ValidationError,
     ValueOutOfRangeError,
 )
 from agentic_odi_core.sqlite_repository import SQLiteRepository
@@ -607,6 +608,237 @@ def test_clearing_both_ratings_reads_the_same_as_never_having_scored(tmp_path) -
         assert classify_opportunity(outcome.opportunity_score) == "unscored"
 
 
+def test_list_candidate_solutions_empty(service: ODIService) -> None:
+    assert service.list_candidate_solutions() == []
+
+
+def test_list_candidate_solutions_returns_added(service: ODIService) -> None:
+    from agentic_odi_core.models import CandidateSolution
+
+    service.repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+    service.repo.add_candidate(
+        CandidateSolution(title="Video tutorial", hypothesis="Self-serve onboarding")
+    )
+
+    solutions = service.list_candidate_solutions()
+    assert len(solutions) == 2
+    titles = {s.title for s in solutions}
+    assert titles == {"Guided setup", "Video tutorial"}
+
+
+def test_update_candidate_solution_changes_status(service: ODIService) -> None:
+    from agentic_odi_core.models import CandidateSolution, CandidateStatus
+
+    created = service.repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+
+    updated = service.update_candidate_solution(created.id, {"status": CandidateStatus.ACCEPTED})
+    assert updated.status == CandidateStatus.ACCEPTED
+
+
+def test_update_candidate_solution_unknown_raises(service: ODIService) -> None:
+    from agentic_odi_core.services import CandidateNotFoundError
+
+    with pytest.raises(CandidateNotFoundError):
+        service.update_candidate_solution("missing", {"status": "accepted"})
+
+
+def test_list_candidate_solutions_filters_by_job(service: ODIService) -> None:
+    job1 = service.add_job("Job 1")
+    job2 = service.add_job("Job 2")
+    outcome1 = service.add_outcome(
+        job1.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=9.0,
+        satisfaction=2.0,
+    )
+    outcome2 = service.add_outcome(
+        job2.id,
+        "Minimize the time to deploy a release when the build is green",
+        importance=8.0,
+        satisfaction=3.0,
+    )
+
+    sol1 = service.repo.add_candidate(
+        CandidateSolution(
+            title="Solution 1",
+            hypothesis="Hypothesis 1",
+            outcome_ids=[outcome1.id],
+            status=CandidateStatus.PROPOSED,
+        )
+    )
+    sol2 = service.repo.add_candidate(
+        CandidateSolution(
+            title="Solution 2",
+            hypothesis="Hypothesis 2",
+            outcome_ids=[outcome2.id],
+            status=CandidateStatus.PROPOSED,
+        )
+    )
+
+    # Filter by job1 - should only return sol1
+    solutions = service.list_candidate_solutions(job_id=job1.id)
+    assert len(solutions) == 1
+    assert solutions[0].id == sol1.id
+
+    # Filter by job2 - should only return sol2
+    solutions = service.list_candidate_solutions(job_id=job2.id)
+    assert len(solutions) == 1
+    assert solutions[0].id == sol2.id
+
+
+def test_list_candidate_solutions_filters_by_status(service: ODIService) -> None:
+    job = service.add_job("Job")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=9.0,
+        satisfaction=2.0,
+    )
+
+    sol1 = service.repo.add_candidate(
+        CandidateSolution(
+            title="Solution 1",
+            hypothesis="Hypothesis 1",
+            outcome_ids=[outcome.id],
+            status=CandidateStatus.PROPOSED,
+        )
+    )
+    service.repo.add_candidate(
+        CandidateSolution(
+            title="Solution 2",
+            hypothesis="Hypothesis 2",
+            outcome_ids=[outcome.id],
+            status=CandidateStatus.ACCEPTED,
+        )
+    )
+
+    solutions = service.list_candidate_solutions(job_id=job.id, status=CandidateStatus.PROPOSED)
+    assert len(solutions) == 1
+    assert solutions[0].id == sol1.id
+
+
+def test_list_candidate_solutions_pagination(service: ODIService) -> None:
+    job = service.add_job("Job")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=9.0,
+        satisfaction=2.0,
+    )
+
+    for i in range(5):
+        service.repo.add_candidate(
+            CandidateSolution(
+                title=f"Solution {i}",
+                hypothesis=f"Hypothesis {i}",
+                outcome_ids=[outcome.id],
+                status=CandidateStatus.PROPOSED,
+            )
+        )
+
+    solutions = service.list_candidate_solutions(job_id=job.id, limit=2, offset=1)
+    assert len(solutions) == 2
+
+
+def test_list_candidate_solutions_unknown_job_raises(service: ODIService) -> None:
+    with pytest.raises(JobNotFoundError):
+        service.list_candidate_solutions(job_id="missing")
+
+
+def test_list_candidate_solutions_rejects_unknown_status(service: ODIService) -> None:
+    with pytest.raises(ValidationError, match="Valid values"):
+        service.list_candidate_solutions(status="invalid")
+
+
+def test_list_candidate_solutions_accepts_a_status_string(service: ODIService) -> None:
+    service.repo.add_candidate(
+        CandidateSolution(title="Accepted", hypothesis="H", status=CandidateStatus.ACCEPTED)
+    )
+    service.repo.add_candidate(
+        CandidateSolution(title="Proposed", hypothesis="H", status=CandidateStatus.PROPOSED)
+    )
+
+    solutions = service.list_candidate_solutions(status="accepted")
+
+    assert [s.title for s in solutions] == ["Accepted"]
+
+
+def test_update_candidate_solution_empty_update_raises(service: ODIService) -> None:
+    job = service.add_job("Job")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=9.0,
+        satisfaction=2.0,
+    )
+    sol = service.repo.add_candidate(
+        CandidateSolution(
+            title="Solution",
+            hypothesis="Hypothesis",
+            outcome_ids=[outcome.id],
+            status=CandidateStatus.PROPOSED,
+        )
+    )
+    with pytest.raises(ValidationError, match="requires at least one field"):
+        service.update_candidate_solution(sol.id, {})
+
+
+def test_update_candidate_solution_invalid_status_raises(service: ODIService) -> None:
+    job = service.add_job("Job")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=9.0,
+        satisfaction=2.0,
+    )
+    sol = service.repo.add_candidate(
+        CandidateSolution(
+            title="Solution",
+            hypothesis="Hypothesis",
+            outcome_ids=[outcome.id],
+            status=CandidateStatus.PROPOSED,
+        )
+    )
+    with pytest.raises(ValidationError, match="unknown candidate solution status"):
+        service.update_candidate_solution(sol.id, {"status": "invalid"})
+
+
+def test_update_candidate_solution_not_found_raises(service: ODIService) -> None:
+    with pytest.raises(CandidateNotFoundError):
+        service.update_candidate_solution("missing", {"title": "New Title"})
+
+
+def test_update_candidate_solution_updates_fields(service: ODIService) -> None:
+    job = service.add_job("Job")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=9.0,
+        satisfaction=2.0,
+    )
+    sol = service.repo.add_candidate(
+        CandidateSolution(
+            title="Solution",
+            hypothesis="Hypothesis",
+            outcome_ids=[outcome.id],
+            status=CandidateStatus.PROPOSED,
+        )
+    )
+
+    updated = service.update_candidate_solution(
+        sol.id, {"status": CandidateStatus.ACCEPTED.value, "title": "New Title"}
+    )
+    assert updated.id == sol.id
+    assert updated.status == CandidateStatus.ACCEPTED
+    assert updated.title == "New Title"
+    assert updated.hypothesis == "Hypothesis"  # unchanged
+
+
+# Additional tests from main branch, adapted to use list_candidate_solutions/update_candidate_solution
 def _add_solution(
     service: ODIService, title: str, outcome_ids: list[str], status: str = "proposed"
 ) -> CandidateSolution:
@@ -620,7 +852,7 @@ def _add_solution(
     )
 
 
-def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: ODIService) -> None:
+def test_list_candidate_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: ODIService) -> None:
     served_job = service.add_job("Onboard a customer")
     other_job = service.add_job("Renew a contract")
     served = service.add_outcome(
@@ -632,28 +864,28 @@ def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: 
     outside = _add_solution(service, "Renewal reminder", [elsewhere.id])
     _add_solution(service, "Both jobs", [served.id, elsewhere.id], status="accepted")
 
-    titles = [solution.title for solution in service.list_solutions(job_id=served_job.id)]
+    titles = [solution.title for solution in service.list_candidate_solutions(job_id=served_job.id)]
     assert titles == ["Both jobs", "Guided setup"]
     assert outside.id not in {
-        solution.id for solution in service.list_solutions(job_id=served_job.id)
+        solution.id for solution in service.list_candidate_solutions(job_id=served_job.id)
     }
-    assert inside.id in {solution.id for solution in service.list_solutions()}
-    assert [s.title for s in service.list_solutions(status="accepted")] == ["Both jobs"]
+    assert inside.id in {solution.id for solution in service.list_candidate_solutions()}
+    assert [s.title for s in service.list_candidate_solutions(status="accepted")] == ["Both jobs"]
 
 
-def test_update_solution_persists_the_transition_and_refuses_bad_input(service: ODIService) -> None:
+def test_update_candidate_solution_persists_the_transition_and_refuses_bad_input(service: ODIService) -> None:
     job = service.add_job("Onboard a customer")
     outcome = service.add_outcome(job.id, "Minimize the time it takes to onboard when signing up")
     solution = _add_solution(service, "Guided setup", [outcome.id])
 
-    updated = service.update_solution(solution.id, {"status": "accepted"})
+    updated = service.update_candidate_solution(solution.id, {"status": "accepted"})
     assert updated.status == CandidateStatus.ACCEPTED
-    assert service.list_solutions(status="accepted")[0].id == solution.id
+    assert service.list_candidate_solutions(status="accepted")[0].id == solution.id
 
     with pytest.raises(ValidationError) as unknown_status:
-        service.update_solution(solution.id, {"status": "shipped"})
+        service.update_candidate_solution(solution.id, {"status": "shipped"})
     assert "accepted" in str(unknown_status.value)
     with pytest.raises(ValidationError):
-        service.update_solution(solution.id, {})
+        service.update_candidate_solution(solution.id, {})
     with pytest.raises(CandidateNotFoundError):
-        service.update_solution("missing-solution", {"status": "accepted"})
+        service.update_candidate_solution("missing-solution", {"status": "accepted"})

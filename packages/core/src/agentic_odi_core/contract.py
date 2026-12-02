@@ -1008,6 +1008,21 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("job_id",),
         returns="A list of Studies. Empty until a study has been opened.",
     ),
+    ToolName.LIST_SOLUTIONS.value: ToolSpec(
+        name="list_solutions",
+        summary="List proposed solutions, optionally filtered by job or status.",
+        effect=_derive_effect("list_solutions"),
+        arguments=("job_id", "status", "limit", "offset"),
+        returns="A list of CandidateSolutions.",
+    ),
+    ToolName.UPDATE_SOLUTION.value: ToolSpec(
+        name="update_solution",
+        summary="Update a CandidateSolution's status or other fields.",
+        effect=_derive_effect("update_solution"),
+        arguments=("solution_id", "status", "title", "hypothesis", "strategy_path", "evidence_ids"),
+        required=("solution_id",),
+        returns="The updated CandidateSolution.",
+    ),
     ToolName.LINKS_ADD.value: ToolSpec(
         name="links_add",
         summary="Create a typed link between two agentic-odi entities.",

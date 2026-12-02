@@ -1101,8 +1101,21 @@ async def test_live_registry_snapshot() -> None:
             "update_solution": {
                 "additionalProperties": False,
                 "properties": {
+                    "evidence_ids": {
+                        "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "hypothesis": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "solution_id": {"type": "string"},
                     "status": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "strategy_path": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "title": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
                 },
                 "required": ["solution_id"],
                 "type": "object",
@@ -1797,7 +1810,7 @@ def test_declared_tool_surface_snapshot() -> None:
                 "required": [],
                 "returns": "A list of CandidateSolutions, newest first.",
                 "stage": None,
-                "summary": "List proposed solutions, filtered by job or status.",
+                "summary": "List proposed solutions, optionally filtered by job or status.",
             },
             "list_studies": {
                 "arguments": ["job_id"],
@@ -2011,12 +2024,20 @@ def test_declared_tool_surface_snapshot() -> None:
                 "summary": "Update an Outcome's statement or scores.",
             },
             "update_solution": {
-                "arguments": ["solution_id", "status"],
+<<<<<<< HEAD
+                "arguments": [
+                    "evidence_ids",
+                    "hypothesis",
+                    "solution_id",
+                    "status",
+                    "strategy_path",
+                    "title",
+                ],
                 "effect": "write",
                 "required": ["solution_id"],
                 "returns": "The updated CandidateSolution.",
                 "stage": None,
-                "summary": "Move a proposed solution through its life (proposed, accepted, rejected, parked).",
+                "summary": "Update a CandidateSolution's status or other fields.",
             },
             "update_step": {
                 "arguments": ["name", "order", "step_id"],

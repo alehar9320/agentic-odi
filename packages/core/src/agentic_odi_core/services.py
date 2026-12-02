@@ -446,15 +446,15 @@ def _reject_estimate_with_a_sample(
         )
 
 
-def _candidate_status(value: Any) -> CandidateStatus:
-    """Coerce a solution status, naming the accepted values when it is unknown."""
+def _coerce_candidate_status(value: CandidateStatus | str) -> CandidateStatus:
+    """Parse a solution status, naming the accepted values when it is unknown."""
     try:
         return CandidateStatus(value)
-    except ValueError:
-        accepted = ", ".join(status.value for status in CandidateStatus)
+    except ValueError as exc:
         raise ValidationError(
-            f"Unknown solution status {value!r}; use one of: {accepted}."
-        ) from None
+            f"unknown candidate solution status: {value}. "
+            f"Valid values: {', '.join(s.value for s in CandidateStatus)}"
+        ) from exc
 
 
 class ODIService:
@@ -1679,53 +1679,52 @@ class ODIService:
 
     # -- Candidate solutions: the proposed bets that serve underserved outcomes.
 
-    def list_solutions(
+    def list_candidate_solutions(
         self,
         job_id: str | None = None,
-        status: str | None = None,
+        status: CandidateStatus | str | None = None,
         limit: int | None = None,
         offset: int = 0,
     ) -> list[CandidateSolution]:
-        """Return proposed solutions, newest first.
+        """List CandidateSolutions, optionally filtered by job and status, newest first.
 
-        ``job_id`` narrows by derivation, not by a stored column: a solution
-        qualifies when any of its outcomes belongs to the job.
+        When ``job_id`` is given, only solutions linked to that job's outcomes
+        are returned. The link is derived from ``outcome_ids`` on the candidate.
         """
-        wanted = _candidate_status(status) if status is not None else None
-        solutions = self.repo.list_candidates()
-        if wanted is not None:
-            solutions = [solution for solution in solutions if solution.status == wanted]
+        candidates = self.repo.list_candidates()
         if job_id is not None:
-            job_outcomes = {outcome.id for outcome in self.get_outcomes(job_id=job_id)}
-            solutions = [
-                solution
-                for solution in solutions
-                if job_outcomes.intersection(solution.outcome_ids)
-            ]
-        solutions.sort(key=lambda solution: solution.created_at, reverse=True)
+            if self.repo.get_job(job_id) is None:
+                raise JobNotFoundError(job_id)
+            outcomes = self.repo.get_outcomes(job_id)
+            outcome_ids = {o.id for o in outcomes}
+            candidates = [c for c in candidates if set(c.outcome_ids) & outcome_ids]
+        if status is not None:
+            resolved_status = _coerce_candidate_status(status)
+            candidates = [c for c in candidates if c.status == resolved_status]
+        # Newest first for consistent UX across surfaces
+        candidates.sort(key=lambda c: c.created_at, reverse=True)
         if offset:
-            solutions = solutions[offset:]
+            candidates = candidates[offset:]
         if limit is not None:
-            solutions = solutions[:limit]
-        return solutions
+            candidates = candidates[:limit]
+        return candidates
 
-    def update_solution(self, candidate_id: str, updates: dict[str, Any]) -> CandidateSolution:
-        """Apply a status change (or another field) to a proposed solution."""
+    def update_candidate_solution(
+        self, candidate_id: str, updates: dict[str, Any]
+    ) -> CandidateSolution:
+        """Update a CandidateSolution.
+
+        Raises ``ValidationError`` for an empty update or an unknown status.
+        Raises ``CandidateNotFoundError`` when the candidate does not exist.
+        """
         if not updates:
-            raise ValidationError(
-                "update_solution needs at least one field to change, such as status."
-            )
-        cleaned = dict(updates)
-        if "status" in cleaned:
-            cleaned["status"] = _candidate_status(cleaned["status"])
-        if self.repo.get_candidate(candidate_id) is None:
+            raise ValidationError("update_candidate_solution requires at least one field")
+        if "status" in updates:
+            updates["status"] = _coerce_candidate_status(updates["status"])
+        candidate = self.repo.update_candidate(candidate_id, updates)
+        if candidate is None:
             raise CandidateNotFoundError(candidate_id)
-        updated = self.repo.update_candidate(candidate_id, cleaned)
-        if updated is None:
-            raise ValidationError(
-                f"Solution {candidate_id} could not be updated with {sorted(cleaned)}."
-            )
-        return updated
+        return candidate
 
     def promote_evidence(
         self,

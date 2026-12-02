@@ -186,7 +186,10 @@ def shutdown_store() -> None:
     if _shutdown_complete:
         return
     _shutdown_complete = True
-    repo = get_repository()
+    try:
+        repo = get_repository()
+    except RuntimeError:
+        return
     try:
         repo.commit()
     finally:
@@ -2004,6 +2007,67 @@ def list_studies(job_id: str | None = None) -> str:
     """
     studies = get_service().list_studies(job_id=job_id)
     return json.dumps([study.model_dump(mode="json") for study in studies])
+
+
+@mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List proposed solutions, optionally filtered by job or status.
+
+    When ``job_id`` is given, only solutions linked to that job's outcomes
+    are returned. The link is derived from ``outcome_ids`` on the candidate.
+    """
+    try:
+        solutions = get_service().list_candidate_solutions(
+            job_id=job_id, status=status, limit=limit, offset=offset
+        )
+    except JobNotFoundError:
+        return _fail(JobNotFoundError(job_id or ""), job_not_found(job_id or ""))
+    except CoreValidationError as exc:
+        return _fail(exc)
+    return json.dumps([s.model_dump(mode="json") for s in solutions])
+
+
+@mcp.tool
+def update_solution(
+    solution_id: str,
+    status: str | None = None,
+    title: str | None = None,
+    hypothesis: str | None = None,
+    strategy_path: str | None = None,
+    evidence_ids: list[str] | None = None,
+) -> str:
+    """Update a CandidateSolution's status or other fields.
+
+    At least one field must be provided. An unknown status is rejected.
+    """
+    updates: dict[str, Any] = {}
+    if status is not None:
+        updates["status"] = status
+    if title is not None:
+        updates["title"] = title
+    if hypothesis is not None:
+        updates["hypothesis"] = hypothesis
+    if strategy_path is not None:
+        updates["strategy_path"] = strategy_path
+    if evidence_ids is not None:
+        updates["evidence_ids"] = evidence_ids
+    if not updates:
+        return _fail(CoreValidationError("update_solution requires at least one field"))
+    try:
+        solution = get_service().update_candidate_solution(solution_id, updates)
+    except CandidateNotFoundError:
+        return _fail(
+            CandidateNotFoundError(solution_id),
+            f"Error: CandidateSolution with ID {solution_id} not found.",
+        )
+    except CoreValidationError as exc:
+        return _fail(exc)
+    return solution.model_dump_json()
 
 
 @mcp.tool
