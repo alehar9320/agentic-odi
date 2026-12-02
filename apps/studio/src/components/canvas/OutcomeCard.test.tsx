@@ -412,5 +412,3 @@ describe("OutcomeCard finding support", () => {
     }
   });
 });
-  });
-});

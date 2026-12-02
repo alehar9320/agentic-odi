@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { chromaticPlugin } from "@chromatic-com/vitest/plugin";
 import { playwright } from "@vitest/browser-playwright";
 import react from "@vitejs/plugin-react";
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -29,23 +28,6 @@ export default defineConfig({
   // The `@` mapping from vite.config.ts: `@/` is the vendored component tree,
   // and a visual test that renders a component reaching into it (OutcomeCard ->
   // ScorePopover -> @/components/ui/dialog) needs it to resolve here too.
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
-    },
-  },
-  optimizeDeps: {
-    include: [
-      "@assistant-ui/react",
-      "@assistant-ui/react-markdown",
-      "idb",
-      "lucide-react",
-      "mammoth",
-      "pdfjs-dist/legacy/build/pdf.mjs",
-      "react-markdown",
-      "remark-gfm",
-    ],
-  },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
