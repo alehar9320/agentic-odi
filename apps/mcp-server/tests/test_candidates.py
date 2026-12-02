@@ -333,3 +333,41 @@ async def test_update_solution_unknown_reports_not_found() -> None:
     text = _text(result)
     payload = json.loads(text)
     assert payload["message"] == "Error: CandidateSolution with ID missing not found."
+
+
+@pytest.mark.asyncio
+async def test_solution_lifecycle_over_mcp() -> None:
+    """A solution created in the store lists, filters and moves status over MCP."""
+    from agentic_odi_core.models import CandidateSolution
+    from agentic_odi_mcp_server import mcp_server
+
+    job = mcp_server.get_service().add_job("Onboard a customer")
+    outcome = mcp_server.get_service().add_outcome(
+        job.id, "Minimize the time it takes to onboard when signing up"
+    )
+    solution = mcp_server.get_repository().add_candidate(
+        CandidateSolution(
+            title="Guided setup", hypothesis="Shorter setup", outcome_ids=[outcome.id]
+        )
+    )
+
+    async with Client(mcp) as client:
+        listed = json.loads(_text(await client.call_tool("list_solutions", {"job_id": job.id})))
+        updated = json.loads(
+            _text(
+                await client.call_tool(
+                    "update_solution", {"solution_id": solution.id, "status": "accepted"}
+                )
+            )
+        )
+        accepted = json.loads(
+            _text(await client.call_tool("list_solutions", {"status": "accepted"}))
+        )
+        refused = await client.call_tool(
+            "update_solution", {"solution_id": solution.id, "status": "shipped"}
+        )
+
+    assert [item["title"] for item in listed] == ["Guided setup"]
+    assert updated["status"] == "accepted"
+    assert [item["id"] for item in accepted] == [solution.id]
+    assert "shipped" in _text(refused)

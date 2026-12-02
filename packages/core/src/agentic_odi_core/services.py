@@ -50,6 +50,7 @@ from agentic_odi_core.models import (
     InterviewQuote,
     Job,
     JobStage,
+    Link,
     Outcome,
     OutcomeAlignment,
     OutcomeCandidate,
@@ -1676,6 +1677,8 @@ class ODIService:
         if not self.repo.delete_outcome_candidate(candidate_id):
             raise CandidateNotFoundError(candidate_id)
 
+    # -- Candidate solutions: the proposed bets that serve underserved outcomes.
+
     def list_candidate_solutions(
         self,
         job_id: str | None = None,
@@ -1683,7 +1686,7 @@ class ODIService:
         limit: int | None = None,
         offset: int = 0,
     ) -> list[CandidateSolution]:
-        """List CandidateSolutions, optionally filtered by job and status.
+        """List CandidateSolutions, optionally filtered by job and status, newest first.
 
         When ``job_id`` is given, only solutions linked to that job's outcomes
         are returned. The link is derived from ``outcome_ids`` on the candidate.
@@ -1698,6 +1701,8 @@ class ODIService:
         if status is not None:
             resolved_status = _coerce_candidate_status(status)
             candidates = [c for c in candidates if c.status == resolved_status]
+        # Newest first for consistent UX across surfaces
+        candidates.sort(key=lambda c: c.created_at, reverse=True)
         if offset:
             candidates = candidates[offset:]
         if limit is not None:
@@ -2356,6 +2361,40 @@ class ODIService:
             if outcome is not None
             for alignment in outcome.trace
         ]
+
+    def add_link(self, link: Link) -> Link:
+        """Create a typed link between two entities.
+
+        Duplicate links (same source, target, and relationship) raise
+        ``ConflictError``. The model validates the relationship type and
+        entity types.
+        """
+        return self.repo.add_link(link)
+
+    def list_links(
+        self,
+        source_type: str | None = None,
+        source_id: str | None = None,
+        target_type: str | None = None,
+        target_id: str | None = None,
+        relationship_type: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Link]:
+        """List links, optionally filtered by source/target entity and relationship type."""
+        return self.repo.list_links(
+            source_type=source_type,
+            source_id=source_id,
+            target_type=target_type,
+            target_id=target_id,
+            relationship_type=relationship_type,
+            limit=limit,
+            offset=offset,
+        )
+
+    def remove_link(self, link_id: str) -> bool:
+        """Remove a link by ID. Returns ``True`` if removed, ``False`` if not found."""
+        return self.repo.remove_link(link_id)
 
     def traceability_report(self) -> TraceabilityReport:
         """The three failures: orphans, unfunded objectives, and drift.

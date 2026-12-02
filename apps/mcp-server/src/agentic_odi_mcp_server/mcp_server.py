@@ -1602,6 +1602,38 @@ def delete_candidate(candidate_id: str) -> str:
 
 
 @mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List proposed solutions, filtered by the job their outcomes serve or by status."""
+    try:
+        items = get_service().list_solutions(
+            job_id=job_id, status=status, limit=limit, offset=offset
+        )
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps([item.model_dump(mode="json") for item in items])
+
+
+@mcp.tool
+def update_solution(solution_id: str, status: str | None = None) -> str:
+    """Move a proposed solution through its life and return the updated record."""
+    updates: dict = {}
+    if status is not None:
+        updates["status"] = status
+    try:
+        solution = get_service().update_solution(solution_id, updates)
+    except CandidateNotFoundError:
+        return _candidate_not_found(solution_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return solution.model_dump_json()
+
+
+@mcp.tool
 def promote_evidence(
     evidence_id: str,
     target: str,
