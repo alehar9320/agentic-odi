@@ -25,6 +25,7 @@ export type BannerKind =
   | "update-available"
   | "update-ready"
   | "write-rejected"
+  | "storage-full"
   | "model-key-unsaved"
   | "info"
   | "success"
@@ -38,6 +39,7 @@ export type BannerActionId =
   | "open-jobmap"
   | "install-update"
   | "restart"
+  | "export-workspace"
   | "reload-app";
 
 export interface BannerAction {
