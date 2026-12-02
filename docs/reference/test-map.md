@@ -242,7 +242,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/Speech.test.tsx` | — |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |
 | `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter pills, pinned above the composer input. */ |
-| `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call, exactly the constant: no prefix, suffix, or wrapper. |
+| `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call: the assistant-ui primitive appends the starter's own |
 | `apps/studio/src/components/chat/ThreadComposer.test.tsx` | `fireEvent`'s `key` and `isComposing` init both land on the native event, so |
 | `apps/studio/src/components/chat/WorkBlock.test.tsx` | The run row (issue #392). |
 | `apps/studio/src/components/chat/arrivalCount.test.ts` | The arrival arithmetic behind the scroll control. |
