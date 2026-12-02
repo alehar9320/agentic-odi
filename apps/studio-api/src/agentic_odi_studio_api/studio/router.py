@@ -441,7 +441,20 @@ def get_data_status(request: Request) -> dict[str, Any]:
 EXPORT_STORE_MEDIA_TYPE = "application/vnd.sqlite3"
 
 
-@router.get("/data/export")
+@router.get(
+    "/data/export",
+    response_class=FileResponse,
+    responses={
+        200: {
+            "content": {
+                EXPORT_STORE_MEDIA_TYPE: {
+                    "schema": {"type": "string", "format": "binary"},
+                }
+            },
+            "description": "Consistent SQLite snapshot download.",
+        }
+    },
+)
 def export_data(request: Request, store: str = Query("odi")) -> FileResponse:
     """Download a consistent SQLite snapshot of one of the sidecar's stores.
 

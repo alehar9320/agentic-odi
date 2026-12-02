@@ -407,6 +407,9 @@ export interface paths {
          *     The snapshot is produced by SQLite's online backup into a temporary
          *     directory, so a concurrent write cannot tear it, and the temporary file is
          *     removed once the download finishes. Only the selected store is included.
+         *
+         *     The store name never reaches a filesystem path or response header: each
+         *     branch below assigns its own constant stem.
          */
         get: operations["export_data_api_data_export_get"];
         put?: never;
@@ -3575,13 +3578,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Consistent SQLite snapshot download. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/vnd.sqlite3": string;
                 };
             };
             /** @description Validation Error */

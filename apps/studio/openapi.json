@@ -4043,7 +4043,7 @@
     },
     "/api/data/export": {
       "get": {
-        "description": "Download a consistent SQLite snapshot of one of the sidecar's stores.\n\nThe snapshot is produced by SQLite's online backup into a temporary\ndirectory, so a concurrent write cannot tear it, and the temporary file is\nremoved once the download finishes. Only the selected store is included.",
+        "description": "Download a consistent SQLite snapshot of one of the sidecar's stores.\n\nThe snapshot is produced by SQLite's online backup into a temporary\ndirectory, so a concurrent write cannot tear it, and the temporary file is\nremoved once the download finishes. Only the selected store is included.\n\nThe store name never reaches a filesystem path or response header: each\nbranch below assigns its own constant stem.",
         "operationId": "export_data_api_data_export_get",
         "parameters": [
           {
@@ -4060,11 +4060,14 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "application/vnd.sqlite3": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "Consistent SQLite snapshot download."
           },
           "422": {
             "content": {
