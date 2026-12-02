@@ -156,6 +156,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/attachments.test.ts` | Same keys, so a caller cannot tell which extractor ran. |
 | `apps/studio/src/assistant/claims.test.ts` | — |
 | `apps/studio/src/assistant/consequence.test.ts` | — |
+| `apps/studio/src/assistant/conversationSearch.test.ts` | — |
 | `apps/studio/src/assistant/convert.test.ts` | — |
 | `apps/studio/src/assistant/dictation.test.ts` | — |
 | `apps/studio/src/assistant/draftPersistence.test.ts` | — |
@@ -229,6 +230,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |
 | `apps/studio/src/components/chat/Composer.test.tsx` | The starter cards are list items too now (#600); count only the attachments. |
 | `apps/studio/src/components/chat/Conversation.test.tsx` | The clamp reads real layout, which jsdom does not compute. Each test that |
+| `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
@@ -240,7 +242,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/Speech.test.tsx` | — |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |
 | `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter pills, pinned above the composer input. */ |
-| `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call, exactly the constant: no prefix, suffix, or wrapper. |
+| `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call: the assistant-ui primitive appends the starter's own |
 | `apps/studio/src/components/chat/ThreadComposer.test.tsx` | `fireEvent`'s `key` and `isComposing` init both land on the native event, so |
 | `apps/studio/src/components/chat/WorkBlock.test.tsx` | The run row (issue #392). |
 | `apps/studio/src/components/chat/arrivalCount.test.ts` | The arrival arithmetic behind the scroll control. |

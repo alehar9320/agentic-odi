@@ -87,7 +87,7 @@ by the presence of one handler.
 | `ThreadPrimitive.ViewportProvider` | Rejected | — | — | One viewport; the provider exists for multiple viewports on one thread. |
 | `ThreadPrimitive.Row` | Decision | — | — | Only with `createThreadRowsSelector`, together. |
 | `ThreadPrimitive.MessageByIndex` / `Unstable_MessageById` | Rejected | — | — | The Messages map covers it; addressing one message by position is fragile under branching. |
-| `ThreadPrimitive.Suggestion` / `.Suggestions` | Partial | `apps/studio/src/components/chat/composerParts.tsx` | — | The data (`suggestions`) is adopted; the pills are hand-rolled because they carry the artifact-preview copy. Adopting the primitives would drop that copy; `SuggestionByIndex` is not an option since the list is computed from canvas state. |
+| `ThreadPrimitive.Suggestion` / `.Suggestions` | Adopted | `apps/studio/src/components/chat/composerParts.tsx` | #996 | The starter pills now send through `ThreadPrimitive.Suggestion`, keeping the artifact-preview copy and per-card icon; the list is still computed from canvas state. |
 
 ## Message and parts
 
@@ -145,6 +145,7 @@ that was looked at and declined is *Rejected* with the reason.
 | `quote` Element | Decision | — | — | The quote Element. Our quote renders through `MessagePrimitive.Quote` in `quote.tsx` and persists in turn metadata. Vendor question: does the Element persist, or only display? |
 | `reasoning` Element | Decision | — | — | The reasoning Element. Our reasoning folds into `GroupedParts` with `workGrouping`, which ends a run at an unanswered approval. Vendor question: does the Element know an approval is still asking? |
 | `button` Element | Adopted | `apps/studio/src/vendor/components/ui/button.tsx` | #383 | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. |
+| `elements-conversation-search` (`ConversationSearch`) | Adopted | `apps/studio/src/vendor/components/assistant/conversation-search.tsx` | #1377 | Vendored `ConversationSearch` Element in `ChatStage.tsx` / `ConversationSearchBar.tsx` with match counter, snippet preview, tick rail, and reduced-motion scroll to `[data-message-id]`. |
 | `elements-draft-restore` (`DraftRestore`) | Adopted | `apps/studio/src/vendor/components/assistant/draft-restore.tsx` | #1378 | Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`). |
 
 ## Templates
@@ -331,14 +332,14 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 57 |
-| Partial | 9 |
+| Adopted | 59 |
+| Partial | 8 |
 | Planned | 13 |
 | Decision | 34 |
 | Rejected | 45 |
-| Total | 158 |
+| Total | 159 |
 
-Read it as: **66** of the library's 158 relevant capabilities already deliver
+Read it as: **67** of the library's 159 relevant capabilities already deliver
 something a person can use, **13** more are carried by open issues, **34** rows
 wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
