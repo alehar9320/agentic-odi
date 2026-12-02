@@ -114,7 +114,7 @@ describe("ShareSheet", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /create link/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/unreachable/i);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/unreachable/i);
     expect(screen.queryByRole("button", { name: /copy link/i })).toBeNull();
   });
 

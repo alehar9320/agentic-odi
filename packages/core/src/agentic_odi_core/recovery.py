@@ -11,9 +11,13 @@ correct when none exists yet.
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import shutil
 import sqlite3
+import stat
+from contextlib import suppress
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -56,19 +60,42 @@ def backup_prefix(db_path: str) -> str:
     return _BACKUP_PREFIXES.get(stem, stem)
 
 
+_COLLISION_SUFFIX = re.compile(r"^(?P<stamp>.+)-(?P<index>\d+)\.db$")
+
+
+def _name_order(path: Path) -> tuple[str, int]:
+    """Order a backup name as its stamp and, if it has one, collision suffix.
+
+    ``odi-<stamp>.db`` and ``odi-<stamp>-1.db`` share a stamp; the suffixed file
+    is the later write, so it must sort after the unsuffixed one. A plain string
+    comparison puts ``-1`` first, and then a ``keep=1`` prune deletes the backup
+    it just wrote whenever the pair's timestamps tie.
+    """
+    match = _COLLISION_SUFFIX.match(path.name)
+    if match is None:
+        return (path.stem, 0)
+    return (match.group("stamp"), int(match.group("index")) + 1)
+
+
 def _backups_newest_first(db_path: str, folder: Path) -> list[Path]:
     """Every backup of ``db_path`` under ``folder``, newest first.
 
     Newest is by modification time, with the filename as a tiebreaker. The
     filename stamp has one-second resolution, so a pair written in the same
     second differ only by their collision suffix and the clock cannot order
-    them; the file's own mtime can.
+    them; the file's own mtime can. When two writes land in the same filesystem
+    tick the mtimes tie too, and the suffix decides: the higher suffix is the
+    later write.
     """
     if not folder.is_dir():
         return []
     prefix = backup_prefix(db_path)
     candidates = [path for path in folder.glob(f"{prefix}-*.db") if path.is_file()]
-    return sorted(candidates, key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True)
+    return sorted(
+        candidates,
+        key=lambda path: (path.stat().st_mtime_ns, _name_order(path)),
+        reverse=True,
+    )
 
 
 def latest_backup(db_path: str, *, directory: Path | None = None) -> Path | None:
@@ -247,14 +274,95 @@ def backup_database(db_path: str, *, directory=None) -> Path:
     return dest
 
 
-def restore_database(backup_path, db_path: str) -> Path:
-    """Verify ``backup_path``, keep current db as ``<name>.pre-restore``, swap."""
+def snapshot_database(db_path: str | Path, dest: str | Path) -> Path:
+    """Write a consistent snapshot of ``db_path`` to ``dest`` via SQLite's backup API.
+
+    The live database is only ever read through :meth:`sqlite3.Connection.backup`,
+    never copied as a file, so concurrent writes cannot produce a corrupt
+    snapshot. The destination is never left partially written: it is refused
+    when it already exists (and left untouched), and removed again if the copy
+    or its integrity check fails. Returns the destination path on success.
+    """
+    source = Path(db_path)
+    if not source.is_file():
+        raise FileNotFoundError(f"no database to back up: {source}")
+    destination = Path(dest)
+    if destination.exists():
+        raise FileExistsError(f"refusing to overwrite existing file: {destination}")
+    src = sqlite3.connect(str(source))
+    try:
+        dst = sqlite3.connect(str(destination))
+        try:
+            src.backup(dst)
+            dst.commit()
+        finally:
+            dst.close()
+    except BaseException:
+        logging.exception("snapshot failed; removing partial destination %s", destination)
+        with suppress(OSError):
+            destination.unlink()
+        raise
+    finally:
+        src.close()
+    if not _integrity_ok(destination):
+        with suppress(OSError):
+            destination.unlink()
+        raise RuntimeError("snapshot failed integrity check")
+    return destination
+
+
+def restore_database(backup_path: str | Path, db_path: str) -> Path:
+    """Verify ``backup_path``, keep current db as ``<name>.pre-restore``, swap.
+
+    Removes any WAL/SHM/journal sidecars from the live database before the swap,
+    copies them to the safety backup if present, verifies the restored file,
+    and restores the original file mode.
+    """
     bpath = Path(backup_path)
     if not _integrity_ok(bpath):
         raise ValueError(f"backup failed integrity check: {bpath}")
     db = Path(db_path)
     safety = db.with_suffix(db.suffix + ".pre-restore")
+    sidecar_suffixes = ("-wal", "-shm", "-journal")
+
+    # Preserve the destination file mode if the file exists.
+    mode = None
+    if db.exists():
+        mode = stat.S_IMODE(db.stat().st_mode)
+
+    # Copy the live database and its sidecars to the safety backup BEFORE removing sidecars.
     if db.exists():
         shutil.copy2(db, safety)
+        for suffix in sidecar_suffixes:
+            sidecar = Path(str(db) + suffix)
+            safety_sidecar = Path(str(safety) + suffix)
+            if sidecar.exists():
+                shutil.copy2(sidecar, safety_sidecar)
+
+    # Remove stale sidecars from the live database before the swap.
+    for suffix in sidecar_suffixes:
+        sidecar = Path(str(db) + suffix)
+        sidecar.unlink(missing_ok=True)
+
+    # Copy the verified backup over the live database.
     shutil.copy2(bpath, db)
+
+    # Restore the original file mode.
+    if mode is not None:
+        os.chmod(db, mode)
+
+    # Verify the restored database.
+    if not _integrity_ok(db):
+        # Restore the original file and sidecars on verification failure.
+        if safety.exists():
+            shutil.copy2(safety, db)
+            for suffix in sidecar_suffixes:
+                safety_sidecar = Path(str(safety) + suffix)
+                sidecar = Path(str(db) + suffix)
+                if safety_sidecar.exists():
+                    shutil.copy2(safety_sidecar, sidecar)
+            if mode is not None:
+                os.chmod(db, mode)
+        raise RuntimeError("restored copy failed its integrity check")
+
     return safety

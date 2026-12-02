@@ -24,6 +24,7 @@ from agentic_odi_cli.desired_outcomes import desired_outcomes_app
 from agentic_odi_cli.evidence import evidence_app
 from agentic_odi_cli.interviews import candidates_app, interviews_app
 from agentic_odi_cli.jobs import jobs_app
+from agentic_odi_cli.links import links_app
 from agentic_odi_cli.onboard import maybe_run_first_launch
 from agentic_odi_cli.profile import app as profile_app
 from agentic_odi_cli.profile import setup_wizard
@@ -76,6 +77,11 @@ app.add_typer(
     name="segments",
     help="Stage 5: segments derived from scored outcomes, never from demographics.",
 )
+app.add_typer(
+    links_app,
+    name="links",
+    help="Manage typed links between ODI entities.",
+)
 app.add_typer(data_app, name="data", help="Inspect the local ODI data files.")
 app.add_typer(
     studies_app,
@@ -94,6 +100,21 @@ app.add_typer(
     hidden=True,
 )
 app.command(name="score")(score)
+
+
+@app.command(name="doctor")
+def doctor_command(
+    json_output: bool = typer.Option(
+        False, "--json", help="Write one JSON object to stdout and nothing else."
+    ),
+    offline: bool = typer.Option(False, "--offline", help="Skip the network checks."),
+    timeout: float = typer.Option(2.0, "--timeout", help="Seconds per network check."),
+) -> None:
+    """Diagnose why the Studio will not start. Read-only."""
+    # Imported here so `agentic-odi --version` never pays for httpx.
+    from agentic_odi_cli.doctor import run_cli
+
+    run_cli(json_output=json_output, offline=offline, timeout=timeout)
 
 
 def _version_callback(ctx: typer.Context, value: bool) -> None:
