@@ -149,7 +149,10 @@ export function WorkbenchRail({
                 <span className="rail__icon" aria-hidden="true">
                   {item.icon}
                 </span>
-                {item.label}
+                {item.label}{" "}
+                {/* The space keeps the chip's text two words ("Records 2")
+                    instead of one ("Records2"): axe's label-in-name rule has
+                    to find the visible text in "Records, 2 records". */}
                 <span className="rail__count">{item.count}</span>
                 {showing && (
                   <span id={`rail-tip-${item.id}`} className="rail__tip" role="tooltip">

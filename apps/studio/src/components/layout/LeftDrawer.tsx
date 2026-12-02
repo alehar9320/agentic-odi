@@ -498,7 +498,10 @@ export function LeftDrawer({
               <BellIcon size={16} />
               <span className="drawer__item-label">What changed</span>
               {unreadSignalCount > 0 && (
-                <span className="bell-badge drawer__badge">{unreadSignalCount}</span>
+                // The space keeps the visible text two words ("What changed
+                // 1") so axe's label-in-name rule can find it in the bell's
+                // name, "What changed: 1 unread".
+                <>{" "}<span className="bell-badge drawer__badge">{unreadSignalCount}</span></>
               )}
             </button>
 
