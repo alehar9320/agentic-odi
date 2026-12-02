@@ -3837,13 +3837,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Consistent SQLite snapshot download. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/vnd.sqlite3": string;
                 };
             };
             /** @description Validation Error */
