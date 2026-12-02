@@ -261,7 +261,7 @@ Two versions bound an integration. Read both before you rely on a shape.
 | Surface | Value | Where it comes from |
 | ------- | ----- | ------------------- |
 | Package version | `0.14.0` | The workspace's `pyproject.toml` files; `scripts/check_version_parity.py` fails if they drift. |
-| Store schema version | `1` | `agentic_odi_core.intent_store.CURRENT_SCHEMA_VERSION`; stamped in the store's `schema_meta` table. |
+| Store schema version | `1` | `agentic_odi_core.intent_store.CURRENT_SCHEMA_VERSION`; recorded in the store file's `PRAGMA user_version`. |
 | MCP protocol version | `2026-07-28` | The `mcp` package's `LATEST_PROTOCOL_VERSION`; negotiated by the client at connect time. |
 
 The store refuses to open a database stamped **newer** than it understands and

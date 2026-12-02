@@ -117,8 +117,8 @@ ALLOWED: dict[str, str] = {
     "packages/connectors/src/agentic_odi_connectors/rest/connector.py:213": "request failure returns None",
     "packages/connectors/src/agentic_odi_connectors/rest/connector.py:259": "health check records failure and continues",
     "packages/connectors/src/agentic_odi_connectors/rest/connector.py:278": "pagination batch records errors and returns",
-    "packages/core/src/agentic_odi_core/intent_store.py:64": "reviewed 2026-11-20; inherited from main",
-    "packages/core/src/agentic_odi_core/intent_store.py:199": "reviewed 2026-11-20; inherited from main",
+    "packages/core/src/agentic_odi_core/intent_store.py:69": "reviewed 2026-11-20; inherited from main",
+    "packages/core/src/agentic_odi_core/intent_store.py:210": "reviewed 2026-11-20; inherited from main",
     "packages/core/src/agentic_odi_core/migrations.py:161": "migration failure rolls back the transaction",
     "packages/core/tests/test_sqlite_repository.py:482": "the assertion reports it",
 }
