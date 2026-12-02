@@ -756,26 +756,38 @@ uv run pytest \
 
 ## Store schema version
 
-The SQLite event store stamps its own file-format version in a `schema_meta`
-table on open. The constants live in
-`packages/core/src/agentic_odi_core/intent_store.py`:
+The SQLite event store records its file-format version in the database file
+itself — `PRAGMA user_version` — and moves forward through the numbered ledger in
+`packages/core/src/agentic_odi_core/migrations.py`:
 
-- `CURRENT_SCHEMA_VERSION` — the format this build writes. It starts at `1`.
-- `MIGRATIONS` — a `dict[int, Callable]` keyed by the version it produces;
-  `MIGRATIONS[n]` upgrades a store from `n - 1` to `n`.
+- `MIGRATIONS` — an ordered tuple of `Migration` steps. The step whose
+  `version` is `n` upgrades a store from `n - 1` to `n`. `odi.db` owns this
+  ledger; `studio.db` passes its own (`studio.memory.STUDIO_MIGRATIONS`) to the
+  same runner.
+- `CURRENT_VERSION` — `len(MIGRATIONS)`, the format this build opens.
+  `agentic_odi_core.intent_store.CURRENT_SCHEMA_VERSION` is the name the store
+  and `docs/integration.md` use.
+- `tests/scripts/test_migrations_registry.py` fails when the current version is
+  raised without a registered step, or when a version is skipped.
 
-`IntentStore.ensure_version()` runs on every open:
+`migrate()` runs on every open of `odi.db` and `studio.db`:
 
-- A current-version store is left untouched (no migration, no version write).
-- An unstamped (legacy) store is stamped `v1` once, then migrated forward.
-- Migrations run **in order inside one transaction**. A step that raises rolls
-  back its data *and* schema changes together with the version stamp, so a
-  half-migrated event log can never be left behind.
-- A store written by a newer build is refused with both versions named and the
-  `odi update` upgrade command, and the file is left byte-for-byte unchanged.
+- A store already at the target version is left untouched (no migration, no
+  version write).
+- A pre-ledger store reads as version `0`, so every step in the ladder runs
+  against it once.
+- The ladder runs **in order inside one transaction**, and the `user_version`
+  write happens in that same transaction: a step that raises rolls back its data
+  *and* schema changes together, so a half-migrated event log can never be left
+  behind.
+- A store written by a newer build is refused on open with
+  `SchemaVersionError` — a `StoreError`, so the HTTP mapping keeps it at 500 —
+  naming the stored version, the version this build supports, and `odi update`.
+  The refusal runs before the `journal_mode=WAL` pragma, so the file is left
+  byte-for-byte unchanged.
 
-Bump `CURRENT_SCHEMA_VERSION` **only** when you register a migration. An
-additive field that needs no data change must not bump it.
+A schema change is a **new numbered migration**, never an edit to a released one.
+An additive field that needs no data change must not raise the version.
 
 ## Contract drift snapshot
 

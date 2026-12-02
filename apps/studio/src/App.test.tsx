@@ -1041,3 +1041,70 @@ describe("a model key that cannot be migrated", () => {
     expect(screen.getByRole("main")).toBeInTheDocument();
   });
 });
+
+describe("three-pane shell drawers", () => {
+  it("collapses and expands the left navigation drawer, persists desktop preference, and keeps aria-controls valid", async () => {
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "Start a new thread" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^What changed:/ })).toBeInTheDocument();
+
+    const hideNav = screen.getByRole("button", { name: "Hide navigation" });
+    fireEvent.click(hideNav);
+
+    expect(screen.queryByRole("complementary", { name: "Studio navigation" })).toBeNull();
+    expect(window.localStorage.getItem("studio.layout.leftDrawerOpen")).toBe("false");
+
+    const showNav = screen.getByRole("button", { name: "Show navigation" });
+    expect(showNav).toHaveFocus();
+    expect(showNav).toHaveAttribute("aria-expanded", "false");
+    expect(showNav).not.toHaveAttribute("aria-controls");
+
+    fireEvent.click(showNav);
+    expect(screen.getByRole("complementary", { name: "Studio navigation" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("studio.layout.leftDrawerOpen")).toBe("true");
+  });
+
+  it("toggles the right details drawer open into empty state, remembers the last lens, and closes on /home", async () => {
+    render(<App />);
+
+    const rightToggle = await screen.findByRole("button", { name: "Show details panel" });
+    expect(rightToggle).toHaveAttribute("aria-expanded", "false");
+    expect(rightToggle).not.toHaveAttribute("aria-controls");
+
+    fireEvent.click(rightToggle);
+
+    const details = await screen.findByRole("complementary", { name: "Details" });
+    expect(details).toHaveAttribute("id", "studio-right-drawer");
+    expect(screen.getByRole("button", { name: "Hide details panel" })).toHaveAttribute(
+      "aria-controls",
+      "studio-right-drawer",
+    );
+
+    // /home command must close even the standalone empty Details view.
+    const composer = screen.getByRole("textbox", { name: /message the studio/i });
+    fireEvent.change(composer, { target: { value: "/home" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => {
+      expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull();
+    });
+
+    // Reopen Details, choose Where to focus, close, and reopen to confirm memory.
+    fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
+    const reopenedDetails = await screen.findByRole("complementary", { name: "Details" });
+    fireEvent.click(within(reopenedDetails).getByRole("button", { name: /where to focus/i }));
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide details panel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
+  });
+});

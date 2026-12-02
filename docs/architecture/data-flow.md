@@ -191,6 +191,15 @@ fails when the current version is raised without a registered step, and
 `packages/core/tests/test_migrations.py` opens a pre-change fixture and asserts
 its rows survive.
 
+A store written by a newer build is refused on open rather than migrated down:
+`IntentStore` raises `SchemaVersionError` (a `StoreError`, so the HTTP mapping
+keeps it at 500) naming the stored version, the version this build supports, and
+`odi update`. The gate runs before the `journal_mode=WAL` pragma, because that
+pragma rewrites the file header and a refusal must leave the file byte-for-byte
+unchanged. `SchemaVersionError` is distinct from `StoreCorrupt` and
+`MigrationError`, so a surface can say "upgrade this build" rather than "your
+data is broken".
+
 This replaced an older shape where each store compared `PRAGMA table_info`
 against a column list on every open and ran `ALTER TABLE` for each missing one.
 That could only express an additive column, and it left no record of what had
