@@ -42,8 +42,6 @@ export function WorkbenchRail({
 } = {}) {
   const {
     canvas,
-    memory = [],
-    segments = [],
     activePanel,
     openPanel,
     closePanel,

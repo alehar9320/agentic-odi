@@ -158,8 +158,6 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     respondToApproval,
     stopStreaming,
     queue,
-    conversationId,
-    openConversation,
   } = useStudio();
 
   const attachments = useMemo(() => createAttachmentAdapter(), []);

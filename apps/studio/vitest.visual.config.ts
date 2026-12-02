@@ -55,11 +55,6 @@ export default defineConfig({
       pauseAnimationAtEnd: true,
     }),
   ],
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
-    },
-  },
   define: {
     __STUDIO_BUILD_DATE__: JSON.stringify(
       process.env.STUDIO_BUILD_DATE ?? new Date().toISOString().slice(0, 10),

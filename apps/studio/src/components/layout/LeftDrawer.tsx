@@ -21,7 +21,6 @@ import { formatRelativeTime, groupByDay } from "../../lib/relativeTime";
 import { resolveTheme } from "../../lib/theme";
 import { formatRetryCountdown } from "../../state/probeBreaker";
 import { useReducedMotion } from "../../lib/useReducedMotion";
-import type { ChangelogRelease } from "../../types";
 import { useStudio } from "../../state/StudioContext";
 import { useUpdateSnapshot } from "../../updater";
 import {
@@ -32,7 +31,6 @@ import {
   PencilIcon,
   PlugIcon,
   PlusIcon,
-  SearchIcon,
   SettingsIcon,
   SunIcon,
   TrashIcon,
