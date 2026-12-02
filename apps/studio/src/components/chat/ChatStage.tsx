@@ -87,7 +87,11 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   );
 }
 
-export function ChatStage() {
+export function ChatStage({
+  onClearWorkspace,
+}: {
+  onClearWorkspace?: () => void;
+} = {}) {
   const {
     messages,
     threadRestoring,
@@ -128,6 +132,7 @@ export function ChatStage() {
       case "home":
         clearChat();
         closePanel();
+        onClearWorkspace?.();
         return;
       case "start":
         openSetup();

@@ -531,6 +531,7 @@ cites the issue or PR that landed it.
 | `adapters.attachments` | Adopted | Text refused above 20k chars (not shortened, #652), images at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. | #238 |
 | runtime `suggestions` | Adopted | `suggestionsFor`, computed from canvas state. | #238 |
 | `queue` adapter | Adopted | Keeps a follow-up while a reply runs. | #410 |
+| `adapters.threadList` switch bridge | Adopted | Wired via `adapters.threadList` (`onSwitchToThread`, `onSwitchToNewThread`, `onRename`, `onDelete`). | #1350 |
 | `groupPartByType` / `GroupedParts` | Partial | The fallback fired: the turn's work groups through `GroupedParts` (see the message table), but with our own `workGrouping`. `groupPartByType` keys by part type or tool name alone, so a pending approval — a `tool-call` part — would be folded into the row. | — |
 | `ThreadPrimitive.Root` | Adopted | The transcript's shell. | #238 |
 | `ThreadPrimitive.Viewport` | Adopted | Scrolling; the jump-to-latest affordance reads its `isAtBottom`. | #238 |
@@ -567,6 +568,10 @@ cites the issue or PR that landed it.
 | Attachment adapter (`AttachmentAdapter`) | Adopted | Text extraction refused above 20k chars (not shortened, #652), images capped at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. | #238 |
 | Drop and paste | Adopted | The composer follows the same accept rules as the input. | #238 |
 | `AttachmentPrimitive.Root` / `.Name` / `.Remove` / `unstable_Thumb` | Partial | The composer chip composes the primitive inside `ComposerPrimitive.Attachments`, which scopes each chip to its own attachment; the extraction state, the refusal reason and the size ride inside `Root` as children, so the primitive shows more than a name. The sent-turn chip in `parts.tsx` still writes its own `attachment-chip` markup, so this is a partial slice of #859. | — |
+| `adapters.threadList` | Adopted | `threads`, `threadId`, `isLoading`, `onSwitchToThread`, `onSwitchToNewThread`, `onRename`, `onDelete`. | #1350 |
+| `ExternalStoreThreadData` fields | Adopted | `status`, `id`, `title` mapped in `StudioRuntime.tsx` — ordering stays in `StudioContext`. | #1350 |
+| `ThreadListPrimitive.Root` / `.New` / `.Items` / `.ItemByIndex` | Partial | `Root`, `New`, and `Items` render the left-drawer thread switcher; `ItemByIndex` is not needed alongside `Items`. | — |
+| `ThreadListItemPrimitive.Root` / `.Trigger` / `.Title` | Adopted | One row, keyboard reachable via `Trigger` with inline rename/delete controls. | #1350 |
 | `createMessageQueue(driver)` | Adopted | `driver.run(message, {steer})`, optional `driver.cancel`. | #410 |
 | `MessageQueueController` | Adopted | `notifyBusy` / `notifyIdle` / `notifyCancelled` / `hold` / `release` / `clear` / `subscribe` — the cancel pause is why we must not hand-roll. | #410 |
 | `QueueItemPrimitive.Text` / `.Steer` / `.Remove` | Adopted | One lane above the composer. | #410 |
