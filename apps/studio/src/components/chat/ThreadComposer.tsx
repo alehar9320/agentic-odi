@@ -28,9 +28,12 @@ import {
 } from "../../assistant/attachments";
 import { dictationSupported } from "../../assistant/dictation";
 import { recallAnnouncement, useComposerHistory } from "../../assistant/composerHistory";
-import { isSlashCommand, matchCommands, type StudioCommand } from "../../lib/commands";
+import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
+import { buildPaletteItems } from "../../lib/palette";
+import { readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { useStudio } from "../../state/StudioContext";
+import type { PaletteItem } from "../../lib/palette";
 import { ArrowUpIcon, MicIcon, PaperclipIcon, StopIcon } from "../icons";
 import {
   CommandPalette,
@@ -40,6 +43,7 @@ import {
   SuggestionPills,
   paletteOpenFor,
 } from "./composerParts";
+import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
 import { ModelPicker } from "./ModelPicker";
 
@@ -48,7 +52,7 @@ const acceptedTextExtensions = acceptedAttachmentTypes.filter((type) => type.sta
 const acceptedImageTypes = acceptedAttachmentTypes
   .filter((type) => type.startsWith("image/"))
   .map((type) => type.slice("image/".length).toUpperCase());
-const ATTACHMENT_HELP = `Supported text files (${acceptedTextExtensions.join(", ")} and text/*), Word documents (.docx), and images (${acceptedImageTypes.join(", ")}). Images up to ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))} MB; text files up to ${MAX_ATTACHMENT_CHARS.toLocaleString("en-US")} characters, longer files are refused.`;
+const ATTACHMENT_HELP = `Supported text files (${acceptedTextExtensions.join(", ")} and text/*), Word documents (.docx), PDFs (.pdf), and images (${acceptedImageTypes.join(", ")}). Images up to ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))} MB; text files and PDFs up to ${MAX_ATTACHMENT_CHARS.toLocaleString("en-US")} characters, longer files are refused.`;
 
 /** The local preview for an image before it is ever sent. */
 function AttachmentThumb({ file }: { file?: File }) {
@@ -175,16 +179,37 @@ function ComposerBody({
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const matches = useMemo(() => (paletteOpenFor(text) ? matchCommands(text) : []), [text]);
+  const recents = useMemo(() => readPaletteRecents(), []);
+  const paletteItems = useMemo(() => {
+    if (!paletteOpenFor(text)) {
+      return [];
+    }
+    const query = text.trim().replace(/^\//, "").toLowerCase();
+    return buildPaletteItems(query, recents);
+  }, [text, recents]);
   const open = paletteOpenFor(text) && dismissedFor !== text;
-  const activeIndex = Math.min(highlight, Math.max(matches.length - 1, 0));
-  const activeCommand = matches[activeIndex];
+  const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
+  const activeItem = paletteItems[activeIndex];
 
-  function choose(command: StudioCommand) {
+  function choose(item: PaletteItem) {
     aui.composer.setText("");
     setHighlight(0);
     setDismissedFor("");
-    onCommand(command);
+    // Convert PaletteItem to StudioCommand for onCommand callback
+    const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
+    if (command) {
+      onCommand(command);
+    } else {
+      // Panel destination not in STUDIO_COMMANDS - construct minimal command
+      const panelCommand = {
+        id: item.id as StudioCommand["id"],
+        name: `/${item.id}`,
+        label: item.title,
+        description: "Open panel",
+        category: "Explore",
+      } as StudioCommand;
+      onCommand(panelCommand);
+    }
   }
 
   // The runtime owns the textarea, so the shell's shortcuts reach it through
@@ -218,16 +243,16 @@ function ComposerBody({
       }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        if (!matches.length) {
+        if (!paletteItems.length) {
           return;
         }
         const delta = event.key === "ArrowDown" ? 1 : -1;
-        setHighlight((index) => (index + delta + matches.length) % matches.length);
+        setHighlight((index) => (index + delta + paletteItems.length) % paletteItems.length);
         return;
       }
-      if ((event.key === "Enter" || event.key === "Tab") && activeCommand) {
+      if ((event.key === "Enter" || event.key === "Tab") && activeItem) {
         event.preventDefault();
-        choose(activeCommand);
+        choose(activeItem);
         return;
       }
       if (event.key === "Escape") {
@@ -291,13 +316,14 @@ function ComposerBody({
       <CommandPalette
         id={paletteId}
         open={open}
-        matches={matches}
+        items={paletteItems}
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
       />
       <ConnectorChips />
       <ContextChip />
+      <DraftRestoreBanner />
       <QueueLane />
       <AttachmentRow onRemove={onClearAttachmentRefusal} />
       {attachmentRefusal && (

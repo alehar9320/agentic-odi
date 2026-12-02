@@ -12,8 +12,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useAuiState } from "@assistant-ui/react";
 
-import { isCommandDraft, type StudioCommand } from "../../lib/commands";
-import { useMediaQuery } from "../../lib/useMediaQuery";
+import { isCommandDraft, STUDIO_COMMANDS } from "../../lib/commands";
+import type { PaletteItem } from "../../lib/palette";
+import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
 import { BoltIcon, CaptureIcon, CompassIcon, SparkIcon } from "../icons";
@@ -29,6 +30,7 @@ interface QuickPill {
   label: string;
   icon: ReactNode;
   run: () => void;
+  preview?: string;
 }
 
 /**
@@ -42,38 +44,55 @@ export function SuggestionPills() {
 
   const jobs = canvas?.jobs.length ?? 0;
 
-  const pills: QuickPill[] = suggestions.map((suggestion, index) => ({
-    id: `suggestion-${index}`,
-    label: suggestion.title ?? suggestion.prompt,
-    icon: PILL_ICONS[index % PILL_ICONS.length],
-    run: () => void sendMessage(suggestion.prompt),
-  }));
-
-  pills.push(
+  const landscape =
     jobs > 0 && llmHealth.healthy === false
       ? {
           id: "capture",
-          label: "Capture what you heard",
+          label: "Add what you heard",
           icon: <CaptureIcon size={15} />,
           run: () => openPanel("capture"),
         }
       : {
           id: "landscape",
-          label: "Opportunity landscape",
+          label: "Where to focus",
           icon: <CompassIcon size={15} />,
           run: () => openPanel("landscape"),
-        },
-  );
+        };
+
+  const cards: QuickPill[] = suggestions.map((suggestion, index) => ({
+    id: `suggestion-${index}`,
+    label: suggestion.title ?? suggestion.prompt,
+    icon: PILL_ICONS[index % PILL_ICONS.length],
+    run: () => void sendMessage(suggestion.prompt),
+    preview: (suggestion as { artifact?: string }).artifact,
+  }));
 
   return (
-    <div className="composer__pills" aria-label="Suggested next steps">
-      {pills.map((pill) => (
-        <button key={pill.id} type="button" className="suggestion" onClick={pill.run}>
-          {pill.icon}
-          {pill.label}
-        </button>
-      ))}
-    </div>
+    <>
+      <ul className="composer__starters" role="list" aria-label="Suggested next steps">
+        {cards.map((card) => (
+          <li key={card.id}>
+            <button type="button" className="suggestion suggestion--card" onClick={card.run}>
+              {card.icon}
+              <div className="suggestion__copy">
+                <div className="suggestion__title">{card.label}</div>
+                {card.preview && (
+                  <div className="suggestion__description">
+                    <span className="suggestion__produces" aria-hidden="true">
+                      Produces
+                    </span>
+                    <span className="sr-only">Example:</span> {card.preview}
+                  </div>
+                )}
+              </div>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="composer__starter--link" aria-label={landscape.label} onClick={landscape.run}>
+        {landscape.icon} {landscape.label}
+      </button>
+    </>
   );
 }
 
@@ -85,18 +104,18 @@ export function SuggestionPills() {
 function PaletteOption({
   id,
   active,
-  command,
+  item,
   onHover,
   onChoose,
 }: {
   id: string;
   active: boolean;
-  command: StudioCommand;
+  item: PaletteItem;
   onHover: () => void;
   onChoose: () => void;
 }) {
   const ref = useRef<HTMLButtonElement | null>(null);
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (!active) {
@@ -112,6 +131,12 @@ function PaletteOption({
     });
   }, [active, reducedMotion]);
 
+  const isRecents = item.group === "Recents";
+  const label = item.title;
+  const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
+  const description = isRecents ? "Recent destination" : command?.description ?? "";
+  const commandName = isRecents ? item.id : command?.name ?? item.id;
+
   return (
     <button
       ref={ref}
@@ -119,14 +144,16 @@ function PaletteOption({
       role="option"
       id={id}
       aria-selected={active}
-      className={`palette__item${active ? " is-active" : ""}`}
+      aria-disabled={!item.enabled}
+      className={`palette__item${active ? " is-active" : ""}${!item.enabled ? " is-disabled" : ""}`}
       onMouseEnter={onHover}
       onClick={onChoose}
+      disabled={!item.enabled}
     >
-      <code className="palette__name">{command.name}</code>
+      <code className="palette__name">{commandName}</code>
       <span className="palette__text">
-        <span className="palette__label">{command.label}</span>
-        <span className="palette__description">{command.description}</span>
+        <span className="palette__label">{label}</span>
+        <span className="palette__description">{description}</span>
       </span>
     </button>
   );
@@ -135,7 +162,7 @@ function PaletteOption({
 export function CommandPalette({
   id,
   open,
-  matches,
+  items,
   activeIndex,
   onHover,
   onChoose,
@@ -143,27 +170,47 @@ export function CommandPalette({
   /** Unique per composer: two composers can be mounted at once. */
   id: string;
   open: boolean;
-  matches: StudioCommand[];
+  items: PaletteItem[];
   activeIndex: number;
   onHover: (index: number) => void;
-  onChoose: (command: StudioCommand) => void;
+  onChoose: (item: PaletteItem) => void;
 }) {
   if (!open) {
     return null;
   }
 
+  // Group items by group
+  const groups = new Map<string, PaletteItem[]>();
+  for (const item of items) {
+    const groupItems = groups.get(item.group) ?? [];
+    groupItems.push(item);
+    groups.set(item.group, groupItems);
+  }
+
+  // Sort groups by GROUP_ORDER
+  const sortedGroups = Array.from(groups.entries()).sort(([a], [b]) => {
+    const aRank = ["Recents", "Start", "Explore", "Act", "Studio"].indexOf(a);
+    const bRank = ["Recents", "Start", "Explore", "Act", "Studio"].indexOf(b);
+    return (aRank === -1 ? 99 : aRank) - (bRank === -1 ? 99 : bRank);
+  });
+
   return (
     <div className="palette" role="listbox" id={id} aria-label="Commands">
-      {matches.length ? (
-        matches.map((command, index) => (
-          <PaletteOption
-            key={command.id}
-            id={`${id}-option-${index}`}
-            active={index === activeIndex}
-            command={command}
-            onHover={() => onHover(index)}
-            onChoose={() => onChoose(command)}
-          />
+      {items.length ? (
+        sortedGroups.map(([groupName, groupItems]) => (
+          <div key={groupName} className="palette__group">
+            <p className="palette__group-label">{groupName}</p>
+            {groupItems.map((item, index) => (
+              <PaletteOption
+                key={`${groupName}-${item.id}`}
+                id={`${id}-option-${groupName}-${index}`}
+                active={items.indexOf(item) === activeIndex}
+                item={item}
+                onHover={() => onHover(items.indexOf(item))}
+                onChoose={() => onChoose(item)}
+              />
+            ))}
+          </div>
         ))
       ) : (
         <p className="palette__empty">

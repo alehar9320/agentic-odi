@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { StorageFullError } from "../bff/errors";
+
 import {
   addConnector,
   addObservation,
@@ -7,7 +9,6 @@ import {
   addStep,
   checkConnectorHealth,
   clearMemory,
-  appendMessage,
   createConversation,
   deleteConnector,
   deleteConversation,
@@ -15,9 +16,9 @@ import {
   fetchConversationTree,
   fetchConversations,
   fetchSettings,
+  renameConversation,
   saveBrief,
   saveSettings,
-  setConversationArchived,
   deleteObservation,
   dismissSignal,
   fetchLatestConversation,
@@ -332,6 +333,39 @@ describe("memory", () => {
     expect(fetch).toHaveBeenCalledWith("/api/memory/observations", expect.objectContaining({ headers: expect.any(Object) }));
   });
 
+  it("fetchMemory filters by subject when asked", async () => {
+    mockJson({ observations: [] });
+    await fetchMemory({ subject_type: "outcome", subject_id: "O-12" });
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/memory/observations?subject_type=outcome&subject_id=O-12",
+      expect.objectContaining({ headers: expect.any(Object) }),
+    );
+  });
+
+  it("addObservation carries a subject when given", async () => {
+    mockJson({ observation });
+    await addObservation({
+      category: "opportunity",
+      text: "Activation is stuck.",
+      confirmed: true,
+      subject_type: "outcome",
+      subject_id: "O-12",
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/memory/observations",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          category: "opportunity",
+          text: "Activation is stuck.",
+          confirmed: true,
+          subject_type: "outcome",
+          subject_id: "O-12",
+        }),
+      }),
+    );
+  });
+
   it("addObservation posts the observation", async () => {
     mockJson({ observation });
     await expect(
@@ -357,14 +391,7 @@ describe("memory", () => {
     );
   });
 
-  it("fetchMemory asks for one status when given it", async () => {
-    mockJson({ observations: [] });
-    await expect(fetchMemory("confirmed")).resolves.toEqual([]);
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/memory/observations?status=confirmed",
-      expect.objectContaining({ headers: expect.any(Object) }),
-    );
-  });
+
 
   it("a dismissed observation is written away, never re-read into a prompt", async () => {
     mockJson({ observation: { ...observation, status: "dismissed" } });
@@ -411,6 +438,15 @@ describe("conversations", () => {
     expect(fetch).toHaveBeenCalledWith(
       "/api/conversations",
       expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("deleteConversation sends DELETE to the thread", async () => {
+    mockJson({ ok: true });
+    await expect(deleteConversation("c-1")).resolves.toEqual({ ok: true });
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/conversations/c-1",
+      expect.objectContaining({ method: "DELETE" }),
     );
   });
 
@@ -509,6 +545,15 @@ describe("typed failures", () => {
 
     expect(problem.code).toBe("internal");
     expect(problem.message).toBe("boom");
+  });
+
+  it("carries a local BFF storage_full error through asStudioError", () => {
+    const problem = asStudioError(new StorageFullError());
+
+    expect(problem.code).toBe("storage_full");
+    expect(problem.retryable).toBe(false);
+    expect(problem.message).toMatch(/out of space/i);
+    expect(problem.message).toMatch(/existing work is safe/i);
   });
 
   it("classifies a network failure (sidecar down) as mcp_unreachable with a suggestion", () => {
@@ -673,27 +718,20 @@ describe("settings, brief, and threads", () => {
     await expect(fetchBrief()).resolves.toBeNull();
   });
 
-  it("lists, archives, and deletes conversations", async () => {
-    mockJson({ conversations: [{ id: "c-1", title: null, created_at: "x", updated_at: "y", head_id: null, archived: true }] });
+  it("lists conversations and renames one", async () => {
+    mockJson({ conversations: [{ id: "c-1", title: "Activation", created_at: "x", updated_at: "y", head_id: null }] });
     const list = await fetchConversations();
-    expect(list[0].archived).toBe(true);
+    expect(list[0].title).toBe("Activation");
     expect(fetch).toHaveBeenLastCalledWith(
       "/api/conversations?limit=20",
       expect.objectContaining({ headers: expect.any(Object) }),
     );
 
-    mockJson({ conversation: { id: "c-1", archived: true } });
-    await setConversationArchived("c-1", true);
+    mockJson({ conversation: { id: "c-1", title: "New name" } });
+    await renameConversation("c-1", "New name");
     expect(fetch).toHaveBeenLastCalledWith(
       "/api/conversations/c-1",
-      expect.objectContaining({ method: "PATCH", body: JSON.stringify({ archived: true }) }),
-    );
-
-    mockJson({ deleted: "c-1" });
-    await expect(deleteConversation("c-1")).resolves.toEqual({ deleted: "c-1" });
-    expect(fetch).toHaveBeenLastCalledWith(
-      "/api/conversations/c-1",
-      expect.objectContaining({ method: "DELETE" }),
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify({ title: "New name" }) }),
     );
   });
 
@@ -718,30 +756,6 @@ describe("settings, brief, and threads", () => {
     expect(tree.messages.map((turn) => turn.id)).toEqual(["m-1", "m-2"]);
     expect(tree.messages[1].parts).toEqual([{ kind: "text", text: "hello" }]);
     expect(tree.head_id).toBe("m-2");
-  });
-
-  it("appends a turn with its own id, parent, and parts", async () => {
-    mockJson({ ok: true });
-    await appendMessage("c-1", {
-      role: "assistant",
-      content: "hello",
-      id: "m-2",
-      parent_id: "m-1",
-      parts: [{ kind: "text", text: "hello" }],
-    });
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/conversations/c-1/messages",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          role: "assistant",
-          content: "hello",
-          id: "m-2",
-          parent_id: "m-1",
-          parts: [{ kind: "text", text: "hello" }],
-        }),
-      }),
-    );
   });
 });
 

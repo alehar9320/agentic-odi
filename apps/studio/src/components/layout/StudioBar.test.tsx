@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("../../updater", () => ({
@@ -9,6 +9,11 @@ vi.mock("../../state/StudioContext", () => ({
   useStudio: vi.fn(),
 }));
 
+vi.mock("../../api/studioApi", () => ({
+  fetchChangelog: vi.fn(async () => ({ releases: [] })),
+}));
+
+import { fetchChangelog } from "../../api/studioApi";
 import { useStudio } from "../../state/StudioContext";
 import { useUpdateSnapshot } from "../../updater";
 import type { UpdateSnapshot } from "../../updater/types";
@@ -21,6 +26,7 @@ const stubContext = (overrides: Record<string, unknown> = {}) => ({
   probeRetry: { state: "closed", retryInMs: 0 },
   messages: [],
   openConversation: vi.fn(),
+  deleteConversation: vi.fn(async () => true),
   refreshConversations: vi.fn(),
   unreadSignalCount: 0,
   openPanel: vi.fn(),
@@ -216,7 +222,8 @@ describe("StudioBar", () => {
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ theme: "light" }));
   });
 
-  it("exports the conversation as Markdown from the overflow menu", () => {
+  it("exports the conversation as Markdown from the bar", () => {
+    vi.useFakeTimers();
     const createObjectURL = vi.fn(() => "blob:conversation");
     const revokeObjectURL = vi.fn();
     Object.defineProperty(URL, "createObjectURL", {
@@ -239,13 +246,14 @@ describe("StudioBar", () => {
     );
 
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /export.*markdown/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Export as Markdown" }));
 
     expect(createObjectURL).toHaveBeenCalledOnce();
     expect(click).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(0);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:conversation");
     click.mockRestore();
+    vi.useRealTimers();
   });
 
   it("puts the unread count in the bell's accessible name and opens the inbox", () => {
@@ -257,7 +265,7 @@ describe("StudioBar", () => {
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
 
-    const bell = getByRole("button", { name: "Signal inbox: 3 unread" });
+    const bell = getByRole("button", { name: "What changed: 3 unread" });
     expect(bell.textContent).toContain("3");
     expect(bell.querySelector(".bell-badge")?.getAttribute("aria-hidden")).toBeNull();
     fireEvent.click(bell);
@@ -269,7 +277,7 @@ describe("StudioBar", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext({ unreadSignalCount: 0 }) as never);
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
 
-    const bell = screen.getByRole("button", { name: "Signal inbox: no unread signals" });
+    const bell = screen.getByRole("button", { name: "What changed: no unread signals" });
     expect(bell.querySelector(".bell-badge")).toBeNull();
   });
 
@@ -458,6 +466,7 @@ describe("StudioBar new thread control (#319)", () => {
 
   function renderBar(overrides: Record<string, unknown> = {}) {
     const onNew = vi.fn();
+    const onHome = vi.fn();
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
         streaming: false,
@@ -467,8 +476,8 @@ describe("StudioBar new thread control (#319)", () => {
         ...overrides,
       }) as never,
     );
-    render(<StudioBar onHome={() => {}} onNew={onNew} onChangelog={() => {}} />);
-    return { onNew };
+    render(<StudioBar onHome={onHome} onNew={onNew} onChangelog={() => {}} />);
+    return { onNew, onHome };
   }
 
   it("says the words New thread where there is room for them", () => {
@@ -571,6 +580,42 @@ describe("StudioBar new thread control (#319)", () => {
     expect(onNew).toHaveBeenCalledTimes(1);
     expect(onNew).not.toHaveBeenCalledWith({ stop: true });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("home button calls onNew and onHome when clicked on a saved thread", () => {
+    const { onNew, onHome } = renderBar({ messages: transcript });
+
+    fireEvent.click(screen.getByRole("button", { name: /go to home/i }));
+
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(onHome).toHaveBeenCalledTimes(1);
+  });
+
+  it("home button opens the ask mid-stream and only Stop and start fires both", () => {
+    const { onNew, onHome } = renderBar({ messages: transcript, streaming: true });
+
+    fireEvent.click(screen.getByRole("button", { name: /go to home/i }));
+
+    // Ask is open, and the home control says so
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /go to home/i }).getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(onNew).not.toHaveBeenCalled();
+    expect(onHome).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /keep writing/i }));
+    expect(onNew).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /go to home/i }).getAttribute("aria-expanded"),
+    ).toBe("false");
+
+    // Re-open and stop
+    fireEvent.click(screen.getByRole("button", { name: /go to home/i }));
+    fireEvent.click(screen.getByRole("button", { name: /stop and start/i }));
+    expect(onNew).toHaveBeenCalledWith({ stop: true });
+    expect(onHome).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -745,5 +790,325 @@ describe("history is grouped by day (#694 D13)", () => {
     expect(screen.getByRole("group", { name: "Today" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Yesterday" })).toBeNull();
     expect(screen.queryByRole("group", { name: "Earlier" })).toBeNull();
+  });
+});
+
+describe("What's New unread dot (#695 D19)", () => {
+  beforeEach(() => {
+    vi.mocked(useUpdateSnapshot).mockReturnValue(stubSnapshot() as never);
+    window.localStorage.clear();
+  });
+
+  it("shows one dot with an sr-only label when a release is unread", async () => {
+    vi.mocked(fetchChangelog).mockResolvedValue({
+      releases: [{ version: "0.16.0", date: "2026-11-01", notes: [] }],
+    } as never);
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />,
+    );
+
+    expect(await screen.findByText("new release notes")).toBeInTheDocument();
+    expect(container.querySelectorAll(".changelog-dot")).toHaveLength(1);
+    // The label overrides the dot's text, so the cue has to ride in the name.
+    expect(
+      screen.getByRole("button", { name: /open what's new changelog, new release notes/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the dot cleared when the read lands before the fetch answers", async () => {
+    let answer: (value: { releases: { version: string; date: string; notes: never[] }[] }) => void =
+      () => {};
+    vi.mocked(fetchChangelog).mockImplementation(
+      () => new Promise((resolve) => { answer = resolve; }) as never,
+    );
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />,
+    );
+
+    fireEvent(window, new Event("agentic-odi:changelog-read"));
+    answer({ releases: [{ version: "0.16.0", date: "2026-11-01", notes: [] }] });
+
+    await waitFor(() => {
+      expect(fetchChangelog).toHaveBeenCalled();
+    });
+    expect(container.querySelectorAll(".changelog-dot")).toHaveLength(0);
+  });
+
+  it("clears the dot the moment the releases are marked read", async () => {
+    vi.mocked(fetchChangelog).mockResolvedValue({
+      releases: [{ version: "0.16.0", date: "2026-11-01", notes: [] }],
+    } as never);
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />,
+    );
+    await screen.findByText("new release notes");
+
+    fireEvent(window, new Event("agentic-odi:changelog-read"));
+
+    await waitFor(() => {
+      expect(container.querySelectorAll(".changelog-dot")).toHaveLength(0);
+    });
+  });
+
+  it("draws no dot when the fetch fails", async () => {
+    vi.mocked(fetchChangelog).mockRejectedValue(new Error("sidecar down"));
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />,
+    );
+
+    await waitFor(() => {
+      expect(fetchChangelog).toHaveBeenCalled();
+    });
+    expect(container.querySelectorAll(".changelog-dot")).toHaveLength(0);
+  });
+});
+
+describe("StudioBar delete conversation (#643)", () => {
+  const conversations = [
+    conversation("c-2", "Current thread", new Date(2026, 9, 22, 9, 0).toISOString(), 4),
+    conversation("c-1", "An older thread", new Date(2026, 9, 21, 9, 0).toISOString(), 1),
+  ];
+
+  function openHistory(overrides: Record<string, unknown> = {}) {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({ conversationId: "c-2", conversations, ...overrides }) as never,
+    );
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Conversation history" }));
+  }
+
+  it("asks before deleting, and says what goes with the thread", () => {
+    const deleteConversation = vi.fn(async () => true);
+    openHistory({ deleteConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Current thread" }));
+
+    // Nothing is deleted until the ask is answered: the question is not the act.
+    expect(deleteConversation).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "Delete Current thread?" })).toHaveTextContent(
+      "Delete “Current thread”? Its 4 turns go with it.",
+    );
+  });
+
+  it("keeps the thread when the confirmation is declined", () => {
+    const deleteConversation = vi.fn(async () => true);
+    openHistory({ deleteConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Current thread" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+
+    expect(deleteConversation).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Delete Current thread?" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete Current thread" })).toBeInTheDocument();
+  });
+
+  it("deletes the thread once, and closes the list when it was the open one", async () => {
+    const deleteConversation = vi.fn(async () => true);
+    openHistory({ deleteConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Current thread" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(deleteConversation).toHaveBeenCalledWith("c-2"));
+    expect(deleteConversation).toHaveBeenCalledOnce();
+    // The row being read is gone, so the list closes rather than framing a gap.
+    await waitFor(() =>
+      expect(screen.queryByRole("menu", { name: "Recent conversations" })).toBeNull(),
+    );
+  });
+
+  it("leaves the list open when a thread other than the open one is deleted", async () => {
+    const deleteConversation = vi.fn(async () => true);
+    openHistory({ deleteConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete An older thread" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(deleteConversation).toHaveBeenCalledWith("c-1"));
+    expect(screen.getByRole("menu", { name: "Recent conversations" })).toBeInTheDocument();
+  });
+
+  it("shows the row again when the delete fails", async () => {
+    const deleteConversation = vi.fn(async () => false);
+    openHistory({ deleteConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete An older thread" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(deleteConversation).toHaveBeenCalledWith("c-1"));
+    // A failed delete is not a hidden row: the thread is still there to retry.
+    expect(screen.getByRole("menuitem", { name: /an older thread/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete An older thread" })).toBeInTheDocument();
+  });
+
+  it("names an untitled thread in the confirmation rather than quoting nothing", () => {
+    openHistory({
+      conversations: [conversation("c-9", "", new Date(2026, 9, 22, 9, 0).toISOString(), 0)],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete New conversation" }));
+
+    expect(screen.getByRole("group", { name: "Delete New conversation?" })).toHaveTextContent(
+      "This cannot be undone.",
+    );
+  });
+});
+
+describe("StudioBar rename conversation (#642)", () => {
+  const conversations = [
+    conversation("c-2", "Current thread", new Date(2026, 9, 22, 9, 0).toISOString(), 4),
+    conversation("c-1", "An older thread", new Date(2026, 9, 21, 9, 0).toISOString(), 1),
+  ];
+
+  function openHistory(overrides: Record<string, unknown> = {}) {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({ conversationId: "c-2", conversations, ...overrides }) as never,
+    );
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Conversation history" }));
+  }
+
+  it("opens an inline editor seeded with the current name", () => {
+    const renameConversation = vi.fn(async () => true);
+    openHistory({ renameConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename Current thread" }));
+
+    expect(screen.getByRole("textbox", { name: "Rename Current thread" })).toHaveValue(
+      "Current thread",
+    );
+    // Nothing is written just by opening the editor.
+    expect(renameConversation).not.toHaveBeenCalled();
+  });
+
+  it("commits the new name on Enter, once", async () => {
+    const renameConversation = vi.fn(async () => true);
+    openHistory({ renameConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename An older thread" }));
+    const input = screen.getByRole("textbox", { name: "Rename An older thread" });
+    fireEvent.change(input, { target: { value: "Renamed thread" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => expect(renameConversation).toHaveBeenCalledWith("c-1", "Renamed thread"));
+    expect(renameConversation).toHaveBeenCalledOnce();
+  });
+
+  it("cancels on Escape and writes nothing", () => {
+    const renameConversation = vi.fn(async () => true);
+    openHistory({ renameConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename An older thread" }));
+    const input = screen.getByRole("textbox", { name: "Rename An older thread" });
+    fireEvent.change(input, { target: { value: "Thrown away" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    // Escape unmounts the input, which fires a last blur; that blur must not
+    // commit the name Escape just discarded.
+    fireEvent.blur(input);
+
+    expect(renameConversation).not.toHaveBeenCalled();
+    expect(screen.getByRole("menuitem", { name: /an older thread/i })).toBeInTheDocument();
+  });
+
+  it("treats an unchanged name as no rename at all", () => {
+    const renameConversation = vi.fn(async () => true);
+    openHistory({ renameConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename An older thread" }));
+    const input = screen.getByRole("textbox", { name: "Rename An older thread" });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(renameConversation).not.toHaveBeenCalled();
+  });
+
+  it("does not write a blank name over the thread", () => {
+    const renameConversation = vi.fn(async () => true);
+    openHistory({ renameConversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename An older thread" }));
+    const input = screen.getByRole("textbox", { name: "Rename An older thread" });
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(renameConversation).not.toHaveBeenCalled();
+  });
+
+  it("renames an untitled thread through the neutral label", () => {
+    const renameConversation = vi.fn(async () => true);
+    openHistory({
+      renameConversation,
+      conversations: [conversation("c-9", "", new Date(2026, 9, 22, 9, 0).toISOString(), 0)],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename New conversation" }));
+
+    expect(screen.getByRole("textbox", { name: "Rename New conversation" })).toHaveValue("");
+  });
+});
+
+describe("StudioBar export (#695 D20)", () => {
+  const aThread = {
+    messages: [{ id: "m-1", parentId: null, role: "user", content: "A question" }],
+  };
+
+  beforeEach(() => {
+    vi.mocked(useUpdateSnapshot).mockReturnValue(stubSnapshot() as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // The real download path, observed where it leaves the component: one blob
+  // URL and one anchor click per export.
+  function stubDownload() {
+    const createObjectURL = vi.fn(() => "blob:conversation");
+    Object.defineProperty(URL, "createObjectURL", {
+      value: createObjectURL,
+      configurable: true,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    return createObjectURL;
+  }
+
+  it("is one labelled button, not a menu", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Export as Markdown" })).toBeEnabled();
+    // The one-item overflow menu is gone, with the role that made it a menu.
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    expect(screen.queryByRole("menu", { name: "More actions" })).toBeNull();
+  });
+
+  it("exports on Meta/Ctrl+Shift+E when a thread exists", () => {
+    const createObjectURL = stubDownload();
+    vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+    fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true });
+
+    expect(createObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it("is inert with nothing to export", () => {
+    const createObjectURL = stubDownload();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ messages: [] }) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Export as Markdown" })).toBeDisabled();
+    fireEvent.keyDown(window, { key: "e", ctrlKey: true, shiftKey: true });
+    expect(createObjectURL).not.toHaveBeenCalled();
   });
 });

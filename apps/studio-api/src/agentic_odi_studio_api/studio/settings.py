@@ -1,10 +1,10 @@
-"""Settings the sidecar owns, so a provider key never lives in a browser.
+"""Non-secret settings the sidecar owns.
 
-``localStorage`` is readable by any script on the page and travels with the
-profile, which makes it the wrong place for a secret. The key is written to one
-small file next to the data store, mode ``0600``, and the SPA is only ever
-handed a redacted form: it can show *"configured — sk-…4f2a"* without ever
-holding the value it sent.
+The connection fields (``base_url``, ``model``, ``mcp_url``) live in one small
+file next to the data store, mode ``0600``. The provider key is deliberately not
+here: ``studio/secrets.py`` owns it, the sidecar never returns its value, and the
+SPA is told only whether one is set. Keeping the two apart means a settings read
+can never leak a credential, and a settings write cannot silently overwrite one.
 """
 
 from __future__ import annotations
@@ -26,18 +26,8 @@ def default_settings_path() -> Path:
     return Path.home() / ".agentic-odi" / "studio.json"
 
 
-def mask_key(key: str) -> str:
-    """A form safe to show: enough to recognise the key, none of the key."""
-    stripped = key.strip()
-    if not stripped:
-        return ""
-    if len(stripped) <= 8:
-        return f"{stripped[:2]}…"
-    return f"{stripped[:3]}…{stripped[-4:]}"
-
-
 class StudioSettings:
-    """The sidecar's own config file, with the provider key kept private."""
+    """The sidecar's own config file, holding no secret."""
 
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = default_settings_path() if path is None else Path(path)
@@ -63,40 +53,25 @@ class StudioSettings:
         temporary.replace(self.path)
         os.chmod(self.path, stat.S_IRUSR | stat.S_IWUSR)
 
-    @property
-    def api_key(self) -> str:
-        with self._lock:
-            return str(self._values.get("api_key") or "")
-
-    def resolve_api_key(self, supplied: str | None) -> str:
-        """A client that stopped sending the secret still gets the configured one."""
-        if supplied:
-            return supplied
-        return self.api_key
-
     def update(self, values: dict[str, Any]) -> None:
-        """Apply a partial update. ``api_key=None`` means "leave it alone"."""
+        """Apply a partial update to the connection fields.
+
+        ``api_key`` is accepted and ignored: the key belongs to the write-only
+        secret store, and a settings edit must never move it here.
+        """
         with self._lock:
             for field in CONFIG_FIELDS:
                 if field in values:
                     self._values[field] = str(values.get(field) or "")
-            key = values.get("api_key")
-            if key is not None:
-                cleaned = str(key).strip()
-                if cleaned:
-                    self._values["api_key"] = cleaned
-                else:
-                    self._values.pop("api_key", None)
             self._write()
 
     def redacted(self) -> dict[str, Any]:
         with self._lock:
-            key = self.api_key
             return {
                 **{field: str(self._values.get(field) or "") for field in CONFIG_FIELDS},
-                "has_api_key": bool(key),
-                "masked": mask_key(key),
+                "has_api_key": False,
+                "masked": "",
             }
 
 
-__all__ = ["CONFIG_FIELDS", "StudioSettings", "default_settings_path", "mask_key"]
+__all__ = ["CONFIG_FIELDS", "StudioSettings", "default_settings_path"]

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 # Releases are meant to complete without a human in the loop:
 #   1. release-please opens/updates the release PR
@@ -38,6 +39,7 @@ jobs:
       - name: Create GitHub App token
         id: app-token
         if: steps.app-check.outputs.configured == 'true'
+        continue-on-error: true
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.RELEASE_PLEASE_APP_CLIENT_ID }}
@@ -45,6 +47,17 @@ jobs:
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write
+
+      - name: Warn when GitHub App token creation fails
+        if: steps.app-check.outputs.configured == 'true' && steps.app-token.outcome != 'success'
+        run: |
+          echo "::warning title=GitHub App token failed — falling back to GITHUB_TOKEN::actions/create-github-app-token failed (HTTP 404 usually means the GitHub App for RELEASE_PLEASE_APP_CLIENT_ID is not installed on $GITHUB_REPOSITORY or lacks Metadata: Read-only permission). Falling back to GITHUB_TOKEN so release-please can still run; install the App on this repository to restore autonomous PR CI triggers and auto-merge. See 'Release automation' in docs/installation.md."
+          {
+            echo "## Release automation degraded"
+            echo ""
+            echo "\`actions/create-github-app-token\` failed for \`$GITHUB_REPOSITORY\`, so this run fell back to \`GITHUB_TOKEN\`."
+            echo "Verify that the GitHub App matching \`RELEASE_PLEASE_APP_CLIENT_ID\` is **installed on this repository** with repository permissions: Metadata \`Read-only\`, Contents \`Read and write\`, Issues \`Read and write\`, Pull requests \`Read and write\`."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Release Please
         id: release
@@ -56,6 +69,13 @@ jobs:
 
       - name: Arm auto-merge on the release PR
         id: auto-merge
+        # `prs_created` is true whenever release-please opened *or updated* a
+        # release PR: the action derives it from `createPullRequests()`, which
+        # returns a PR whose body changed as well as one it just created, and
+        # drops the unchanged ones. Gating on it alone therefore re-arms
+        # auto-merge on every later push to main. `prs != ''` can never make the
+        # step run when `prs_created` is false, because both are set from that
+        # one list, so the condition stays a single boolean.
         if: steps.release.outputs.prs_created == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}

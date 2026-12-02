@@ -87,6 +87,16 @@ and stops there. `APP_STORAGE_KEYS` and `APP_STORAGE_PREFIXES` are that
 inventory, and a test fails when a writer uses a `studio.*` or `agentic-odi.*`
 key that the inventory does not cover.
 
+A full origin is a fourth fact, and it changes the write path rather than the
+inventory. `apps/studio/src/bff/store/storageFull.ts` wraps every store write;
+the first `QuotaExceededError` (or the Firefox `NS_ERROR_DOM_QUOTA_REACHED`)
+becomes one `StorageFullError`, and the guard pauses every later write before it
+reaches IndexedDB. Reads are not routed through the guard, so the work already
+stored stays readable and exportable, and the Studio raises one `storage-full`
+notice whose only action is Export. Nothing is cleared to make room, and a quota
+failure is never retried on a timer — the pause clears when the person frees
+space or takes the work with them.
+
 ## Runtime facts
 
 `apps/studio/src/bridge/runtime.ts` answers "which host am I in?" from one pure
@@ -122,7 +132,7 @@ MCP client / Studio MCP mode / CLI --backend mcp
   -> configured Repository
 ```
 
-`apps/mcp-server` builds its repository once at import time with `build_repository()`. Production uses SQLite; tests set `AGENTIC_ODI_DB=:memory:` (the root test suite does this in `tests/conftest.py`).
+`apps/mcp-server` builds its repository in `main()` through the composition root `configure()`, not at import: importing the module has no side effects. Production uses SQLite; tests call `configure(InMemoryRepository())` and never depend on import order.
 
 The thread and the memory are on that contract too — `list_conversations`,
 `get_conversation`, `list_observations`, `confirm_observation`,
@@ -179,6 +189,27 @@ instead of the event log, because a secret has no place in an append-only stream
 that other readers can open. `GET /api/settings` answers with `has_api_key` and a
 mask (`sk-…4f2a`), never the value, and a chat turn left without a key gets the
 stored one substituted server-side.
+
+### Schema migrations
+
+A schema change is a new numbered migration, never an edit to an old one. Both
+stores run the same ledger, `agentic_odi_core.migrations`: an ordered tuple of
+`Migration(version, description, apply)` steps, `PRAGMA user_version` as the
+record of what has run, and a runner that applies every step newer than the
+stored version in one transaction and writes the new version in that same
+transaction. A crash leaves the file at its previous version, not
+half-migrated, and a database already at the target version is a no-op.
+`odi.db` uses `migrations.MIGRATIONS`; `studio.db` uses
+`studio.memory.STUDIO_MIGRATIONS`. `tests/scripts/test_migrations_registry.py`
+fails when the current version is raised without a registered step, and
+`packages/core/tests/test_migrations.py` opens a pre-change fixture and asserts
+its rows survive.
+
+This replaced an older shape where each store compared `PRAGMA table_info`
+against a column list on every open and ran `ALTER TABLE` for each missing one.
+That could only express an additive column, and it left no record of what had
+already run. Only additive steps live in the ledger today; the first destructive
+migration (a backfill, a table rebuild, a dropped column) is its own change.
 
 ### Store open and close
 
@@ -262,9 +293,8 @@ GET   /api/conversations?limit=20              -> newest first, archived include
 POST  /api/conversations                       -> start a thread
 GET   /api/conversations/{id}/messages         -> ordered turns
 GET   /api/conversations/{id}/tree             -> branch tree + head
-POST  /api/conversations/{id}/messages         -> append one turn
 PATCH /api/conversations/{id}                  -> title, archived, or head_id
-DELETE /api/conversations/{id}                 -> explicit, confirmed forget
+DELETE /api/conversations/{id}                 -> drop the thread and its turns
 ```
 
 `CONVERSATION_CREATED`, `CONVERSATION_UPDATED`, `MESSAGE_APPENDED`,
@@ -292,6 +322,11 @@ Only `confirmed_observations()` feeds the system prompt, so a dismissed fact is
 gone from context in this session and the next, while still being readable in
 the log for the person who wants to see what was thrown away.
 
+A delete removes the thread and its turns in one transaction, and an unknown
+id answers 404 rather than a silent success. The SPA asks before it sends the
+request and clears the stage when the thread it was reading is the one that
+went.
+
 ## Read Paths
 
 ```text
@@ -304,6 +339,37 @@ ODIService.get_jobs / get_job_map / get_outcomes
 Desired outcomes come back ranked by opportunity score (highest first, unscored
 last) unless a caller asks for insertion order. The Studio canvas falls back to
 the demo seed only in `mcp` mode when MCP is unreachable or returns no jobs. `local` mode returns exactly what is in the local database, including an empty canvas.
+
+An outcome's score history reads the same way in both modes. `fetchOutcomeHistory`
+and `fetchOutcomeInterval` go through the Studio API's `withLocal` seam: the
+sidecar answers when it is reachable, and a browser-only Studio falls back to the
+local BFF. The local BFF keeps one `ScoreSnapshot` per accepted score change in
+the `score_snapshots` IndexedDB store — `addOutcome` writes one, an
+`updateOutcome` that moves importance or satisfaction writes one more carrying
+its note, and a statement-only edit writes none — so a card can show how a score
+moved and the reason recorded with it without a server. `fetchOutcomeInterval`
+returns the no-band value locally: a browser records no survey band, and
+inventing one would be a lie.
+
+The sidecar's HTTP surface is described by one generated contract.
+`apps/studio/openapi.json` is produced from the running FastAPI app by
+`uv run python -m agentic_odi_studio_api.openapi --write`, and the SPA's
+`src/api/schema.d.ts` is generated from it by `npm run gen:api-types`. Neither is
+edited by hand: CI runs the `--check` form in the `docs` job (a required input to
+`CI green`), so a route the app serves and the contract does not describe fails
+the build. The SPA fallback (`/{full_path:path}`) is registered only when a built
+Studio is on disk and is therefore left out of the generated file, so the same
+checkout produces the same contract with or without `npm run build`.
+
+The generated types are load-bearing, not decorative.
+`apps/studio/src/api/contract.ts` asserts that the hand-written interfaces in
+`apps/studio/src/types.ts` satisfy the server's declared models
+(`Observation`, `Conversation`, `ConversationSummary`). A required field the
+server renames or removes fails `npm run typecheck`, which the `studio` CI job
+runs; `contract.ts` emits no JavaScript. The remaining gap is the 77 of 97 operations
+that still answer with an open object (no `response_model`); the ceiling for
+that count lives in `apps/studio-api/tests/test_openapi_contract.py` and may only
+go down.
 
 ## Configuration
 
@@ -318,6 +384,7 @@ the demo seed only in `mcp` mode when MCP is unreachable or returns no jobs. `lo
 | `AGENTIC_ODI_MCP_KEEPALIVE` | MCP session keepalive interval | `15` seconds (`0` disables) |
 | `AGENTIC_ODI_STUDIO_DB` | Studio API memory | `~/.agentic-odi/studio.db` |
 | `AGENTIC_ODI_BACKUP_DIR` | core recovery, boot failure message | `~/.agentic-odi/backups` |
+| `AGENTIC_ODI_BACKUP_KEEP` | core recovery retention, applied after a verified backup | `14` |
 | `AGENTIC_ODI_CHECKPOINT_SECONDS` | Studio API idle checkpoint interval | `60` seconds (`0` disables) |
 | `AGENTIC_ODI_CONNECTORS_CONFIG` | connectors registry (CLI, Studio, MCP) | `~/.config/agentic-odi/connectors.json` |
 | `AGENTIC_ODI_CONNECTOR_TIMEOUT` | connector health/ingest calls | `30` seconds |

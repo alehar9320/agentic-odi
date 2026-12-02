@@ -1,3 +1,11 @@
+---
+title: The assistant-ui ledger
+blurb: Every assistant-ui capability, and the one honest state it is in.
+nav_group: Operate
+nav_order: 2
+slug: assistant-ui-ledger
+---
+
 # The assistant-ui ledger
 
 The Studio runs on assistant-ui, and "we use assistant-ui" is not a coverage
@@ -46,9 +54,9 @@ by the presence of one handler.
 | `onReload` (regenerate) | Adopted | `apps/studio/src/assistant/StudioRuntime.tsx` | #238 | `regenerateFrom`. |
 | `onCancel` | Adopted | `apps/studio/src/assistant/StudioRuntime.tsx` | #238 | `stopStreaming`. |
 | `onRespondToToolApproval` | Adopted | `apps/studio/src/assistant/StudioRuntime.tsx` | #238 | `respondToApproval`, the write gate. |
-| `adapters.attachments` | Adopted | `apps/studio/src/assistant/attachments.ts` | #238 | Text refused above 20k chars (not shortened, #652), images at 5 MB, refusals explained. |
+| `adapters.attachments` | Adopted | `apps/studio/src/assistant/attachments.ts` | #238 | Text refused above 20k chars (not shortened, #652), images at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. |
 | runtime `suggestions` | Adopted | `apps/studio/src/assistant/StudioRuntime.tsx` | #238 | `suggestionsFor`, computed from canvas state. |
-| `ExternalThreadBranchAdapter` (`getBranches`, `switchToBranch`) | Partial | `apps/studio/src/state/StudioContext.tsx` | — | Branching works through `setMessages` and `head_id`; the dedicated adapter is unused, so the runtime infers branches from parent ids. |
+| `ExternalThreadBranchAdapter` (`getBranches`, `switchToBranch`) | Rejected | — | — | Branching already round-trips through `setMessages`, `MessageRepository` parent trees, and sidecar `head_id` (#238); an external branch adapter would replace parent-id tree inference with a parallel branch index. |
 | `queue` adapter | Adopted | `apps/studio/src/assistant/queue.ts` | #410 | Keeps a follow-up while a reply runs. |
 | `onResume` / `thread.canResume` | Planned | — | #424 | Continues a dropped run. |
 | `adapters.threadList` switch bridge | Planned | — | #408 | The same row as the Thread list group's `adapters.threadList`, listed here because the runtime side is where the handlers switch on. |
@@ -73,7 +81,7 @@ by the presence of one handler.
 | `ThreadPrimitive.Messages` | Adopted | `apps/studio/src/components/chat/ChatStage.tsx` | #238 | The message map. |
 | `ThreadPrimitive.Empty` | Rejected | — | — | Deprecated; `AuiIf` on `state.thread.isEmpty` is the replacement, and `ChatStage` should move to it the next time it changes (see #408 task 6). |
 | `ThreadPrimitive.If` | Decision | — | — | We use `AuiIf`; do not mix two conditional idioms in one tree. |
-| `ThreadPrimitive.ScrollToBottom` | Decision | — | — | `LatestMessageButton` is hand-rolled over `useThreadViewport` because it carries the arrival count. Adopt only if the primitive keeps the reduced-motion behavior and the count. |
+| `ThreadPrimitive.ScrollToBottom` | Adopted | `apps/studio/src/components/chat/ChatStage.tsx` | #1361 | `LatestMessageButton` delegates jump-to-bottom scrolling and `reducedMotion` (`auto` vs `smooth`) to `ThreadPrimitive.ScrollToBottom` while keeping the live unread arrival count. |
 | `ThreadPrimitive.LoadEarlier` / `thread.hasEarlier` | Decision | — | — | Needs sidecar paging over a branch tree. Worth it only for very long threads; measure first. |
 | `ThreadPrimitive.ViewportFooter` | Decision | — | — | The composer is outside the viewport by design; no problem to solve. |
 | `ThreadPrimitive.ViewportProvider` | Rejected | — | — | One viewport; the provider exists for multiple viewports on one thread. |
@@ -87,7 +95,7 @@ by the presence of one handler.
 |---|---|---|---|---|
 | `MessagePrimitive.Parts` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #238 | With the `components` map. |
 | `MessagePrimitive.Attachments` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #238 | User turns show what was sent. |
-| `MessagePrimitive.Root` | Partial | `apps/studio/src/components/chat/Conversation.tsx` | — | The message wrapper is a hand-written article carrying `aria-busy` and the assistant avatar. |
+| `MessagePrimitive.Root` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #994 | Every turn — user, assistant, and notice — renders its root through the primitive, which supplies the hover state the action bar reads and the top anchor. The `article`, the classes, the assistant avatar, and `aria-busy` ride on it unchanged. |
 | `MessagePrimitive.Quote` | Adopted | `apps/studio/src/assistant/quote.ts` | #435 | Renders the quoted passage on a sent turn. |
 | `MessagePrimitive.Error` / `ErrorPrimitive` | Rejected | — | — | `FailurePanel` already renders the structured error, the retry copy, and the Try again action from `metadata.custom.error`. Swapping adds nothing and loses the ODI failure language. |
 | `GenerativeUIRender` / `MessagePrimitive.GenerativeUI` | Decision | — | — | Would let a model emit UI we did not validate. The ODI catalog is schema-validated; revisit only if validation moves server-side. |
@@ -100,22 +108,22 @@ by the presence of one handler.
 
 ## Markdown rendering
 
-The Studio renders prose through its own parser (`apps/studio/src/components/chat/Markdown.tsx`
-→ `apps/studio/src/lib/markdown.ts`), not through `@assistant-ui/react-markdown`, which
-is declared in `package.json` and imported nowhere. The package is the canonical owner of
-markdown rendering per `docs/architecture/reuse.md`; the rows below are the decision to
-not adopt it yet, not a silence. A row becomes *Adopted* when prose renders through
-`MarkdownTextPrimitive`, with the file that does it and the PR that landed it.
+The Studio renders prose through `@assistant-ui/react-markdown`. `MarkdownTextPrimitive`
+renders the transcript's prose and reasoning parts with `mdPrimitiveComponents`
+(`memoizeMarkdownComponents`, `useIsMarkdownCodeBlock`, and the vendored `CodeHeader`),
+while the shared `mdComponents` map in `apps/studio/src/components/chat/Markdown.tsx`
+serves standalone `Markdown({ source })` callers and `ClaimText` keeps its own block
+renderer so claim chips stay in place. The hand-written parser was deleted in #394.
 
 | Capability | Status | File | Delivered | Where / why |
 |---|---|---|---|---|
-| `MarkdownTextPrimitive` (`preprocess`, `remarkPlugins`, `rehypeComponents`, `components`, `componentsByLanguage`, `smooth`, `defer`) | Decision | — | — | The prose primitive. Our `Markdown.tsx` is hand-rolled over `parseMarkdown` because the ODI method needs claim chips and extraction state inside the text, which a generic renderer cannot see. Revisit when prose outgrows the hand-rolled parser. |
-| `memoizeMarkdownComponents` | Decision | — | — | Only meaningful with `MarkdownTextPrimitive`; follows the same question. |
-| `useIsMarkdownCodeBlock` | Decision | — | — | Drives the code-header affordance; ours is in `Markdown.tsx`. |
-| `CodeHeader` | Decision | — | — | Copy-language labels and the copy button. Not yet shipped on our code blocks. |
+| `MarkdownTextPrimitive` (`preprocess`, `remarkPlugins`, `rehypeComponents`, `components`, `componentsByLanguage`, `smooth`, `defer`) | Adopted | `apps/studio/src/assistant/parts.tsx` | #394 | Renders transcript prose (`TextPart`) and reasoning (`ReasoningPart`) through `memoizeMarkdownComponents` and `remarkGfm`, hiding claim markers via `preprocess={hideMarkers}`. |
+| `memoizeMarkdownComponents` | Adopted | `apps/studio/src/components/chat/Markdown.tsx` | #1358 | Memoizes `mdPrimitiveComponents` markdown component renderers (`CodeHeader`, block `MarkdownCode`) so streamed tokens do not remount code headers; verified in `Markdown.test.tsx`. |
+| `useIsMarkdownCodeBlock` | Adopted | `apps/studio/src/components/chat/Markdown.tsx` | #1358 | Splits inline (`md-code--inline`) and fenced block (`md-code--block`) code elements in `MarkdownCode`; verified in `Markdown.test.tsx`. |
+| `CodeHeader` | Adopted | `apps/studio/src/vendor/components/assistant/code-header.tsx` | #1358 | Vendored header showing fenced block language label and clipboard copy control via `useCopyToClipboard`; verified in `code-header.test.tsx` and `Markdown.test.tsx`. |
 | `SyntaxHighlighter` | Decision | — | — | Shiki-backed highlighting. Our code blocks are plain `<pre><code>`; syntax highlighting is not a Studio need today. |
-| `StreamdownTextPrimitive` | Decision | — | — | The streaming variant of `MarkdownTextPrimitive`. Deferred until prose rendering moves to the library. |
-| Security posture (no `rehype-raw`, link allowlist) | Decision | — | — | Enforced by the hand-rolled renderer rather than adopted from the library: `rehype-raw` is never loaded, and `renderSpans` admits only `https?://` links and email addresses. Revisit if prose rendering moves to `MarkdownTextPrimitive`, where this becomes an Adopted row with a file and a PR. |
+| `StreamdownTextPrimitive` | Decision | — | — | The streaming variant of `MarkdownTextPrimitive`. Deferred until prose rendering moves to block-aware streaming. |
+| Security posture (no `rehype-raw`, link allowlist) | Adopted | `apps/studio/src/components/chat/Markdown.tsx` | #394 | `rehype-raw` is never loaded so raw HTML stays text, and `MarkdownLink` admits only `https?://` links and mailto links (`target="_blank" rel="noreferrer noopener"`). |
 
 ## Copy-in Elements
 
@@ -129,7 +137,7 @@ that was looked at and declined is *Rejected* with the reason.
 | Capability | Status | File | Delivered | Where / why |
 |---|---|---|---|---|
 | `markdown-text` Element | Decision | — | — | The prose Element. Declined in favour of the hand-rolled `Markdown.tsx`, which carries claim chips and extraction state the Element cannot see. Vendor question: when prose outgrows the hand-rolled parser, does the Element carry product state, or does the state live in a wrapper? |
-| `thread` Element | Decision | — | — | The thread layout Element. The Studio's transcript is `ThreadPrimitive` directly, because the arrival count, the branch picker, and the part renderers are product concerns the Element would not carry. Vendor question: what does the Element own that we would lose by keeping the primitives? |
+| `thread` Element | Partial | `apps/studio/src/vendor/components/assistant/thread.tsx` | — | The frame is copied in: the thread root, the scrolling viewport, and the viewport footer the composer docks into, so the empty stage and a running thread share one layout (#993). The Element's message, composer, attachment, markdown, reasoning, and tool-group sections are not taken — `Conversation`/`parts.tsx`, `ThreadComposer`, and `Markdown.tsx` own those, and the arrival count, branch picker, and part renderers are product concerns the Element would not carry. The copy's provenance header and `vendor.lock.json` entry record exactly what was dropped. |
 | `composer` Element | Decision | — | — | The composer Element. Our composer is `ThreadComposer.tsx`, built on the primitives because the quote, the attachment adapter, and the queue lane are ours. Vendor question: does the Element's defaults match the attachment accept rules? |
 | `attachment` Element | Decision | — | — | The attachment chip Element. Declined: our chip shows extraction state and the reason a file was refused, which the Element does not. Vendor question: can the Element render a refusal? |
 | `tool-fallback` Element | Decision | — | — | The tool-fallback Element. Our tool parts render through `tools: { Fallback: ToolPart }` in `parts.tsx`, which carries the ODI failure language. Vendor question: does the Element expose the metadata the failure panel reads? |
@@ -137,6 +145,8 @@ that was looked at and declined is *Rejected* with the reason.
 | `quote` Element | Decision | — | — | The quote Element. Our quote renders through `MessagePrimitive.Quote` in `quote.tsx` and persists in turn metadata. Vendor question: does the Element persist, or only display? |
 | `reasoning` Element | Decision | — | — | The reasoning Element. Our reasoning folds into `GroupedParts` with `workGrouping`, which ends a run at an unanswered approval. Vendor question: does the Element know an approval is still asking? |
 | `button` Element | Adopted | `apps/studio/src/vendor/components/ui/button.tsx` | #383 | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. |
+| `elements-conversation-search` (`ConversationSearch`) | Adopted | `apps/studio/src/vendor/components/assistant/conversation-search.tsx` | #1377 | Vendored `ConversationSearch` Element in `ChatStage.tsx` / `ConversationSearchBar.tsx` with match counter, snippet preview, tick rail, and reduced-motion scroll to `[data-message-id]`. |
+| `elements-draft-restore` (`DraftRestore`) | Adopted | `apps/studio/src/vendor/components/assistant/draft-restore.tsx` | #1378 | Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`). |
 
 ## Templates
 
@@ -182,8 +192,8 @@ must not leave them so.
 | `ActionBarPrimitive.Root` / `.Copy` / `.Edit` / `.Reload` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #238 | The reply's own controls. |
 | `ActionBarPrimitive.Speak` / `.StopSpeaking` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #432 | Read a reply aloud, and **Stop reading** while it speaks. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken; a streaming reply is never spoken and speech is never persisted. |
 | `ActionBarPrimitive.FeedbackPositive` / `.FeedbackNegative` | Planned | — | #414 | Local-only rating. |
-| `ActionBarPrimitive.ExportMarkdown` | Partial | `apps/studio/src/lib/export.ts` | — | Whole-conversation Markdown export exists and also serialises generated surfaces. Adopting the primitive for one reply would produce a second, weaker export format. |
-| `ActionBarMorePrimitive` | Decision | — | — | An overflow menu earns its place only when the action row exceeds ~5 buttons; #412 and #414 add two. Revisit after both land. |
+| `ActionBarPrimitive.ExportMarkdown` | Partial | `apps/studio/src/lib/export.ts` | — | The primitive disables itself unless a part is `text`, and an ODI reply's claims and surfaces are `data` parts, so it could not export the shape most replies arrive in. `messageToMarkdown` renders one reply — markers stripped, claims kept, surfaces as fenced JSON — and the overflow menu's **Export Markdown** item downloads it. |
+| `ActionBarMorePrimitive` | Adopted | `apps/studio/src/components/chat/Conversation.tsx` | #1361 | Overflow menu (`More reply actions`) in `AssistantMessage` housing reply export and keeping hover visibility open while expanded. |
 
 ## Branch picker
 
@@ -195,7 +205,7 @@ must not leave them so.
 
 | Capability | Status | File | Delivered | Where / why |
 |---|---|---|---|---|
-| Attachment adapter (`AttachmentAdapter`) | Adopted | `apps/studio/src/assistant/attachments.ts` | #238 | Text extraction refused above 20k chars (not shortened, #652), images capped at 5 MB, refusals explained. |
+| Attachment adapter (`AttachmentAdapter`) | Adopted | `apps/studio/src/assistant/attachments.ts` | #238 | Text extraction refused above 20k chars (not shortened, #652), images capped at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. |
 | Drop and paste | Adopted | `apps/studio/src/components/chat/ThreadComposer.tsx` | #238 | The composer follows the same accept rules as the input. |
 | `AttachmentPrimitive.Root` / `.Name` / `.Remove` / `unstable_Thumb` | Partial | `apps/studio/src/components/chat/ThreadComposer.tsx` | — | The composer chip composes the primitive inside `ComposerPrimitive.Attachments`, which scopes each chip to its own attachment; the extraction state, the refusal reason and the size ride inside `Root` as children, so the primitive shows more than a name. The sent-turn chip in `parts.tsx` still writes its own `attachment-chip` markup, so this is a partial slice of #859. |
 
@@ -232,8 +242,10 @@ only the surface is missing.
 |---|---|---|---|---|
 | `ChainOfThoughtPrimitive.Root` / `.AccordionTrigger` / `.Parts` | Rejected | — | — | Checked against the installed 0.15.31 rather than the docs: `groupMessageParts` starts a run at any adjacent `tool-call` or `reasoning` part, so its one disclosure would gather a write that is still asking. `GroupedParts` with `workGrouping` ends a run at an unanswered approval. |
 | Pending approvals inside a group | Rejected | — | — | A pending write is a question, not history. It stays ungrouped and visible, always. |
-| `useToolCallElapsed` | Rejected | — | — | It reads `part.timing`, and none of our parts carry one — the sidecar's frames report a call started and settled, never how long it took. `WorkBlock` times only a run the browser watched, and a restored turn says *Worked · N calls* rather than inventing a duration. |
+| `useToolCallElapsed` | Rejected | — | — | It reads `part.timing`, and none of our parts carry one — the sidecar's frames report a call started and settled, never how long it took. `WorkBlock` times only a run the browser watched, and a restored turn says *Worked · N calls* rather than inventing a duration. The pending strip (#390) counts from a start the store stamps when the call arrives, so it also shows nothing on a restored turn. |
 | `useMessageTiming` | Decision | — | — | Tokens/second is engineering telemetry. Useful to us, not to the PM; expose it only behind a diagnostics toggle if at all. |
+| `useAuiState((s) => s.thread.messages)` for liveness | Rejected | — | — | On the external-store path every part status normalizes to `complete` (`thread-message-client` only keeps a part `running` while its own message is), so the runtime cannot tell a live call from a settled one here. The store's `ChatPart.status` is the honest source, and `pending.ts` reads that instead. |
+| Pending-call strip | Adopted | `apps/studio/src/components/chat/PendingCalls.tsx` | #390 | The running and awaiting-approval calls, below the last message. A summary, never a queue: no speculative "up next" rows. |
 
 ## Selection and quote
 
@@ -315,19 +327,21 @@ only the surface is missing.
 | `DevToolsHooks` / `DevToolsProviderApi` | Rejected | — | — | Developer surface, not a PM surface. `docs/` and the sidecar's diagnostics already cover the need. |
 | `webmcp` host/registration | Rejected | — | — | Would expose the Studio's actions to an external agent browser. Out of scope for a local-first app with approvals. |
 
+<!-- BEGIN GENERATED: assistant-ui-count -->
 ## The count
 
 | Status | Rows |
 |---|---|
-| Adopted | 47 |
-| Partial | 10 |
+| Adopted | 58 |
+| Partial | 9 |
 | Planned | 13 |
-| Decision | 42 |
-| Rejected | 43 |
-| Total | 155 |
+| Decision | 34 |
+| Rejected | 45 |
+| Total | 159 |
 
-Read it as: **56** of the library's 155 relevant capabilities already deliver
-something a person can use, **13** more are carried by open issues, **42** rows
-wait on a named decision, and **44** are rejected with a reason. Every row is
+Read it as: **67** of the library's 159 relevant capabilities already deliver
+something a person can use, **13** more are carried by open issues, **34** rows
+wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
+<!-- END GENERATED: assistant-ui-count -->
 
