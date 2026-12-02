@@ -55,11 +55,11 @@ cgroup allows a fraction of them, and oversubscribing makes the run slower than
 serial. Name the count instead — `uv run pytest -n 4` — when the machine is
 shared, and keep `-n auto` for CI's dedicated runner.
 
-Measured on a 4 vCPU container at this branch's head, with 3,842 tests: serial
-340 s, `-n auto` (four workers) 86 s, and `-n auto` with CI's five `--cov*`
-flags 157 s — with identical counts every time (`3,842 passed, 1 xfailed`).
-Both coverage runs combined correctly to `89.55%` — above the `fail_under = 89`
-floor — and wrote `coverage.xml`, because pytest-cov merges the per-worker data
+Measured on a 4 vCPU container at this head on 2026-12-02: serial 294 s,
+`-n auto` (four workers) 89 s, and `-n auto` with CI's five `--cov*` flags
+129 s — with identical counts every time (`3,842 passed, 1 xfailed`). Both
+coverage runs combined correctly to `89.54%` — above the `fail_under = 89`
+floor — and wrote the XML report, because pytest-cov merges the per-worker data
 files.
 
 One real order dependency surfaced when the suite first ran distributed, and it
@@ -72,9 +72,9 @@ assignment.
 Distributed runs also exposed a same-second backup-ordering bug: `recovery`
 ranked `odi-<stamp>.db` above its own `odi-<stamp>-1.db` sibling when the two
 mtimes tied (`.` sorts after `-`), so `prune_backups` could delete the snapshot
-it had just written. `main` fixed that ordering in #1166; this branch keeps
-`test_a_collision_suffix_wins_when_the_mtime_ties`, which forces the identical
-mtimes the serial suite never produced.
+it had just written. `main` fixed that ordering in #1166 and pinned it with
+`test_a_same_tick_pair_keeps_the_file_with_the_collision_suffix`, so nothing in
+this change is owed to it; the numbers above were taken with that fix in place.
 
 The suite is in-memory and each xdist worker is its own process, so the seven
 `conftest.py` files' module-level state and `monkeypatch` fixtures stay

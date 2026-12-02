@@ -477,27 +477,6 @@ def test_latest_backup_uses_mtime_not_name(tmp_path) -> None:
     assert found.name == "odi-20260101T060000Z.db"
 
 
-def test_a_collision_suffix_wins_when_the_mtime_ties(tmp_path) -> None:
-    # Two backups written in the same second share the filename stamp and can
-    # even share an mtime, because a filesystem's clock is coarser than the
-    # write. The collision suffix is then the only evidence of which came
-    # second, so it is compared as a number rather than as part of the name.
-    backups = tmp_path / "backups"
-    backups.mkdir()
-    first = backups / "odi-20260101T060000Z.db"
-    second = backups / "odi-20260101T060000Z-1.db"
-    first.write_bytes(b"old")
-    second.write_bytes(b"new")
-    stamp = 2_000_000_000
-    os.utime(first, (stamp, stamp))
-    os.utime(second, (stamp, stamp))
-
-    found = latest_backup("/home/me/.agentic-odi/odi.db", directory=backups)
-
-    assert found is not None
-    assert found.name == "odi-20260101T060000Z-1.db"
-
-
 def test_backup_time_handles_a_collision_suffix(tmp_path) -> None:
     expected = (
         datetime.strptime("20260102T061400Z", "%Y%m%dT%H%M%SZ")
