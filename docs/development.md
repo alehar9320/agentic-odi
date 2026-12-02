@@ -349,6 +349,17 @@ The label therefore moves one way:
 3. When no check is unfinished any more, `ci-pending` is removed. It is never
    replaced by `ready-for-merge` here; the merge-conflict workflow owns that.
 
+It is driven by the events that change those facts: the pull-request events
+(`opened`, `synchronize`, `reopened`, `ready_for_review`,
+`converted_to_draft`), and `CI` and `PR guardrails` starting and finishing
+through `workflow_run`. `check_run` and `check_suite` cannot be that trigger:
+GitHub does not fire them for suites Actions created itself, so the label would
+be applied on a push and never removed. A six-hourly sweep re-derives the label
+on every open pull request, so a workflow outside that list finishing last
+cannot leave it behind. A fork pull request is skipped on its read-only
+`pull_request` event and labeled by its `workflow_run`, which carries the base
+repository's token.
+
 The workflow checks out `main`, not the pull request's head, and runs only this
 repository's `scripts/ci_label.py`: a job holding a write token never executes
 the code it is labelling. Event values reach the shell through `env:`, never

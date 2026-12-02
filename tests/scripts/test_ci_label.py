@@ -7,10 +7,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
 from ci_label import LABEL, MANAGED_LABELS, compute_ci_labels
 from pr_labels import MANAGED_LABELS as STATIC_MANAGED_LABELS
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "ci_label.py"
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci-label.yml"
+WORKFLOWS = WORKFLOW.parent
 
 
 def labels(**overrides):
@@ -192,6 +195,57 @@ def test_managed_labels_do_not_overlap_the_static_axes():
 def test_managed_labels_are_exactly_ci_pending():
     """ready-for-merge has one owner, the merge-conflict workflow, not this one."""
     assert MANAGED_LABELS == {LABEL}
+
+
+def test_the_workflow_follows_its_own_ci_instead_of_a_check_run_event():
+    """`check_run` never fires for suites Actions created, so it cannot be the trigger.
+
+    A `check_run: completed` trigger could never see this repository's own CI
+    finish: `ci-pending` would be applied on a push and never removed. The
+    label is only honest if the workflow follows an Actions workflow to
+    completion, which is what `workflow_run` does.
+    """
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    # YAML 1.1 reads the `on:` key as the boolean `true`.
+    triggers = data.get("on") or data.get(True) or {}
+
+    assert "check_run" not in triggers, "check_run never fires for Actions' own suites"
+    assert "check_suite" not in triggers, "check_suite never fires for Actions' own suites"
+
+    workflow_run = triggers["workflow_run"]
+    assert workflow_run["workflows"] == ["CI", "PR guardrails"]
+    # `in_progress` is what applies the label when CI starts; `completed` is
+    # what removes it.
+    for activity in ("requested", "in_progress", "completed"):
+        assert activity in workflow_run["types"], activity
+
+
+def test_the_label_job_has_a_name_no_other_workflow_uses():
+    """Three other workflows run a job called "Label pull request".
+
+    A fourth job with that name makes the checks list ambiguous, and ties this
+    workflow's runs to work that is not its own.
+    """
+
+    def job_names(path: Path) -> set[str]:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return {job.get("name") or key for key, job in (data.get("jobs") or {}).items()}
+
+    ours = job_names(WORKFLOW)
+    assert ours, "the CI Label workflow declares no job"
+
+    shared = set()
+    for other in WORKFLOWS.glob("*.yml"):
+        if other != WORKFLOW:
+            shared |= job_names(other)
+    assert not (ours & shared), f"job name collides with another workflow: {ours & shared}"
+
+
+def test_the_workflow_never_runs_the_branch_it_labels():
+    """A job holding a write token reads `main`, not the pull request's head."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "ref: main" in text
+    assert "persist-credentials: false" in text
 
 
 def test_the_cli_runs_as_a_script():
