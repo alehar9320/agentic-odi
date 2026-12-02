@@ -1,8 +1,8 @@
 {
   "capability": "`adapters.threadList`",
   "group": "thread-list",
-  "status": "Planned",
-  "file": null,
-  "delivered": "#408",
-  "notes": "`threads`, `threadId`, `isLoading`, `onSwitchToThread`, `onSwitchToNewThread`."
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/StudioRuntime.tsx",
+  "delivered": "#1350",
+  "notes": "`threads`, `threadId`, `isLoading`, `onSwitchToThread`, `onSwitchToNewThread`, `onRename`, `onDelete`."
 }

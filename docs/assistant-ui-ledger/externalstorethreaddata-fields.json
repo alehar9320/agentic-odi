@@ -1,8 +1,8 @@
 {
   "capability": "`ExternalStoreThreadData` fields",
   "group": "thread-list",
-  "status": "Planned",
-  "file": null,
-  "delivered": "#408",
-  "notes": "`status`, `id`, `title`, `custom` — there are no timestamp fields. Ordering data must ride in `custom`."
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/StudioRuntime.tsx",
+  "delivered": "#1350",
+  "notes": "`status`, `id`, `title` mapped in `StudioRuntime.tsx` — ordering stays in `StudioContext`."
 }

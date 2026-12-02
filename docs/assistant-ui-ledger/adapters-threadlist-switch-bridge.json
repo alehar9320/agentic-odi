@@ -1,8 +1,8 @@
 {
   "capability": "`adapters.threadList` switch bridge",
   "group": "runtime-store-and-adapters",
-  "status": "Planned",
-  "file": null,
-  "delivered": "#408",
-  "notes": "The same row as the Thread list group's `adapters.threadList`, listed here because the runtime side is where the handlers switch on."
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/StudioRuntime.tsx",
+  "delivered": "#1350",
+  "notes": "Wired via `adapters.threadList` (`onSwitchToThread`, `onSwitchToNewThread`, `onRename`, `onDelete`)."
 }

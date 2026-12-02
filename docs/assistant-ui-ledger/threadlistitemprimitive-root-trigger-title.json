@@ -1,8 +1,8 @@
 {
   "capability": "`ThreadListItemPrimitive.Root` / `.Trigger` / `.Title`",
   "group": "thread-list",
-  "status": "Planned",
-  "file": null,
-  "delivered": "#408",
-  "notes": "One row, keyboard reachable."
+  "status": "Adopted",
+  "file": "apps/studio/src/components/layout/LeftDrawer.tsx",
+  "delivered": "#1350",
+  "notes": "One row, keyboard reachable via `Trigger` with inline rename/delete controls."
 }
