@@ -707,9 +707,10 @@ describe("settings, brief, and threads", () => {
       job_statement: "Get to the insight.",
       core_problem: "Notes die in threads.",
     });
+    // The sidecar replaces the stored brief, so the call is a PUT.
     expect(fetch).toHaveBeenLastCalledWith(
       "/api/brief",
-      expect.objectContaining({ method: "POST" }),
+      expect.objectContaining({ method: "PUT" }),
     );
   });
 

@@ -263,7 +263,11 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function sendJson<T>(method: "POST" | "PATCH", path: string, body: unknown): Promise<T> {
+async function sendJson<T>(
+  method: "POST" | "PATCH" | "PUT",
+  path: string,
+  body: unknown,
+): Promise<T> {
   const response = await fetch(apiUrl(path), {
     method,
     headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders() },
@@ -280,6 +284,10 @@ async function sendJson<T>(method: "POST" | "PATCH", path: string, body: unknown
 
 async function postJson<T>(path: string, body: unknown): Promise<T> {
   return sendJson<T>("POST", path, body);
+}
+
+async function putJson<T>(path: string, body: unknown): Promise<T> {
+  return sendJson<T>("PUT", path, body);
 }
 
 async function deleteJson<T>(path: string): Promise<T> {
@@ -1039,7 +1047,7 @@ export async function fetchBrief(): Promise<StudioBrief | null> {
 }
 
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
-  return postJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) =>
+  return putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) =>
     body.brief ? toBrief(body.brief) : null
   );
 }

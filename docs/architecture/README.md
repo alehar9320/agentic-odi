@@ -166,10 +166,13 @@ module belongs to no group, which is how the table above would rot.
 
 - `SQLiteRepository` is the production default for the CLI, MCP server, and Studio API.
 - The default database is `~/.agentic-odi/odi.db`, overridable with `AGENTIC_ODI_DB`.
-- Studio conversation history and PM memory are stored there as events, not in a
-  database of their own, so the CLI and the MCP server read the same thread the
-  Studio wrote. A pre-core `~/.agentic-odi/studio.db` is imported once and
-  renamed `studio.db.imported`; `AGENTIC_ODI_STUDIO_DB` points at that legacy file.
+- The Studio's own thread and memory panel live in `~/.agentic-odi/studio.db`,
+  overridable with `AGENTIC_ODI_STUDIO_DB`. Pointing that variable at a fresh
+  file imports the default `studio.db` into it once and renames the old file
+  `studio.db.imported` rather than deleting it.
+- The brief and the observations written through `/api/observations` are events
+  on the ODI log (`BRIEF_SAVED`, `OBSERVATION_CREATED`), so they replay with the
+  rest of the domain instead of living beside it.
 - The provider key is the one thing the sidecar keeps out of the event log: it
   lives in `~/.agentic-odi/studio.json` (`0600`, `AGENTIC_ODI_STUDIO_SETTINGS`)
   and the SPA only ever receives a mask.
