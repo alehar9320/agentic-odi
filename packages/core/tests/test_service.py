@@ -658,6 +658,7 @@ def test_update_solution_persists_the_transition_and_refuses_bad_input(service: 
     with pytest.raises(CandidateNotFoundError):
         service.update_solution("missing-solution", {"status": "accepted"})
 
+
 # -- Candidate solutions (A4) -------------------------------------------------
 
 
