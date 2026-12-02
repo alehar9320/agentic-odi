@@ -87,7 +87,7 @@ by the presence of one handler.
 | `ThreadPrimitive.ViewportProvider` | Rejected | — | — | One viewport; the provider exists for multiple viewports on one thread. |
 | `ThreadPrimitive.Row` | Decision | — | — | Only with `createThreadRowsSelector`, together. |
 | `ThreadPrimitive.MessageByIndex` / `Unstable_MessageById` | Rejected | — | — | The Messages map covers it; addressing one message by position is fragile under branching. |
-| `ThreadPrimitive.Suggestion` / `.Suggestions` | Partial | `apps/studio/src/components/chat/composerParts.tsx` | — | The data (`suggestions`) is adopted; the pills are hand-rolled because they carry the artifact-preview copy. Adopting the primitives would drop that copy; `SuggestionByIndex` is not an option since the list is computed from canvas state. |
+| `ThreadPrimitive.Suggestion` / `.Suggestions` | Adopted | `apps/studio/src/components/chat/composerParts.tsx` | #996 | The starter pills now send through `ThreadPrimitive.Suggestion`, keeping the artifact-preview copy and per-card icon; the list is still computed from canvas state. |
 
 ## Message and parts
 
@@ -332,8 +332,8 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 58 |
-| Partial | 9 |
+| Adopted | 59 |
+| Partial | 8 |
 | Planned | 13 |
 | Decision | 34 |
 | Rejected | 45 |
