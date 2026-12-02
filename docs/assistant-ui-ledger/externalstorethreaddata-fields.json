@@ -1,0 +1,8 @@
+{
+  "capability": "`ExternalStoreThreadData` fields",
+  "group": "thread-list",
+  "status": "Planned",
+  "file": null,
+  "delivered": "#408",
+  "notes": "`status`, `id`, `title`, `custom` — there are no timestamp fields. Ordering data must ride in `custom`."
+}

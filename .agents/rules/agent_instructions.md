@@ -159,6 +159,7 @@ generated artefact that follows from it — never a list to hand-edit.
 | New connector kind | `packages/connectors/src/agentic_odi_connectors/` | `docs/connectors.md` (via `scripts/docs_index.py`) |
 | New workflow or agent instruction | `.agents/` | `docs/living-studio.md` (via `scripts/docs_index.py`) |
 | New message part or conversation capability | `apps/studio/src/assistant/convert.ts` | `docs/living-studio.md` (via `scripts/docs_index.py`) |
+| `assistant-ui` capability state | `docs/assistant-ui-ledger/*.json` | Built site (`assistant-ui-ledger` & `living-studio`) + `scripts/assistant_ui_ledger.py` |
 | Deployment URL or cloud setup changes | `docs/deployment.md` | `docs/deployment.md` |
 | Shipped capability | the merged pull request | `CHANGELOG.md` / Releases (release-please) |
 | Test layout or coverage changes | `tests/` | `docs/reference/test-map.md` (via `scripts/docs_index.py`) |
@@ -247,7 +248,8 @@ approval prompts beside it.
   that only works in the browser shell.
 - **Keep it honest in the docs.** A capability that lands here is described in
   `docs/living-studio.md` → *The conversation runtime*, with its test in
-  `docs/development.md`, in the same change.
+  `docs/development.md`, in the same change. Update **only** the relevant
+  `docs/assistant-ui-ledger/<slug>.json` file (never shared markdown tables or counts).
 
 ### 6. Testing Strategy (FastMCP)
 - **Tiers, not a mandate**: before opening a pull request, run the **default**

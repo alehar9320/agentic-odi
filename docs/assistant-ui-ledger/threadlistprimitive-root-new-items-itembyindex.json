@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadListPrimitive.Root` / `.New` / `.Items` / `.ItemByIndex`",
+  "group": "thread-list",
+  "status": "Planned",
+  "file": null,
+  "delivered": "#408",
+  "notes": "The switcher."
+}

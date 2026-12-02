@@ -527,3 +527,13 @@ def test_page_weights_are_within_budget(page: str):
     # the ceiling moves once more -- and the next growth should extract the tool
     # list into its own page rather than raise this number again.
     assert size <= 164 * 1024, f"{page}: {size} bytes"
+
+
+def test_assistant_ui_ledger_and_projection_render_at_build_time():
+    ledger_html = read_page("docs/assistant-ui-ledger/index.html")
+    assert "The count" in ledger_html
+    assert "useExternalStoreRuntime" in ledger_html
+
+    studio_html = read_page("docs/studio/index.html")
+    assert "useExternalStoreRuntime" in studio_html
+    assert "BUILD_TIME" not in studio_html
