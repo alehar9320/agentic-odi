@@ -516,9 +516,8 @@ machine that shares its CPUs, or in such a container, name the count instead —
 `uv run pytest -n 4`, or `-n auto --maxprocesses 2` for a two-core quota. The
 suite is in-memory and each xdist worker is its own process, so the seven
 `conftest.py` files' module-level state and `monkeypatch` fixtures stay
-isolated. CI's `test`
-job runs with `-n auto` and keeps every `--cov*` flag; the measured serial and
-parallel wall clocks are in
+isolated. CI's `test` job runs with `-n auto` and keeps every `--cov*` flag;
+the measured serial and parallel wall clocks are in
 [the testing notes](architecture/testing.md#commands-reference).
 
 Tests use **pytest** with **pytest-asyncio** (strict mode) and run entirely
