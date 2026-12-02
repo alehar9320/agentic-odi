@@ -4,6 +4,7 @@ import {
   assistantReplies,
   banners,
   COMPOSER,
+  openLens,
   openStudio,
   rail,
   sendMessage,
@@ -161,7 +162,11 @@ test("captures a job and an outcome, then keeps them across a reload", async ({ 
   await palette.getByRole("option", { name: /^\/jobmap/ }).click();
   await page.getByRole("button", { name: "Capture what you know" }).click();
 
-  const panel = page.getByRole("complementary", { name: "Capture by hand" });
+  // A lens is named by its own title, which is copy: the shell renamed this
+  // one from "Capture by hand" to "Add what you heard" (#1350). Match the
+  // lens itself — a complementary region with the shell's close control —
+  // rather than a wording that has already moved once.
+  const panel = openLens(page);
   await expect(panel).toBeVisible();
 
   // A job first: an outcome is always a metric for a job.
@@ -182,10 +187,12 @@ test("captures a job and an outcome, then keeps them across a reload", async ({ 
   await waitForStudioReady(page);
   await expect(rail(page)).toBeVisible();
 
+  // The rail names the view and how much it holds; the landscape is now
+  // "Where to focus", not "Landscape" (#1350).
   await rail(page)
-    .getByRole("button", { name: /^Landscape,/ })
+    .getByRole("button", { name: /^Where to focus,/ })
     .click();
-  const landscape = page.getByRole("complementary", { name: "Opportunity landscape" });
+  const landscape = openLens(page);
   await expect(landscape).toBeVisible();
   await expect(landscape).toContainText(STATEMENT);
 });
