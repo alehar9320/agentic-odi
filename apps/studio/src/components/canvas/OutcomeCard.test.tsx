@@ -239,3 +239,21 @@ describe("OutcomeCard advances link", () => {
     expect(screen.queryByText(/new objective/i)).toBeNull();
   });
 });
+
+describe("OutcomeCard id visibility", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("hides the id and exposes it via title when not in detail mode", () => {
+    render(<OutcomeCard outcome={outcome} />);
+    expect(screen.queryByText("O-101")).toBeNull();
+    const article = screen.getByRole("article");
+    expect(article).toHaveAttribute("title", "O-101");
+  });
+
+  it("shows the id when in detail mode", () => {
+    render(<OutcomeCard outcome={outcome} detail={true} />);
+    expect(screen.getByText("O-101")).toBeInTheDocument();
+  });
+});

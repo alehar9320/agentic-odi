@@ -12,13 +12,13 @@ import type { BannerActionId } from "./types";
  * The store knows nothing about the studio; this component is the one place
  * that reads studio state and turns conditions into banners. Because it also
  * clears a banner when its condition goes away, a stale warning cannot linger —
- * the sidecar strip disappears the moment the sidecar answers.
+ * the offline strip disappears the moment the connection answers.
  *
  * Adding a state-driven banner is a line here, not a new component.
  */
 export function BannerBridge() {
   const { raise, resolve } = useBanner();
-  const { streaming } = useStudio();
+  const { streaming, storageFull } = useStudio();
   const online = useOnlineStatus();
   const appUpdate = useAppUpdate();
 
@@ -49,6 +49,16 @@ export function BannerBridge() {
   // The capability control (#509) is where a person reads what works on
   // request, and the offline strip below still names the one real outage.
 
+  // A full origin is not dismissed by a retry: the strip stays until the write
+  // pause clears, which only happens when the person frees space or exports.
+  useEffect(() => {
+    if (storageFull) {
+      raise({ kind: "storage-full" });
+    } else {
+      resolve("storage-full");
+    }
+  }, [storageFull, raise, resolve]);
+
   return null;
 }
 
@@ -64,10 +74,15 @@ export function useBannerActionDispatcher(): {
   onDismiss: (id: string) => void;
 } {
   const { dismiss } = useBanner();
-  const { ask } = useStudio();
+  const { exportWorkspace, ask } = useStudio();
 
   function onAction(action: BannerActionId) {
     switch (action) {
+      case "export-workspace":
+        // The one way out of a full disk: take the work with you. Nothing is
+        // cleared, and no write is retried.
+        void exportWorkspace();
+        break;
       case "install-update":
       case "restart":
         // The desktop updater is not wired to banners yet. Nothing is claimed

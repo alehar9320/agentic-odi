@@ -127,6 +127,8 @@ let featuredFetches = 0;
 let capabilityProbes = 0;
 let approvalCalls: Record<string, unknown>[] = [];
 let headPatches: Record<string, unknown>[] = [];
+/** When true, a memory write never reaches the sidecar and falls to the BFF. */
+let memoryWriteFails = false;
 let renamePatches: Record<string, unknown>[] = [];
 /** When true, the conversation PATCH route answers 503 so a rename fails. */
 let renameFails = false;
@@ -334,6 +336,10 @@ function route(
     return json([]);
   }
   if (url === "/api/memory/observations") {
+    if (init?.method === "POST" && memoryWriteFails) {
+      // The sidecar is unreachable for this write, so it falls to the local BFF.
+      throw new TypeError("fetch failed");
+    }
     return json({ observations: [OBSERVATION] });
   }
   if (url === "/api/conversations/latest") {
@@ -476,6 +482,7 @@ describe("StudioContext memory and resume", () => {
     llmHealthFetches = 0;
     approvalCalls = [];
     headPatches = [];
+    memoryWriteFails = false;
     renamePatches = [];
     renameFails = false;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)));
@@ -1164,7 +1171,6 @@ describe("StudioContext first run in a browser with no server", () => {
     await act(async () => {
       await result.current.sendMessage("what should I work on first?");
     });
-
     // The error surfaces on the assistant message; no local-served marker.
     await waitFor(() => {
       const last = result.current.messages.at(-1);
@@ -1176,6 +1182,42 @@ describe("StudioContext first run in a browser with no server", () => {
     expect(result.current.offlineReplyFor).toBeNull();
     // Only one attempt at /api/chat — no fall-through to the browser BFF.
     expect(chatAttempts).toBe(1);
+  });
+
+  it("falls back to the built-in assistant on transport failure (503)", async () => {
+    // A sidecar that answers 503 (service unavailable) is a transport failure.
+    // The request falls through to the local BFF, which answers deterministically.
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/chat") {
+        return new Response(
+          JSON.stringify({ detail: "Service unavailable" }),
+          { status: 503, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return route(input, init, configFails);
+    });
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+    await act(async () => {
+      await result.current.sendMessage("what should I work on first?");
+    });
+    await waitFor(() => {
+      expect((result.current.messages.at(-1)?.content ?? "").trim().length).toBeGreaterThan(0);
+    });
+    const last = result.current.messages.at(-1);
+    expect(last?.role).toBe("assistant");
+    expect(last?.error).toBeUndefined();
+    expect(last?.content.trim().length).toBeGreaterThan(0);
+    expect(result.current.offlineReplyFor).toBe(last?.id);
+    expect(result.current.messages.some((message) => message.role === "notice")).toBe(false);
   });
 
   it("calls nothing broken until the person asks", async () => {
@@ -3222,6 +3264,78 @@ describe("Studio render budget (#502)", () => {
   });
 });
 
+describe("StudioContext when the browser is out of space", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    chatBody = null;
+    chatStream = null;
+    chatFailure = null;
+    chatAttempts = 0;
+    chatAborts = false;
+    canvasFails = false;
+    bootCorrupt = false;
+    connectorFetches = 0;
+    llmTransportFails = false;
+    llmHealthFetches = 0;
+    approvalCalls = [];
+    headPatches = [];
+    memoryWriteFails = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reports a full disk once, pauses writes, and keeps the export path open", async () => {
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    // The origin is out of space: every IndexedDB write is refused the way a
+    // browser refuses one. The first failure must pause the rest.
+    const quota = new Error("The quota has been exceeded.");
+    quota.name = "QuotaExceededError";
+    const put = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw quota;
+    });
+    // No sidecar answers this write, so it falls to the browser's own store —
+    // which is where the quota failure happens.
+    memoryWriteFails = true;
+
+    try {
+      await act(async () => {
+        await result.current.addObservation({ kind: "career", text: "Owns activation." });
+      });
+
+      expect(result.current.storageFull).toBe(true);
+      const messages = result.current.toasts.map((toast) => toast.message);
+      const full = messages.find((message) => /out of space/i.test(message));
+      expect(full).toBeDefined();
+      expect(full).toMatch(/existing work is safe/i);
+      // Nothing suggests clearing data to make room.
+      expect(full).not.toMatch(/clear|delete|remove/i);
+
+      // The pause holds: a second write is rejected without touching the store.
+      expect(put).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await result.current.addObservation({ kind: "career", text: "Another." });
+      });
+      expect(put).toHaveBeenCalledTimes(1);
+    } finally {
+      memoryWriteFails = false;
+      put.mockRestore();
+    }
+  });
+});
+
+
 describe("StudioContext rename conversation (#642)", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -3329,5 +3443,135 @@ describe("legacy model-key migration", () => {
 
     expect(result.current.migrationError).toBeNull();
     expect(localStorage.getItem(SETTINGS_KEY)).not.toContain("sk-legacy-DO-NOT-LOSE");
+  });
+});
+
+describe("conversation switching race guard", () => {
+  beforeEach(() => {
+    localStorage.removeItem(SETTINGS_KEY);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("discards a stale conversation load when a newer switch resolves first or fails", async () => {
+    let resolveFirst!: (value: Response) => void;
+    let resolveSecond!: (value: Response) => void;
+    let rejectThird!: (reason?: unknown) => void;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === "/api/conversations/c-slow-a/tree") {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        if (url === "/api/conversations/c-fast-b/tree") {
+          return new Promise<Response>((resolve) => {
+            resolveSecond = resolve;
+          });
+        }
+        if (url === "/api/conversations/c-fail-c/tree") {
+          return new Promise<Response>((_resolve, reject) => {
+            rejectThird = reject;
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversations).toHaveLength(2));
+
+    let slowPromise!: Promise<void>;
+    let fastPromise!: Promise<void>;
+    await act(async () => {
+      slowPromise = result.current.openConversation("c-slow-a");
+      fastPromise = result.current.openConversation("c-fast-b");
+    });
+
+    // Latest switch (c-fast-b) resolves first.
+    await act(async () => {
+      resolveSecond(
+        json({
+          conversation: { ...CONVERSATION, id: "c-fast-b", title: "Fast B" },
+          messages: [
+            {
+              id: "tb-1",
+              parent_id: null,
+              role: "user",
+              content: "Fast B message",
+              created_at: "2026-10-22T10:01:00+00:00",
+            },
+          ],
+          head_id: "tb-1",
+        }),
+      );
+      await fastPromise;
+    });
+
+    expect(result.current.conversationId).toBe("c-fast-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+
+    // Earlier stale switch (c-slow-a) resolves afterwards and must be ignored.
+    await act(async () => {
+      resolveFirst(
+        json({
+          conversation: { ...CONVERSATION, id: "c-slow-a", title: "Slow A" },
+          messages: [
+            {
+              id: "ta-1",
+              parent_id: null,
+              role: "user",
+              content: "Stale A message",
+              created_at: "2026-10-22T10:00:00+00:00",
+            },
+          ],
+          head_id: "ta-1",
+        }),
+      );
+      await slowPromise;
+    });
+
+    expect(result.current.conversationId).toBe("c-fast-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+
+    // Even if a newer request fails, an even older pending request must still be ignored.
+    let staleBeforeFail!: Promise<void>;
+    let failingLatest!: Promise<void>;
+    await act(async () => {
+      staleBeforeFail = result.current.openConversation("c-slow-a");
+      failingLatest = result.current.openConversation("c-fail-c");
+    });
+
+    await act(async () => {
+      rejectThird(new Error("network failed"));
+      await failingLatest.catch(() => undefined);
+    });
+
+    await act(async () => {
+      resolveFirst(
+        json({
+          conversation: { ...CONVERSATION, id: "c-slow-a", title: "Slow A" },
+          messages: [
+            {
+              id: "ta-2",
+              parent_id: null,
+              role: "user",
+              content: "Should still stay discarded",
+              created_at: "2026-10-22T10:02:00+00:00",
+            },
+          ],
+          head_id: "ta-2",
+        }),
+      );
+      await staleBeforeFail;
+    });
+
+    expect(result.current.conversationId).toBe("c-fast-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
   });
 });

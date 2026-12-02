@@ -23,6 +23,7 @@ export type BannerKind =
   | "update-available"
   | "update-ready"
   | "write-rejected"
+  | "storage-full"
   | "model-key-unsaved"
   | "info"
   | "success"
@@ -32,6 +33,7 @@ export type BannerKind =
 export type BannerActionId =
   | "install-update"
   | "restart"
+  | "export-workspace"
   | "reload-app";
 
 export interface BannerAction {

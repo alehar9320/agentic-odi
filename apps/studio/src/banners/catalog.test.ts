@@ -9,6 +9,7 @@ const ALL_KINDS: BannerKind[] = [
   "update-available",
   "update-ready",
   "write-rejected",
+  "storage-full",
   "model-key-unsaved",
   "info",
   "success",

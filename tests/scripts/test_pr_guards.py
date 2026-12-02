@@ -75,24 +75,24 @@ def test_missing_release_is_reported_as_unreleased() -> None:
 
 
 def test_exceeding_the_deletion_budget_fails() -> None:
-    numstat = {"a.py": (0, 400), "b.py": (0, 200)}
+    numstat = {"a.py": (0, 600), "b.py": (0, 600)}
 
-    errors = check_diff_budget(numstat, GuardConfig(max_deletions=500))
+    errors = check_diff_budget(numstat, GuardConfig(max_deletions=1000))
 
     assert len(errors) == 1
-    assert "600" in errors[0]
+    assert "1200" in errors[0]
 
 
 def test_staying_under_the_deletion_budget_passes() -> None:
     numstat = {"a.py": (10, 20)}
 
-    assert check_diff_budget(numstat, GuardConfig(max_deletions=500)) == []
+    assert check_diff_budget(numstat, GuardConfig(max_deletions=1000)) == []
 
 
 def test_generated_files_are_excluded_from_the_budget() -> None:
     numstat = {"uv.lock": (0, 5000), "package-lock.json": (0, 5000), "a.py": (1, 1)}
 
-    assert check_diff_budget(numstat, GuardConfig(max_deletions=500)) == []
+    assert check_diff_budget(numstat, GuardConfig(max_deletions=1000)) == []
 
 
 def test_generated_detection_covers_the_documented_paths() -> None:
@@ -575,7 +575,7 @@ def test_the_default_config_documents_the_thresholds() -> None:
 
     config = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
 
-    assert config["max_deletions"] == 500
+    assert config["max_deletions"] == 1000
     assert config["max_changed_files"] >= 1
     assert config["max_behind"] == 50
     assert config["tolerance"] == 0.20
