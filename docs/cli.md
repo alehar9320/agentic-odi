@@ -360,9 +360,9 @@ placeholder.
 
 A **solution** is a proposed bet that serves one or more underserved outcomes.
 It is not a candidate: `candidates` holds outcomes proposed from a quote, while
-`solutions` holds bets proposed for outcomes that already exist. Both go through
-the same tool layer, so a solution that serves only served outcomes is refused
-with the underserved message rather than recorded.
+`solutions` holds bets proposed for outcomes that already exist. This group reads
+the solutions that already exist and moves them through review; recording a new
+one needs the `add_solution` tool (#988) and its `solutions add` command.
 
 ```bash
 # Review the solutions recorded so far.
@@ -376,8 +376,9 @@ agentic-odi solutions update <solution-id> --status accepted
 
 `solutions list` narrows by derivation, not by a stored column: a solution is
 listed under `--job-id` when any of its outcomes belongs to that job. The
-statuses a solution moves through are `proposed`, `accepted`, `rejected`, and
-`parked`; an unknown status is refused and the accepted values are named.
+statuses a solution moves through are `proposed`, `accepted`, `rejected`,
+`merged`, and `parked`; an unknown status is refused and the accepted values are
+named.
 
 ## Load the sample workspace
 

@@ -27,7 +27,8 @@ def list_solutions(
         default=None, help="Only solutions serving an outcome of this Job"
     ),
     status: str | None = typer.Option(
-        default=None, help="Filter by status: proposed, accepted, rejected, or parked"
+        default=None,
+        help="Filter by status: proposed, accepted, rejected, merged, or parked",
     ),
     limit: int | None = typer.Option(default=None, help="Maximum rows to show"),
     offset: int = typer.Option(0, help="Rows to skip before showing results"),
@@ -49,10 +50,12 @@ def list_solutions(
 @solutions_app.command("update")
 def update(
     solution_id: str = typer.Argument(..., help="Solution ID"),
-    status: str = typer.Option(..., "--status", help="proposed, accepted, rejected, or parked"),
+    status: str = typer.Option(
+        ..., "--status", help="proposed, accepted, rejected, merged, or parked"
+    ),
     json_output: bool = JSON_OPTION,
 ) -> None:
-    """Move a solution through its life: proposed, accepted, rejected, or parked."""
+    """Move a solution through its life: proposed, accepted, rejected, merged, parked."""
     args: dict[str, Any] = {"solution_id": solution_id, "status": status}
     typer.echo(
         render_saved(
