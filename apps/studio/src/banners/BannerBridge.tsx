@@ -64,9 +64,9 @@ export function BannerBridge() {
 
 /**
  * Turns a banner button into a studio call, and a dismissal into a durable
- * choice. Imperative actions (recheck, open a panel) resolve here; anything else
- * is sent as the user's next message, so the agent keeps one authority and one
- * audit trail.
+ * choice. An imperative action (exporting the workspace) resolves here; anything
+ * else is sent as the user's next message, so the agent keeps one authority and
+ * one audit trail.
  */
 export function useBannerActionDispatcher(): {
   onIntent: (intent: string) => void;
