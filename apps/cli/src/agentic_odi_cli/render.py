@@ -445,6 +445,28 @@ def render_evidence_list(items: Any, *, as_json: bool) -> str:
     )
 
 
+def render_solution_list(items: Any, *, as_json: bool) -> str:
+    """Render proposed solutions as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "title", "status", "outcomes", "created"),
+        [
+            (
+                str(item.get("id", "")),
+                _truncate(str(item.get("title", ""))),
+                _cell(item, "status"),
+                _truncate(", ".join(item.get("outcome_ids") or [])),
+                _truncate(str(item.get("created_at", "")), 19),
+            )
+            for item in items
+        ],
+        empty="No solutions found.",
+    )
+
+
 def render_signal_list(signals: Any, *, as_json: bool) -> str:
     """Render the signal inbox as an aligned table or JSON."""
     if not isinstance(signals, list):

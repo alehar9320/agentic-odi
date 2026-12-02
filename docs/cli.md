@@ -356,6 +356,29 @@ Every figure in the brief carries the words that explain where its number came
 from, so a figure with no data reads `0 decisions recorded` rather than a
 placeholder.
 
+## Propose and review solutions
+
+A **solution** is a proposed bet that serves one or more underserved outcomes.
+It is not a candidate: `candidates` holds outcomes proposed from a quote, while
+`solutions` holds bets proposed for outcomes that already exist. Both go through
+the same tool layer, so a solution that serves only served outcomes is refused
+with the underserved message rather than recorded.
+
+```bash
+# Review the solutions recorded so far.
+agentic-odi solutions list
+agentic-odi solutions list --job-id <job-id>
+agentic-odi solutions list --status proposed --json
+
+# Record a person's decision on a proposed solution.
+agentic-odi solutions update <solution-id> --status accepted
+```
+
+`solutions list` narrows by derivation, not by a stored column: a solution is
+listed under `--job-id` when any of its outcomes belongs to that job. The
+statuses a solution moves through are `proposed`, `accepted`, `rejected`, and
+`parked`; an unknown status is refused and the accepted values are named.
+
 ## Load the sample workspace
 
 `demo` loads a labelled corpus so you can see a filled canvas before you have
