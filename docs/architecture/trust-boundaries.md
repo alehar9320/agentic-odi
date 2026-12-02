@@ -132,6 +132,14 @@ LLM directly; the sidecar is its only backend.
   plaintext files in the user's home directory.
 - It does not sandbox connector code or the LLM's network egress beyond the
   endpoints the config names.
-- It keeps the LLM key out of the browser (the sidecar's write-only store holds
-  the value), but it does not persist approval decisions.
+- It keeps the LLM key out of the browser when a sidecar is present (the
+  sidecar's write-only store holds the value), but it does not persist approval
+  decisions.
+- When no sidecar answers, a key the person chooses to remember is held in the
+  browser instead (#1285): AES-GCM ciphertext in IndexedDB under a
+  non-extractable `CryptoKey` (`apps/studio/src/bff/secrets/browserSecretStore.ts`),
+  session-only by default. It protects the key in exports and on disk; it does
+  not protect against a compromised page or browser extension, and the
+  plaintext never enters an export, diagnostics, `storageFacts`, a log, or
+  `localStorage`.
 - It is not a multi-tenant boundary: one running sidecar serves one person.

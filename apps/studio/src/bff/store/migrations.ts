@@ -1,7 +1,7 @@
 import type { DBSchema, IDBPDatabase } from "idb";
 
 import type { Observation } from "../../types";
-import type { StoredScoreSnapshot } from "./types";
+import type { SecretRecord, StoredScoreSnapshot } from "./types";
 import type {
   DrainLease,
   InterviewDraft,
@@ -21,7 +21,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 /**
  * How far the identity backfill (#1294) got, recorded in `meta`. A store is
@@ -35,7 +35,12 @@ export interface IdentityBackfillState {
   stores: string[];
 }
 
-export type MetaValue = number | DrainLease | IdentityBackfillState;
+export type MetaValue =
+  | number
+  | DrainLease
+  | IdentityBackfillState
+  // The non-extractable wrapping key for browser-held secrets (#1285).
+  | CryptoKey;
 
 /**
  * The database shape, in one place: the store reads it and the migration
@@ -90,6 +95,7 @@ export interface StudioDb extends DBSchema {
     value: StoredScoreSnapshot;
     indexes: { "by-outcome": string };
   };
+  secrets: { key: string; value: SecretRecord };
 }
 
 /** One step in the ladder. It creates or alters stores; it never clears them. */
@@ -197,6 +203,12 @@ export const MIGRATIONS: Record<number, Migration> = {
     // `created_by` and `updated_by` onto the records every other store already
     // holds. `runIdentityBackfill` does that on the open connection, because a
     // read-then-write inside the upgrade transaction cannot await.
+  },
+  7: (db) => {
+    // Browser-held secrets (#1285): a model key a web-only user can keep on
+    // this device. The value is ciphertext under a non-extractable key in
+    // `meta`, so a database dump never reveals the plaintext.
+    db.createObjectStore("secrets", { keyPath: "name" });
   },
 };
 
