@@ -3,8 +3,9 @@
 A solution is a proposed bet that serves one or more underserved outcomes.
 The ``solutions`` group is deliberately separate from ``candidates``: a
 candidate is an outcome proposed from a quote, a solution is a bet proposed for
-outcomes that already exist. Every command goes through ``run_tool`` so the
-underserved gate and the persistence path are the ones the MCP tools use.
+outcomes that already exist. Every command goes through ``run_tool``, so the
+reading and update paths are the ones the MCP tools use. Recording a new
+solution needs ``add_solution`` (#988), which the CLI does not call yet.
 """
 
 from __future__ import annotations
