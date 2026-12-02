@@ -473,7 +473,8 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
+    """Sweep the queue; ``now`` is injected so tests stay clock-stable."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--since",
@@ -524,7 +525,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"invalid --since: {error}", file=sys.stderr)
         return 2
 
-    now = _utcnow()
+    now = now or _utcnow()
     try:
         if args.live:
             payload = fetch_live(args.repo)
