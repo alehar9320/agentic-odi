@@ -227,6 +227,24 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["interview_id", "text"],
                 "type": "object",
             },
+            "add_solution": {
+                "additionalProperties": False,
+                "properties": {
+                    "evidence_ids": {
+                        "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "hypothesis": {"type": "string"},
+                    "outcome_ids": {"items": {"type": "string"}, "type": "array"},
+                    "strategy_path": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "title": {"type": "string"},
+                },
+                "required": ["hypothesis", "outcome_ids", "title"],
+                "type": "object",
+            },
             "add_step": {
                 "additionalProperties": False,
                 "properties": {
@@ -1232,6 +1250,20 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The created InterviewQuote.",
                 "stage": None,
                 "summary": "Append a verbatim quote to an interview.",
+            },
+            "add_solution": {
+                "arguments": [
+                    "evidence_ids",
+                    "hypothesis",
+                    "outcome_ids",
+                    "strategy_path",
+                    "title",
+                ],
+                "effect": "write",
+                "required": ["hypothesis", "outcome_ids", "title"],
+                "returns": "The created CandidateSolution.",
+                "stage": None,
+                "summary": "Propose a solution, refused unless it serves at least one underserved outcome (opportunity score > 10).",
             },
             "add_step": {
                 "arguments": ["allow_empty_job_map", "job_id", "name", "order", "stage"],

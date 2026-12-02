@@ -657,3 +657,63 @@ def test_update_solution_persists_the_transition_and_refuses_bad_input(service: 
         service.update_solution(solution.id, {})
     with pytest.raises(CandidateNotFoundError):
         service.update_solution("missing-solution", {"status": "accepted"})
+
+
+# -- Candidate solutions (A4) -------------------------------------------------
+
+
+def _underserved_outcome(service: ODIService, job: Job) -> Outcome:
+    return service.add_outcome(
+        job.id,
+        "Minimize the time it takes to onboard a new hire when they sign up",
+        importance=9.0,
+        satisfaction=2.0,
+    )
+
+
+def test_add_candidate_solution_requires_an_underserved_outcome(service: ODIService) -> None:
+    job = service.add_job("Onboard", "Improve onboarding")
+    served = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to read the handbook when a new hire starts",
+        importance=5.0,
+        satisfaction=5.0,
+    )
+
+    with pytest.raises(ValidationError) as excinfo:
+        service.add_candidate_solution(
+            title="Guided onboarding",
+            hypothesis="A checklist would serve the outcome",
+            outcome_ids=[served.id],
+        )
+
+    message = str(excinfo.value)
+    assert "underserved outcome" in message
+    assert served.id in message
+
+
+def test_add_candidate_solution_accepts_one_underserved_outcome(service: ODIService) -> None:
+    job = service.add_job("Onboard", "Improve onboarding")
+    underserved = _underserved_outcome(service, job)
+
+    candidate = service.add_candidate_solution(
+        title="Guided onboarding",
+        hypothesis="A guided checklist serves the underserved outcome",
+        outcome_ids=[underserved.id],
+    )
+
+    assert candidate.title == "Guided onboarding"
+    assert candidate.outcome_ids == [underserved.id]
+    assert candidate.status == CandidateStatus.PROPOSED
+    fetched = service.repo.get_candidate(candidate.id)
+    assert fetched is not None
+    assert fetched.id == candidate.id
+
+
+def test_add_candidate_solution_rejects_unknown_outcome(service: ODIService) -> None:
+    with pytest.raises(OutcomeNotFoundError):
+        service.add_candidate_solution(
+            title="Guided onboarding",
+            hypothesis="A guided checklist",
+            outcome_ids=["missing-outcome"],
+        )

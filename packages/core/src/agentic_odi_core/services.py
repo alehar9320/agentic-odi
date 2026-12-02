@@ -15,6 +15,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from agentic_odi_core.errors import AlreadyPromotedError, NotFoundError, ValidationError
 from agentic_odi_core.evaluation import (
+    UNDERSERVED_SCORE,
     OutcomeStatementError,
     classify_opportunity,
     evaluate_outcome_statement,
@@ -1657,6 +1658,51 @@ class ODIService:
 
     def get_candidate(self, candidate_id: str) -> OutcomeCandidate | None:
         return self.repo.get_outcome_candidate(candidate_id)
+
+    def add_candidate_solution(
+        self,
+        title: str,
+        hypothesis: str,
+        outcome_ids: list[str],
+        strategy_path: str | None = None,
+        evidence_ids: list[str] | None = None,
+    ) -> CandidateSolution:
+        """Propose a solution, but only when it serves a genuinely underserved outcome.
+
+        The rule lives here, at the tool layer, because this is where the
+        opportunity scores are available. It reuses ``classify_opportunity`` so
+        the threshold is the same ``UNDERSERVED_SCORE`` the segmentation uses,
+        never a second copy of ``10``. A candidate whose outcomes are all
+        appropriate, overserved, or unscored is refused with a message that
+        names the rule and each outcome's score.
+        """
+        if not outcome_ids:
+            raise ValidationError("a solution must serve at least one outcome")
+        resolved: list[Outcome] = []
+        for outcome_id in outcome_ids:
+            outcome = self.get_outcome(outcome_id)
+            if outcome is None:
+                raise OutcomeNotFoundError(outcome_id)
+            resolved.append(outcome)
+        scored = [
+            (outcome, classify_opportunity(outcome.opportunity_score)) for outcome in resolved
+        ]
+        if not any(segment == "underserved" for _, segment in scored):
+            detail = ", ".join(
+                f"{outcome.id} ({outcome.opportunity_score})" for outcome, _ in scored
+            )
+            raise ValidationError(
+                "a solution must serve at least one underserved outcome "
+                f"(opportunity score > {UNDERSERVED_SCORE}): {detail}"
+            )
+        candidate = CandidateSolution(
+            title=title,
+            hypothesis=hypothesis,
+            outcome_ids=list(outcome_ids),
+            strategy_path=strategy_path,
+            evidence_ids=evidence_ids or [],
+        )
+        return self.repo.add_candidate(candidate)
 
     def list_candidates(
         self,

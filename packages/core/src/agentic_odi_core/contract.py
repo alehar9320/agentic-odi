@@ -62,6 +62,7 @@ class ToolName(str, Enum):
     LIST_QUOTES = "list_quotes"
     IMPORT_TRANSCRIPT = "import_transcript"
     EXTRACT_CANDIDATES = "extract_candidates"
+    ADD_SOLUTION = "add_solution"
     LIST_CANDIDATES = "list_candidates"
     GET_CANDIDATE = "get_candidate"
     UPDATE_CANDIDATE = "update_candidate"
@@ -633,6 +634,17 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ),
         required=("text", "title", "participant_label"),
         returns="The created Interview and the number of quotes.",
+    ),
+    ToolName.ADD_SOLUTION.value: ToolSpec(
+        name="add_solution",
+        summary=(
+            "Propose a solution, refused unless it serves at least one "
+            "underserved outcome (opportunity score > 10)."
+        ),
+        effect=_derive_effect("add_solution"),
+        arguments=("title", "hypothesis", "outcome_ids", "strategy_path", "evidence_ids"),
+        required=("title", "hypothesis", "outcome_ids"),
+        returns="The created CandidateSolution.",
     ),
     ToolName.EXTRACT_CANDIDATES.value: ToolSpec(
         name="extract_candidates",

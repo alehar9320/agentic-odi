@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-97 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+98 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -202,6 +202,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `list_quotes` | `read` | — | `interview_id` | List an interview's quotes in ordinal order. |
 | `import_transcript` | `write` | — | `text`, `title`, `participant_label` | Parse a transcript and persist it as one interview with its quotes. |
 | `extract_candidates` | `write` | — | `quote_id` | Propose outcomes from one quote; proposes, accepts nothing. |
+| `add_solution` | `write` | — | `title`, `hypothesis`, `outcome_ids` | Propose a solution for an underserved outcome; refuses when none is underserved. |
 | `list_candidates` | `read` | — | — | List proposed outcomes, optionally by quote, Job, or status, one page at a time. |
 | `get_candidate` | `read` | — | `candidate_id` | Fetch one proposed outcome by id. |
 | `update_candidate` | `write` | — | `candidate_id` | Update an outcome candidate's review state or statement. |
