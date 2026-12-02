@@ -1110,30 +1110,6 @@ class LocalBackend(Backend):
             raise BackendError(candidate_not_found(args["candidate_id"])) from None
         return args["candidate_id"]
 
-    def _list_solutions(self, args: dict[str, Any]) -> list[dict[str, Any]]:
-        items = self.service.list_solutions(
-            job_id=args.get("job_id"),
-            status=args.get("status"),
-            limit=args.get("limit"),
-            offset=args.get("offset", 0),
-        )
-        return [item.model_dump(mode="json") for item in items]
-
-    def _update_solution(self, args: dict[str, Any]) -> dict[str, Any]:
-        from agentic_odi_core import CandidateNotFoundError, candidate_not_found
-        from agentic_odi_core.errors import ValidationError
-
-        updates: dict[str, Any] = {}
-        if args.get("status") is not None:
-            updates["status"] = args["status"]
-        try:
-            solution = self.service.update_solution(args["solution_id"], updates)
-        except CandidateNotFoundError:
-            raise BackendError(candidate_not_found(args["solution_id"])) from None
-        except ValidationError as exc:
-            raise BackendError(f"Error: {exc}") from None
-        return solution.model_dump(mode="json")
-
     def _evaluate_outcome(self, args: dict[str, Any]) -> str:
         from agentic_odi_core import job_not_found
         from agentic_odi_core.evaluation import (
@@ -1596,8 +1572,6 @@ _LOCAL_HANDLERS = {
     "get_candidate": LocalBackend._get_candidate,
     "list_candidates": LocalBackend._list_candidates,
     "update_candidate": LocalBackend._update_candidate,
-    "list_solutions": LocalBackend._list_solutions,
-    "update_solution": LocalBackend._update_solution,
     "delete_candidate": LocalBackend._delete_candidate,
     "list_solutions": LocalBackend._list_solutions,
     "update_solution": LocalBackend._update_solution,

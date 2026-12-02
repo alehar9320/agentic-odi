@@ -1808,7 +1808,7 @@ def test_declared_tool_surface_snapshot() -> None:
                 "arguments": ["job_id", "limit", "offset", "status"],
                 "effect": "read",
                 "required": [],
-                "returns": "A list of CandidateSolutions, newest first.",
+                "returns": "A list of CandidateSolutions.",
                 "stage": None,
                 "summary": "List proposed solutions, optionally filtered by job or status.",
             },
@@ -2024,7 +2024,6 @@ def test_declared_tool_surface_snapshot() -> None:
                 "summary": "Update an Outcome's statement or scores.",
             },
             "update_solution": {
-<<<<<<< HEAD
                 "arguments": [
                     "evidence_ids",
                     "hypothesis",
