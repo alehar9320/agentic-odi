@@ -55,6 +55,7 @@ const api = vi.hoisted(() => ({
   deleteObservation: vi.fn(async () => ({ ok: true })),
   clearMemory: vi.fn(async () => ({ ok: true })),
   streamChat: vi.fn(async () => undefined),
+  fetchChangelog: vi.fn(async () => ({ releases: [] })),
   fetchSignals: vi.fn(async () => []),
   fetchUnreadSignalCount: vi.fn(async () => 0),
   markSignalRead: vi.fn(async () => ({ id: "sig-1" })),

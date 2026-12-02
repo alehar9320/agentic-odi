@@ -302,6 +302,40 @@ moved and the reason recorded with it without a server. `fetchOutcomeInterval`
 returns the no-band value locally: a browser records no survey band, and
 inventing one would be a lie.
 
+The catch-up inbox reads the same way. `fetchSignals`, `fetchUnreadSignalCount`,
+`markSignalRead` and `dismissSignal` go through the same `withLocal`/`queuedWrite`
+seam: the sidecar answers when it is reachable, and a browser-only Studio falls
+back to the local BFF. `LocalSignalService` writes one row per fact into the
+`signals` IndexedDB store at the moments `ODIService.record_signal` and
+`_opportunity_crossing` do — a job added, an outcome re-scored, a score crossing
+the underserved line, evidence ingested — reusing the sidecar's titles and
+`isUnderserved`, so the same change reads the same in both modes. Dedupe is by
+the same fact fingerprint, kept as a plain string because the local index cannot
+hash asynchronously. Two sidecar policies do not travel: the daily attention
+budget is a server setting, so `suppressed` is always false locally, and
+`job_map_completed` stays sidecar-only because `StoredStep` carries no stage to
+name.
+
+The sidecar's HTTP surface is described by one generated contract.
+`apps/studio/openapi.json` is produced from the running FastAPI app by
+`uv run python -m agentic_odi_studio_api.openapi --write`, and the SPA's
+`src/api/schema.d.ts` is generated from it by `npm run gen:api-types`. Neither is
+edited by hand: CI runs the `--check` form in the `docs` job (a required input to
+`CI green`), so a route the app serves and the contract does not describe fails
+the build. The SPA fallback (`/{full_path:path}`) is registered only when a built
+Studio is on disk and is therefore left out of the generated file, so the same
+checkout produces the same contract with or without `npm run build`.
+
+The generated types are load-bearing, not decorative.
+`apps/studio/src/api/contract.ts` asserts that the hand-written interfaces in
+`apps/studio/src/types.ts` satisfy the server's declared models
+(`Observation`, `Conversation`, `ConversationSummary`). A required field the
+server renames or removes fails `npm run typecheck`, which the `studio` CI job
+runs; `contract.ts` emits no JavaScript. The remaining gap is the 77 of 97 operations
+that still answer with an open object (no `response_model`); the ceiling for
+that count lives in `apps/studio-api/tests/test_openapi_contract.py` and may only
+go down.
+
 ## Configuration
 
 | Variable | Used by | Default |

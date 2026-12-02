@@ -1110,6 +1110,30 @@ class LocalBackend(Backend):
             raise BackendError(candidate_not_found(args["candidate_id"])) from None
         return args["candidate_id"]
 
+    def _list_solutions(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        items = self.service.list_solutions(
+            job_id=args.get("job_id"),
+            status=args.get("status"),
+            limit=args.get("limit"),
+            offset=args.get("offset", 0),
+        )
+        return [item.model_dump(mode="json") for item in items]
+
+    def _update_solution(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import CandidateNotFoundError, candidate_not_found
+        from agentic_odi_core.errors import ValidationError
+
+        updates: dict[str, Any] = {}
+        if args.get("status") is not None:
+            updates["status"] = args["status"]
+        try:
+            solution = self.service.update_solution(args["solution_id"], updates)
+        except CandidateNotFoundError:
+            raise BackendError(candidate_not_found(args["solution_id"])) from None
+        except ValidationError as exc:
+            raise BackendError(f"Error: {exc}") from None
+        return solution.model_dump(mode="json")
+
     def _evaluate_outcome(self, args: dict[str, Any]) -> str:
         from agentic_odi_core import job_not_found
         from agentic_odi_core.evaluation import (
@@ -1435,13 +1459,39 @@ class LocalBackend(Backend):
         return self.service.traceability_report().as_dict()
 
     def _links_add(self, args: dict[str, Any]) -> dict[str, Any]:
-        raise NotImplementedError("links_add is not yet implemented")
+        from agentic_odi_core.models import Link
+
+        link = Link(
+            source_type=args["source_type"],
+            source_id=args["source_id"],
+            target_type=args["target_type"],
+            target_id=args["target_id"],
+            relationship_type=args["relationship_type"],
+            external_system=args.get("external_system"),
+            external_id=args.get("external_id"),
+            preview=args.get("preview"),
+        )
+        created = self.service.add_link(link)
+        return created.model_dump(mode="json")
 
     def _links_list(self, args: dict[str, Any]) -> list[dict[str, Any]]:
-        raise NotImplementedError("links_list is not yet implemented")
+        kwargs: dict[str, Any] = {}
+        for key in (
+            "source_type",
+            "source_id",
+            "target_type",
+            "target_id",
+            "relationship_type",
+            "limit",
+            "offset",
+        ):
+            if key in args:
+                kwargs[key] = args[key]
+        links = self.service.list_links(**kwargs)
+        return [link.model_dump(mode="json") for link in links]
 
-    def _links_remove(self, args: dict[str, Any]) -> str:
-        raise NotImplementedError("links_remove is not yet implemented")
+    def _links_remove(self, args: dict[str, Any]) -> bool:
+        return self.service.remove_link(args["link_id"])
 
     def _links_traverse(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         raise NotImplementedError("links_traverse is not yet implemented")
@@ -1501,6 +1551,8 @@ _LOCAL_HANDLERS = {
     "list_candidates": LocalBackend._list_candidates,
     "update_candidate": LocalBackend._update_candidate,
     "delete_candidate": LocalBackend._delete_candidate,
+    "list_solutions": LocalBackend._list_solutions,
+    "update_solution": LocalBackend._update_solution,
     "promote_evidence": LocalBackend._promote_evidence,
     "propose_outcome": LocalBackend._propose_outcome,
     "list_proposals": LocalBackend._list_proposals,
@@ -1612,6 +1664,7 @@ _LIST_TOOLS = frozenset(
         "list_scheduled_work",
         "segment_market",
         "get_segments",
+        "links_list",
     }
 )
 

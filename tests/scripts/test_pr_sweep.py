@@ -324,7 +324,7 @@ def test_main_buckets_a_superseded_pull_request_from_the_offline_fixtures(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """End to end: the sibling merged fixture drives the superseded bucket."""
-    assert main(["--since", "10000d", "--json"]) == 0
+    assert main(["--since", "10000d", "--json"], now=NOW) == 0
     payload = json.loads(capsys.readouterr().out)
 
     assert payload["counts"]["green-superseded"] == 1

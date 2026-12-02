@@ -1,3 +1,8 @@
+/**
+ * The local catch-up inbox (#1290): with no sidecar the browser records the same
+ * facts, at the same moments, with the same titles — so the Studio's bell fills
+ * without a server to ask.
+ */
 import { describe, expect, it } from "vitest";
 
 import { MemoryLocalStore } from "../store/memoryStore";
@@ -49,7 +54,12 @@ describe("LocalSignalService", () => {
       satisfaction: 5,
     });
 
-    await data.updateOutcome(outcome.id, { importance: 9, satisfaction: 2 });
+    const outcomeId = outcome.id;
+    if (!outcomeId) {
+      throw new Error("addOutcome returned an outcome with no id");
+    }
+
+    await data.updateOutcome(outcomeId, { importance: 9, satisfaction: 2 });
 
     const feed = await signals.list();
     expect(feed.map((signal) => signal.kind)).toEqual([
@@ -61,7 +71,7 @@ describe("LocalSignalService", () => {
     expect(feed[2]).toMatchObject({
       severity: "urgent",
       detail: "5 -> 16",
-      subject_id: outcome.id,
+      subject_id: outcomeId,
     });
   });
 
