@@ -342,7 +342,10 @@ class. A class-based locator reports "not visible" when a class moves, which
 names the symptom rather than the promise the test was making; a locator that
 asserts an attribute one shell happens to set (`aria-label` on the docked lens,
 which is labelled by `aria-labelledby`) passes at one viewport and fails at the
-other. The two structural handles left are the pre-JavaScript `#boot` shell,
+other. A docked lens is therefore matched through the shell's own close control
+(`openLens`), never by its title: the title is copy, and the capture and
+landscape lenses have already been renamed once (#1350). The two structural
+handles left are the pre-JavaScript `#boot` shell,
 which has no roles because it paints before any script runs, and the
 `[role=…]` selector that finds banner rows before `banners()` narrows them to
 the one with actions in it — Radix renders each toast twice, as the row a
