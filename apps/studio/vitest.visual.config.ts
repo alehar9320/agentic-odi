@@ -39,12 +39,16 @@ export default defineConfig({
     include: [
       "@assistant-ui/react",
       "@assistant-ui/react-markdown",
+      "@chromatic-com/vitest",
+      "@radix-ui/react-toast",
       "idb",
       "lucide-react",
       "mammoth",
       "pdfjs-dist/legacy/build/pdf.mjs",
+      "radix-ui",
       "react-markdown",
       "remark-gfm",
+      "vitest-browser-react",
     ],
   },
   plugins: [
@@ -63,16 +67,6 @@ export default defineConfig({
       process.env.STUDIO_BUILD_COMMIT ?? process.env.GITHUB_SHA ?? "dev",
     ),
     __STUDIO_VERSION__: JSON.stringify(studioPackage.version),
-  },
-  optimizeDeps: {
-    include: [
-      "@assistant-ui/react",
-      "@chromatic-com/vitest",
-      "@radix-ui/react-toast",
-      "lucide-react",
-      "radix-ui",
-      "vitest-browser-react",
-    ],
   },
   test: {
     include: ["src/**/*.visual.test.tsx"],
