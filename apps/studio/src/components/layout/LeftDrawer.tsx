@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -22,6 +23,7 @@ import { resolveTheme } from "../../lib/theme";
 import { formatRetryCountdown } from "../../state/probeBreaker";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
+import { dialogOpen } from "../../lib/composerFocus";
 import { useUpdateSnapshot } from "../../updater";
 import {
   BellIcon,
@@ -298,14 +300,36 @@ export function LeftDrawer({
     setConfirmingDeleteId(null);
   }
 
-  function exportConversation() {
+  const exportConversation = useCallback(() => {
     const exportedAt = new Date();
     downloadMarkdown(conversationToMarkdown(messages, exportedAt), exportFilename(exportedAt));
     pushToast("success", "Conversation exported as Markdown.");
     if (isMobile) {
       onClose();
     }
-  }
+  }, [messages, pushToast, isMobile, onClose]);
+
+  // One action is a button, not a menu (#695 D20): Export is the icon beside
+  // Settings, and ⌘⇧E / Ctrl+Shift+E is the same action. With nothing to export
+  // the shortcut is inert, and a dialog owns its own keys.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const modifier = event.metaKey || event.ctrlKey;
+      if (!modifier || !event.shiftKey || event.altKey) {
+        return;
+      }
+      if (event.key.toLowerCase() !== "e") {
+        return;
+      }
+      if (messages.length === 0 || dialogOpen()) {
+        return;
+      }
+      event.preventDefault();
+      exportConversation();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [exportConversation, messages.length]);
 
   // A measured answer outranks an inference from the settings. The shipped desktop
   // default points at the sidecar's own proxy — a loopback address the browser cannot

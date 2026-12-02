@@ -1126,7 +1126,7 @@ describe("StudioBar export (#695 D20)", () => {
 
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
 
-    expect(screen.getByRole("button", { name: "Export as Markdown" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Export → Markdown" })).toBeEnabled();
     // The one-item overflow menu is gone, with the role that made it a menu.
     expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
     expect(screen.queryByRole("menu", { name: "More actions" })).toBeNull();
@@ -1148,7 +1148,7 @@ describe("StudioBar export (#695 D20)", () => {
 
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
 
-    expect(screen.getByRole("button", { name: "Export as Markdown" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Export → Markdown" })).toBeDisabled();
     fireEvent.keyDown(window, { key: "e", ctrlKey: true, shiftKey: true });
     expect(createObjectURL).not.toHaveBeenCalled();
   });
