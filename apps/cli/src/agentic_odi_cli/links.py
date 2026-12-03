@@ -1,38 +1,35 @@
 """Links CLI subcommands.
 
-A link is a typed edge between two ODI entities — "this evidence supports that
-outcome", "this outcome is a step of that job". The CLI is a thin client over
-the tool layer: it resolves a backend and calls ``links_add``, ``links_list``
-and ``links_remove`` by name, so the local store and an MCP server share one
-code path.
+Typed links between ODI entities (jobs, steps, outcomes, evidence, etc.).
 """
 
 from __future__ import annotations
 
-import json
 from enum import Enum
 from typing import Any
 
 import typer
 
 from agentic_odi_cli.backend import run_tool
-from agentic_odi_cli.render import render_link_list
-
-links_app = typer.Typer(help="Manage typed links between ODI entities.")
-
-JSON_OPTION = typer.Option(False, "--json", help="Emit machine-readable JSON.")
+from agentic_odi_cli.render import render_deleted, render_link_list, render_saved
 
 
-#: The five relationship kinds, declared locally so loading the CLI never
-#: imports the core domain layer just to print ``--help`` (see
-#: ``apps/cli/tests/test_startup_perf.py``). A test pins this to
-#: ``agentic_odi_core.RelationshipType`` so the two vocabularies cannot drift.
+#: Relationship vocabulary mirrored from ``agentic_odi_core.models.RelationshipType``.
+#: Kept as a local ``Enum`` (not an import) so importing the CLI does not pull in the
+#: heavy core domain layer at startup (see apps/cli/tests/test_startup_perf.py).
+#: Core's enum is closed to exactly these five values, enforced by
+#: tests/scripts/test_models.py, so this mirror stays stable.
 class RelationshipType(str, Enum):
     EVIDENCE_FOR = "evidence_for"
     OUTCOME_OF = "outcome_of"
     BLOCKED_BY = "blocked_by"
     DUPLICATES = "duplicates"
     RELATES_TO = "relates_to"
+
+
+links_app = typer.Typer(help="Manage typed links between ODI entities.")
+
+JSON_OPTION = typer.Option(False, "--json", help="Emit machine-readable JSON.")
 
 
 def _fail(message: str) -> None:
@@ -42,37 +39,27 @@ def _fail(message: str) -> None:
 
 @links_app.command("add")
 def add(
-    source_type: str = typer.Option(
-        ...,
-        "--source-type",
-        help="Type of the source entity (job|step|outcome|evidence|segment|strategy)",
-    ),
+    source_type: str = typer.Option(..., "--source-type", help="Type of the source entity"),
     source_id: str = typer.Option(..., "--source-id", help="ID of the source entity"),
-    target_type: str = typer.Option(
-        ...,
-        "--target-type",
-        help="Type of the target entity (job|step|outcome|evidence|segment|strategy)",
-    ),
+    target_type: str = typer.Option(..., "--target-type", help="Type of the target entity"),
     target_id: str = typer.Option(..., "--target-id", help="ID of the target entity"),
     relationship_type: RelationshipType = typer.Option(  # noqa: B008
-        RelationshipType.RELATES_TO,
-        "--relationship-type",
-        help="The kind of edge this is",
+        ..., "--relationship-type", help="Relationship between source and target"
     ),
     external_system: str | None = typer.Option(
-        default=None,
-        help="External system the target lives in (jira|linear|jpd|github|notion)",
+        None, "--external-system", help="External system that originated the link"
     ),
     external_id: str | None = typer.Option(
-        default=None, help="Target ID inside that external system"
+        None, "--external-id", help="External ID in the origin system"
     ),
     preview: str | None = typer.Option(
-        default=None,
-        help="Cached preview of the target entity, as a JSON object",
+        None, "--preview", help="Cached preview of the target entity as JSON string"
     ),
     json_output: bool = JSON_OPTION,
 ) -> None:
     """Create a typed link between two entities."""
+    import json
+
     args: dict[str, Any] = {
         "source_type": source_type,
         "source_id": source_id,
@@ -88,28 +75,27 @@ def add(
         try:
             args["preview"] = json.loads(preview)
         except json.JSONDecodeError as exc:
-            _fail(f"--preview is not valid JSON: {exc}")
-    created = run_tool("links_add", args)
-    if not isinstance(created, dict):
-        typer.echo(
-            json.dumps(created, indent=2, ensure_ascii=False) if json_output else str(created)
-        )
-        return
-    if json_output:
-        typer.echo(json.dumps(created, indent=2, ensure_ascii=False))
-    else:
-        typer.echo(f"Created link: {created.get('id', '')}")
+            _fail(f"Invalid JSON for --preview: {exc}")
+
+    result = run_tool("links_add", args)
+    typer.echo(render_saved("created", result, as_json=json_output, noun="Link"))
 
 
 @links_app.command("list")
 def list_links(
-    source_type: str | None = typer.Option(default=None, help="Filter by source type"),
-    source_id: str | None = typer.Option(default=None, help="Filter by source ID"),
-    target_type: str | None = typer.Option(default=None, help="Filter by target type"),
-    target_id: str | None = typer.Option(default=None, help="Filter by target ID"),
-    relationship_type: str | None = typer.Option(default=None, help="Filter by relationship type"),
-    limit: int | None = typer.Option(default=None, help="Maximum number of links to return"),
-    offset: int = typer.Option(default=0, help="Number of links to skip"),
+    source_type: str | None = typer.Option(
+        None, "--source-type", help="Filter by source entity type"
+    ),
+    source_id: str | None = typer.Option(None, "--source-id", help="Filter by source entity ID"),
+    target_type: str | None = typer.Option(
+        None, "--target-type", help="Filter by target entity type"
+    ),
+    target_id: str | None = typer.Option(None, "--target-id", help="Filter by target entity ID"),
+    relationship_type: str | None = typer.Option(
+        None, "--relationship-type", help="Filter by relationship type"
+    ),
+    limit: int | None = typer.Option(None, "--limit", help="Maximum number of links to return"),
+    offset: int = typer.Option(0, "--offset", help="Number of links to skip"),
     json_output: bool = JSON_OPTION,
 ) -> None:
     """List links, optionally filtered by source, target, or relationship type."""
@@ -126,23 +112,20 @@ def list_links(
         args["relationship_type"] = relationship_type
     if limit is not None:
         args["limit"] = limit
-    args["offset"] = offset
+    if offset != 0:
+        args["offset"] = offset
+
     typer.echo(render_link_list(run_tool("links_list", args), as_json=json_output))
 
 
 @links_app.command("remove")
 def remove(
-    link_id: str = typer.Option(..., "--link-id", help="Link ID"),
-    yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation"),
+    link_id: str = typer.Option(..., "--link-id", help="Link ID to remove"),
     json_output: bool = JSON_OPTION,
 ) -> None:
     """Remove a link by ID."""
-    if not yes:
-        confirm = typer.confirm(f"Remove link {link_id}?")
-        if not confirm:
-            raise typer.Exit()
-    run_tool("links_remove", {"link_id": link_id})
-    if json_output:
-        typer.echo(json.dumps({"id": link_id, "deleted": True}, indent=2, ensure_ascii=False))
-    else:
-        typer.echo(f"Removed link: {link_id}")
+    result = run_tool("links_remove", {"link_id": link_id})
+    if not result:
+        typer.secho(f"Error: No link with id {link_id!r}", fg="red", err=True)
+        raise typer.Exit(1)
+    typer.echo(render_deleted(link_id, as_json=json_output, noun="link"))

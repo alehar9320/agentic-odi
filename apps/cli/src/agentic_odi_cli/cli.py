@@ -33,6 +33,7 @@ from agentic_odi_cli.schedule import schedule_app
 from agentic_odi_cli.segments import segments_app
 from agentic_odi_cli.settings import settings_app
 from agentic_odi_cli.signals import signals_app
+from agentic_odi_cli.solutions import solutions_app
 from agentic_odi_cli.steps import steps_app
 from agentic_odi_cli.strategy import strategy_app
 from agentic_odi_cli.studies import studies_app
@@ -64,6 +65,11 @@ app.add_typer(
     name="candidates",
     help="Review outcome candidates proposed from interview quotes.",
 )
+app.add_typer(
+    solutions_app,
+    name="solutions",
+    help="Propose and review solutions for underserved outcomes.",
+)
 app.add_typer(customer_outcomes_app, name="customer-outcomes", help="Manage Customer Outcomes")
 app.add_typer(alternatives_app, name="alternatives", help="Record what customers use today.")
 app.add_typer(demo_app, name="demo", help="Load a labelled sample workspace on purpose.")
@@ -76,6 +82,11 @@ app.add_typer(
     segments_app,
     name="segments",
     help="Stage 5: segments derived from scored outcomes, never from demographics.",
+)
+app.add_typer(
+    links_app,
+    name="links",
+    help="Manage typed links between ODI entities.",
 )
 app.add_typer(data_app, name="data", help="Inspect the local ODI data files.")
 app.add_typer(

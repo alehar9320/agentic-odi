@@ -8,7 +8,7 @@ import {
   underservedBoundaryImportance,
   UNDERSERVED_THRESHOLD,
 } from "../../lib/odi";
-import type { CanvasState } from "../../types";
+import type { CanvasState, Thesis } from "../../types";
 import { OpportunityLandscape, OpportunityPlot, plotX, plotY } from "./OpportunityLandscape";
 
 vi.mock("../../api/studioApi", () => ({
@@ -43,7 +43,7 @@ const harness = vi.hoisted(() => ({
     deleteOutcome: vi.fn(),
     saveThesis: vi.fn(),
     ask: vi.fn(),
-    theses: [],
+    theses: [] as Thesis[],
     deleteThesis: vi.fn(),
     settings: { mcp_url: "http://localhost:8000/mcp" },
     focusedSubject: null as { kind: string; id: string } | null,
@@ -94,6 +94,59 @@ describe("OpportunityLandscape Data Visualization", () => {
     expect(screen.getByText("Desired Outcome Statement")).toBeInTheDocument();
     expect(screen.getByText("Minimize time spent syncing secrets")).toBeInTheDocument();
     expect(screen.getByText("Minimize risk of configuration drift")).toBeInTheDocument();
+  });
+
+  it("hides the ID column from the table", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.queryByText("ID")).toBeNull();
+    expect(screen.queryByText("O-101")).toBeNull();
+    expect(screen.queryByText("O-102")).toBeNull();
+  });
+
+  it("puts the outcome id on the table row title attribute", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
+    expect(row).toHaveAttribute("title", "O-101");
+  });
+
+  it("bounds the plot label so a long statement cannot run across the matrix", () => {
+    const long = "Minimize the time to reconcile invoices across every regional ledger";
+    renderWith([
+      { id: "O-LONG", statement: long, importance: 9, satisfaction: 2, opportunity_score: 16 },
+    ]);
+    const { container } = render(<OpportunityLandscape />);
+
+    const labels = Array.from(container.querySelectorAll("svg text")).map(
+      (node) => node.textContent ?? "",
+    );
+    expect(labels).not.toContain(long);
+    const bounded = labels.find((label) => label.startsWith("Minimize the time"));
+    expect(bounded).toBeDefined();
+    expect(bounded?.endsWith("…")).toBe(true);
+    expect((bounded ?? "").length).toBeLessThan(long.length);
+  });
+
+  it("shows Thesis caption instead of the outcome id on thesis cards", () => {
+    harness.state.theses = [
+      {
+        id: "T-1",
+        outcome_id: "O-101",
+        statement: "Test thesis",
+        importance: 8,
+        satisfaction: 6,
+        opportunity_score: 12,
+        rationale: "Test rationale",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    render(<OpportunityLandscape />);
+
+    expect(screen.getByText("Thesis")).toBeInTheDocument();
+    harness.state.theses = [];
   });
 
   it("disables search and filters while the canvas loads", () => {
@@ -484,8 +537,8 @@ describe("OpportunityLandscape stored versus displayed score", () => {
     for (const row of body) {
       expect(within(row as HTMLElement).getByText("13.0")).toBeInTheDocument();
     }
-    expect(body[0].textContent).toContain("O-HIGH");
-    expect(body[1].textContent).toContain("O-LOW");
+    expect(body[0]).toHaveAttribute("title", "O-HIGH");
+    expect(body[1]).toHaveAttribute("title", "O-LOW");
   });
 
   // 12.94, 12.94 and 13.0 average to 12.96, which reads "13.0". Round each score first
@@ -737,9 +790,9 @@ describe("OpportunityLandscape score rendering", () => {
 
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
-    expect(rows[0].textContent).toContain("O-HIGH");
-    expect(rows[1].textContent).toContain("O-LOW");
-    expect(rows[2].textContent).toContain("O-UNC");
+    expect(rows[0]).toHaveAttribute("title", "O-HIGH");
+    expect(rows[1]).toHaveAttribute("title", "O-LOW");
+    expect(rows[2]).toHaveAttribute("title", "O-UNC");
     expect(within(rows[2]).getByText("Not scored")).toBeInTheDocument();
     expect(within(rows[0]).getByText("16.0")).toBeInTheDocument();
     expect(within(rows[0]).getByText("UNDERSERVED")).toBeInTheDocument();
@@ -811,9 +864,11 @@ describe("OpportunityLandscape score rendering", () => {
 
     const list = screen.getByRole("region", { name: "Not scored outcomes" });
     expect(within(list).getByText("Not scored (1)")).toBeInTheDocument();
-    expect(
-      within(list).getByText("Minimize the time to answer a ticket"),
-    ).toBeInTheDocument();
+    expect(within(list).getByText("Minimize the time to answer a ticket")).toHaveAttribute(
+      "title",
+      "O-UNSCORED",
+    );
+    expect(within(list).queryByText("O-UNSCORED")).toBeNull();
     expect(within(list).getByRole("button", { name: "Score me" })).toBeInTheDocument();
   });
 
