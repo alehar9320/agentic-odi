@@ -49,6 +49,9 @@ class ToolName(str, Enum):
     UNLINK_ALTERNATIVE = "unlink_alternative"
     GET_OUTCOME_ALTERNATIVES = "get_outcome_alternatives"
     GET_HAS_EXISTING_SOLUTION = "get_has_existing_solution"
+    ADD_SOLUTION = "add_solution"
+    LIST_SOLUTIONS = "list_solutions"
+    UPDATE_SOLUTION = "update_solution"
     LIST_ALTERNATIVE_LINKS = "list_alternative_links"
     ADD_EVIDENCE = "add_evidence"
     GET_EVIDENCE = "get_evidence"
@@ -66,8 +69,6 @@ class ToolName(str, Enum):
     GET_CANDIDATE = "get_candidate"
     UPDATE_CANDIDATE = "update_candidate"
     DELETE_CANDIDATE = "delete_candidate"
-    LIST_SOLUTIONS = "list_solutions"
-    UPDATE_SOLUTION = "update_solution"
     PROMOTE_EVIDENCE = "promote_evidence"
     EVALUATE_OUTCOME = "evaluate_outcome"
     GET_ODI_SCHEMA = "get_odi_schema"
@@ -509,6 +510,15 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("outcome_id",),
         required=("outcome_id",),
         returns="One of yes, no_linked_nothing, no_link_at_all.",
+        stage="2",
+    ),
+    ToolName.ADD_SOLUTION.value: ToolSpec(
+        name="add_solution",
+        summary="Propose a solution for one or more underserved outcomes (Stage 6).",
+        effect=_derive_effect("add_solution"),
+        arguments=("title", "hypothesis", "outcome_ids", "evidence_ids", "strategy_path"),
+        required=("title", "hypothesis", "outcome_ids"),
+        returns="The created CandidateSolution.",
         stage="2",
     ),
     ToolName.LIST_ALTERNATIVE_LINKS.value: ToolSpec(

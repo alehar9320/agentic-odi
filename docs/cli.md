@@ -371,6 +371,38 @@ Every figure in the brief carries the words that explain where its number came
 from, so a figure with no data reads `0 decisions recorded` rather than a
 placeholder.
 
+## Propose and review solutions
+
+`solutions` records a proposed answer to one or more underserved outcomes. A
+solution must serve at least one underserved outcome (opportunity score above
+10); the gate is enforced by the same tool the MCP server uses. Accepting a
+solution does not create an Outcome — it records the hypothesis and its links
+for Stage 6 strategy work.
+
+```bash
+# Propose a solution for underserved outcomes (nothing is accepted yet).
+agentic-odi solutions add \
+  --title "Automated onboarding wizard" \
+  --hypothesis "Guided setup removes manual configuration steps" \
+  --outcome-id <outcome-id-1> --outcome-id <outcome-id-2> \
+  --strategy-path differentiated
+
+# Review what was proposed.
+agentic-odi solutions list --job-id <job-id>
+agentic-odi solutions list --status proposed --json
+
+# Record a review decision: accepted | rejected | merged | parked.
+agentic-odi solutions update <solution-id> --status accepted
+agentic-odi solutions update <solution-id> --status rejected
+```
+
+`add` refuses the command when any linked outcome is not underserved (score ≤
+10), so a solution for a satisfied need cannot be recorded by mistake.
+`update --status accepted` persists the transition; the status values match
+`CandidateStatus` (`proposed`, `accepted`, `rejected`, `merged`, `parked`).
+
+Add `--json` to any command for machine-readable output.
+
 ## Load the sample workspace
 
 `demo` loads a labelled corpus so you can see a filled canvas before you have

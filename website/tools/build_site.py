@@ -285,6 +285,22 @@ def _guide_body(
     if not path.is_file():
         raise FileNotFoundError(f"the guide {source} does not exist")
     raw, title = markdown_render.take_title(markdown_render.read_guide(path))
+    if slug in {"assistant-ui-ledger", "studio"}:
+        scripts_dir = str(ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import assistant_ui_ledger
+
+        entries, load_errors = assistant_ui_ledger.load_entries(ROOT)
+        if load_errors:
+            raise ValueError(f"invalid assistant-ui ledger entries: {load_errors}")
+        if slug == "assistant-ui-ledger":
+            raw = raw.rstrip() + "\n\n" + assistant_ui_ledger.render_ledger_markdown(entries)
+        elif slug == "studio":
+            marker = "<!-- BUILD_TIME: living-studio-projection -->"
+            if marker not in raw:
+                raise ValueError(f"{source} is missing {marker!r}")
+            raw = raw.replace(marker, assistant_ui_ledger.render_projection_markdown(entries))
     body = markdown_render.render(
         raw,
         source_path=source,

@@ -1,0 +1,8 @@
+{
+  "capability": "`AttachmentPrimitive.Root` / `.Name` / `.Remove` / `unstable_Thumb`",
+  "group": "attachments",
+  "status": "Partial",
+  "file": "apps/studio/src/components/chat/ThreadComposer.tsx",
+  "delivered": null,
+  "notes": "The composer chip composes the primitive inside `ComposerPrimitive.Attachments`, which scopes each chip to its own attachment; the extraction state, the refusal reason and the size ride inside `Root` as children, so the primitive shows more than a name. The sent-turn chip in `parts.tsx` still writes its own `attachment-chip` markup, so this is a partial slice of #859."
+}

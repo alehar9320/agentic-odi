@@ -2,7 +2,7 @@ import type { WorkspacePanelId } from "../types";
 import { STUDIO_COMMANDS } from "./commands";
 
 /** The slash-command ids that run a command rather than open a panel. */
-const COMMAND_IDS = new Set([
+export const PALETTE_COMMAND_IDS = new Set([
   "help",
   "new",
   "home",
@@ -103,7 +103,7 @@ export function buildPaletteItems(
       return;
     }
 
-    const isCommand = COMMAND_IDS.has(id);
+    const isCommand = PALETTE_COMMAND_IDS.has(id);
     const itemDisabled = disabled.has(id);
     entries.push({
       item: {
@@ -130,4 +130,42 @@ export function buildPaletteItems(
   );
 
   return entries.map((entry) => entry.item);
+}
+/**
+ * The items grouped under their headings, in the one order the overlay renders.
+ *
+ * The component and the ARIA `aria-activedescendant` builder must agree on the
+ * option ids, so both read the order from here instead of grouping again.
+ */
+export function groupPaletteItems(
+  items: ReadonlyArray<PaletteItem>,
+): Array<[PaletteGroup, PaletteItem[]]> {
+  const groups = new Map<PaletteGroup, PaletteItem[]>();
+  for (const item of items) {
+    const groupItems = groups.get(item.group) ?? [];
+    groupItems.push(item);
+    groups.set(item.group, groupItems);
+  }
+  return Array.from(groups.entries()).sort(
+    ([a], [b]) => groupRank(a) - groupRank(b),
+  );
+}
+
+/** The DOM id of the active option, matching the id `CommandPalette` renders. */
+export function paletteOptionId(
+  listId: string,
+  items: ReadonlyArray<PaletteItem>,
+  activeIndex: number,
+): string | undefined {
+  const active = items[activeIndex];
+  if (!active) {
+    return undefined;
+  }
+  for (const [group, groupItems] of groupPaletteItems(items)) {
+    const indexInGroup = groupItems.findIndex((item) => item.id === active.id);
+    if (indexInGroup >= 0) {
+      return `${listId}-option-${group}-${indexInGroup}`;
+    }
+  }
+  return undefined;
 }

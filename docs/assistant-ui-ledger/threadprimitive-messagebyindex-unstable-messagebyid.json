@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadPrimitive.MessageByIndex` / `Unstable_MessageById`",
+  "group": "thread",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "The Messages map covers it; addressing one message by position is fragile under branching."
+}

@@ -5,6 +5,8 @@ import re
 from uuid import uuid4
 
 import pytest
+from agentic_odi_connectors.models import ConnectorConfig, LinkPreviewData
+from agentic_odi_connectors.registry import ConnectorNotFoundError
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect
 from agentic_odi_mcp_server import mcp, mcp_server
 from fastmcp import Client
@@ -545,6 +547,143 @@ async def test_links_list_filters_by_relationship_type():
 
 def test_links_list_is_a_read_tool():
     assert TOOL_SPECS["links_list"].effect is ToolEffect.READ
+
+
+# --- links_add preview cache (#1010) -----------------------------------------
+
+
+class _StubPreviewConnector:
+    """A connector whose ``preview`` returns a fixed value or raises."""
+
+    def __init__(self, *, data=None, exc=None):
+        self._data = data
+        self._exc = exc
+        self.preview_calls = 0
+
+    async def preview(self, external_id):
+        self.preview_calls += 1
+        if self._exc is not None:
+            raise self._exc
+        return self._data
+
+
+class _StubRegistry:
+    """A ``ConnectorRegistry`` stand-in that returns one config or 404s."""
+
+    def __init__(self, config):
+        self._config = config
+
+    def get(self, name):
+        if self._config is None:
+            raise ConnectorNotFoundError(name)
+        return self._config
+
+
+def _patch_connector(monkeypatch, *, connector, config):
+    monkeypatch.setattr("agentic_odi_connectors.factory.build_connector", lambda _cfg: connector)
+    monkeypatch.setattr(
+        "agentic_odi_connectors.registry.ConnectorRegistry",
+        lambda _path: _StubRegistry(config),
+    )
+
+
+def _link_args(**overrides):
+    args = {
+        "source_type": "evidence",
+        "source_id": "ev-1",
+        "target_type": "outcome",
+        "target_id": "out-1",
+        "relationship_type": "evidence_for",
+    }
+    args.update(overrides)
+    return args
+
+
+@pytest.mark.asyncio
+async def test_links_add_caches_preview_from_the_named_connector(monkeypatch):
+    data = LinkPreviewData(
+        title="LIN-123 — In review",
+        status="In review",
+        url="https://linear.app/acme/issue/LIN-123",
+    )
+    connector = _StubPreviewConnector(data=data)
+    _patch_connector(
+        monkeypatch,
+        connector=connector,
+        config=ConnectorConfig(name="linear", kind="rest", enabled=True),
+    )
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add", _link_args(external_system="linear", external_id="LIN-123")
+        )
+
+    link = json.loads(res.content[0].text)
+    assert connector.preview_calls == 1
+    assert link["preview"]["title"] == "LIN-123 — In review"
+    assert link["preview"]["status"] == "In review"
+    assert set(link["preview"]) == {"title", "status", "url", "fetched_at"}
+
+
+@pytest.mark.asyncio
+async def test_links_add_degraded_connector_still_creates_the_link(monkeypatch):
+    connector = _StubPreviewConnector(exc=RuntimeError("boom"))
+    _patch_connector(
+        monkeypatch,
+        connector=connector,
+        config=ConnectorConfig(name="linear", kind="rest", enabled=True),
+    )
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add", _link_args(external_system="linear", external_id="LIN-123")
+        )
+
+    link = json.loads(res.content[0].text)
+    assert "error" not in link
+    assert link["preview"] is None
+
+
+@pytest.mark.asyncio
+async def test_links_add_keeps_a_caller_supplied_preview(monkeypatch):
+    connector = _StubPreviewConnector(data=LinkPreviewData(title="fetched"))
+    _patch_connector(
+        monkeypatch,
+        connector=connector,
+        config=ConnectorConfig(name="linear", kind="rest", enabled=True),
+    )
+    supplied = {
+        "title": "caller",
+        "status": None,
+        "url": None,
+        "fetched_at": "2026-01-01T00:00:00Z",
+    }
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add",
+            _link_args(external_system="linear", external_id="LIN-123", preview=supplied),
+        )
+
+    link = json.loads(res.content[0].text)
+    assert connector.preview_calls == 0
+    assert link["preview"] == supplied
+
+
+@pytest.mark.asyncio
+async def test_links_add_unknown_connector_still_creates_the_link(monkeypatch):
+    connector = _StubPreviewConnector(data=LinkPreviewData(title="never"))
+    _patch_connector(monkeypatch, connector=connector, config=None)
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add", _link_args(external_system="jira", external_id="X-1")
+        )
+
+    link = json.loads(res.content[0].text)
+    assert "error" not in link
+    assert link["preview"] is None
+    assert connector.preview_calls == 0
 
 
 async def _add_link(client: Client, **overrides):
