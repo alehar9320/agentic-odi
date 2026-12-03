@@ -77,6 +77,48 @@ def test_merging_absorbs_each_quote_as_evidence_on_one_outcome() -> None:
     assert repo.get_outcome_candidate(candidates[0].id).outcome_id is None
 
 
+def test_five_paraphrases_become_five_evidence_links_on_one_outcome() -> None:
+    # The plan's acceptance case: five paraphrases of one need merge into a
+    # single outcome with five distinct evidence links and no second outcome.
+    repo = InMemoryRepository()
+    service = ODIService(repo)
+    job = service.add_job("Onboard customers")
+    interview = service.add_interview(title="T", participant_label="Ana", job_id=job.id)
+    statements = (
+        VALID,
+        PARAPHRASE,
+        "Minimize the time it takes to onboard a customer when they sign up.",
+        "Minimize the time taken to onboard a new customer when they sign up.",
+        "Minimize the time it takes to onboard new customers when they sign up.",
+    )
+    quotes = (
+        "Setup takes forever when a new hire starts.",
+        "Onboarding a new customer takes days.",
+        "Signing a customer up is slow.",
+        "The first week on the product is a slog.",
+        "Getting a customer live takes too long.",
+    )
+    candidates = []
+    for statement, text in zip(statements, quotes, strict=True):
+        quote = service.add_quote(interview.id, text)
+        extractor = FixtureExtractor({quote.text: [Proposal(statement=statement, confidence=0.5)]})
+        candidates.extend(service.extract_candidates(quote.id, extractor))
+
+    assert len(service.suggest_duplicate_groups()) == 1
+
+    target = service.add_outcome(job.id, VALID, importance=9.0, satisfaction=4.0)
+    outcome, evidence, merged = service.merge_candidates(
+        target.id, [candidate.id for candidate in candidates]
+    )
+
+    assert outcome.id == target.id
+    assert len(repo.outcomes) == 1
+    assert len(evidence) == 5
+    assert {row.content for row in evidence} == set(quotes)
+    assert len(repo.list_evidence(outcome_id=target.id)) == 5
+    assert all(candidate.status is CandidateStatus.MERGED for candidate in merged)
+
+
 def test_repeating_a_merge_changes_nothing() -> None:
     repo, service, job, _, candidates = _setup()
     target = service.add_outcome(job.id, VALID, importance=9.0, satisfaction=4.0)
