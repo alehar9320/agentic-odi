@@ -11,15 +11,6 @@ import { asStudioError, fetchModelKeyStatus, saveModelKey, type ModelKeyStatus }
  * with owner-only permissions. Without one, it can be kept encrypted in this
  * browser (opt-in), so a web-only user still has a model after a reload.
  */
-/**
- * The browser store is only reached when no sidecar answers, so it stays off
- * the cold-start path (#529).
- */
-async function browserSecrets(): Promise<import("../../../bff/secrets").SecretStore> {
-  const { openBrowserSecretStore } = await import("../../../bff/secrets");
-  return openBrowserSecretStore();
-}
-
 function formatSetAt(value: string | null): string {
   if (!value) {
     return "Key set";
@@ -29,6 +20,15 @@ function formatSetAt(value: string | null): string {
     return "Key set";
   }
   return `Key set on ${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+}
+
+/**
+ * The browser store is only reached when no sidecar answers, so it stays off
+ * the cold-start path (#529).
+ */
+async function browserSecrets(): Promise<import("../../../bff/secrets").SecretStore> {
+  const { openBrowserSecretStore } = await import("../../../bff/secrets");
+  return openBrowserSecretStore();
 }
 
 export function ModelKeyField() {
