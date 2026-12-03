@@ -1862,7 +1862,6 @@ class ODIService:
             raise
         return target, written_evidence, merged
 
-
     # -- Candidate solutions: the proposed bets that serve underserved outcomes.
 
     def list_solutions(
