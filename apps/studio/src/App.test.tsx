@@ -2,7 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
-import { fetchConfig, healthLlm, saveModelKey } from "./api/studioApi";
+import {
+  fetchConfig,
+  fetchConversationTree,
+  fetchLatestConversation,
+  fetchUnreadSignalCount,
+  healthLlm,
+  saveModelKey,
+} from "./api/studioApi";
 import { PROBE_BASE_MS, PROBE_JITTER } from "./state/scheduleProbe";
 
 vi.mock("./api/studioApi", () => ({
@@ -83,6 +90,7 @@ vi.mock("./api/studioApi", () => ({
   },
   fetchChangelog: vi.fn(async () => ({ releases: [] })),
   fetchLatestConversation: vi.fn(async () => ({ conversation: null, turns: [] })),
+  fetchConversationTree: vi.fn(async () => ({ conversation: null, messages: [], head_id: null })),
   listConversations: vi.fn(async () => []),
   createConversation: vi.fn(async () => ({
     id: "c-new",
@@ -958,6 +966,61 @@ describe("the bar's new thread can be undone (#319)", () => {
   });
 });
 
+describe("the window title follows the work (#695 D18)", () => {
+  it("is the product and maker at home", async () => {
+    vi.mocked(fetchUnreadSignalCount).mockResolvedValue(0);
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: /message the studio/i });
+    await waitFor(() => {
+      expect(document.title).toBe("The Living Studio | Agentic ODI");
+    });
+  });
+
+  it("prefixes the unread count when signals are waiting", async () => {
+    vi.mocked(fetchUnreadSignalCount).mockResolvedValue(3);
+    render(<App />);
+
+    // The probe reports signals on boot; the title leads with the count.
+    await waitFor(() => {
+      expect(document.title).toMatch(/^\(\d+\) The Living Studio \| Agentic ODI$/);
+    });
+  });
+});
+
+describe("the boot restore (#695 D17)", () => {
+  it("does not let a late restore replace a turn the person already started", async () => {
+    let answerLatest: (value: unknown) => void = () => {};
+    vi.mocked(fetchLatestConversation).mockImplementation(
+      () => new Promise((resolve) => { answerLatest = resolve; }) as never,
+    );
+
+    render(<App />);
+
+    const composer = await screen.findByRole("textbox", { name: /message the studio/i });
+    fireEvent.change(composer, { target: { value: "A question I typed first" } });
+    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await screen.findByText("A question I typed first");
+
+    // Boot's answer arrives after the person is already writing.
+    answerLatest({
+      conversation: {
+        id: "c-old",
+        title: "The thread that was left behind",
+        created_at: "2026-10-22T10:00:00+00:00",
+        updated_at: "2026-10-22T10:00:00+00:00",
+      },
+      turns: [],
+    });
+
+    // The guard is what stops the tree read, so the old thread can never land
+    // on top of the turn the person just sent.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchConversationTree).not.toHaveBeenCalled();
+    expect(screen.getByText("A question I typed first")).toBeInTheDocument();
+  });
+});
+
 describe("a model key that cannot be migrated", () => {
   it("warns on the banner strip and leaves the studio usable", async () => {
     window.localStorage.setItem(
@@ -976,5 +1039,72 @@ describe("a model key that cannot be migrated", () => {
     // renders and the person can keep working while the sidecar is down.
     expect(await screen.findByText(/could not be moved to the sidecar/i)).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
+  });
+});
+
+describe("three-pane shell drawers", () => {
+  it("collapses and expands the left navigation drawer, persists desktop preference, and keeps aria-controls valid", async () => {
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "Start a new thread" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^What changed:/ })).toBeInTheDocument();
+
+    const hideNav = screen.getByRole("button", { name: "Hide navigation" });
+    fireEvent.click(hideNav);
+
+    expect(screen.queryByRole("complementary", { name: "Studio navigation" })).toBeNull();
+    expect(window.localStorage.getItem("studio.layout.leftDrawerOpen")).toBe("false");
+
+    const showNav = screen.getByRole("button", { name: "Show navigation" });
+    expect(showNav).toHaveFocus();
+    expect(showNav).toHaveAttribute("aria-expanded", "false");
+    expect(showNav).not.toHaveAttribute("aria-controls");
+
+    fireEvent.click(showNav);
+    expect(screen.getByRole("complementary", { name: "Studio navigation" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("studio.layout.leftDrawerOpen")).toBe("true");
+  });
+
+  it("toggles the right details drawer open into empty state, remembers the last lens, and closes on /home", async () => {
+    render(<App />);
+
+    const rightToggle = await screen.findByRole("button", { name: "Show details panel" });
+    expect(rightToggle).toHaveAttribute("aria-expanded", "false");
+    expect(rightToggle).not.toHaveAttribute("aria-controls");
+
+    fireEvent.click(rightToggle);
+
+    const details = await screen.findByRole("complementary", { name: "Details" });
+    expect(details).toHaveAttribute("id", "studio-right-drawer");
+    expect(screen.getByRole("button", { name: "Hide details panel" })).toHaveAttribute(
+      "aria-controls",
+      "studio-right-drawer",
+    );
+
+    // /home command must close even the standalone empty Details view.
+    const composer = screen.getByRole("textbox", { name: /message the studio/i });
+    fireEvent.change(composer, { target: { value: "/home" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await waitFor(() => {
+      expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull();
+    });
+
+    // Reopen Details, choose Where to focus, close, and reopen to confirm memory.
+    fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
+    const reopenedDetails = await screen.findByRole("complementary", { name: "Details" });
+    fireEvent.click(within(reopenedDetails).getByRole("button", { name: /where to focus/i }));
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide details panel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
   });
 });

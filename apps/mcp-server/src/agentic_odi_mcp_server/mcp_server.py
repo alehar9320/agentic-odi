@@ -872,6 +872,32 @@ def list_alternatives(job_id: str | None = None, limit: int | None = None, offse
 
 
 @mcp.tool
+def add_solution(
+    title: str,
+    hypothesis: str,
+    outcome_ids: list[str],
+    evidence_ids: list[str] | None = None,
+    strategy_path: str | None = None,
+) -> str:
+    """Propose a solution for one or more underserved outcomes (Stage 6).
+
+    Refuses the proposal when none of the linked outcomes is underserved, so a
+    solution is never recorded for an already-served need.
+    """
+    try:
+        solution = get_service().add_solution(
+            title=title,
+            hypothesis=hypothesis,
+            outcome_ids=outcome_ids,
+            evidence_ids=evidence_ids,
+            strategy_path=strategy_path,
+        )
+    except CoreValidationError as exc:
+        return _fail(exc)
+    return json.dumps(solution.model_dump())
+
+
+@mcp.tool
 def delete_alternative(alternative_id: str) -> str:
     """Delete an Alternative and its links; its outcomes stay intact."""
     try:
@@ -1629,6 +1655,38 @@ def delete_candidate(candidate_id: str) -> str:
     except CandidateNotFoundError:
         return _candidate_not_found(candidate_id)
     return f"Candidate deleted successfully: {candidate_id}"
+
+
+@mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List proposed solutions, filtered by the job their outcomes serve or by status."""
+    try:
+        items = get_service().list_solutions(
+            job_id=job_id, status=status, limit=limit, offset=offset
+        )
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps([item.model_dump(mode="json") for item in items])
+
+
+@mcp.tool
+def update_solution(solution_id: str, status: str | None = None) -> str:
+    """Move a proposed solution through its life and return the updated record."""
+    updates: dict = {}
+    if status is not None:
+        updates["status"] = status
+    try:
+        solution = get_service().update_solution(solution_id, updates)
+    except CandidateNotFoundError:
+        return _candidate_not_found(solution_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return solution.model_dump_json()
 
 
 @mcp.tool

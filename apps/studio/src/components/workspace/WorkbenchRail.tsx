@@ -1,8 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 
 import { canvasStatus } from "../../lib/canvasProvenance";
-import { buildRecords } from "../../lib/records";
 import { useStudio } from "../../state/StudioContext";
+import { useNavigationCounts } from "../../state/useNavigationCounts";
 import type { WorkspacePanelId } from "../../types";
 import {
   ClusterIcon,
@@ -29,75 +29,71 @@ interface RailItem {
  * every chip from real state, and it renders nothing until the thread has made
  * something worth looking at. Clicking a chip is the "regular click" path for
  * people who prefer it; the conversation stays exactly where it was.
+ *
+ * The counts come from `useNavigationCounts`, the one place that derives them,
+ * so a chip cannot promise a number its lens does not show.
  */
-export function WorkbenchRail() {
-  const { canvas, memory, segments, activePanel, openPanel, closePanel } = useStudio();
+export function WorkbenchRail({
+  variant = "bar",
+  onSelect,
+}: {
+  variant?: "bar" | "drawer";
+  onSelect?: () => void;
+} = {}) {
+  const {
+    canvas,
+    activePanel,
+    openPanel,
+    closePanel,
+  } = useStudio();
+  const counts = useNavigationCounts();
   // One tooltip at a time: the chip under the pointer or the keyboard (#696).
   const [openTip, setOpenTip] = useState<WorkspacePanelId | null>(null);
 
   const items = useMemo<RailItem[]>(() => {
-    const outcomes = canvas?.outcomes ?? [];
-    const steps = canvas?.steps ?? [];
-    const evidence = outcomes.filter((outcome) => outcome.evidence?.trim()).length;
-    const records = buildRecords(canvas);
-
     const rail: RailItem[] = [];
-    if (records.length > 0) {
-      rail.push({
-        id: "records",
-        label: "Records",
-        count: records.length,
-        noun: records.length === 1 ? "record" : "records",
-        icon: <TableIcon size={14} />,
-      });
-    }
-    if (outcomes.length > 0) {
-      rail.push({
-        id: "landscape",
-        label: "Where to focus",
-        count: outcomes.length,
-        noun: outcomes.length === 1 ? "opportunity" : "opportunities",
-        icon: <CompassIcon size={14} />,
-      });
-    }
-    if (steps.length > 0) {
-      rail.push({
-        id: "jobmap",
-        label: "Steps in the job",
-        count: steps.length,
-        noun: steps.length === 1 ? "step" : "steps",
-        icon: <RouteIcon size={14} />,
-      });
-    }
-    if (segments.length > 0) {
-      rail.push({
-        id: "segments",
-        label: "Who this is for",
-        count: segments.length,
-        noun: segments.length === 1 ? "segment" : "segments",
-        icon: <ClusterIcon size={14} />,
-      });
-    }
-    if (evidence > 0) {
-      rail.push({
-        id: "evidence",
-        label: "What customers said",
-        count: evidence,
-        noun: evidence === 1 ? "signal" : "signals",
-        icon: <SignalIcon size={14} />,
-      });
-    }
-    if (memory.length > 0) {
-      rail.push({
-        id: "memory",
-        label: "What I know",
-        count: memory.length,
-        noun: memory.length === 1 ? "note" : "notes",
-        icon: <SparkIcon size={14} />,
-      });
-    }
+    const add = (
+      id: WorkspacePanelId,
+      label: string,
+      count: number,
+      singular: string,
+      plural: string,
+      icon: ReactNode,
+    ) => {
+      if (count > 0) {
+        rail.push({ id, label, count, noun: count === 1 ? singular : plural, icon });
+      }
+    };
+
+    add("records", "Records", counts.records, "record", "records", <TableIcon size={14} />);
+    add(
+      "landscape",
+      "Where to focus",
+      counts.landscape,
+      "opportunity",
+      "opportunities",
+      <CompassIcon size={14} />,
+    );
+    add("jobmap", "Steps in the job", counts.jobmap, "step", "steps", <RouteIcon size={14} />);
+    add(
+      "segments",
+      "Who this is for",
+      counts.segments,
+      "segment",
+      "segments",
+      <ClusterIcon size={14} />,
+    );
+    add(
+      "evidence",
+      "What customers said",
+      counts.evidence,
+      "signal",
+      "signals",
+      <SignalIcon size={14} />,
+    );
+    add("memory", "What I know", counts.memory, "note", "notes", <SparkIcon size={14} />);
     return rail;
-  }, [canvas, memory, segments]);
+  }, [counts]);
 
   const status = canvasStatus(canvas);
 
@@ -106,7 +102,7 @@ export function WorkbenchRail() {
   }
 
   return (
-    <nav className="rail" aria-label="Your work">
+    <nav className={variant === "drawer" ? "rail rail--drawer" : "rail"} aria-label="Your work">
       <ul className="rail__list">
         {status ? (
           <li>
@@ -126,6 +122,7 @@ export function WorkbenchRail() {
               <button
                 type="button"
                 className={`rail__chip${open ? " is-open" : ""}`}
+                data-panel={item.id}
                 aria-current={open ? "page" : undefined}
                 aria-label={`${item.label}, ${item.count} ${item.noun}`}
                 aria-describedby={showing ? `rail-tip-${item.id}` : undefined}
@@ -146,6 +143,7 @@ export function WorkbenchRail() {
                   } else {
                     openPanel(item.id);
                   }
+                  onSelect?.();
                 }}
               >
                 <span className="rail__icon" aria-hidden="true">
