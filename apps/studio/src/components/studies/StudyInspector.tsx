@@ -229,7 +229,7 @@ function StudyDetail({
 }
 
 export function StudyInspector() {
-  const { canvasState, settings, signals } = useStudio();
+  const { canvasState, settings, signals = [] } = useStudio();
   const [studies, setStudies] = useState<Study[]>([]);
   const [studiesError, setStudiesError] = useState<StudioError | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
