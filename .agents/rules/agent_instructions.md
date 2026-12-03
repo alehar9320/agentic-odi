@@ -2,6 +2,7 @@
 
 This file provides system instructions and guardrails for any AI agents (or LLMs) assisting with the development of the **Agentic ODI** project. Please adhere to these guidelines to maintain consistency and align with the project's vision.
 
+> **Strategic & Constitutional Anchor**: Read `VISION.md` (the project's V2MOM north star toward "Cursor for Product Managers") and `CONSTITUTION.md` (non-negotiable `MUST` / `MUST NOT` rules and conflict-resolution hierarchy) before making product or architectural assumptions.
 > **Source of Truth for ODI Methodology**: `docs/reference/Strategyn_what_is_Outcome_Driven_Innovation.pdf` by Anthony W. Ulwick (Strategyn). All ODI concepts in this project are grounded in that document. When in doubt, refer agents back to its definitions.
 
 ---

@@ -202,6 +202,7 @@ For the full Kiro tool reference including subagent dispatch patterns and git wo
 
 ## Project Instructions
 
+- Read `VISION.md` (product north star) and `CONSTITUTION.md` (non-negotiable principles, conflict-resolution order, and `MUST` / `MUST NOT` boundaries) at the start of every session before making product, scope, or architectural assumptions. Treat both as permanent human-owned documents; do not edit them unless explicitly asked by a maintainer.
 - Read `.agents/rules/agent_instructions.md` for the ODI domain guardrails, MCP conventions, testing strategy, and README maintenance rules.
 - Which agents can take a GitHub issue, how a claim is recorded, and when it expires: `docs/agents.md`.
 - Before adding a helper, component, or dependency, walk the reuse ladder in `docs/architecture/reuse.md`: reuse what exists, then use what is declared, then copy with a ledger entry, then write — and say which rung failed. A change that adds a source file carries a `Reuses:` block in its plan or pull request body. "Let me write a small utility first" is the failure this rule exists to catch.
