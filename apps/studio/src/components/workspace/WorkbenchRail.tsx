@@ -45,6 +45,7 @@ export function WorkbenchRail({
     activePanel,
     openPanel,
     closePanel,
+    closeStageView,
   } = useStudio();
   const counts = useNavigationCounts();
   // One tooltip at a time: the chip under the pointer or the keyboard (#696).
@@ -139,7 +140,7 @@ export function WorkbenchRail({
                   // and closing a lens would drop the caret into the reply box.
                   event.currentTarget.focus();
                   if (open) {
-                    closePanel();
+                    (closeStageView ?? closePanel)();
                   } else {
                     openPanel(item.id);
                   }

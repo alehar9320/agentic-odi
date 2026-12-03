@@ -84,6 +84,8 @@ export function LeftDrawer({
     unreadSignalCount,
     openPanel,
     activePanel,
+    detail = null,
+    closeStageView,
     customizeOpen,
     setupOpen,
     closeSetup,
@@ -145,7 +147,12 @@ export function LeftDrawer({
   // leave: the plus is the documented way out of the first-run setup, and a
   // disabled control there would strand the person in it.
   const nothingToLeave =
-    messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
+    messages.length === 0 &&
+    !streaming &&
+    !setupOpen &&
+    !customizeOpen &&
+    activePanel === null &&
+    detail === null;
 
   // Refresh conversations when opening the drawer after it was closed.
   useEffect(() => {
@@ -603,6 +610,7 @@ export function LeftDrawer({
                                   onClick={() => {
                                     closeSetup?.();
                                     closeCustomize?.();
+                                    closeStageView?.();
                                     onThreadSwitch?.();
                                     if (isMobile) {
                                       onClose();
