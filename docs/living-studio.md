@@ -172,6 +172,29 @@ mounted for one release.
 | `apps/studio/src/components/setup/IntroConversation.tsx` | The conversation and the editable summary card |
 | `../features/flags.ts` | The `firstRunIntro` toggle |
 
+#### Starter references
+
+Six familiar problem spaces from Y Combinator's *Requests for Startups* are
+stored as a catalog, three featured and three behind "show more". The RFS text
+is a committed snapshot, not a runtime fetch:
+`apps/studio/src/data/yc-rfs.snapshot.json` holds the Winter 2027 page,
+`apps/studio/src/lib/starterReferences.ts` curates six of its entries into
+`StarterReference` records (`id` is `REF-<slug>`), and each record carries the
+five introduction answers it pre-fills.
+
+A maintainer refreshes the snapshot on demand — never at Studio runtime:
+
+```bash
+python3 scripts/fetch_yc_rfs.py            # fetch and rewrite the snapshot
+python3 scripts/fetch_yc_rfs.py --check    # validate the committed snapshot
+python3 scripts/fetch_yc_rfs.py --from-file page.html --out /tmp/rfs.json
+```
+
+The script is standard library only and parses the page's `html.parser` markup;
+a changed page fails loudly rather than writing an empty snapshot. The catalog
+test cross-references every curated slug against the snapshot, so a curated
+entry that the page no longer publishes fails before it ships.
+
 ### Guidance, not gates
 
 Nothing is a prerequisite. The home stage keeps a dashed **Start with you and
