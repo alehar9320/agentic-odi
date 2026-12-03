@@ -335,15 +335,15 @@ only the surface is missing.
 
 | Status | Rows |
 |---|---|
-| Adopted | 63 |
+| Adopted | 68 |
 | Partial | 9 |
-| Planned | 11 |
+| Planned | 6 |
 | Decision | 34 |
 | Rejected | 45 |
 | Total | 162 |
 
-Read it as: **72** of the library's 162 relevant capabilities already deliver
-something a person can use, **11** more are carried by open issues, **34** rows
+Read it as: **77** of the library's 162 relevant capabilities already deliver
+something a person can use, **6** more are carried by open issues, **34** rows
 wait on a named decision, and **45** are rejected with a reason. Every row is
 accounted for — that is the whole point of the page.
 <!-- END GENERATED: assistant-ui-count -->
