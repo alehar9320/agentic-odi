@@ -2,6 +2,7 @@ import ast
 import inspect
 import json
 import re
+from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -548,7 +549,9 @@ STATEMENT = "Minimize the time it takes to ship when a release is cut"
 
 async def _valid_outcome(client: Client, job_id: str, statement: str) -> str:
     res = await client.call_tool("add_outcome", {"job_id": job_id, "statement": statement})
-    return _extract_id(res.content[0].text)
+    content = res.content[0]
+    assert isinstance(content, TextContent)
+    return cast(str, _extract_id(content.text))
 
 
 @pytest.mark.asyncio
