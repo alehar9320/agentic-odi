@@ -8647,3 +8647,36 @@ textarea,
   font-size: 0.74rem;
   line-height: 1.4;
 }
+
+/* Global command palette (#1181): one overlay, mounted by the shell */
+.command-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.command-palette__input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.command-palette__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The composer palette floats above a textarea; in the dialog it is inline. */
+.command-palette .palette {
+  position: static;
+  max-height: min(360px, 50vh);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}

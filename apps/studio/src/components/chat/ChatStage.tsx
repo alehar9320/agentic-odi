@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ThreadPrimitive, useThreadViewport } from "@assistant-ui/react";
 
@@ -27,6 +27,7 @@ import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
+import { registerCommandRunner } from "../../lib/composerFocus";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
@@ -192,6 +193,10 @@ export function ChatStage({
         return;
     }
   }
+
+  // The global palette reaches this stage's command dispatcher from any view;
+  // it re-registers each render so the closure never sees stale canvas data.
+  useEffect(() => registerCommandRunner(runCommand));
 
   function submitCommand(text: string) {
     if (!isSlashCommand(text)) {
