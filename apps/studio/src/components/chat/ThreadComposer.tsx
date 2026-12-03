@@ -15,10 +15,8 @@ import {
   useAui,
   useAuiState,
 } from "@assistant-ui/react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { useCanvasMentionAdapter } from "../../assistant/mentions";
-import { ComposerTriggerPopover } from "../../vendor/components/assistant/composer-trigger-popover";
 
 import {
   ATTACHMENT_ACCEPT,
@@ -140,18 +138,9 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
   );
 }
 
-function MentionPopover() {
-  const { canvas } = useStudio();
-  const mention = useCanvasMentionAdapter(canvas);
-  return (
-    <ComposerTriggerPopover
-      char="@"
-      aria-label="Mention a studio record"
-      emptyItemsLabel="No matching records"
-      {...mention}
-    />
-  );
-}
+const MentionPopover = lazy(() =>
+  import("./MentionPopover").then((module) => ({ default: module.MentionPopover })),
+);
 
 function ComposerBody({
   onCommand,
@@ -345,7 +334,11 @@ function ComposerBody({
         onHover={setHighlight}
         onChoose={choose}
       />
-      {text !== "" ? <MentionPopover /> : null}
+      {text !== "" ? (
+        <Suspense fallback={null}>
+          <MentionPopover />
+        </Suspense>
+      ) : null}
       <ConnectorChips />
       <ContextChip />
       <DraftRestoreBanner />

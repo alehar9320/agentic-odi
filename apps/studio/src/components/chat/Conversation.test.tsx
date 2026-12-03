@@ -911,7 +911,7 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     }
   });
 
-  it("renders word-boundary @id mentions as directive chips while leaving emails as text (#426)", () => {
+  it("renders word-boundary @id mentions as directive chips while leaving emails as text (#426)", async () => {
     const { container } = renderTurn([
       {
         id: "u-mention-1",
@@ -921,8 +921,11 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
       },
     ]);
 
-    const chip = container.querySelector('[data-slot="directive-text-chip"]');
-    expect(chip).not.toBeNull();
+    const chip = await waitFor(() => {
+      const node = container.querySelector('[data-slot="directive-text-chip"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
     expect(chip).toHaveAttribute("data-directive-id", "OUT-1");
     expect(chip).toHaveTextContent("@OUT-1");
     expect(container.querySelector(".message--user .message__bubble")?.textContent).toBe(
