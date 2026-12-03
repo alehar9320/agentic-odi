@@ -1,0 +1,8 @@
+{
+  "capability": "`useThreadViewport` (viewport state)",
+  "group": "state-hooks-and-utilities",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/ChatStage.tsx",
+  "delivered": "#245",
+  "notes": "`isAtBottom` / `scrollToBottom` drive the jump-to-latest affordance; the arrival count lives in `arrivalCount.ts`."
+}

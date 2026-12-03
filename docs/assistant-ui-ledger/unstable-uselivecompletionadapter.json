@@ -1,0 +1,8 @@
+{
+  "capability": "`unstable_useLiveCompletionAdapter`",
+  "group": "state-hooks-and-utilities",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Inline completion is not a Studio interaction; it would compete with dictation."
+}
