@@ -7,13 +7,18 @@ import type {
   Outcome,
 } from "../../types";
 import { asStudioError } from "../../api/studioApi";
-import { isEndpointConfigured } from "../../lib/modelEndpoint";
+import {
+  isEndpointConfigured,
+  isSidecarProxy,
+  PLACEHOLDER_API_KEY,
+} from "../../lib/modelEndpoint";
 import { opportunityScore } from "../../lib/odi";
 import { BffError, notFound } from "../errors";
 import type { LocalStore } from "../store/types";
 import { LocalDataService } from "../data/localDataService";
 import { LocalMemoryService } from "../memory/localMemoryService";
 import { createSseParser, type RawSseEvent } from "../../api/sse";
+import { openBrowserSecretStore } from "../secrets";
 
 type Provider = "endpoint" | "deterministic";
 
@@ -224,7 +229,14 @@ export class ChatOrchestrator {
     onEvent: (event: RawSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const provider: Provider = isEndpointConfigured(request)
+    // The key is resolved before the provider is chosen: a web-only user's key
+    // lives in this browser (#1285), and a turn that still carries the shipped
+    // placeholder must not be mistaken for a keyless one until that is checked.
+    const turn: ChatStreamRequest = {
+      ...request,
+      api_key: await this.apiKey(request),
+    };
+    const provider: Provider = isEndpointConfigured(turn)
       ? "endpoint"
       : "deterministic";
     // "offline" is the sidecar's own word for an answer no model produced, so a
@@ -254,9 +266,40 @@ export class ChatOrchestrator {
     }
 
     if (provider === "endpoint") {
-      await this.streamEndpoint(request, conversation, onEvent, signal);
+      await this.streamEndpoint(turn, conversation, onEvent, signal);
     } else {
       await this.streamDeterministic(userMessage, onEvent);
+    }
+  }
+
+  /**
+   * The key this turn actually sends.
+   *
+   * Persisted settings never carry the model key, so a page that was reloaded
+   * arrives with the shipped placeholder. When the endpoint is one the browser
+   * calls directly, the key the person saved here (#1285) fills that gap, so the
+   * endpoint capability survives a reload. The sidecar's own path is untouched: a
+   * sidecar-proxy address keeps whatever key its request carried, because the
+   * sidecar is the one holding it.
+   */
+  private async apiKey(request: ChatStreamRequest): Promise<string> {
+    const supplied = request.api_key.trim();
+    const placeholder = !supplied || request.api_key === PLACEHOLDER_API_KEY;
+    if (
+      !placeholder ||
+      !request.base_url.trim() ||
+      !request.model.trim() ||
+      isSidecarProxy(request.base_url.trim())
+    ) {
+      return request.api_key;
+    }
+    try {
+      const store = await openBrowserSecretStore();
+      return (await store.get("model-key")) ?? request.api_key;
+    } catch {
+      // No usable browser storage: the turn still answers locally instead of
+      // failing over a key that may never have been saved.
+      return request.api_key;
     }
   }
 

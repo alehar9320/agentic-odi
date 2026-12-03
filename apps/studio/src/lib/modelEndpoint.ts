@@ -17,12 +17,21 @@ export interface ModelEndpointConfig {
 }
 
 /**
+ * The shipped placeholder that means "this endpoint needs no key" — the shape a
+ * self-hosted model (Ollama, LM Studio) has. Settings persist the address and the
+ * model name but deliberately never the key, so a fresh page arrives carrying
+ * this value. It is not a credential: a caller that treats it as one says a
+ * public endpoint is configured when nothing the person entered is there (#1285).
+ */
+export const PLACEHOLDER_API_KEY = "local";
+
+/**
  * The sidecar's own proxy, in the shapes a person may actually write it: localhost or
  * 127.0.0.1 or ::1, any case, with or without a trailing slash. It names a loopback
  * address, but it is the sidecar rather than a model server the browser may call
  * directly, so it never counts as a configured endpoint.
  */
-function isSidecarProxy(baseUrl: string): boolean {
+export function isSidecarProxy(baseUrl: string): boolean {
   let url: URL;
   try {
     url = new URL(baseUrl);

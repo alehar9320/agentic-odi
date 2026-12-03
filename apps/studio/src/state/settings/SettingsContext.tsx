@@ -11,13 +11,14 @@ import {
 } from "react";
 
 import type { StudioConfig, StudioTheme } from "../../types";
+import { PLACEHOLDER_API_KEY } from "../../lib/modelEndpoint";
 import { resolveTheme } from "../../lib/theme";
 
 export const SETTINGS_KEY = "studio.settings";
 
 export const EMPTY_CONFIG: StudioConfig = {
   base_url: "http://localhost:8001/v1",
-  api_key: "local",
+  api_key: PLACEHOLDER_API_KEY,
   model_name: "local-tools-model",
   mcp_url: "http://localhost:8000/mcp",
 };

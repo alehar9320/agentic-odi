@@ -265,7 +265,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/settings/ContextSection.test.tsx` | — |
 | `apps/studio/src/components/settings/DataSection.test.tsx` | Storage facts, workspace export and import, and the error states around them. |
 | `apps/studio/src/components/settings/InstallSection.test.tsx` | #800: the desktop app is already its own window, so it cannot be installed. |
-| `apps/studio/src/components/settings/ModelKeyField.browserFallback.test.tsx` | No sidecar: both calls fail, so the field must fall back to the browser store. |
+| `apps/studio/src/components/settings/ModelKeyField.browserFallback.test.tsx` | The sidecar's two calls are the seam: each test says whether it is absent or refusing. |
 | `apps/studio/src/components/settings/ModelSection.test.tsx` | The key control asks the sidecar for a key's state on mount; a unit test does |
 | `apps/studio/src/components/settings/SettingsLayout.test.tsx` | The updater's state stays in the Updates row. |
 | `apps/studio/src/components/settings/SettingsPanel.perFieldSave.test.tsx` | Typing is not saving: the request waits for the field to be left. |

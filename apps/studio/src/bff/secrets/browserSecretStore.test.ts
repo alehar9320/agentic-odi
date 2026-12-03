@@ -4,6 +4,7 @@ import "fake-indexeddb/auto";
 import { deleteDB, openDB } from "idb";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { getStudioBff, resetStudioBffForTests } from "../index";
 import { IndexedDbLocalStore } from "../store/indexedDbStore";
 import { DB_NAME, type StudioDb } from "../store/migrations";
 import { BrowserSecretStore } from "./browserSecretStore";
@@ -63,6 +64,24 @@ describe("BrowserSecretStore", () => {
 
     expect(await store.status("model-key")).toEqual({ configured: false });
     expect(await store.get("model-key")).toBeNull();
+    store.close();
+  });
+
+  it("keeps the plaintext out of the workspace export, storage facts and localStorage", async () => {
+    const store = await BrowserSecretStore.open();
+    await store.set("model-key", "sk-leak-guard", { remember: true });
+
+    // The copy beside the field promises the key never reaches an export or a
+    // diagnostic. Read the two paths a person can hand to someone else.
+    const bff = await getStudioBff();
+    expect(await bff.exportWorkspace()).not.toContain("sk-leak-guard");
+    expect(JSON.stringify(await bff.storageFacts())).not.toContain("sk-leak-guard");
+
+    const browserKeys = Object.keys(localStorage);
+    const browserValues = browserKeys.map((key) => localStorage.getItem(key) ?? "");
+    expect(browserValues.join("\n")).not.toContain("sk-leak-guard");
+
+    await resetStudioBffForTests();
     store.close();
   });
 

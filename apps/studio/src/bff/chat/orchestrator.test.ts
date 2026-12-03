@@ -1,8 +1,11 @@
+import "fake-indexeddb/auto";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryLocalStore } from "../store/memoryStore";
 import { LocalDataService } from "../data/localDataService";
 import { LocalMemoryService } from "../memory/localMemoryService";
+import { BrowserSecretStore } from "../secrets/browserSecretStore";
 import { ChatOrchestrator } from "./orchestrator";
 import type { ChatMessage } from "../../types";
 import type { RawSseEvent } from "../../api/sse";
@@ -180,5 +183,42 @@ describe("ChatOrchestrator provider choice", () => {
 
     expect(events.some((event) => event.event === "error")).toBe(true);
     expect(events.some((event) => event.event === "message")).toBe(false);
+  });
+
+  it("sends the key this browser remembered to a public endpoint (#1285)", async () => {
+    // Persisted settings never carry the model key, so a page loaded after a
+    // reload arrives with the shipped placeholder. The key written before that
+    // reload is the only credential the endpoint can get, and the issue's user
+    // value is exactly that this turn answers with the person's model.
+    const before = await BrowserSecretStore.open();
+    await before.set("model-key", "sk-browser", { remember: true });
+    before.close();
+
+    const seen: Array<Record<string, string>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        seen.push((init?.headers ?? {}) as Record<string, string>);
+        return new Response(
+          'data: {"choices":[{"delta":{"content":"hello"},"finish_reason":"stop"}]}\n\n',
+          { status: 200, headers: { "Content-Type": "text/event-stream" } },
+        );
+      }),
+    );
+
+    const { events, onEvent } = collectEvents();
+    await makeBff().stream(
+      {
+        ...streamRequest("hello"),
+        base_url: "https://api.example.com/v1",
+        api_key: "local",
+        model: "gpt",
+      },
+      onEvent,
+    );
+
+    expect(seen[0]?.Authorization).toBe("Bearer sk-browser");
+    const message = events.find((event) => event.event === "message");
+    expect(String(message?.data.content)).toBe("hello");
   });
 });

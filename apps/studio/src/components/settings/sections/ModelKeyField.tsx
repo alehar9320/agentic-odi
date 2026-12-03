@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 
-import { asStudioError, fetchModelKeyStatus, saveModelKey, type ModelKeyStatus } from "../../../api/studioApi";
+import {
+  asStudioError,
+  fetchModelKeyStatus,
+  isTransportFailure,
+  saveModelKey,
+  type ModelKeyStatus,
+} from "../../../api/studioApi";
 
 /**
  * The model key, written once and never read back.
@@ -31,9 +37,18 @@ async function browserSecrets(): Promise<import("../../../bff/secrets").SecretSt
   return openBrowserSecretStore();
 }
 
+/** The status shape the sidecar and the browser store share. */
+function toStatus(next: {
+  configured: boolean;
+  set_at?: string | null;
+}): ModelKeyStatus {
+  return { configured: next.configured, set_at: next.set_at ?? null };
+}
+
 export function ModelKeyField() {
   const [status, setStatus] = useState<ModelKeyStatus | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +67,17 @@ export function ModelKeyField() {
           setEditing(!next.configured);
         }
       })
-      .catch(async () => {
+      .catch(async (caught) => {
+        // A sidecar that answered and refused is not an absent sidecar. Saying
+        // so keeps a rejection (a bad token, a server fault) visible instead of
+        // moving the key into the browser behind the person's back.
+        if (!isTransportFailure(caught)) {
+          if (!cancelled) {
+            setLoadError(asStudioError(caught).message);
+            setEditing(true);
+          }
+          return;
+        }
         // No sidecar: fall back to the browser store so a web-only user can
         // still keep a key. Session-only unless they opt in to remembering it.
         try {
@@ -60,7 +85,7 @@ export function ModelKeyField() {
           const next = await store.status("model-key");
           if (!cancelled) {
             setBrowserOnly(true);
-            setStatus({ configured: next.configured, set_at: next.set_at ?? null });
+            setStatus(toStatus(next));
             setEditing(!next.configured);
           }
         } catch {
@@ -87,23 +112,25 @@ export function ModelKeyField() {
       if (browserOnly) {
         const store = await browserSecrets();
         await store.set("model-key", value, { remember });
-        const status = await store.status("model-key");
-        next = { configured: status.configured, set_at: status.set_at ?? null };
+        next = toStatus(await store.status("model-key"));
       } else {
         try {
           next = await saveModelKey(value);
         } catch (caught) {
-          // The sidecar went away between load and save: keep the key here.
+          // Only a sidecar that went away may fall back: one that answered and
+          // refused said something the person needs to see.
+          if (!isTransportFailure(caught)) {
+            throw caught;
+          }
           const store = await browserSecrets();
           await store.set("model-key", value, { remember });
-          const status = await store.status("model-key");
-          next = { configured: status.configured, set_at: status.set_at ?? null };
+          next = toStatus(await store.status("model-key"));
           setBrowserOnly(true);
-          void caught;
         }
       }
       setStatus(next);
       setUnavailable(false);
+      setLoadError(null);
       setDraft("");
       setEditing(false);
       setError(null);
@@ -118,51 +145,62 @@ export function ModelKeyField() {
     <div className="field">
       <label htmlFor="api-key">API key</label>
       {editing ? (
-        <div className="field__row">
-          <input
-            id="api-key"
-            className="input"
-            type="password"
-            autoComplete="off"
-            value={draft}
-            spellCheck={false}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <button
-            type="button"
-            className="quiet-action"
-            disabled={saving}
-            onClick={() => void commit()}
-          >
-            {saving ? "Saving…" : "Save key"}
-          </button>
-        </div>
+        <>
+          <div className="field__row">
+            <input
+              id="api-key"
+              className="input"
+              type="password"
+              autoComplete="off"
+              value={draft}
+              spellCheck={false}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <button
+              type="button"
+              className="quiet-action"
+              disabled={saving}
+              onClick={() => void commit()}
+            >
+              {saving ? "Saving…" : "Save key"}
+            </button>
+          </div>
+          {/* Part of the save it belongs to: ticking it after a key was stored
+              used to change nothing, so a reload lost a key the box promised. */}
+          {browserOnly ? (
+            <div className="field__row">
+              <label htmlFor="api-key-remember">
+                <input
+                  id="api-key-remember"
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(event) => setRemember(event.target.checked)}
+                />
+                Remember on this device
+              </label>
+            </div>
+          ) : null}
+        </>
       ) : (
         <p className="field__hint">
           {status?.configured ? formatSetAt(status.set_at) : "No key set"}
         </p>
       )}
       {browserOnly ? (
-        <div className="field">
-          <label htmlFor="api-key-remember">
-            <input
-              id="api-key-remember"
-              type="checkbox"
-              checked={remember}
-              onChange={(event) => setRemember(event.target.checked)}
-            />
-            Remember on this device
-          </label>
-          <p className="field__hint">
-            Stored encrypted in this browser. It protects the key in exports and on disk; it
-            can&apos;t protect against a compromised page or browser extension.
-          </p>
-        </div>
+        <p className="field__hint">
+          Stored encrypted in this browser. It protects the key in exports and on disk; it
+          can&apos;t protect against a compromised page or browser extension.
+        </p>
       ) : null}
       {!editing ? (
         <button type="button" className="quiet-action" onClick={() => setEditing(true)}>
           Replace key
         </button>
+      ) : null}
+      {loadError ? (
+        <p className="field__save" role="alert">
+          {`Couldn't read the key's state — ${loadError}`}
+        </p>
       ) : null}
       {unavailable ? (
         <p className="field__hint">The local service is not reachable, so no key can be stored.</p>
