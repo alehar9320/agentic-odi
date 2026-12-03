@@ -86,6 +86,12 @@ Chinese, Korean, or any other — its keys are never interpreted: `Enter` and th
 arrows choose a candidate, they do not run, move, dismiss, or send. Commands are
 handled in the SPA and never call the model, so they work when it is offline.
 
+Choosing a destination remembers it: the last eight live in
+`localStorage["studio.palette.recents"]`, newest first, and an empty query leads
+with them before the full index. A stored id that no longer names a destination
+is dropped rather than shown. On a narrow screen the palette is a full-height
+sheet, and **Commands** in the navigation opens it with `/` already typed.
+
 | Command | Effect |
 |---|---|
 | `/help` | Every command, as a notice in the transcript |

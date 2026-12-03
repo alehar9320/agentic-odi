@@ -23,7 +23,7 @@ import { resolveTheme } from "../../lib/theme";
 import { formatRetryCountdown } from "../../state/probeBreaker";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import { dialogOpen } from "../../lib/composerFocus";
+import { dialogOpen, startComposerCommand } from "../../lib/composerFocus";
 import { useUpdateSnapshot } from "../../updater";
 import {
   BellIcon,
@@ -33,6 +33,7 @@ import {
   PencilIcon,
   PlugIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
   SunIcon,
   TrashIcon,
@@ -483,6 +484,16 @@ export function LeftDrawer({
         <section className="drawer__section" aria-label="Studio actions">
           <p className="drawer__heading">Studio</p>
           <nav className="drawer__nav" aria-label="Studio menu">
+            <button
+              type="button"
+              className="drawer__item"
+              title="Open the command palette"
+              onClick={() => runNavAction(() => { startComposerCommand(); })}
+            >
+              <SearchIcon size={16} />
+              <span className="drawer__item-label">Commands</span>
+            </button>
+
             <button
               type="button"
               className="drawer__item"

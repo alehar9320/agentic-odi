@@ -11,6 +11,7 @@ vi.mock("../../state/StudioContext", () => ({
 }));
 
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import { registerComposer } from "../../lib/composerFocus";
 import { useStudio } from "../../state/StudioContext";
 import { useUpdateSnapshot } from "../../updater";
 import type { UpdateSnapshot } from "../../updater/types";
@@ -1151,5 +1152,22 @@ describe("StudioBar export (#695 D20)", () => {
     expect(screen.getByRole("button", { name: "Export → Markdown" })).toBeDisabled();
     fireEvent.keyDown(window, { key: "e", ctrlKey: true, shiftKey: true });
     expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("opens the command palette from the navigation and closes the drawer on mobile", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    const startCommand = vi.fn();
+    const unregister = registerComposer({ focus: vi.fn(), startCommand });
+    const onClose = vi.fn();
+    try {
+      renderDrawer({ isMobile: true, onClose });
+
+      fireEvent.click(screen.getByRole("button", { name: "Commands" }));
+
+      expect(startCommand).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      unregister();
+    }
   });
 });
