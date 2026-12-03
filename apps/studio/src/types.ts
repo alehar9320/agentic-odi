@@ -49,6 +49,8 @@ export interface Outcome {
   id?: string;
   job_id?: string;
   statement?: string;
+  /** The study wave this outcome was measured in, or null for a row predating studies. */
+  study_id?: string | null;
   importance?: number | null;
   satisfaction?: number | null;
   opportunity_score?: number | null;
@@ -536,6 +538,7 @@ export type WorkspacePanelId =
   | "catchup"
   | "schedule"
   | "dashboard"
+  | "studies"
   | "settings";
 
 /**

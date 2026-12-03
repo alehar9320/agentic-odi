@@ -59,7 +59,7 @@ by the presence of one handler.
 | `ExternalThreadBranchAdapter` (`getBranches`, `switchToBranch`) | Rejected | — | — | Branching already round-trips through `setMessages`, `MessageRepository` parent trees, and sidecar `head_id` (#238); an external branch adapter would replace parent-id tree inference with a parallel branch index. |
 | `queue` adapter | Adopted | `apps/studio/src/assistant/queue.ts` | #410 | Keeps a follow-up while a reply runs. |
 | `onResume` / `thread.canResume` | Planned | — | #424 | Continues a dropped run. |
-| `adapters.threadList` switch bridge | Planned | — | #408 | The same row as the Thread list group's `adapters.threadList`, listed here because the runtime side is where the handlers switch on. |
+| `adapters.threadList` switch bridge | Adopted | `apps/studio/src/assistant/StudioRuntime.tsx` | #1350 | Wired via `adapters.threadList` (`onSwitchToThread`, `onSwitchToNewThread`, `onRename`, `onDelete`). |
 | `onDelete` (message) | Rejected | — | — | The transcript is the audit trail behind every claim. A turn can be edited, regenerated, or branched; deleting it breaks the record the ODI method depends on. |
 | `MessageNotSentError` / `isMessageNotSentError` | Decision | — | — | Meaningful only if a send can be dropped. #410 removes the last drop; revisit afterwards, not before. |
 | `useLocalRuntime` | Rejected | — | — | A model adapter would be a second message store beside the sidecar's. |
@@ -87,7 +87,7 @@ by the presence of one handler.
 | `ThreadPrimitive.ViewportProvider` | Rejected | — | — | One viewport; the provider exists for multiple viewports on one thread. |
 | `ThreadPrimitive.Row` | Decision | — | — | Only with `createThreadRowsSelector`, together. |
 | `ThreadPrimitive.MessageByIndex` / `Unstable_MessageById` | Rejected | — | — | The Messages map covers it; addressing one message by position is fragile under branching. |
-| `ThreadPrimitive.Suggestion` / `.Suggestions` | Partial | `apps/studio/src/components/chat/composerParts.tsx` | — | The data (`suggestions`) is adopted; the pills are hand-rolled because they carry the artifact-preview copy. Adopting the primitives would drop that copy; `SuggestionByIndex` is not an option since the list is computed from canvas state. |
+| `ThreadPrimitive.Suggestion` / `.Suggestions` | Adopted | `apps/studio/src/components/chat/composerParts.tsx` | #996 | The starter pills now send through `ThreadPrimitive.Suggestion`, keeping the artifact-preview copy and per-card icon; the list is still computed from canvas state. |
 
 ## Message and parts
 
@@ -219,11 +219,11 @@ only the surface is missing.
 
 | Capability | Status | File | Delivered | Where / why |
 |---|---|---|---|---|
-| `adapters.threadList` | Planned | — | #408 | `threads`, `threadId`, `isLoading`, `onSwitchToThread`, `onSwitchToNewThread`. |
-| `ExternalStoreThreadData` fields | Planned | — | #408 | `status`, `id`, `title`, `custom` — there are no timestamp fields. Ordering data must ride in `custom`. |
-| `ThreadListPrimitive.Root` / `.New` / `.Items` / `.ItemByIndex` | Planned | — | #408 | The switcher. |
+| `adapters.threadList` | Adopted | `apps/studio/src/assistant/StudioRuntime.tsx` | #1350 | `threads`, `threadId`, `isLoading`, `onSwitchToThread`, `onSwitchToNewThread`, `onRename`, `onDelete`. |
+| `ExternalStoreThreadData` fields | Adopted | `apps/studio/src/assistant/StudioRuntime.tsx` | #1350 | `status`, `id`, `title` mapped in `StudioRuntime.tsx` — ordering stays in `StudioContext`. |
+| `ThreadListPrimitive.Root` / `.New` / `.Items` / `.ItemByIndex` | Partial | `apps/studio/src/components/layout/LeftDrawer.tsx` | — | `Root`, `New`, and `Items` render the left-drawer thread switcher; `ItemByIndex` is not needed alongside `Items`. |
 | `ThreadListPrimitive.LoadMore` / `threads.hasMore` | Decision | — | — | The external-store adapter has no paging hook; `hasMore`/`isLoadingMore` are populated by the remote runtimes we rejected. Cap the fetch server-side and offer Show all, or adopt the remote runtime. |
-| `ThreadListItemPrimitive.Root` / `.Trigger` / `.Title` | Planned | — | #408 | One row, keyboard reachable. |
+| `ThreadListItemPrimitive.Root` / `.Trigger` / `.Title` | Adopted | `apps/studio/src/components/layout/LeftDrawer.tsx` | #1350 | One row, keyboard reachable via `Trigger` with inline rename/delete controls. |
 | `ThreadListItemPrimitive.Delete` | Planned | — | #409 | Confirmed delete, turns and all. |
 | `ThreadListItemPrimitive.Archive` / `.Unarchive` | Decision | — | — | Needs an `archived_at` migration and an `archivedThreads` feed. Build only if real lists pass ~20 threads. |
 | `ThreadListItemMorePrimitive` (`Root`/`Trigger`/`Content`/`Item`/`Separator`) | Planned | — | #409 | One keyboard-navigable menu instead of hover buttons. |

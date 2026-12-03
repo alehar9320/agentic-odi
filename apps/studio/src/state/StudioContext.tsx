@@ -854,6 +854,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [connectorModalDismissed, setConnectorModalDismissed] = useState(false);
   const [theses, setTheses] = useState<Thesis[]>(loadTheses);
   const abortRef = useRef<AbortController | null>(null);
+  const openRequestIdRef = useRef(0);
   /** The id of the newest turn on the wire; a steered cut-in takes it over (#410). */
   const liveTurnId = useRef<string | null>(null);
   /** The deferred connectivity probe, until the person speaks or the view unmounts. */
@@ -1094,6 +1095,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
       abortRef.current?.abort();
       abortRef.current = null;
+      openRequestIdRef.current += 1;
       setMessages([]);
       setToolActivity([]);
       setStreaming(false);
@@ -2756,9 +2758,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const openConversation = useCallback(
     async (targetId: string) => {
-      // Choosing a thread is a restore of its own; boot's must not overwrite it.
-      restoreAbandoned.current = true;
-      setThreadRestoring(false);
+      const requestId = ++openRequestIdRef.current;
       abortRef.current?.abort();
       abortRef.current = null;
       setStreaming(false);
@@ -2769,6 +2769,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // the branch that was visible when it was left. A conversation is never
       // opened without its turns.
       const tree = await fetchConversationTree(targetId);
+      if (openRequestIdRef.current !== requestId) {
+        return;
+      }
       setConversationId(targetId);
       setMessages(turnsToMessages(tree.messages, tree.head_id));
       void refreshConversations();
@@ -2794,6 +2797,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         return false;
       }
       if (targetId === conversationId) {
+        openRequestIdRef.current += 1;
         abortRef.current?.abort();
         abortRef.current = null;
         turnQueueRef.current?.clear();
@@ -2834,6 +2838,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
   const clearChat = useCallback(() => {
+    openRequestIdRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     // A fresh chat is also a fresh lane: follow-ups typed for the old

@@ -63,6 +63,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_segments_cli.py` | Tests for the segments and strategy CLI groups (Stages 5 and 6). |
 | `apps/cli/tests/test_settings_cli.py` | Tests for settings and feature flags CLI commands. |
 | `apps/cli/tests/test_signals_cli.py` | Tests for the signals CLI group. |
+| `apps/cli/tests/test_solutions_cli.py` | Tests for the solutions CLI group. |
 | `apps/cli/tests/test_startup_perf.py` | Guard against importing heavy dependencies at CLI module load time. |
 | `apps/cli/tests/test_stats_cli.py` | `odi stats` — the funnel, printed from the machine that counted it. |
 | `apps/cli/tests/test_steps_cli.py` | — |
@@ -243,7 +244,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/Speech.test.tsx` | — |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |
 | `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter pills, pinned above the composer input. */ |
-| `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call, exactly the constant: no prefix, suffix, or wrapper. |
+| `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call: the assistant-ui primitive appends the starter's own |
 | `apps/studio/src/components/chat/ThreadComposer.test.tsx` | `fireEvent`'s `key` and `isComposing` init both land on the native event, so |
 | `apps/studio/src/components/chat/WorkBlock.test.tsx` | The run row (issue #392). |
 | `apps/studio/src/components/chat/arrivalCount.test.ts` | The arrival arithmetic behind the scroll control. |
@@ -251,7 +252,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/customize/CustomizePage.test.tsx` | `com.acme/thing` installs as `thing`, so matching on the raw name would |
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
-| `apps/studio/src/components/layout/StudioBar.test.tsx` | #309: an unconfigured browser is a fact about the settings, not a failure |
+| `apps/studio/src/components/layout/LeftDrawer.test.tsx` | #309: an unconfigured browser is a fact about the settings, not a failure |
+| `apps/studio/src/components/layout/ShellBar.test.tsx` | — |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | Point the mocked store at a feed; `unread` defaults to what the feed shows. */ |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | The signal inbox is evidence-first: every card is a change the store |
@@ -272,6 +274,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | The build table would otherwise name this `IntroConversation.visual` after |
 | `apps/studio/src/components/status/StatusDot.test.tsx` | The bug this file exists for: a shared `::before` rule painted a second, |
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | Chromatic would otherwise name this build `StatusDot.visual` after the file. |
+| `apps/studio/src/components/studies/StudyInspector.test.tsx` | The outcome with no study_id belongs to no wave and must not appear. |
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | The map promises a number; the lens below it renders rows. This suite renders |
 | `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | Three outcomes carry a note but only one record was stored: the chip used |
 | `apps/studio/src/components/workspace/WorkspacePanel.test.tsx` | The docked lens is the second panel of the stage split, so every test renders |
