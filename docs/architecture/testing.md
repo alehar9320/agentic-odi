@@ -178,8 +178,8 @@ The self-updater lives in `apps/studio/src/updater/` and is covered by vitest:
 `machine.test.ts` (state transitions, including the failed-check status line
 naming the last *successful* check), `service.test.ts` (scheduling, download,
 install, and the bounded in-session action log), `transport.test.ts` (Tauri boundary), and the
-`UpdateBanner`/`UpdateSettings` component tests. `StudioBar.test.tsx` and
-`SettingsPanel.test.tsx` cover the UI integration points.
+`UpdateBanner`/`UpdateSettings` component tests. `LeftDrawer.test.tsx`,
+`ShellBar.test.tsx`, and `SettingsPanel.test.tsx` cover the UI integration points.
 
 The outbox drain guard in `apps/studio/src/bff/outbox.ts` is covered by
 `outbox.test.ts`, which races two drains twice: once with a `navigator.locks`

@@ -3444,3 +3444,133 @@ describe("legacy model-key migration", () => {
     expect(localStorage.getItem(SETTINGS_KEY)).not.toContain("sk-legacy-DO-NOT-LOSE");
   });
 });
+
+describe("conversation switching race guard", () => {
+  beforeEach(() => {
+    localStorage.removeItem(SETTINGS_KEY);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("discards a stale conversation load when a newer switch resolves first or fails", async () => {
+    let resolveFirst!: (value: Response) => void;
+    let resolveSecond!: (value: Response) => void;
+    let rejectThird!: (reason?: unknown) => void;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === "/api/conversations/c-slow-a/tree") {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        if (url === "/api/conversations/c-fast-b/tree") {
+          return new Promise<Response>((resolve) => {
+            resolveSecond = resolve;
+          });
+        }
+        if (url === "/api/conversations/c-fail-c/tree") {
+          return new Promise<Response>((_resolve, reject) => {
+            rejectThird = reject;
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversations).toHaveLength(2));
+
+    let slowPromise!: Promise<void>;
+    let fastPromise!: Promise<void>;
+    await act(async () => {
+      slowPromise = result.current.openConversation("c-slow-a");
+      fastPromise = result.current.openConversation("c-fast-b");
+    });
+
+    // Latest switch (c-fast-b) resolves first.
+    await act(async () => {
+      resolveSecond(
+        json({
+          conversation: { ...CONVERSATION, id: "c-fast-b", title: "Fast B" },
+          messages: [
+            {
+              id: "tb-1",
+              parent_id: null,
+              role: "user",
+              content: "Fast B message",
+              created_at: "2026-10-22T10:01:00+00:00",
+            },
+          ],
+          head_id: "tb-1",
+        }),
+      );
+      await fastPromise;
+    });
+
+    expect(result.current.conversationId).toBe("c-fast-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+
+    // Earlier stale switch (c-slow-a) resolves afterwards and must be ignored.
+    await act(async () => {
+      resolveFirst(
+        json({
+          conversation: { ...CONVERSATION, id: "c-slow-a", title: "Slow A" },
+          messages: [
+            {
+              id: "ta-1",
+              parent_id: null,
+              role: "user",
+              content: "Stale A message",
+              created_at: "2026-10-22T10:00:00+00:00",
+            },
+          ],
+          head_id: "ta-1",
+        }),
+      );
+      await slowPromise;
+    });
+
+    expect(result.current.conversationId).toBe("c-fast-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+
+    // Even if a newer request fails, an even older pending request must still be ignored.
+    let staleBeforeFail!: Promise<void>;
+    let failingLatest!: Promise<void>;
+    await act(async () => {
+      staleBeforeFail = result.current.openConversation("c-slow-a");
+      failingLatest = result.current.openConversation("c-fail-c");
+    });
+
+    await act(async () => {
+      rejectThird(new Error("network failed"));
+      await failingLatest.catch(() => undefined);
+    });
+
+    await act(async () => {
+      resolveFirst(
+        json({
+          conversation: { ...CONVERSATION, id: "c-slow-a", title: "Slow A" },
+          messages: [
+            {
+              id: "ta-2",
+              parent_id: null,
+              role: "user",
+              content: "Should still stay discarded",
+              created_at: "2026-10-22T10:02:00+00:00",
+            },
+          ],
+          head_id: "ta-2",
+        }),
+      );
+      await staleBeforeFail;
+    });
+
+    expect(result.current.conversationId).toBe("c-fast-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+  });
+});
