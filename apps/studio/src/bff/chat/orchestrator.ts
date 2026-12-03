@@ -7,11 +7,7 @@ import type {
   Outcome,
 } from "../../types";
 import { asStudioError } from "../../api/studioApi";
-import {
-  isEndpointConfigured,
-  isSidecarProxy,
-  PLACEHOLDER_API_KEY,
-} from "../../lib/modelEndpoint";
+import { isEndpointConfigured } from "../../lib/modelEndpoint";
 import { opportunityScore } from "../../lib/odi";
 import { BffError, notFound } from "../errors";
 import type { LocalStore } from "../store/types";
@@ -271,32 +267,15 @@ export class ChatOrchestrator {
     }
   }
 
-  /**
-   * The key this turn actually sends.
-   *
-   * Persisted settings never carry the model key, so a page that was reloaded
-   * arrives with the shipped placeholder. When the endpoint is one the browser
-   * calls directly, the key the person saved here (#1285) fills that gap, so the
-   * endpoint capability survives a reload. The sidecar's own path is untouched: a
-   * sidecar-proxy address keeps whatever key its request carried, because the
-   * sidecar is the one holding it.
-   */
+  /** The key this turn sends: the browser's own when the request carries none. */
   private async apiKey(request: ChatStreamRequest): Promise<string> {
-    const baseUrl = request.base_url.trim();
-    const placeholder =
-      !request.api_key.trim() || request.api_key === PLACEHOLDER_API_KEY;
-    if (!placeholder || !baseUrl || !request.model.trim() || isSidecarProxy(baseUrl)) {
-      return request.api_key;
-    }
     try {
-      // Loaded only when a turn actually needs it, so the store and `idb` stay
-      // off the cold-start path the way the settings field already keeps them.
-      const { openBrowserSecretStore } = await import("../secrets");
-      const store = await openBrowserSecretStore();
-      return (await store.get("model-key")) ?? request.api_key;
+      // Loaded only when a turn asks for one, so the store and `idb` stay off
+      // the cold-start path the way the settings field already keeps them.
+      const { modelKeyFor } = await import("../secrets");
+      return await modelKeyFor(request);
     } catch {
-      // No usable browser storage: the turn still answers locally instead of
-      // failing over a key that may never have been saved.
+      // No usable browser storage: answer locally rather than fail the turn.
       return request.api_key;
     }
   }

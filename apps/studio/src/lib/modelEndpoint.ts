@@ -18,10 +18,12 @@ export interface ModelEndpointConfig {
 
 /**
  * The shipped placeholder that means "this endpoint needs no key" — the shape a
- * self-hosted model (Ollama, LM Studio) has. Settings persist the address and the
- * model name but deliberately never the key, so a fresh page arrives carrying
- * this value. It is not a credential: a caller that treats it as one says a
- * public endpoint is configured when nothing the person entered is there (#1285).
+ * self-hosted model (Ollama, LM Studio) has, and the default settings ship
+ * (see `EMPTY_CONFIG` in `state/settings/SettingsContext.tsx`). Settings persist
+ * the address and the model name but deliberately never the key, so a fresh page
+ * arrives carrying this value. It is not a credential: a caller that treats it
+ * as one says a public endpoint is configured when nothing the person entered
+ * is there (#1285).
  */
 export const PLACEHOLDER_API_KEY = "local";
 

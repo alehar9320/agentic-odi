@@ -48,7 +48,6 @@ function toStatus(next: {
 export function ModelKeyField() {
   const [status, setStatus] = useState<ModelKeyStatus | null>(null);
   const [unavailable, setUnavailable] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +72,7 @@ export function ModelKeyField() {
         // moving the key into the browser behind the person's back.
         if (!isTransportFailure(caught)) {
           if (!cancelled) {
-            setLoadError(asStudioError(caught).message);
+            setError(`Couldn't read the key: ${asStudioError(caught).message}`);
             setEditing(true);
           }
           return;
@@ -130,12 +129,11 @@ export function ModelKeyField() {
       }
       setStatus(next);
       setUnavailable(false);
-      setLoadError(null);
       setDraft("");
       setEditing(false);
       setError(null);
     } catch (caught) {
-      setError(asStudioError(caught).message);
+      setError(`Not saved — ${asStudioError(caught).message}`);
     } finally {
       setSaving(false);
     }
@@ -195,17 +193,12 @@ export function ModelKeyField() {
           Replace key
         </button>
       ) : null}
-      {loadError ? (
-        <p className="field__save" role="alert">
-          {`Couldn't read the key's state — ${loadError}`}
-        </p>
-      ) : null}
       {unavailable ? (
         <p className="field__hint">The local service is not reachable, so no key can be stored.</p>
       ) : null}
       {error ? (
         <p className="field__save" role="alert">
-          {`Not saved — ${error}`}
+          {error}
         </p>
       ) : null}
     </div>
