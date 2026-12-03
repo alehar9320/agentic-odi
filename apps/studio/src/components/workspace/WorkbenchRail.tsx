@@ -149,7 +149,7 @@ export function WorkbenchRail({
                 <span className="rail__icon" aria-hidden="true">
                   {item.icon}
                 </span>
-                {item.label}
+                {item.label}{" "}
                 <span className="rail__count">{item.count}</span>
                 {showing && (
                   <span id={`rail-tip-${item.id}`} className="rail__tip" role="tooltip">
