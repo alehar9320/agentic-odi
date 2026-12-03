@@ -54,15 +54,15 @@ def declared_tool_surface() -> dict[str, Any]:
     )
 
 
-async def live_tool_surface() -> dict[str, Any]:
+async def live_tool_surface(configured_server: None) -> dict[str, Any]:
     async with Client(mcp) as client:
         tools = await client.list_tools()
     return _normalize({tool.name: tool.input_schema for tool in tools})
 
 
 @pytest.mark.asyncio
-async def test_live_registry_snapshot() -> None:
-    assert await live_tool_surface() == snapshot(
+async def test_live_registry_snapshot(configured_server: None) -> None:
+    assert await live_tool_surface(configured_server) == snapshot(
         {
             "accept_candidate": {
                 "additionalProperties": False,
@@ -711,6 +711,20 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["link_id"],
                 "type": "object",
             },
+            "links_suggest": {
+                "additionalProperties": False,
+                "properties": {
+                    "max_suggestions": {"default": 5, "type": "integer"},
+                    "relationship_type": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "source_id": {"type": "string"},
+                    "source_type": {"type": "string"},
+                },
+                "required": ["source_id", "source_type"],
+                "type": "object",
+            },
             "links_traverse": {
                 "additionalProperties": False,
                 "properties": {
@@ -1140,9 +1154,9 @@ async def test_live_registry_snapshot() -> None:
 
 
 @pytest.mark.asyncio
-async def test_live_registry_agrees_with_the_declared_contract() -> None:
+async def test_live_registry_agrees_with_the_declared_contract(configured_server: None) -> None:
     """The declaration and the server must not disagree, independent of the snapshot."""
-    live = await live_tool_surface()
+    live = await live_tool_surface(configured_server)
 
     assert set(live) == set(TOOL_SPECS)
     for name, spec in TOOL_SPECS.items():
@@ -1728,6 +1742,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "True if the link was removed, False if not found.",
                 "stage": None,
                 "summary": "Remove a link by ID.",
+            },
+            "links_suggest": {
+                "arguments": ["max_suggestions", "relationship_type", "source_id", "source_type"],
+                "effect": "read",
+                "required": ["source_id", "source_type"],
+                "returns": "A list of suggested links with target_type, target_id, relationship_type, confidence, and reason.",
+                "stage": None,
+                "summary": "Propose the most likely typed links for one entity, ranked by token overlap. Reads only; writes nothing.",
             },
             "links_traverse": {
                 "arguments": [

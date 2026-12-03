@@ -691,3 +691,310 @@ async def test_links_traverse_bounds_both_directions_with_one_limit():
 
 def test_links_traverse_is_a_read_tool():
     assert TOOL_SPECS["links_traverse"].effect is ToolEffect.READ
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_identical_statements_rank_first():
+    async with Client(mcp) as client:
+        # Create a job
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Add an outcome
+        outcome_res = await client.call_tool(
+            "add_outcome",
+            {
+                "job_id": job_id,
+                "statement": "Minimize the time it takes to onboard when releasing",
+                "importance": 7.0,
+                "satisfaction": 3.0,
+                "claim_check": _claim_check(),
+            },
+        )
+        outcome_text = outcome_res.content[0].text
+        match = re.search(r"({.*})", outcome_text, re.DOTALL)
+        outcome_data = json.loads(match.group(1)) if match else {}
+        outcome_id = outcome_data.get("id")
+        assert outcome_id is not None
+
+        # Add evidence with similar text - using very similar wording for high Jaccard score
+        ev_res = await client.call_tool(
+            "add_evidence",
+            {
+                "source_name": "interview",
+                "source_kind": "manual",
+                "name": "Customer quote",
+                "content": "Minimize the time it takes to onboard when releasing",
+                "job_id": job_id,
+            },
+        )
+        ev_text = ev_res.content[0].text
+        match = re.search(r"({.*})", ev_text, re.DOTALL)
+        ev_data = json.loads(match.group(1)) if match else {}
+        evidence_id = ev_data.get("id")
+        assert evidence_id is not None
+
+        # Suggest links from evidence to outcomes
+        suggest_res = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": evidence_id,
+                "relationship_type": "evidence_for",
+                "max_suggestions": 5,
+            },
+        )
+        suggestions = json.loads(suggest_res.content[0].text)
+        assert isinstance(suggestions, list)
+        assert len(suggestions) >= 1
+        # The outcome with similar text should rank first
+        assert suggestions[0]["target_id"] == outcome_id
+        assert suggestions[0]["relationship_type"] == "evidence_for"
+        assert "confidence" in suggestions[0]
+        assert "reason" in suggestions[0]
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_unrelated_text_below_threshold():
+    async with Client(mcp) as client:
+        # Create a job
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Add an outcome about onboarding
+        await client.call_tool(
+            "add_outcome",
+            {
+                "job_id": job_id,
+                "statement": "Minimize the time it takes to onboard when releasing",
+                "importance": 7.0,
+                "satisfaction": 3.0,
+                "claim_check": _claim_check(),
+            },
+        )
+
+        # Add evidence about something completely different
+        ev_res = await client.call_tool(
+            "add_evidence",
+            {
+                "source_name": "interview",
+                "source_kind": "manual",
+                "name": "Customer quote",
+                "content": "Maximize revenue per account through upselling when releasing",
+                "job_id": job_id,
+            },
+        )
+        ev_text = ev_res.content[0].text
+        match = re.search(r"({.*})", ev_text, re.DOTALL)
+        ev_data = json.loads(match.group(1)) if match else {}
+        evidence_id = ev_data.get("id")
+        assert evidence_id is not None
+
+        # Suggest links - unrelated text should be below 0.35 threshold
+        suggest_res = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": evidence_id,
+                "relationship_type": "evidence_for",
+                "max_suggestions": 5,
+            },
+        )
+        suggestions = json.loads(suggest_res.content[0].text)
+        # Should be empty or not contain the unrelated outcome
+        for s in suggestions:
+            assert s["confidence"] >= 0.35
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_excludes_already_linked_pairs():
+    async with Client(mcp) as client:
+        # Create a job
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Add an outcome
+        outcome_res = await client.call_tool(
+            "add_outcome",
+            {
+                "job_id": job_id,
+                "statement": "Minimize the time it takes to onboard when releasing",
+                "importance": 7.0,
+                "satisfaction": 3.0,
+                "claim_check": _claim_check(),
+            },
+        )
+        outcome_text = outcome_res.content[0].text
+        match = re.search(r"({.*})", outcome_text, re.DOTALL)
+        outcome_data = json.loads(match.group(1)) if match else {}
+        outcome_id = outcome_data.get("id")
+        assert outcome_id is not None
+
+        # Add evidence
+        ev_res = await client.call_tool(
+            "add_evidence",
+            {
+                "source_name": "interview",
+                "source_kind": "manual",
+                "name": "Customer quote",
+                "content": "It takes too long to onboard new users when releasing",
+                "job_id": job_id,
+            },
+        )
+        ev_text = ev_res.content[0].text
+        match = re.search(r"({.*})", ev_text, re.DOTALL)
+        ev_data = json.loads(match.group(1)) if match else {}
+        evidence_id = ev_data.get("id")
+        assert evidence_id is not None
+
+        # Create a link between them
+        await client.call_tool(
+            "links_add",
+            {
+                "source_type": "evidence",
+                "source_id": evidence_id,
+                "target_type": "outcome",
+                "target_id": outcome_id,
+                "relationship_type": "evidence_for",
+            },
+        )
+
+        # Suggest links - the already-linked pair should be excluded
+        suggest_res = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": evidence_id,
+                "relationship_type": "evidence_for",
+                "max_suggestions": 5,
+            },
+        )
+        suggestions = json.loads(suggest_res.content[0].text)
+        # The linked outcome should not appear in suggestions
+        for s in suggestions:
+            assert s["target_id"] != outcome_id
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_two_calls_return_same_order():
+    async with Client(mcp) as client:
+        # Create a job
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Add multiple outcomes with different but similar text
+        outcome_ids = []
+        for i in range(3):
+            outcome_res = await client.call_tool(
+                "add_outcome",
+                {
+                    "job_id": job_id,
+                    "statement": f"Minimize the time it takes to onboard step {i} when releasing",
+                    "importance": 7.0,
+                    "satisfaction": 3.0,
+                    "claim_check": _claim_check(),
+                },
+            )
+            outcome_text = outcome_res.content[0].text
+            match = re.search(r"({.*})", outcome_text, re.DOTALL)
+            outcome_data = json.loads(match.group(1)) if match else {}
+            outcome_ids.append(outcome_data.get("id"))
+
+        # Add evidence with similar text
+        ev_res = await client.call_tool(
+            "add_evidence",
+            {
+                "source_name": "interview",
+                "source_kind": "manual",
+                "name": "Customer quote",
+                "content": "Minimize the time it takes to onboard step 0 when releasing",
+                "job_id": job_id,
+            },
+        )
+        ev_text = ev_res.content[0].text
+        match = re.search(r"({.*})", ev_text, re.DOTALL)
+        ev_data = json.loads(match.group(1)) if match else {}
+        evidence_id = ev_data.get("id")
+        assert evidence_id is not None
+
+        # Call suggest twice
+        suggest_res1 = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": evidence_id,
+                "relationship_type": "evidence_for",
+                "max_suggestions": 5,
+            },
+        )
+        suggestions1 = json.loads(suggest_res1.content[0].text)
+
+        suggest_res2 = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": evidence_id,
+                "relationship_type": "evidence_for",
+                "max_suggestions": 5,
+            },
+        )
+        suggestions2 = json.loads(suggest_res2.content[0].text)
+
+        # Order should be identical
+        assert [s["target_id"] for s in suggestions1] == [s["target_id"] for s in suggestions2]
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_max_suggestions_clamped_to_20():
+    async with Client(mcp) as client:
+        # Create a job
+        job_res = await client.call_tool(
+            "add_job", {"name": "Test Job", "description": "A job for testing"}
+        )
+        job_id = _extract_id(job_res.content[0].text)
+        assert job_id is not None
+
+        # Add evidence
+        ev_res = await client.call_tool(
+            "add_evidence",
+            {
+                "source_name": "interview",
+                "source_kind": "manual",
+                "name": "Customer quote",
+                "content": "Test content",
+                "job_id": job_id,
+            },
+        )
+        ev_text = ev_res.content[0].text
+        match = re.search(r"({.*})", ev_text, re.DOTALL)
+        ev_data = json.loads(match.group(1)) if match else {}
+        evidence_id = ev_data.get("id")
+        assert evidence_id is not None
+
+        # Request 50 suggestions - should be clamped to 20
+        suggest_res = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": evidence_id,
+                "max_suggestions": 50,
+            },
+        )
+        suggestions = json.loads(suggest_res.content[0].text)
+        assert len(suggestions) <= 20
+
+
+def test_links_suggest_is_a_read_tool():
+    assert TOOL_SPECS["links_suggest"].effect is ToolEffect.READ

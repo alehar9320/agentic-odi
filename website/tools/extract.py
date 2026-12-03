@@ -458,6 +458,7 @@ TOOL_PURPOSES: dict[str, str] = {
     "links_list": "List links, optionally filtered by source, target, or relationship type.",
     "links_remove": "Remove a link by ID.",
     "links_traverse": "List the links touching one entity, naming the other endpoint on each row.",
+    "links_suggest": "Propose the typed links one entity is most likely to need, ranked by shared text.",
     "add_job": "Create a Job-to-be-Done.",
     "get_jobs": "List Jobs, one page at a time.",
     "get_job": "Fetch one Job by id.",
