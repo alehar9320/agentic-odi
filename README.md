@@ -414,6 +414,10 @@ reason `contract.py` is not its own package yet, is in
 
 ## Contributing
 
+Before proposing features or architectural changes, read [`VISION.md`](VISION.md)
+(long-term product direction) and [`CONSTITUTION.md`](CONSTITUTION.md)
+(non-negotiable principles and boundaries).
+
 Open a pull request against the **default** tier in
 [`.agents/workflows/test.md`](.agents/workflows/test.md) — that is the bar.
 The fast tier (pytest on the changed packages, `uv run ruff check .`) is a
