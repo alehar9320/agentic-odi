@@ -1042,6 +1042,14 @@ npm --prefix apps/studio run tauri dev     # dev window
 npm --prefix apps/studio run tauri build   # bundles: .deb / .AppImage (Linux), .app / .dmg (macOS), .msi / .exe (Windows)
 ```
 
+The window opens at 1100 × 760 — a focused first frame rather than a
+full-desktop canvas — with a usable floor of 900 × 600 and `resizable: true`, so
+the person grows it rather than shrinking it. Size, position, and the maximized
+flag are restored on the next launch by `tauri-plugin-window-state`, so the
+small default only applies to the first run. Only those three are restored:
+decorations, fullscreen, and visibility stay the shell's business — the shell
+keeps `main` hidden until the splash hands over.
+
 ### The launch splash (#963)
 
 The desktop app opens on a branded splash — Odi the otter, the *Living Studio*

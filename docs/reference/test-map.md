@@ -293,6 +293,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/commands.test.ts` | — |
 | `apps/studio/src/lib/cspViolation.test.ts` | — |
 | `apps/studio/src/lib/dashboard.test.ts` | The days really held zero signals, so a flat zero line is honest here — |
+| `apps/studio/src/lib/desktopSplash.test.ts` | #963: the desktop splash is a window and a page, neither of which vitest can |
 | `apps/studio/src/lib/download.test.ts` | The download helper defers blob-URL revocation (issue #1134). |
 | `apps/studio/src/lib/export.test.ts` | The list item lost its terminal punctuation, so the claim cannot be |
 | `apps/studio/src/lib/focus.test.ts` | — |
@@ -313,6 +314,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/session.test.ts` | — |
 | `apps/studio/src/lib/setup.test.ts` | — |
 | `apps/studio/src/lib/share.test.ts` | A token with a broken percent escape must not crash the boot; it is simply |
+| `apps/studio/src/lib/splash.test.ts` | — |
 | `apps/studio/src/lib/swRouting.test.ts` | A request that never settles: the timeout is the only way out. |
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. */ |
 | `apps/studio/src/lib/theme.test.ts` | — |
