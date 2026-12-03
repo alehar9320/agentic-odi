@@ -168,17 +168,15 @@ export function ModelKeyField() {
           {/* Part of the save it belongs to: ticking it after a key was stored
               used to change nothing, so a reload lost a key the box promised. */}
           {browserOnly ? (
-            <div className="field__row">
-              <label htmlFor="api-key-remember">
-                <input
-                  id="api-key-remember"
-                  type="checkbox"
-                  checked={remember}
-                  onChange={(event) => setRemember(event.target.checked)}
-                />
-                Remember on this device
-              </label>
-            </div>
+            <label htmlFor="api-key-remember">
+              <input
+                id="api-key-remember"
+                type="checkbox"
+                checked={remember}
+                onChange={(event) => setRemember(event.target.checked)}
+              />
+              Remember on this device
+            </label>
           ) : null}
         </>
       ) : (

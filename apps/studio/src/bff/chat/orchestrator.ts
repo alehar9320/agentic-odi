@@ -18,7 +18,6 @@ import type { LocalStore } from "../store/types";
 import { LocalDataService } from "../data/localDataService";
 import { LocalMemoryService } from "../memory/localMemoryService";
 import { createSseParser, type RawSseEvent } from "../../api/sse";
-import { openBrowserSecretStore } from "../secrets";
 
 type Provider = "endpoint" | "deterministic";
 
@@ -283,17 +282,16 @@ export class ChatOrchestrator {
    * sidecar is the one holding it.
    */
   private async apiKey(request: ChatStreamRequest): Promise<string> {
-    const supplied = request.api_key.trim();
-    const placeholder = !supplied || request.api_key === PLACEHOLDER_API_KEY;
-    if (
-      !placeholder ||
-      !request.base_url.trim() ||
-      !request.model.trim() ||
-      isSidecarProxy(request.base_url.trim())
-    ) {
+    const baseUrl = request.base_url.trim();
+    const placeholder =
+      !request.api_key.trim() || request.api_key === PLACEHOLDER_API_KEY;
+    if (!placeholder || !baseUrl || !request.model.trim() || isSidecarProxy(baseUrl)) {
       return request.api_key;
     }
     try {
+      // Loaded only when a turn actually needs it, so the store and `idb` stay
+      // off the cold-start path the way the settings field already keeps them.
+      const { openBrowserSecretStore } = await import("../secrets");
       const store = await openBrowserSecretStore();
       return (await store.get("model-key")) ?? request.api_key;
     } catch {
