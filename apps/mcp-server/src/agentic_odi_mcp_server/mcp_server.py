@@ -839,6 +839,32 @@ def list_alternatives(job_id: str | None = None, limit: int | None = None, offse
 
 
 @mcp.tool
+def add_solution(
+    title: str,
+    hypothesis: str,
+    outcome_ids: list[str],
+    evidence_ids: list[str] | None = None,
+    strategy_path: str | None = None,
+) -> str:
+    """Propose a solution for one or more underserved outcomes (Stage 6).
+
+    Refuses the proposal when none of the linked outcomes is underserved, so a
+    solution is never recorded for an already-served need.
+    """
+    try:
+        solution = get_service().add_solution(
+            title=title,
+            hypothesis=hypothesis,
+            outcome_ids=outcome_ids,
+            evidence_ids=evidence_ids,
+            strategy_path=strategy_path,
+        )
+    except CoreValidationError as exc:
+        return _fail(exc)
+    return json.dumps(solution.model_dump())
+
+
+@mcp.tool
 def delete_alternative(alternative_id: str) -> str:
     """Delete an Alternative and its links; its outcomes stay intact."""
     try:
@@ -1599,6 +1625,38 @@ def delete_candidate(candidate_id: str) -> str:
 
 
 @mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List proposed solutions, filtered by the job their outcomes serve or by status."""
+    try:
+        items = get_service().list_solutions(
+            job_id=job_id, status=status, limit=limit, offset=offset
+        )
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps([item.model_dump(mode="json") for item in items])
+
+
+@mcp.tool
+def update_solution(solution_id: str, status: str | None = None) -> str:
+    """Move a proposed solution through its life and return the updated record."""
+    updates: dict = {}
+    if status is not None:
+        updates["status"] = status
+    try:
+        solution = get_service().update_solution(solution_id, updates)
+    except CandidateNotFoundError:
+        return _candidate_not_found(solution_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return solution.model_dump_json()
+
+
+@mcp.tool
 def promote_evidence(
     evidence_id: str,
     target: str,
@@ -2101,56 +2159,37 @@ def unlink_outcome(outcome_id: str, field: str, key: str) -> str:
 
 
 #: Upper bound on how long ``links_add`` waits for an external preview.
-#:
-#: A preview is a best-effort nicety: a slow, missing, or failing connector
-#: must never fail the write, so the fetch is time-bounded and every error is
-#: swallowed into a ``None`` preview.
 LINK_PREVIEW_TIMEOUT_SECONDS = 2.0
 
 
-async def _fetch_link_preview(external_system: str | None, external_id: str | None) -> dict | None:
-    """Best-effort external preview for a link, or ``None`` on any problem.
-
-    Resolves the connector named by ``external_system`` through the shared
-    registry, builds it, and asks it to describe ``external_id`` within
-    :data:`LINK_PREVIEW_TIMEOUT_SECONDS`. An unknown name, a disabled config, a
-    build error, a timeout, or a connector that cannot describe the item all
-    leave the preview unset — the link is still created.
-    """
+async def _resolve_link_preview(external_system: str, external_id: str) -> dict[str, Any] | None:
     if not external_system or not external_id:
         return None
-
-    # Imported lazily so the server's module import stays light and the
-    # connectors package is only required when a preview is actually attempted.
-    from agentic_odi_connectors import (
+    from agentic_odi_connectors.factory import build_connector
+    from agentic_odi_connectors.paths import config_path
+    from agentic_odi_connectors.registry import (
         ConnectorNotFoundError,
         ConnectorRegistry,
-        build_connector,
-        config_path,
     )
 
     try:
         config = ConnectorRegistry(config_path()).get(external_system)
     except ConnectorNotFoundError:
         return None
-
     if config.enabled is False:
         return None
-
     try:
         connector = build_connector(config)
     except Exception:  # noqa: BLE001 - a bad config must not fail the write
-        log.warning("links_add: could not build connector %s", external_system)
+        log.warning("mcp.link_preview name=%s outcome=build_error", external_system)
         return None
-
     try:
         data = await asyncio.wait_for(
             connector.preview(external_id), timeout=LINK_PREVIEW_TIMEOUT_SECONDS
         )
     except Exception:  # noqa: BLE001 - timeouts and connector errors are non-fatal
-        log.warning("links_add: preview fetch failed for %s", external_system)
+        log.warning("mcp.link_preview name=%s outcome=fetch_error", external_system)
         return None
-
     if data is None:
         return None
     return data.model_dump(mode="json")
@@ -2170,12 +2209,13 @@ async def links_add(
     """Create a typed link between two entities.
 
     When ``external_system`` and ``external_id`` are set and no ``preview`` is
-    supplied, the named connector is asked for a best-effort preview. A slow,
-    missing, or failing connector leaves ``preview`` null and never fails the
-    write; a caller-supplied ``preview`` is kept as an explicit override.
+    supplied, the named connector is asked for a best-effort preview that is
+    cached on the link. A slow, missing, or failing connector leaves
+    ``preview`` null and never fails the write; a caller-supplied ``preview``
+    is kept as-is and triggers no fetch.
     """
-    if preview is None:
-        preview = await _fetch_link_preview(external_system, external_id)
+    if preview is None and external_system and external_id:
+        preview = await _resolve_link_preview(external_system, external_id)
     try:
         link = Link(
             source_type=source_type,

@@ -164,3 +164,50 @@ describe("selection and caret", () => {
     expect(themeCss).toMatch(/caret-color:\s*var\(--accent\)/);
   });
 });
+
+describe("functional type floor", () => {
+  const FUNCTIONAL_TYPE = [
+    ".bar__health {",
+    ".composer__hint {",
+    ".composer__model-caret {",
+    ".composer__model-select {",
+    ".attach__meta {",
+    ".attach__remove {",
+    ".message__time {",
+    ".quiet-action {",
+  ];
+
+  it("keeps every functional label on the smallest readable step", () => {
+    for (const selector of FUNCTIONAL_TYPE) {
+      const declared = readBlock(selector).match(/font-size:\s*([^;]+);/)?.[1]?.trim();
+      expect(declared, `${selector} has no font-size`).toBeTruthy();
+      expect(["var(--text-sm)", "var(--text-base)"], `${selector} is below the floor`).toContain(
+        declared,
+      );
+    }
+  });
+});
+
+/**
+ * The banner docks are Radix toast viewports, which render an `<ol>`. Preflight
+ * is deliberately off (#385), so the user agent's list margins (1em top and
+ * bottom), indent and markers survive unless the dock resets them. jsdom applies
+ * no user-agent styles, so a class-only test cannot see the gap; the stylesheet
+ * is the contract. `e2e/shell-layout.spec.ts` measures the result in a browser.
+ */
+describe("banner docks", () => {
+  it("reset the list box the Radix viewport renders", () => {
+    const dock = readBlock(".banner-dock {");
+    expect(dock).toMatch(/(^|;|\s)margin:\s*0;/);
+    expect(dock).toMatch(/(^|;|\s)padding:\s*0;/);
+    expect(dock).toMatch(/list-style:\s*none;/);
+  });
+
+  it("gives the bar its breathing space where the bar actually lives", () => {
+    // The bar sits inside `.shell > .shell__center`, never directly under
+    // `.studio-app`, so a `.studio-app > .bar` selector matches nothing.
+    expect(themeCss).toMatch(
+      /\.studio-app:not\(:has\(\.banner-dock--top:not\(\.banner-dock--empty\)\)\)\s+\.shell__center\s*>\s*\.bar\s*\{\s*margin-top:\s*4px;/,
+    );
+  });
+});

@@ -49,6 +49,9 @@ class ToolName(str, Enum):
     UNLINK_ALTERNATIVE = "unlink_alternative"
     GET_OUTCOME_ALTERNATIVES = "get_outcome_alternatives"
     GET_HAS_EXISTING_SOLUTION = "get_has_existing_solution"
+    ADD_SOLUTION = "add_solution"
+    LIST_SOLUTIONS = "list_solutions"
+    UPDATE_SOLUTION = "update_solution"
     LIST_ALTERNATIVE_LINKS = "list_alternative_links"
     ADD_EVIDENCE = "add_evidence"
     GET_EVIDENCE = "get_evidence"
@@ -507,6 +510,15 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         returns="One of yes, no_linked_nothing, no_link_at_all.",
         stage="2",
     ),
+    ToolName.ADD_SOLUTION.value: ToolSpec(
+        name="add_solution",
+        summary="Propose a solution for one or more underserved outcomes (Stage 6).",
+        effect=_derive_effect("add_solution"),
+        arguments=("title", "hypothesis", "outcome_ids", "evidence_ids", "strategy_path"),
+        required=("title", "hypothesis", "outcome_ids"),
+        returns="The created CandidateSolution.",
+        stage="2",
+    ),
     ToolName.LIST_ALTERNATIVE_LINKS.value: ToolSpec(
         name="list_alternative_links",
         summary="Every recorded alternative for one Job, each with its outcome and adequacy.",
@@ -670,6 +682,21 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("candidate_id",),
         required=("candidate_id",),
         returns="The deleted candidate ID.",
+    ),
+    ToolName.LIST_SOLUTIONS.value: ToolSpec(
+        name="list_solutions",
+        summary="List proposed solutions, filtered by job or status.",
+        effect=_derive_effect("list_solutions"),
+        arguments=("job_id", "status", "limit", "offset"),
+        returns="A list of CandidateSolutions, newest first.",
+    ),
+    ToolName.UPDATE_SOLUTION.value: ToolSpec(
+        name="update_solution",
+        summary="Move a proposed solution through its life (proposed, accepted, rejected, parked).",
+        effect=_derive_effect("update_solution"),
+        arguments=("solution_id", "status"),
+        required=("solution_id",),
+        returns="The updated CandidateSolution.",
     ),
     ToolName.PROMOTE_EVIDENCE.value: ToolSpec(
         name="promote_evidence",

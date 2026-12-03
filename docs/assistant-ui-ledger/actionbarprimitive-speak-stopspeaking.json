@@ -1,0 +1,8 @@
+{
+  "capability": "`ActionBarPrimitive.Speak` / `.StopSpeaking`",
+  "group": "action-bar",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Conversation.tsx",
+  "delivered": "#432",
+  "notes": "Read a reply aloud, and **Stop reading** while it speaks. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken; a streaming reply is never spoken and speech is never persisted."
+}
