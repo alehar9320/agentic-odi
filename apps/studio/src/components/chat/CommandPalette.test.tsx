@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { StudioContextValue } from "../../state/StudioContext";
+import { PALETTE_RECENTS_KEY } from "../../lib/paletteRecents";
 import { Composer } from "./Composer";
 
 vi.mock("../../state/StudioContext", () => ({
@@ -153,5 +154,22 @@ describe("Composer command palette", () => {
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
 
     expect(onCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "records" }));
+  });
+
+  it("records the chosen destination and leads the next empty-query palette with it", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext);
+    window.localStorage.clear();
+
+    const first = render(<Composer {...baseProps} value="/rec" />);
+    fireEvent.click(screen.getByRole("option", { name: /records/i }));
+
+    expect(JSON.parse(window.localStorage.getItem(PALETTE_RECENTS_KEY) ?? "[]")).toEqual([
+      "records",
+    ]);
+    first.unmount();
+
+    render(<Composer {...baseProps} value="/" />);
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent("Records");
+    expect(screen.getByText("Recents")).toBeInTheDocument();
   });
 });

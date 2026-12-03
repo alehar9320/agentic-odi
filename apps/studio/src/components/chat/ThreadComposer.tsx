@@ -30,7 +30,7 @@ import { dictationSupported } from "../../assistant/dictation";
 import { recallAnnouncement, useComposerHistory } from "../../assistant/composerHistory";
 import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
 import { buildPaletteItems } from "../../lib/palette";
-import { readPaletteRecents } from "../../lib/paletteRecents";
+import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { useStudio } from "../../state/StudioContext";
 import type { PaletteItem } from "../../lib/palette";
@@ -179,7 +179,7 @@ function ComposerBody({
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const recents = useMemo(() => readPaletteRecents(), []);
+  const [recents, setRecents] = useState(() => readPaletteRecents());
   const paletteItems = useMemo(() => {
     if (!paletteOpenFor(text)) {
       return [];
@@ -192,6 +192,10 @@ function ComposerBody({
   const activeItem = paletteItems[activeIndex];
 
   function choose(item: PaletteItem) {
+    if (item.destination.kind === "panel") {
+      addPaletteRecent(item.destination.panel);
+      setRecents(readPaletteRecents());
+    }
     aui.composer.setText("");
     setHighlight(0);
     setDismissedFor("");

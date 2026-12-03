@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState, type RefObject } from "react";
 
 import { isCommandDraft, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
 import { buildPaletteItems } from "../../lib/palette";
-import { readPaletteRecents } from "../../lib/paletteRecents";
+import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { useStudio } from "../../state/StudioContext";
 import { ArrowUpIcon, StopIcon } from "../icons";
@@ -52,7 +52,7 @@ export function Composer({
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const recents = useMemo(() => readPaletteRecents(), []);
+  const [recents, setRecents] = useState(() => readPaletteRecents());
   const paletteItems = useMemo(() => {
     if (!isCommandDraft(value)) {
       return [];
@@ -126,6 +126,10 @@ export function Composer({
   })();
 
   function choose(item: PaletteItem) {
+    if (item.destination.kind === "panel") {
+      addPaletteRecent(item.destination.panel);
+      setRecents(readPaletteRecents());
+    }
     onChange("");
     setHighlight(0);
     setDismissedFor("");
