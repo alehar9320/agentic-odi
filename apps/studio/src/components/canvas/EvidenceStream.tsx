@@ -33,7 +33,9 @@ export function EvidenceStream() {
   const {
     canvasCached,
     canvasState,
-    closePanel,
+    detail,
+    closeDetail,
+    closeStageView,
     focusedEvidenceId,
     openPanel,
     promoteEvidence,
@@ -296,7 +298,11 @@ export function EvidenceStream() {
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   // Close the lens and hand focus back to the chip that asked.
-                  closePanel();
+                  if (detail?.panel === "evidence") {
+                    closeDetail();
+                  } else {
+                    closeStageView();
+                  }
                   focusLastClaimChip();
                   return;
                 }

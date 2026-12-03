@@ -508,14 +508,14 @@ export function SegmentCard({ node }: NodeProps) {
   const members = memberList(node.props.members);
   const missingMembers = num(node.props, "missingMembers", 0);
   const scoreSummary = summarizeMemberScores(members.map((member) => member.opportunityScore));
-  const { focusSubject, openPanel } = useStudio();
+  const { focusSubject, openDetail } = useStudio();
 
   function openMember(outcomeId: string) {
     // The same focus path the landscape's own table uses, then the lens that
     // shows it. The board keeps its place: reopening the segments lens draws it
     // from the store, unchanged.
     focusSubject("outcome", outcomeId);
-    openPanel("landscape");
+    openDetail("landscape", { kind: "outcome", id: outcomeId });
   }
 
   return (

@@ -12,7 +12,7 @@ vi.mock("../state/StudioContext", () => ({
 import { useStudio } from "../state/StudioContext";
 
 const focusEvidence = vi.fn();
-const closePanel = vi.fn();
+const closeDetail = vi.fn();
 
 function canvas(overrides: Partial<CanvasData> = {}): CanvasData {
   return {
@@ -29,7 +29,7 @@ function stub(overrides: Partial<StudioContextValue> = {}) {
   vi.mocked(useStudio).mockReturnValue({
     canvas: canvas(),
     focusEvidence,
-    closePanel,
+    closeDetail,
     ...overrides,
   } as unknown as StudioContextValue);
 }
@@ -55,7 +55,7 @@ const uncited: Claim = { index: 2, text: "The invite step is confusing.", status
 beforeEach(() => {
   vi.mocked(useStudio).mockReset();
   focusEvidence.mockReset();
-  closePanel.mockReset();
+  closeDetail.mockReset();
 });
 
 describe("ClaimText", () => {
@@ -121,6 +121,6 @@ describe("ClaimText", () => {
 
     fireEvent.keyDown(screen.getByRole("button", { name: /Call with Acme/ }), { key: "Escape" });
 
-    expect(closePanel).toHaveBeenCalled();
+    expect(closeDetail).toHaveBeenCalled();
   });
 });

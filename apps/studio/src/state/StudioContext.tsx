@@ -537,12 +537,16 @@ export interface StudioContextValue {
       satisfaction?: number;
     },
   ) => Promise<void>;
+  stageView: WorkspacePanelId | null;
+  openStageView: (panel: WorkspacePanelId) => void;
+  closeStageView: () => void;
+  dockStageToRight: () => void;
+  promoteDetailToStage: () => void;
   activePanel: WorkspacePanelId | null;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
   /**
-   * The right region's one detail (#735). `openDetail` is the single entry;
-   * `openPanel` is the one-hop alias that remains during transition.
+   * The right region's one detail (#735). `openDetail` is the single entry.
    */
   detail: Detail | null;
   openDetail: (panel: WorkspacePanelId, subject?: { kind: string; id: string }) => void;
@@ -840,9 +844,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // region's `detail` is the single source of truth: `activePanel` is derived
   // from it, and `openPanel` is the one-hop alias that writes through.
   const regions = useRegionState();
-  // The right region holds exactly one detail; its panel id is what the lens
-  // renders. Kept derived so no caller can set one without the other.
-  const activePanel: WorkspacePanelId | null = regions.detail?.panel ?? null;
+  const stageView: WorkspacePanelId | null = regions.stageView;
+  const activePanel: WorkspacePanelId | null = regions.stageView;
   const [connectors, setConnectors] = useState<ConnectorListItem[]>([]);
   const [presets, setPresets] = useState<ConnectorPreset[]>([]);
   const [presetError, setPresetError] = useState<StudioError | null>(null);
@@ -1294,7 +1297,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const openCustomize = useCallback((target?: CustomizeTarget) => {
     setCustomizeTarget(target ?? null);
     setCustomizeOpen(true);
-  }, []);
+    regions.closeStageView();
+  }, [regions.closeStageView]);
 
   const closeCustomize = useCallback(() => {
     setCustomizeOpen(false);
@@ -1838,16 +1842,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [settings.mcp_url, pushToast, refreshCanvas],
   );
-  const closePanel = useCallback(() => regions.closeDetail(), [regions.closeDetail]);
+  const closeStageView = useCallback(() => regions.closeStageView(), [regions.closeStageView]);
 
-  const openPanel = useCallback(
+  const openStageView = useCallback(
     (panel: WorkspacePanelId) => {
       if (setupOpen) {
         closeSetup();
       }
-      regions.openDetail(panel);
+      setCustomizeOpen(false);
+      setCustomizeTarget(null);
+      regions.openStageView(panel);
     },
-    [setupOpen, closeSetup, regions.openDetail],
+    [setupOpen, closeSetup, regions.openStageView],
   );
 
   const updateUserProfile = useCallback(
@@ -1873,6 +1879,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [openPanel],
   );
+  const dockStageToRight = useCallback(() => regions.dockStageToRight(), [regions.dockStageToRight]);
+
+  const promoteDetailToStage = useCallback(() => {
+    if (setupOpen) {
+      closeSetup();
+    }
+    setCustomizeOpen(false);
+    setCustomizeTarget(null);
+    regions.promoteDetailToStage();
+  }, [setupOpen, closeSetup, regions.promoteDetailToStage]);
+
+  const closePanel = useCallback(() => {
+    regions.closeStageView();
+    regions.closeDetail();
+  }, [regions.closeStageView, regions.closeDetail]);
+
+  const openPanel = openStageView;
 
   /**
    * Point the studio at a subject and persist it, so a reload can resume on
@@ -1937,22 +1960,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       focusSubject(kind, id);
       const panel = PANEL_FOR_SUBJECT[kind];
       if (panel) {
-        openPanel(panel);
+        openDetail(panel, { kind, id });
       }
     },
-    [markSignalAsRead, openPanel, focusSubject],
+    [markSignalAsRead, openDetail, focusSubject],
   );
 
   /**
-   * A citation chip opens the record it names: the Evidence lens, focused on
-   * that row. The snapshot label stays even when the record is gone.
+   * A citation chip opens the record it names: the Evidence lens in the right
+   * panel, focused on that row. The snapshot label stays even when the record is gone.
    */
   const focusEvidence = useCallback(
     (evidenceId: string) => {
       setFocusedEvidenceId(evidenceId);
-      openPanel("evidence");
+      openDetail("evidence", { kind: "evidence", id: evidenceId });
     },
-    [openPanel],
+    [openDetail],
   );
 
   /**
@@ -1970,9 +1993,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
     const panel = PANEL_FOR_SUBJECT[focusedSubject.kind];
     if (panel) {
-      openPanel(panel);
+      openDetail(panel, focusedSubject);
     }
-  }, [focusedSubject, focusEvidence, openPanel]);
+  }, [focusedSubject, focusEvidence, openDetail]);
 
   /**
    * What the snapshot calls the focused record, or null when it holds no such
@@ -3351,6 +3374,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      stageView,
+      openStageView,
+      closeStageView,
+      dockStageToRight,
+      promoteDetailToStage,
       activePanel,
       openPanel,
       closePanel,
@@ -3480,6 +3508,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      stageView,
+      openStageView,
+      closeStageView,
+      dockStageToRight,
+      promoteDetailToStage,
       activePanel,
       openPanel,
       closePanel,
