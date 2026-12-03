@@ -120,6 +120,7 @@ def test_release_page_instructions_are_published() -> None:
     assert "release_instructions.py" in text
     assert "release-instructions:" in text
 
+
 @pytest.mark.parametrize("path", [RELEASE, TAURI], ids=["release", "tauri-release"])
 def test_workflow_run_only_triggers_asset_builds_after_successful_release_please(
     path: Path,
