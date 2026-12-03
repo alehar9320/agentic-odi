@@ -278,8 +278,8 @@ describe("ThreadComposer attachments", () => {
     expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("5-file"));
 
     const refusal = screen.getByText(/exceeds the 5-file attachment limit/);
-    expect(refusal).toHaveTextContent(/exceeds the 5-file attachment limit/);
-    expect(refusal).toHaveTextContent(/notes-6.txt/);
+    expect((refusal).textContent).toMatch(/exceeds the 5-file attachment limit/);
+    expect((refusal).textContent).toMatch(/notes-6.txt/);
   });
 
   it("shows the attachment counter as files are added and removed", async () => {

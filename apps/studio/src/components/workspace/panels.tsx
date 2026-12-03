@@ -12,6 +12,7 @@ import { SchedulePanel } from "../canvas/SchedulePanel";
 import { SegmentBoard } from "../canvas/SegmentBoard";
 import { CatchUpFeed } from "../notifications/CatchUpFeed";
 import { RecordsPanel } from "../records/RecordsPanel";
+import { StudyInspector } from "../studies/StudyInspector";
 import { SettingsPanel } from "../SettingsPanel";
 import { WALK_THE_JOB_INTENT } from "../../lib/commands";
 import {
@@ -21,6 +22,7 @@ import {
   ClusterIcon,
   CompassIcon,
   FileIcon,
+  HistoryIcon,
   RouteIcon,
   SettingsIcon,
   SignalIcon,
@@ -78,6 +80,19 @@ export const WORKSPACE_PANELS: PanelDefinition[] = [
     talk: {
       label: "Ask what to look at",
       intent: "Looking at my dashboard, where should my attention go next, and why?",
+    },
+  },
+  {
+    id: "studies",
+    label: "Studies",
+    title: "Study inspector",
+    blurb: "One research wave: its status, dates, method notes, and the outcomes it measured.",
+    icon: <HistoryIcon />,
+    render: () => <StudyInspector />,
+    mode: "detail",
+    talk: {
+      label: "Ask about this study",
+      intent: "Looking at the study I have open, what did it measure and what evidence backs each outcome?",
     },
   },
   {

@@ -229,7 +229,6 @@ export function JobMap() {
               key={phase.id}
               type="button"
               aria-pressed={isSelected}
-              aria-label={`Filter steps by ${phase.name}`}
               onClick={() => setSelectedPhaseIndex(isSelected ? null : idx)}
               style={{
                 display: "block",
@@ -254,6 +253,7 @@ export function JobMap() {
                 position: "relative",
               }}
             >
+              <span className="sr-only">Filter steps by </span>
               <span
                 style={{
                   display: "block",
@@ -488,7 +488,7 @@ export function JobMap() {
                             type="button"
                             className="quiet-action"
                             disabled={busy || !step.id}
-                            aria-label="Move step up"
+                            aria-label="Move up"
                             aria-grabbed={focusedStepId === step.id}
                             onClick={() => void moveStep(step.id ?? "", -1)}
                           >
@@ -498,7 +498,7 @@ export function JobMap() {
                             type="button"
                             className="quiet-action"
                             disabled={busy || !step.id}
-                            aria-label="Move step down"
+                            aria-label="Move down"
                             aria-grabbed={focusedStepId === step.id}
                             onClick={() => void moveStep(step.id ?? "", 1)}
                           >

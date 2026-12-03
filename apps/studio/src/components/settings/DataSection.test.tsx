@@ -190,7 +190,7 @@ describe("DataSection (storage)", () => {
     renderSection();
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(/sidecar unreachable/i);
+      expect((screen.getByRole("alert")).textContent).toMatch(/sidecar unreachable/i);
     });
   });
 

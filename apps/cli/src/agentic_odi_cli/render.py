@@ -942,3 +942,66 @@ def render_candidate_list(items: Any, *, as_json: bool) -> str:
         ],
         empty="No outcome candidates found.",
     )
+
+
+def render_link_list(items: Any, *, as_json: bool) -> str:
+    """Render links as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "source", "target", "relationship"),
+        [
+            (
+                str(item.get("id", "")),
+                f"{item.get('source_type', '')}:{item.get('source_id', '')}",
+                f"{item.get('target_type', '')}:{item.get('target_id', '')}",
+                str(item.get("relationship_type", "")),
+            )
+            for item in items
+        ],
+        empty="No links found.",
+    )
+
+
+def render_solution(item: Any, *, as_json: bool) -> str:
+    """Render one proposed solution as a labelled block or JSON."""
+    if not isinstance(item, dict):
+        return _json(item) if as_json else str(item)
+    if as_json:
+        return _json(item)
+    return _block(
+        [
+            ("id", item.get("id", "")),
+            ("title", item.get("title", "")),
+            ("hypothesis", item.get("hypothesis", "")),
+            ("status", item.get("status", "")),
+            ("strategy_path", item.get("strategy_path") or ""),
+            ("outcome_ids", ", ".join(item.get("outcome_ids", [])) or ""),
+            ("evidence_ids", ", ".join(item.get("evidence_ids", [])) or ""),
+            ("created_at", item.get("created_at", "")),
+        ]
+    )
+
+
+def render_solution_list(items: Any, *, as_json: bool) -> str:
+    """Render proposed solutions as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "title", "status", "strategy_path", "outcomes"),
+        [
+            (
+                str(item.get("id", "")),
+                _truncate(str(item.get("title", ""))),
+                str(item.get("status", "")),
+                str(item.get("strategy_path") or ""),
+                str(len(item.get("outcome_ids", []))),
+            )
+            for item in items
+        ],
+        empty="No solutions found.",
+    )

@@ -182,7 +182,7 @@ describe("JobMap Interactive Visualization", () => {
   it("exposes each phase card as a labelled toggle button", () => {
     render(<JobMap />);
 
-    const phase = screen.getByRole("button", { name: "Filter steps by 1. Define" });
+    const phase = screen.getByRole("button", { name: /Filter steps by 1\. Define/ });
     expect(phase).toHaveAttribute("aria-pressed", "false");
 
     fireEvent.click(phase);
