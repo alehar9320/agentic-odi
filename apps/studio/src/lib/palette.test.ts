@@ -4,10 +4,36 @@ import { buildPaletteItems, GROUP_ORDER } from "./palette";
 import { STUDIO_COMMANDS } from "./commands";
 
 describe("buildPaletteItems", () => {
-  it("returns no items for an empty query", () => {
-    expect(buildPaletteItems("")).toEqual([]);
-    expect(buildPaletteItems("   ")).toEqual([]);
-    expect(buildPaletteItems("/")).toEqual([]);
+  it("returns all commands for an empty query without recents", () => {
+    const items = buildPaletteItems("");
+    expect(items.length).toBeGreaterThan(0);
+    const ids = items.map((item) => item.id);
+    expect(ids).toContain("help");
+    expect(ids).toContain("landscape");
+  });
+
+  it("returns all commands for whitespace-only query without recents (palette opened)", () => {
+    const items1 = buildPaletteItems("   ");
+    expect(items1.length).toBeGreaterThan(0);
+    const items2 = buildPaletteItems("/");
+    expect(items2.length).toBeGreaterThan(0);
+  });
+
+  it("returns recents group for empty query with recents", () => {
+    const items = buildPaletteItems("", ["landscape", "records"]);
+    expect(items.length).toBe(2);
+    expect(items[0].group).toBe("Recents");
+    expect(items[0].id).toBe("landscape");
+    expect(items[0].title).toBe("Landscape");
+    expect(items[0].destination).toEqual({ kind: "panel", panel: "landscape" });
+    expect(items[1].id).toBe("records");
+    expect(items[1].title).toBe("Records");
+  });
+
+  it("recents have no keywords and are enabled", () => {
+    const items = buildPaletteItems("", ["landscape"]);
+    expect(items[0].keywords).toEqual([]);
+    expect(items[0].enabled).toBe(true);
   });
 
   it("ranks an exact match first", () => {
@@ -75,7 +101,7 @@ describe("buildPaletteItems", () => {
   });
 
   it("preserves disabled items with a human-readable reason", () => {
-    const items = buildPaletteItems("help", new Set(["help"]));
+    const items = buildPaletteItems("help", [], new Set(["help"]));
     const help = items.find((item) => item.id === "help");
     expect(help).toBeDefined();
     expect(help?.enabled).toBe(false);
@@ -90,6 +116,14 @@ describe("buildPaletteItems", () => {
   });
 
   it("exposes a stable GROUP_ORDER", () => {
-    expect(GROUP_ORDER).toEqual(["Start", "Explore", "Act", "Studio"]);
+    expect(GROUP_ORDER).toEqual(["Recents", "Start", "Explore", "Act", "Studio"]);
+  });
+
+  it("recents group appears first when present with query results", () => {
+    const items = buildPaletteItems("land", ["landscape", "records"]);
+    const groups = items.map((item) => item.group);
+    const recentsIndex = groups.indexOf("Recents");
+    const exploreIndex = groups.indexOf("Explore");
+    expect(recentsIndex).toBeLessThan(exploreIndex);
   });
 });
