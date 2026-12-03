@@ -456,6 +456,7 @@ TOOL_PURPOSES: dict[str, str] = {
     "links_add": "Create a typed link between two agentic-odi entities.",
     "links_list": "List links, optionally filtered by source, target, or relationship type.",
     "links_remove": "Remove a link by ID.",
+    "links_traverse": "List the links touching one entity, naming the other endpoint on each row.",
     "add_job": "Create a Job-to-be-Done.",
     "get_jobs": "List Jobs, one page at a time.",
     "get_job": "Fetch one Job by id.",
@@ -511,4 +512,6 @@ TOOL_PURPOSES: dict[str, str] = {
     "unlink_outcome": "Remove an Outcome's link to a method or measure.",
     "get_outcome_alignments": "Read how each Outcome lines up with the V2MOM.",
     "get_traceability_report": "Report which outcomes trace to a method and which do not.",
+    "list_solutions": "List proposed solutions, filtered by job or status, newest first.",
+    "update_solution": "Move a proposed solution through its life (proposed, accepted, rejected, parked).",
 }

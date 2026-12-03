@@ -118,23 +118,73 @@ function claimsLines(content: string, claims: Claim[]): string[] {
   return lines;
 }
 
-/**
- * A conversation as Markdown.
- *
- * Threads die with the session, so the export has to stand on its own: every
- * speaker is labelled, prose keeps its Markdown, a cited sentence keeps its
- * citation, and an agent-composed surface travels as a fenced JSON block rather
- * than disappearing with the UI that rendered it.
- */
-export function conversationToMarkdown(
+function formatMessageLines(message: ChatMessage): string[] {
+  const lines: string[] = [`## ${SPEAKER[message.role]}`, ""];
+
+  if (
+    message.role === "assistant" &&
+    message.parts &&
+    message.parts.length > 0
+  ) {
+    const before = lines.length;
+    const claimProse = new Set<string>();
+    for (const part of message.parts) {
+      if (part.kind === "claims") {
+        claimProse.add(hideMarkers(part.content).trim());
+      }
+    }
+    for (const part of message.parts) {
+      if (part.kind === "text") {
+        // Markers are syntax, and the finished claim list replaces the prose
+        // it was streamed with — printing both would say the same thing twice.
+        const prose = hideMarkers(part.text);
+        if (prose.trim() && !claimProse.has(prose.trim())) {
+          lines.push(prose, "");
+        }
+        continue;
+      }
+      if (part.kind === "claims") {
+        lines.push(...claimsLines(part.content, part.claims));
+        continue;
+      }
+      if (part.kind !== "ui") {
+        // Reasoning and tool activity are the runtime's own; the transcript
+        // carries what the user was shown.
+        continue;
+      }
+      lines.push(
+        `**Surface: \`${part.node.type}\`**`,
+        "",
+        "```json",
+        JSON.stringify(part.node, null, 2),
+        "```",
+        "",
+      );
+    }
+    if (lines.length === before && message.content.trim()) {
+      lines.push(hideMarkers(message.content), "");
+    }
+  } else if (message.content.trim()) {
+    lines.push(message.content, "");
+  }
+
+  if (message.error) {
+    lines.push(`**Error:** ${message.error.message}`, "");
+  }
+
+  return lines;
+}
+
+function formatMarkdownDocument(
+  heading: string,
   messages: ChatMessage[],
-  exportedAt: Date = new Date(),
+  exportedAt: Date,
 ): string {
   const cites = messages.some((message) =>
     (message.parts ?? []).some((part) => part.kind === "claims"),
   );
   const lines: string[] = [
-    "# Agentic ODI conversation",
+    heading,
     "",
     `_Exported ${exportedAt.toISOString().slice(0, 10)}._`,
     "",
@@ -149,58 +199,7 @@ export function conversationToMarkdown(
   }
 
   for (const message of messages) {
-    lines.push(`## ${SPEAKER[message.role]}`, "");
-
-    if (
-      message.role === "assistant" &&
-      message.parts &&
-      message.parts.length > 0
-    ) {
-      const before = lines.length;
-      const claimProse = new Set<string>();
-      for (const part of message.parts) {
-        if (part.kind === "claims") {
-          claimProse.add(hideMarkers(part.content).trim());
-        }
-      }
-      for (const part of message.parts) {
-        if (part.kind === "text") {
-          // Markers are syntax, and the finished claim list replaces the prose
-          // it was streamed with — printing both would say the same thing twice.
-          const prose = hideMarkers(part.text);
-          if (prose.trim() && !claimProse.has(prose.trim())) {
-            lines.push(prose, "");
-          }
-          continue;
-        }
-        if (part.kind === "claims") {
-          lines.push(...claimsLines(part.content, part.claims));
-          continue;
-        }
-        if (part.kind !== "ui") {
-          // Reasoning and tool activity are the runtime's own; the transcript
-          // carries what the user was shown.
-          continue;
-        }
-        lines.push(
-          `**Surface: \`${part.node.type}\`**`,
-          "",
-          "```json",
-          JSON.stringify(part.node, null, 2),
-          "```",
-          "",
-        );
-      }
-      if (lines.length === before && message.content.trim()) {
-        lines.push(hideMarkers(message.content), "");
-      }
-    } else if (message.content.trim()) {
-      lines.push(message.content, "");
-    }
-
-    if (message.error) {
-      lines.push(`**Error:** ${message.error.message}`, "");
-    }
+    lines.push(...formatMessageLines(message));
   }
 
   return `${lines
@@ -209,13 +208,41 @@ export function conversationToMarkdown(
     .trimEnd()}\n`;
 }
 
+/**
+ * A conversation as Markdown.
+ *
+ * Threads die with the session, so the export has to stand on its own: every
+ * speaker is labelled, prose keeps its Markdown, a cited sentence keeps its
+ * citation, and an agent-composed surface travels as a fenced JSON block rather
+ * than disappearing with the UI that rendered it.
+ */
+export function conversationToMarkdown(
+  messages: ChatMessage[],
+  exportedAt: Date = new Date(),
+): string {
+  return formatMarkdownDocument("# Agentic ODI conversation", messages, exportedAt);
+}
+
+/** One reply as standalone Markdown, keeping its claims and rendered surfaces. */
+export function messageToMarkdown(
+  message: ChatMessage,
+  exportedAt: Date = new Date(),
+): string {
+  return formatMarkdownDocument("# Agentic ODI reply", [message], exportedAt);
+}
+
 export function exportFilename(exportedAt: Date = new Date()): string {
   return `agentic-odi-conversation-${exportedAt.toISOString().slice(0, 10)}.md`;
 }
 
+export function messageFilename(exportedAt: Date = new Date()): string {
+  return `agentic-odi-reply-${exportedAt.toISOString().slice(0, 10)}.md`;
+}
+
 const NOT_RECORDED = "Not recorded.";
 
-// Prose dates follow the reader's locale; filenames stay ISO because a filename is a sort key.
+// Prose dates follow the reader's locale; filenames stay ISO because a filename
+// is a sort key. Nothing else in this file formats a human-facing date.
 const DOCUMENT_DATE = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   month: "long",
@@ -415,4 +442,12 @@ export function briefFilename(exportedAt: Date = new Date()): string {
 /** Hand a Markdown file to the browser's save dialog. */
 export function downloadMarkdown(markdown: string, filename: string): void {
   downloadFile(markdown, filename, "text/markdown;charset=utf-8");
+}
+
+export function downloadJson(json: string, filename: string): void {
+  downloadFile(json, filename, "application/json");
+}
+
+export function workspaceExportFilename(exportedAt: Date = new Date()): string {
+  return `agentic-odi-workspace-${exportedAt.toISOString().slice(0, 10)}.json`;
 }
