@@ -498,7 +498,7 @@ export function LeftDrawer({
               <BellIcon size={16} />
               <span className="drawer__item-label">What changed</span>{" "}
               {unreadSignalCount > 0 && (
-                <span className="bell-badge drawer__badge">{unreadSignalCount}</span>
+                <span className="bell-badge drawer__badge"> {unreadSignalCount}</span>
               )}
             </button>
 
