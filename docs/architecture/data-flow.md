@@ -54,7 +54,7 @@ The detail is below; this is the shape the rest of the document explains.
 |---|---|---|
 | `packages/core` | `Job`, `Step`, `Outcome`, `CustomerOutcome`, `Signal`, `Conversation`, `Message`, `Observation`, `Brief`, `ODIService`, repository protocol | SQLite event log + snapshots |
 | `apps/mcp-server` | MCP tool adapters over `ODIService` | `build_repository()` selects SQLite in production and in-memory for `AGENTIC_ODI_DB=:memory:` |
-| `apps/studio-api` | Studio API, canvas projection, chat tool loop, conversation history, PM memory | The same repository for the canvas, the brief and the agent-written observations; the Studio's own thread and memory panel in `~/.agentic-odi/studio.db`; the provider key in `~/.agentic-odi/studio.json` (`0600`) |
+| `apps/studio-api` | Studio API, canvas projection, chat tool loop, conversation history, PM memory | The same repository for the canvas, the brief and the agent-written observations; the Studio's own thread and memory panel in `~/.agentic-odi/studio.db`; the provider key in the profile directory's `studio-secrets.json` (`0600`) |
 | `packages/connectors` | Connector protocol, presets, record mapping | Shared `connectors.json` registry; ingested batches land in an in-process sink |
 | `apps/studio` | Presentation state, the visible conversation path, optimistic canvas updates; the conversation runtime is assistant-ui | IndexedDB (`agentic-odi-studio`) plus named `localStorage` keys — see Storage facts below |
 | `apps/cli` | Terminal rendering, local/remote backend selection | SQLite directly for `local`, no local writes for `mcp` |
@@ -171,8 +171,15 @@ apps/studio SPA
 
 apps/studio SPA
   -> POST /api/settings {api_key}
-  -> StudioSettings -> ~/.agentic-odi/studio.json (0600)   (no LLM, no repository)
+  -> StudioSettings -> <profile>/studio.json (0600)   (no LLM, no repository)
+  -> SecretStore    -> <profile>/studio-secrets.json (0600)   (the key, write-only)
 ```
+
+`<profile>` is the directory `config_dir()` resolves (`XDG_CONFIG_HOME` or
+`~/.config`, then `agentic-odi`), the same one `profile_path` returns for every
+other per-install file, so settings and the secret store are never split across
+two directories.
+
 
 `/api/models` is read-only discovery for the composer's picker. It answers the
 SPA rather than the browser because the model server may only be reachable from
@@ -188,11 +195,14 @@ events. Pointing `AGENTIC_ODI_STUDIO_DB` at a fresh file imports the default
 `studio.db` into it once and renames the old file `studio.db.imported` rather
 than deleting it. Storing or restoring a turn never touches the LLM.
 
-Settings are the exception: the provider key is written to `~/.agentic-odi/studio.json`
-instead of the event log, because a secret has no place in an append-only stream
-that other readers can open. `GET /api/settings` answers with `has_api_key` and a
-mask (`sk-…4f2a`), never the value, and a chat turn left without a key gets the
-stored one substituted server-side.
+Settings are the exception: the provider key is written to `studio-secrets.json` in
+the install's profile directory instead of the event log, because a secret has no
+place in an append-only stream that other readers can open. The non-secret
+connection fields sit beside it in `studio.json`, and
+`AGENTIC_ODI_STUDIO_SETTINGS` moves that file only — the secret store stays
+in the profile directory. `GET /api/settings` answers with `has_api_key`
+and a mask (`sk-…4f2a`), never the value, and a chat turn left without a key
+gets the stored one substituted server-side.
 
 ### Schema migrations
 

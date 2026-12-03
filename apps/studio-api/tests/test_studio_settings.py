@@ -7,7 +7,7 @@ import json
 import pytest
 from agentic_odi_core import InMemoryRepository
 from agentic_odi_studio_api.app import create_app
-from agentic_odi_studio_api.studio.secrets import load_model_key
+from agentic_odi_studio_api.studio.secrets import load_model_key, secrets_path
 from agentic_odi_studio_api.studio.settings import StudioSettings, default_settings_path
 from fastapi.testclient import TestClient
 
@@ -79,15 +79,32 @@ def test_a_settings_edit_does_not_touch_the_key(tmp_path) -> None:
     assert KEY not in json.dumps(settings.redacted())
 
 
-def test_the_settings_home_is_the_shared_agentic_odi_directory(
+def test_the_settings_home_is_the_profile_directory(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_SETTINGS", str(tmp_path / "elsewhere.json"))
     assert default_settings_path() == tmp_path / "elsewhere.json"
 
     monkeypatch.delenv("AGENTIC_ODI_STUDIO_SETTINGS", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
-    assert default_settings_path() == tmp_path / ".agentic-odi" / "studio.json"
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    assert default_settings_path() == (
+        tmp_path / "home" / ".config" / "agentic-odi" / "studio.json"
+    )
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    assert default_settings_path() == tmp_path / "xdg" / "agentic-odi" / "studio.json"
+
+
+def test_the_settings_file_sits_beside_the_secret_store(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One install, one directory: the key and the connection fields together."""
+    monkeypatch.delenv("AGENTIC_ODI_STUDIO_SETTINGS", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+
+    assert default_settings_path().parent == secrets_path().parent
+    assert default_settings_path().name != secrets_path().name
 
 
 # -- the routes the studio calls ---------------------------------------------

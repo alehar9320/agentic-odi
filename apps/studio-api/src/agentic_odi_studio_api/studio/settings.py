@@ -1,10 +1,13 @@
 """Non-secret settings the sidecar owns.
 
 The connection fields (``base_url``, ``model``, ``mcp_url``) live in one small
-file next to the data store, mode ``0600``. The provider key is deliberately not
-here: ``studio/secrets.py`` owns it, the sidecar never returns its value, and the
-SPA is told only whether one is set. Keeping the two apart means a settings read
-can never leak a credential, and a settings write cannot silently overwrite one.
+file in the install's profile directory, mode ``0600``. The provider key is
+deliberately not here: ``studio/secrets.py`` owns it, the sidecar never returns
+its value, and the SPA is told only whether one is set. Keeping the two apart
+means a settings read can never leak a credential, and a settings write cannot
+silently overwrite one. Both files sit in the directory ``profile_path``
+resolves, so one install has one place for its configuration and the
+``XDG_CONFIG_HOME`` override moves them together.
 """
 
 from __future__ import annotations
@@ -16,14 +19,25 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from agentic_odi_studio_api.studio.paths import profile_path
+
 CONFIG_FIELDS = ("base_url", "model", "mcp_url")
+
+SETTINGS_FILENAME = "studio.json"
 
 
 def default_settings_path() -> Path:
+    """The file the connection fields live in.
+
+    ``AGENTIC_ODI_STUDIO_SETTINGS`` wins when it is set. Otherwise the file sits
+    in the install's profile directory (``profile_path``), the same one the
+    secret store resolves, so the key and the connection fields never end up in
+    two different directories for one install.
+    """
     configured = os.environ.get("AGENTIC_ODI_STUDIO_SETTINGS")
     if configured:
         return Path(configured)
-    return Path.home() / ".agentic-odi" / "studio.json"
+    return profile_path(SETTINGS_FILENAME)
 
 
 class StudioSettings:
@@ -74,4 +88,9 @@ class StudioSettings:
             }
 
 
-__all__ = ["CONFIG_FIELDS", "StudioSettings", "default_settings_path"]
+__all__ = [
+    "CONFIG_FIELDS",
+    "SETTINGS_FILENAME",
+    "StudioSettings",
+    "default_settings_path",
+]

@@ -174,8 +174,10 @@ module belongs to no group, which is how the table above would rot.
   on the ODI log (`BRIEF_SAVED`, `OBSERVATION_CREATED`), so they replay with the
   rest of the domain instead of living beside it.
 - The provider key is the one thing the sidecar keeps out of the event log: it
-  lives in `~/.agentic-odi/studio.json` (`0600`, `AGENTIC_ODI_STUDIO_SETTINGS`)
-  and the SPA only ever receives a mask.
+  lives in `studio-secrets.json` in the install's profile directory
+  (`config_dir()`, `0600`), beside the non-secret connection fields in
+  `studio.json` (also `0600`, moved by `AGENTIC_ODI_STUDIO_SETTINGS`), and the
+  SPA only ever receives a mask.
 - Every event carries a `workspace_id` (`AGENTIC_ODI_WORKSPACE`, default `local`)
   and threads carry a real `device_id`, created once at `~/.agentic-odi/device_id`
   or set with `AGENTIC_ODI_DEVICE_ID`. Sync is deliberately not implemented; the
