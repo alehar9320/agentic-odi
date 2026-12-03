@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 
 import { asStudioError, fetchModelKeyStatus, saveModelKey, type ModelKeyStatus } from "../../../api/studioApi";
-import { openBrowserSecretStore } from "../../../bff/secrets";
 
 /**
  * The model key, written once and never read back.
@@ -12,6 +11,15 @@ import { openBrowserSecretStore } from "../../../bff/secrets";
  * with owner-only permissions. Without one, it can be kept encrypted in this
  * browser (opt-in), so a web-only user still has a model after a reload.
  */
+/**
+ * The browser store is only reached when no sidecar answers, so it stays off
+ * the cold-start path (#529).
+ */
+async function browserSecrets(): Promise<import("../../../bff/secrets").SecretStore> {
+  const { openBrowserSecretStore } = await import("../../../bff/secrets");
+  return openBrowserSecretStore();
+}
+
 function formatSetAt(value: string | null): string {
   if (!value) {
     return "Key set";
@@ -48,7 +56,7 @@ export function ModelKeyField() {
         // No sidecar: fall back to the browser store so a web-only user can
         // still keep a key. Session-only unless they opt in to remembering it.
         try {
-          const store = await openBrowserSecretStore();
+          const store = await browserSecrets();
           const next = await store.status("model-key");
           if (!cancelled) {
             setBrowserOnly(true);
@@ -77,7 +85,7 @@ export function ModelKeyField() {
     try {
       let next: ModelKeyStatus;
       if (browserOnly) {
-        const store = await openBrowserSecretStore();
+        const store = await browserSecrets();
         await store.set("model-key", value, { remember });
         const status = await store.status("model-key");
         next = { configured: status.configured, set_at: status.set_at ?? null };
@@ -86,7 +94,7 @@ export function ModelKeyField() {
           next = await saveModelKey(value);
         } catch (caught) {
           // The sidecar went away between load and save: keep the key here.
-          const store = await openBrowserSecretStore();
+          const store = await browserSecrets();
           await store.set("model-key", value, { remember });
           const status = await store.status("model-key");
           next = { configured: status.configured, set_at: status.set_at ?? null };

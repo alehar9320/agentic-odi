@@ -1,8 +1,10 @@
+/** The browser's own secret store: ciphertext only, opt-in persistence, nothing left after a workspace clear. */
 import "fake-indexeddb/auto";
 
 import { deleteDB, openDB } from "idb";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { IndexedDbLocalStore } from "../store/indexedDbStore";
 import { DB_NAME, type StudioDb } from "../store/migrations";
 import { BrowserSecretStore } from "./browserSecretStore";
 
@@ -47,6 +49,21 @@ describe("BrowserSecretStore", () => {
     const reloaded = await BrowserSecretStore.open();
     expect(await reloaded.get("model-key")).toBeNull();
     reloaded.close();
+  });
+
+  it("drops a remembered secret when the workspace is cleared", async () => {
+    const store = await BrowserSecretStore.open();
+    await store.set("model-key", "sk-test", { remember: true });
+
+    // Clearing the workspace deletes `meta`, which held the wrapping key, so a
+    // record left behind would be unreadable ciphertext after a reload.
+    const workspace = await IndexedDbLocalStore.open();
+    await workspace.clearAll();
+    workspace.close();
+
+    expect(await store.status("model-key")).toEqual({ configured: false });
+    expect(await store.get("model-key")).toBeNull();
+    store.close();
   });
 
   it("clears a secret", async () => {
