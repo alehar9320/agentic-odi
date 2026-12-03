@@ -487,8 +487,7 @@ export function LeftDrawer({
             <button
               type="button"
               className="drawer__item"
-              aria-label="Open the command palette"
-              title="Commands"
+              title="Open the command palette"
               onClick={() => runNavAction(() => { startComposerCommand(); })}
             >
               <SearchIcon size={16} />

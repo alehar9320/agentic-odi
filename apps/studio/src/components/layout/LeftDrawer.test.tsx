@@ -1162,7 +1162,7 @@ describe("StudioBar export (#695 D20)", () => {
     try {
       renderDrawer({ isMobile: true, onClose });
 
-      fireEvent.click(screen.getByRole("button", { name: "Open the command palette" }));
+      fireEvent.click(screen.getByRole("button", { name: "Commands" }));
 
       expect(startCommand).toHaveBeenCalledOnce();
       expect(onClose).toHaveBeenCalledOnce();
