@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { asStudioError, fetchStudies } from "../../api/studioApi";
 import { formatOpportunityScore } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
-import type { Evidence, Outcome, StudioError, Study } from "../../types";
+import type { Evidence, Outcome, Signal, StudioError, Study } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 
 /**
@@ -38,6 +38,118 @@ function formatDate(value: string | null | undefined): string {
   return new Date(time).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
 }
 
+/** One row of the timeline: a stored marker or a stored signal. */
+type TimelineEntry = {
+  key: string;
+  at: string;
+  label: string;
+  title: string;
+  detail?: string | null;
+};
+
+/**
+ * The study's recorded history, built only from timestamps the store already
+ * holds: the wave's own opened/closed markers and the signals whose subject is
+ * one of its outcomes or evidence. Nothing is inferred — a step the system does
+ * not record is absent, and an empty signal history is reported as unrecorded.
+ */
+function studyTimeline(
+  study: Study,
+  outcomes: Outcome[],
+  evidence: Evidence[],
+  signals: Signal[],
+): TimelineEntry[] {
+  const outcomeIds = new Set(
+    outcomes.filter((outcome) => outcome.study_id === study.id && outcome.id).map((outcome) => outcome.id as string),
+  );
+  const evidenceIds = new Set(
+    evidence
+      .filter((item) => item.id && item.outcome_id && outcomeIds.has(item.outcome_id))
+      .map((item) => item.id as string),
+  );
+
+  const entries: TimelineEntry[] = [];
+  if (study.opened_at) {
+    entries.push({ key: "marker:opened", at: study.opened_at, label: "Marker", title: "Study opened" });
+  }
+  if (study.closed_at) {
+    entries.push({ key: "marker:closed", at: study.closed_at, label: "Marker", title: "Study closed" });
+  }
+  for (const signal of signals) {
+    if (signal.suppressed) {
+      continue;
+    }
+    const aboutOutcome =
+      signal.subject_kind === "outcome" && !!signal.subject_id && outcomeIds.has(signal.subject_id);
+    const aboutEvidence =
+      signal.subject_kind === "evidence" && !!signal.subject_id && evidenceIds.has(signal.subject_id);
+    if (!aboutOutcome && !aboutEvidence) {
+      continue;
+    }
+    entries.push({
+      key: `signal:${signal.id}`,
+      at: signal.created_at,
+      label: signal.kind,
+      title: signal.title,
+      detail: signal.detail,
+    });
+  }
+
+  const time = (value: string): number => {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
+  };
+  return entries.sort((a, b) => {
+    const delta = time(a.at) - time(b.at);
+    return delta !== 0 ? delta : a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  });
+}
+
+function StudyTimeline({
+  study,
+  outcomes,
+  evidence,
+  signals,
+}: {
+  study: Study;
+  outcomes: Outcome[];
+  evidence: Evidence[];
+  signals: Signal[];
+}) {
+  const entries = useMemo(
+    () => studyTimeline(study, outcomes, evidence, signals),
+    [study, outcomes, evidence, signals],
+  );
+  const hasSignals = entries.some((entry) => entry.key.startsWith("signal:"));
+
+  return (
+    <section className="study-timeline" aria-label="Activity timeline">
+      <h4 className="study-timeline__heading">Activity</h4>
+      {entries.length === 0 ? (
+        <p className="empty-note">No activity recorded for this wave.</p>
+      ) : (
+        <ol className="study-timeline__list">
+          {entries.map((entry) => (
+            <li key={entry.key} className="study-timeline__entry">
+              <time className="study-timeline__time" dateTime={entry.at}>
+                {formatDate(entry.at)}
+              </time>
+              <span className="study-timeline__label">{entry.label}</span>
+              <span className="study-timeline__title">{entry.title}</span>
+              {entry.detail ? <span className="study-timeline__detail">{entry.detail}</span> : null}
+            </li>
+          ))}
+        </ol>
+      )}
+      {!hasSignals ? (
+        <p className="empty-note">
+          Signal history for this wave's outcomes and evidence is not recorded.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 function StudyOutcome({
   outcome,
   evidence,
@@ -70,7 +182,17 @@ function StudyOutcome({
   );
 }
 
-function StudyDetail({ study, outcomes, evidence }: { study: Study; outcomes: Outcome[]; evidence: Evidence[] }) {
+function StudyDetail({
+  study,
+  outcomes,
+  evidence,
+  signals,
+}: {
+  study: Study;
+  outcomes: Outcome[];
+  evidence: Evidence[];
+  signals: Signal[];
+}) {
   const studyOutcomes = useMemo(
     () => outcomes.filter((outcome) => outcome.study_id && outcome.study_id === study.id),
     [outcomes, study.id],
@@ -101,12 +223,13 @@ function StudyDetail({ study, outcomes, evidence }: { study: Study; outcomes: Ou
           ))}
         </ul>
       )}
+      <StudyTimeline study={study} outcomes={studyOutcomes} evidence={evidence} signals={signals} />
     </section>
   );
 }
 
 export function StudyInspector() {
-  const { canvasState, settings } = useStudio();
+  const { canvasState, settings, signals } = useStudio();
   const [studies, setStudies] = useState<Study[]>([]);
   const [studiesError, setStudiesError] = useState<StudioError | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -160,7 +283,9 @@ export function StudyInspector() {
         </div>
       ) : null}
 
-      {selected ? <StudyDetail study={selected} outcomes={outcomes} evidence={evidence} /> : null}
+      {selected ? (
+        <StudyDetail study={selected} outcomes={outcomes} evidence={evidence} signals={signals} />
+      ) : null}
     </div>
   );
 }

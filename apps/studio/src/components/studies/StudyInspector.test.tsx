@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { CanvasData, Study } from "../../types";
+import type { CanvasData, Signal, Study } from "../../types";
 import { StudyInspector } from "./StudyInspector";
 
 const api = vi.hoisted(() => ({
@@ -20,6 +20,7 @@ const harness = vi.hoisted(() => ({
   state: {
     canvasState: { kind: "ready", data: null as unknown },
     settings: { mcp_url: "http://localhost:8000/mcp" },
+    signals: [] as Signal[],
   },
 }));
 
@@ -85,7 +86,17 @@ beforeEach(() => {
   api.fetchStudies.mockReset();
   api.fetchStudies.mockResolvedValue([STUDY]);
   harness.state.canvasState = { kind: "ready", data: CANVAS };
+  harness.state.signals = [];
 });
+
+function signal(overrides: Partial<Signal> & Pick<Signal, "id" | "kind" | "title" | "created_at">): Signal {
+  return {
+    severity: "info",
+    suppressed: false,
+    fingerprint: `fp-${overrides.id}`,
+    ...overrides,
+  };
+}
 
 describe("StudyInspector", () => {
   it("shows the study's stored fields and only its own outcomes", async () => {
@@ -165,5 +176,121 @@ describe("StudyInspector", () => {
 
     expect(screen.getByLabelText("Study Follow-up sweep")).toBeInTheDocument();
     expect(screen.getByText("closed")).toBeInTheDocument();
+  });
+});
+
+describe("StudyInspector activity timeline", () => {
+  it("orders the wave's own signals by stored time and excludes unrelated ones", async () => {
+    harness.state.signals = [
+      signal({
+        id: "S-LATE",
+        kind: "outcome_scored",
+        title: "Outcome scored",
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-05T09:00:00Z",
+      }),
+      signal({
+        id: "S-EARLY",
+        kind: "evidence_ingested",
+        title: "Evidence ingested",
+        subject_kind: "evidence",
+        subject_id: "E-1",
+        created_at: "2026-11-02T09:00:00Z",
+      }),
+      // Subject is an outcome that belongs to no wave: it must not appear.
+      signal({
+        id: "S-OTHER-OUTCOME",
+        kind: "outcome_scored",
+        title: "Unrelated outcome signal",
+        subject_kind: "outcome",
+        subject_id: "O-3",
+        created_at: "2026-11-03T09:00:00Z",
+      }),
+      // A job-level signal is not about this wave's outcomes or evidence.
+      signal({
+        id: "S-JOB",
+        kind: "job_added",
+        title: "Unrelated job signal",
+        subject_kind: "job",
+        subject_id: "JOB-1",
+        created_at: "2026-11-04T09:00:00Z",
+      }),
+    ];
+
+    render(<StudyInspector />);
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline");
+    const rows = within(timeline).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Study opened"),
+      expect.stringContaining("Evidence ingested"),
+      expect.stringContaining("Outcome scored"),
+    ]);
+    expect(within(timeline).queryByText("Unrelated outcome signal")).not.toBeInTheDocument();
+    expect(within(timeline).queryByText("Unrelated job signal")).not.toBeInTheDocument();
+    expect(
+      within(timeline).queryByText("Signal history for this wave's outcomes and evidence is not recorded."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("breaks equal timestamps by signal id for a stable order", async () => {
+    harness.state.signals = [
+      signal({
+        id: "S-B",
+        kind: "outcome_scored",
+        title: "Second by id",
+        subject_kind: "outcome",
+        subject_id: "O-2",
+        created_at: "2026-11-04T12:00:00Z",
+      }),
+      signal({
+        id: "S-A",
+        kind: "outcome_scored",
+        title: "First by id",
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-04T12:00:00Z",
+      }),
+    ];
+
+    render(<StudyInspector />);
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+
+    const rows = within(screen.getByLabelText("Activity timeline")).getAllByRole("listitem");
+    const titles = rows.map((row) => row.textContent ?? "");
+    expect(titles.findIndex((text) => text.includes("First by id"))).toBeLessThan(
+      titles.findIndex((text) => text.includes("Second by id")),
+    );
+  });
+
+  it("reports an open wave with no signals as not recorded instead of inventing activity", async () => {
+    harness.state.signals = [];
+
+    render(<StudyInspector />);
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline");
+    const rows = within(timeline).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("Study opened");
+    // A study that has not closed has no closed marker.
+    expect(within(timeline).queryByText("Study closed")).not.toBeInTheDocument();
+    expect(
+      within(timeline).getByText("Signal history for this wave's outcomes and evidence is not recorded."),
+    ).toBeInTheDocument();
+  });
+
+  it("includes the closed marker when the wave carries a close time", async () => {
+    api.fetchStudies.mockResolvedValue([
+      { ...STUDY, status: "closed", closed_at: "2026-11-20T17:00:00Z" },
+    ]);
+
+    render(<StudyInspector />);
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+
+    const rows = within(screen.getByLabelText("Activity timeline")).getAllByRole("listitem");
+    expect(rows[rows.length - 1].textContent).toContain("Study closed");
   });
 });
