@@ -789,11 +789,16 @@ describe("boot failure", () => {
   });
 });
 
-async function openChangelogFromMenu() {
+async function openStudioMenu() {
   const trigger = await screen.findByRole("button", { name: /studio menu/i });
   trigger.focus();
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
   const menu = await screen.findByRole("menu");
+  return { trigger, menu };
+}
+
+async function openChangelogFromMenu() {
+  const { trigger, menu } = await openStudioMenu();
   fireEvent.click(within(menu).getByRole("menuitem", { name: /what's new/i }));
   return trigger;
 }
@@ -856,9 +861,8 @@ describe("global command palette (#1181)", () => {
   it("shows command destinations disabled when the stage is not mounted", async () => {
     render(<App />);
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Customize connectors" }),
-    );
+    const { menu } = await openStudioMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /customize connectors/i }));
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
     const input = await screen.findByRole("combobox", {
