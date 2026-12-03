@@ -28,6 +28,15 @@
       "integrity": "sha256-e28a02ee4278a006da96036befdb357ee5aae426215b4350b9ad52451fb3a6d3",
       "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls"
     },
+    "components/assistant/sources.tsx": {
+      "source": "https://r.assistant-ui.com/sources.json",
+      "retrievedBy": "fetched the assistant-ui `sources` registry item",
+      "retrieved": "2026-11-26",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item sources",
+      "integrity": "sha256-1cc7ad41ba65c6b822fb45afc939bacfc42caa1b8c504f4c2e3bb73b0c9f64fd",
+      "localEdits": "dropped duckDuckGoFaviconUrl for local-first privacy, replaced shadcn Badge and unstyled Tailwind color classes with Studio source-chip classes, dropped lucide-react FileTextIcon dependency, preserved filename/title tooltip support, and replaced useCallback ref mutation with assignRef for React Compiler lint"
+    },
     "components/assistant/thread.tsx": {
       "source": "https://r.assistant-ui.com/thread.json",
       "retrievedBy": "fetched the assistant-ui `thread` registry item",
@@ -75,6 +84,15 @@
       "upstreamIssue": "assistant-ui, registry item use-copy-to-clipboard",
       "integrity": "sha256-fa6b3e0631a82bd22b52b0794d66036e18964c4db1dcb55716773dbdf8b5421f",
       "localEdits": "prepended the canonical provenance header"
+    },
+    "utils/href.ts": {
+      "source": "https://r.assistant-ui.com/elements-href.json",
+      "retrievedBy": "fetched the assistant-ui `elements-href` registry item",
+      "retrieved": "2026-11-26",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-href",
+      "integrity": "sha256-a164464d396e6ac7ad87001b7215d24ae98b7c18374aa9adaeca296eb9b2c57c",
+      "localEdits": "kept verbatim; added provenance header"
     }
   },
   "firstParty": {

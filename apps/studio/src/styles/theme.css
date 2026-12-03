@@ -6081,6 +6081,41 @@ details[open] summary {
   text-overflow: ellipsis;
 }
 
+.source-chip--link {
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease;
+}
+
+.source-chip--link:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.source-chip--link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.source-chip--blocked {
+  cursor: default;
+}
+
+.source-chip__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--bg-raised);
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  flex: none;
+}
+
 /* Claim contract: a chip, a tag, or an underline per sentence */
 .claim-text {
   display: block;
