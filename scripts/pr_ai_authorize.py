@@ -85,7 +85,9 @@ ACTIONS_APP = "github-actions"
 # values of pr-ai-authorize.yml (``Label pull request``) and
 # pr-ai-merge-act.yml (``Auto-merge authorized PR``); a test reads those files
 # so a rename cannot quietly bring the deadlock back.
-CONTROL_CHECKS: frozenset[str] = frozenset({"Auto-merge authorized PR", "Label pull request"})
+CONTROL_CHECKS: frozenset[str] = frozenset(
+    {"Auto-merge authorized PR", "Decide and arm", "Label pull request"}
+)
 
 
 def advisory_checks() -> frozenset[str]:

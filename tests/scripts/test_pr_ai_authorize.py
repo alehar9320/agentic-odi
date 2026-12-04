@@ -233,9 +233,12 @@ def _job_names(path: Path) -> set[str]:
 
 def test_the_control_check_names_are_the_workflow_job_names():
     """A renamed job would count its own run and never turn green again."""
-    names = _job_names(WORKFLOWS / "pr-ai-authorize.yml") | _job_names(
-        WORKFLOWS / "pr-ai-merge-act.yml"
+    names = (
+        _job_names(WORKFLOWS / "pr-ai-authorize.yml")
+        | _job_names(WORKFLOWS / "pr-ai-merge-act.yml")
+        | _job_names(WORKFLOWS / "pr-merge-autopilot.yml")
     )
+    assert "Decide and arm" in CONTROL_CHECKS
     assert CONTROL_CHECKS <= names, (
         f"the verdict ignores {sorted(CONTROL_CHECKS)}, but the workflows name "
         f"{sorted(names)}; the gate would count its own running job"
@@ -758,3 +761,10 @@ def test_decide_fails_closed_on_trust_when_files_lookup_errors():
     assert decision["ready"] is True
     assert decision["trust_safe"] is False
     assert decision["actions"]["arm"] is False
+
+
+def test_in_progress_autopilot_control_check_does_not_block_readiness():
+    checks = green_checks() + [check("Decide and arm", status="in_progress", conclusion="")]
+    readiness = compute_merge_readiness(ready_facts(checks=checks))
+    assert readiness.ready is True
+    assert "Decide and arm" in readiness.checks["control"]
