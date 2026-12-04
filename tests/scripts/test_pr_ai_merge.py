@@ -363,4 +363,3 @@ def test_evaluate_trust_reports_reasons_for_large_and_sensitive_pr():
     assert "safe to merge" in joined
     assert "size" in joined
     assert "sensitive" in joined
-
