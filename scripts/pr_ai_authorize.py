@@ -32,6 +32,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
+from pr_ai_merge import compute_ai_merge_label
+
 LABEL = "ai-merge-authorized"
 
 # The branch every merge candidate must target.
@@ -370,12 +372,19 @@ def compute_merge_readiness(facts: dict) -> MergeReadiness:
     )
 
 
-def plan_actions(readiness: MergeReadiness, labels, armed: bool) -> dict:
+def plan_actions(
+    readiness: MergeReadiness,
+    labels,
+    armed: bool,
+    *,
+    trust_safe: bool = False,
+) -> dict:
     """The label and arming changes a ready/blocked decision implies.
 
     Pure, so the autopilot's write step can be pinned without a network. A
     human override is never fought: when one is present nothing is added and
-    nothing is removed.
+    nothing is removed. Trust labels (``ai-merge-safe``, ``ai-merge-authorized``)
+    and auto-merge arming require both ``readiness.ready`` and ``trust_safe``.
     """
     labels = set(labels or [])
     overridden = bool(labels & OVERRIDE_LABELS)
@@ -383,13 +392,23 @@ def plan_actions(readiness: MergeReadiness, labels, armed: bool) -> dict:
     if overridden:
         return {"add": [], "remove": [], "arm": False, "disarm": armed}
 
-    if readiness.ready:
+    if readiness.ready and trust_safe:
         wanted = {"ready-for-merge", "ai-merge-safe", "ai-merge-authorized"}
         return {
             "add": sorted(wanted - labels),
             "remove": sorted({"merge-conflict"} & labels),
             "arm": not armed,
             "disarm": False,
+        }
+
+    if readiness.ready:
+        return {
+            "add": sorted({"ready-for-merge"} - labels),
+            "remove": sorted(
+                {"merge-conflict", "ai-merge-safe", "ai-merge-authorized"} & labels
+            ),
+            "arm": False,
+            "disarm": armed,
         }
 
     return {
@@ -432,6 +451,40 @@ def _flatten_check_runs(payload) -> list[dict]:
     return runs
 
 
+def _flatten_paginated_list(payload) -> list[dict]:
+    """Flatten a ``gh api --paginate --slurp`` array of pages into one list."""
+    if not isinstance(payload, list):
+        raise ValueError("expected paginated list response")
+    items: list[dict] = []
+    for entry in payload:
+        if isinstance(entry, list):
+            for item in entry:
+                if not isinstance(item, dict):
+                    raise ValueError("expected object inside paginated list")
+                items.append(item)
+        elif isinstance(entry, dict):
+            items.append(entry)
+        else:
+            raise ValueError("unexpected item in paginated list")
+    return items
+
+
+def compute_ai_merge_trust(facts: dict, readiness: MergeReadiness) -> bool:
+    """Apply the ``pr_ai_merge.py`` trust gates before granting trust or arming.
+
+    Fails closed when readiness is false or when ``files``/``commits`` could not
+    be enumerated. Injects ``ready-for-merge`` into the evaluated label view so
+    readiness stays computed rather than circularly required as an input label.
+    """
+    if not readiness.ready:
+        return False
+    if facts.get("files_error") or facts.get("commits_error"):
+        return False
+    eval_labels = sorted(set(facts.get("labels") or []) | {"ready-for-merge"})
+    eval_facts = {**facts, "labels": eval_labels}
+    return bool(compute_ai_merge_label(eval_facts))
+
+
 def gather_facts(number: int, repo: str, run=_gh) -> dict:
     """Assemble the fact sheet ``compute_merge_readiness`` reads.
 
@@ -470,12 +523,51 @@ def gather_facts(number: int, repo: str, run=_gh) -> dict:
         except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
             check_runs = []
             checks_error = str(error)
+
+    commits: list[dict] = []
+    commits_error: str | None = None
+    try:
+        commits_payload = json.loads(
+            run(
+                [
+                    "api",
+                    f"repos/{repo}/pulls/{number}/commits?per_page=100",
+                    "--paginate",
+                    "--slurp",
+                ]
+            )
+        )
+        commits = _flatten_paginated_list(commits_payload)
+    except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
+        commits = []
+        commits_error = str(error)
+
+    files: list[dict] = []
+    files_error: str | None = None
+    try:
+        files_payload = json.loads(
+            run(
+                [
+                    "api",
+                    f"repos/{repo}/pulls/{number}/files?per_page=100",
+                    "--paginate",
+                    "--slurp",
+                ]
+            )
+        )
+        files = _flatten_paginated_list(files_payload)
+    except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
+        files = []
+        files_error = str(error)
+
     return {
         "author": meta.get("author"),
         "branch": meta.get("headRefName"),
         "body": meta.get("body"),
-        "commits": [],
-        "files": [],
+        "commits": commits,
+        "commits_error": commits_error,
+        "files": files,
+        "files_error": files_error,
         "labels": [
             entry.get("name") for entry in meta.get("labels") or [] if isinstance(entry, dict)
         ],
@@ -493,12 +585,14 @@ def decide(number: int, repo: str, run=_gh, armed: bool = False) -> dict:
     """Compute the decision and the actions it implies, writing nothing."""
     facts = gather_facts(number, repo, run=run)
     readiness = compute_merge_readiness(facts)
+    trust_safe = compute_ai_merge_trust(facts, readiness)
     labels = facts.get("labels") or []
-    actions = plan_actions(readiness, labels, armed)
+    actions = plan_actions(readiness, labels, armed, trust_safe=trust_safe)
     return {
         "number": number,
         "head": facts.get("head"),
         "labels": labels,
+        "trust_safe": trust_safe,
         "actions": actions,
         **readiness.as_dict(),
     }

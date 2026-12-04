@@ -526,7 +526,7 @@ def test_empty_facts_fail_closed_without_raising():
 
 
 def test_a_ready_pull_request_gets_every_label_and_is_armed():
-    actions = plan_actions(compute_merge_readiness(ready_facts()), [], armed=False)
+    actions = plan_actions(compute_merge_readiness(ready_facts()), [], armed=False, trust_safe=True)
     assert actions["add"] == ["ai-merge-authorized", "ai-merge-safe", "ready-for-merge"]
     assert actions["arm"] is True
     assert actions["disarm"] is False
@@ -534,7 +534,7 @@ def test_a_ready_pull_request_gets_every_label_and_is_armed():
 
 def test_an_already_armed_ready_pull_request_is_not_rearmed():
     """Re-issuing ``--auto`` every run is noise; a green verdict never disarms."""
-    actions = plan_actions(compute_merge_readiness(ready_facts()), [], armed=True)
+    actions = plan_actions(compute_merge_readiness(ready_facts()), [], armed=True, trust_safe=True)
     assert actions["arm"] is False
     assert actions["disarm"] is False
 
@@ -560,7 +560,7 @@ def test_a_human_override_is_never_fought():
 # ---------------------------------------------------------------------------
 
 
-def _fake_runner(commands, meta=None, checks=None):
+def _fake_runner(commands, meta=None, checks=None, commits=None, files=None):
     """A ``gh`` stand-in that records every command it is asked to run."""
     meta = meta or {
         "author": {"login": "alehar9320"},
@@ -569,16 +569,40 @@ def _fake_runner(commands, meta=None, checks=None):
         "baseRefName": "main",
         "isDraft": False,
         "state": "OPEN",
-        "labels": [{"name": "ai-merge-safe"}],
+        "labels": [{"name": "safe to merge"}],
         "mergeable": "MERGEABLE",
         "headRefOid": "abc123",
     }
-    checks = checks or {"check_runs": green_checks()}
+    checks = (
+        checks
+        if checks is not None
+        else [{"total_count": len(green_checks()), "check_runs": green_checks()}]
+    )
+    commits = commits if commits is not None else [[{"sha": "abc123"}]]
+    files = (
+        files
+        if files is not None
+        else [
+            [
+                {
+                    "filename": "packages/core/foo.py",
+                    "additions": 10,
+                    "deletions": 2,
+                    "status": "modified",
+                }
+            ]
+        ]
+    )
 
     def run(args):
         commands.append(list(args))
         if args[:2] == ["pr", "view"]:
             return json.dumps(meta)
+        endpoint = args[1] if len(args) > 1 else ""
+        if "/commits?" in endpoint:
+            return json.dumps(commits)
+        if "/files?" in endpoint:
+            return json.dumps(files)
         return json.dumps(checks)
 
     return run
@@ -670,4 +694,89 @@ def test_decide_fails_closed_when_check_runs_lookup_errors():
     decision = decide(42, "alehar9320/agentic-odi", run=failing_run)
     assert decision["ready"] is False
     assert any("check-runs" in reason for reason in decision["reasons"])
+
+
+def test_a_ready_pull_request_failing_trust_gates_is_not_armed_and_loses_trust_labels():
+    actions = plan_actions(
+        compute_merge_readiness(ready_facts()),
+        ["ai-merge-safe", "ai-merge-authorized"],
+        armed=True,
+        trust_safe=False,
+    )
+    assert actions["add"] == ["ready-for-merge"]
+    assert actions["remove"] == ["ai-merge-authorized", "ai-merge-safe"]
+    assert actions["arm"] is False
+    assert actions["disarm"] is True
+
+
+def test_decide_denies_trust_for_large_diff():
+    commands = []
+    large_files = [
+        [{"filename": "packages/core/foo.py", "additions": 300, "deletions": 0, "status": "modified"}]
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, files=large_files))
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["add"] == ["ready-for-merge"]
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_denies_trust_for_sensitive_workflow_path():
+    commands = []
+    ci_files = [
+        [{"filename": ".github/workflows/ci.yml", "additions": 2, "deletions": 1, "status": "modified"}]
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, files=ci_files))
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_denies_trust_for_disqualifying_telemetry_or_missing_safe_to_merge():
+    commands = []
+    meta = {
+        "author": {"login": "alehar9320"},
+        "body": "",
+        "headRefName": "fix/one-thing",
+        "baseRefName": "main",
+        "isDraft": False,
+        "state": "OPEN",
+        "labels": [{"name": "safe to merge"}, {"name": "breaking change"}],
+        "mergeable": "MERGEABLE",
+        "headRefOid": "abc123",
+    }
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, meta=meta))
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_fails_closed_on_trust_when_files_lookup_errors():
+    def failing_files_run(args):
+        if args[:2] == ["pr", "view"]:
+            return json.dumps(
+                {
+                    "author": {"login": "alehar9320"},
+                    "body": "",
+                    "headRefName": "fix/one-thing",
+                    "baseRefName": "main",
+                    "isDraft": False,
+                    "state": "OPEN",
+                    "labels": [{"name": "safe to merge"}],
+                    "mergeable": "MERGEABLE",
+                    "headRefOid": "abc123",
+                }
+            )
+        endpoint = args[1] if len(args) > 1 else ""
+        if "/files?" in endpoint:
+            raise RuntimeError("HTTP 500")
+        if "/commits?" in endpoint:
+            return json.dumps([[{"sha": "abc123"}]])
+        return json.dumps([{"total_count": len(green_checks()), "check_runs": green_checks()}])
+
+    decision = decide(42, "alehar9320/agentic-odi", run=failing_files_run)
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
 
