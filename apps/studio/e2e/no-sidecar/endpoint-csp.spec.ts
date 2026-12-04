@@ -96,7 +96,7 @@ test.describe("a host policy that refuses the configured provider", () => {
     ).toContainText("available");
 
     // Chat: the same sentence beside the composer, where the person asked.
-    await openLens(page).getByRole("button", { name: "Close workspace view" }).click();
+    await openLens(page).getByRole("button", { name: /^(Back to conversation|Close workspace view)$/ }).click();
     await expect(page.getByText(SENTENCE).first()).toBeVisible();
   });
 });
