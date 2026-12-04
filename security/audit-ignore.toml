@@ -23,12 +23,6 @@ reason = "Transitive telemetry dependency; low-impact denial of service in trace
 expires = "2027-01-15"
 
 [[ignore]]
-id = "GHSA-hq66-cqwq-w95j"
-package = "pdfjs-dist"
-reason = "Runtime PDF renderer. The only fix is pdfjs-dist 6.x, a breaking major that needs a Studio change; accepted until that upgrade is scheduled (#1090)."
-expires = "2027-01-15"
-
-[[ignore]]
 id = "RUSTSEC-2026-0592"
 package = "url"
 reason = "Stack overflow in Url::origin() on nested blob: URLs. Fix is a patch bump to url >=2.5.9; deferred to the next dependency refresh so this job lands as a CI change, not a lockfile change (#1090)."

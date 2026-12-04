@@ -1,0 +1,8 @@
+{
+  "capability": "`QuoteInfo` (`{ text, messageId }`) / `useMessageQuote`",
+  "group": "selection-and-quote",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/quote.ts",
+  "delivered": "#435",
+  "notes": "The quote persists in `metadata.custom.quote` and renders on the sent turn."
+}

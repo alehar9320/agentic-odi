@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import json
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts.audit_ignore import (
     MAX_DAYS,
@@ -25,6 +27,39 @@ from scripts.audit_ignore import (
 )
 
 TODAY = date(2026, 11, 16)
+ROOT = Path(__file__).resolve().parents[2]
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+SNAPSHOT_STEP = "Check out the RustSec advisory database at a per-day snapshot"
+AUDIT_STEP = "Audit the Tauri Cargo dependencies"
+SNAPSHOT_DIR = "$RUNNER_TEMP/rustsec-advisory-db"
+
+
+def _dependencies_step(name: str) -> str:
+    workflow = yaml.safe_load(CI.read_text(encoding="utf-8"))
+    for step in workflow["jobs"]["dependencies"]["steps"]:
+        if step.get("name") == name:
+            return str(step["run"])
+    raise AssertionError(f"the dependencies job has no `{name}` step")
+
+
+def test_the_cargo_audit_does_not_fetch_the_live_advisory_database() -> None:
+    """The gate audits a pinned snapshot; a live clone makes it non-reproducible (#1325)."""
+    run = _dependencies_step(AUDIT_STEP)
+
+    assert "--db" in run, "cargo audit must read the pinned database, not its own clone"
+    assert "--no-fetch" in run, "cargo audit would refresh the pinned database before auditing"
+    assert SNAPSHOT_DIR in run, "the audit must read the database the snapshot step wrote"
+
+
+def test_the_snapshot_step_pins_the_advisory_database_to_a_day() -> None:
+    """Same day, same data: the ref is the last commit before UTC midnight."""
+    run = _dependencies_step(SNAPSHOT_STEP)
+
+    assert "RustSec/advisory-db" in run
+    assert "rev-list" in run and "--before" in run
+    assert "checkout" in run
+    assert SNAPSHOT_DIR in run, "the snapshot must be written where the audit reads it"
+    assert "::error::" in run, "an empty snapshot must fail loudly, not audit an empty database"
 
 
 def _entry(**overrides: object) -> Entry:

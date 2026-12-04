@@ -8,9 +8,10 @@ bucketing precedence, and the rendering are all pinned against real shapes.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
+import pr_sweep
 import pytest
 from pr_sweep import (
     ABANDONED_AFTER,
@@ -33,6 +34,19 @@ from pr_sweep import (
 
 # A fixed clock, so nothing here depends on the day the suite runs.
 NOW = datetime(2026, 11, 16, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the clock the command line reads, so the fixture cannot age out.
+
+    The fixtures carry fixed dates. Without this, the 14-day abandonment check
+    eventually outranks the buckets the CLI tests assert on, purely because the
+    suite runs on a later day.
+    """
+    monkeypatch.setattr(pr_sweep, "_utcnow", lambda: NOW)
+
+
 # The fixture names #1090 as already merged; everything else is open.
 MERGED = frozenset({1090})
 
@@ -290,7 +304,21 @@ def test_the_same_input_twice_gives_identical_output() -> None:
 # --- The command line --------------------------------------------------------
 
 
-def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[str]) -> None:
+class _FixedDateTime(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> _FixedDateTime:
+        fixed = cls(
+            NOW.year, NOW.month, NOW.day, NOW.hour, NOW.minute, NOW.second, tzinfo=timezone.utc
+        )
+        if tz is None:
+            return fixed.replace(tzinfo=None)
+        return fixed.astimezone(tz)
+
+
+def test_main_prints_the_table_from_the_fixtures(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d"]) == 0
     output = capsys.readouterr().out
 
@@ -298,7 +326,10 @@ def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[s
     assert "## green-mergeable" in output
 
 
-def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_json_prints_the_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
@@ -307,9 +338,11 @@ def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None
 
 
 def test_main_buckets_a_superseded_pull_request_from_the_offline_fixtures(
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """End to end: the sibling merged fixture drives the superseded bucket."""
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 

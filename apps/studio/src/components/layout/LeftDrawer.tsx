@@ -1,20 +1,35 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 
+import {
+  ThreadListItemByIndexProvider,
+  ThreadListItemPrimitive,
+  ThreadListPrimitive,
+  useAuiState,
+} from "@assistant-ui/react";
+
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { PRODUCT_NAME, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
 import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } from "../../lib/modelEndpoint";
 import { formatRelativeTime, groupByDay } from "../../lib/relativeTime";
 import { resolveTheme } from "../../lib/theme";
 import { formatRetryCountdown } from "../../state/probeBreaker";
-import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
+import { dialogOpen } from "../../lib/composerFocus";
 import { useUpdateSnapshot } from "../../updater";
 import {
   BellIcon,
-  HistoryIcon,
-  MenuIcon,
+  FileIcon,
   MoonIcon,
+  PanelLeftIcon,
   PencilIcon,
   PlugIcon,
   PlusIcon,
@@ -24,30 +39,45 @@ import {
 } from "../icons";
 import { OdiMascot } from "../OdiMascot";
 import { StatusDot } from "../status/StatusDot";
+import { WorkbenchRail } from "../workspace/WorkbenchRail";
 
-/**
- * The only persistent chrome: where you are, how to start again, whether the
- * studio can hear you, and the way out to settings. No navigation lives here —
- * the artifacts above the conversation carry that.
- */
-export function StudioBar({
-  onHome,
-  onNew,
-  onChangelog,
-}: {
+export interface LeftDrawerProps {
+  open: boolean;
+  isMobile: boolean;
+  onClose: () => void;
   onHome: () => void;
   onNew: (options?: { stop?: boolean }) => void;
+  onThreadSwitch?: () => void;
   onChangelog: () => void;
-}) {
+}
+
+const DEFAULT_PROBE_RETRY = { state: "closed" as const, retryInMs: 0 };
+
+/**
+ * Collapsible primary navigation drawer.
+ *
+ * Houses brand/home, New thread (with streaming confirmation), workspace
+ * views derived from canvas state, persistent Studio actions (including the
+ * empty state), conversation history (rename, delete, switch via assistant-ui
+ * ThreadListPrimitive), model health, version/update status, and theme toggle.
+ */
+export function LeftDrawer({
+  open,
+  isMobile,
+  onClose,
+  onHome,
+  onNew,
+  onThreadSwitch,
+  onChangelog,
+}: LeftDrawerProps) {
   const {
     conversationId,
-    conversations,
+    conversations = [],
     deleteConversation,
     renameConversation,
     llmHealth,
-    probeRetry,
+    probeRetry = DEFAULT_PROBE_RETRY,
     messages,
-    openConversation,
     refreshConversations,
     sidecarReachable,
     streaming,
@@ -56,7 +86,9 @@ export function StudioBar({
     activePanel,
     customizeOpen,
     setupOpen,
+    closeSetup,
     openCustomize,
+    closeCustomize,
     pushToast,
     saveSettings,
     settings,
@@ -64,8 +96,6 @@ export function StudioBar({
   const update = useUpdateSnapshot();
   const theme = resolveTheme(settings.theme);
   const nextTheme = theme === "dark" ? "light" : "dark";
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   // The row that has been asked to confirm its own deletion, and the row whose
   // delete is in flight. Both are ids, not indexes: the list re-reads after a
   // delete and an index would point at the wrong row.
@@ -81,41 +111,50 @@ export function StudioBar({
   const renameAbandonedRef = useRef(false);
   const renameSettledRef = useRef(false);
   const keepThreadRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const wide = useMediaQuery("(min-width: 720px)");
   const reduceMotion = useReducedMotion();
   const [askOpen, setAskOpen] = useState(false);
   const askRef = useRef<HTMLDivElement>(null);
   const keepWritingRef = useRef<HTMLButtonElement>(null);
-  const historyRef = useRef<HTMLDivElement>(null);
   const activeHistoryRef = useRef<HTMLButtonElement>(null);
+  const newThreadRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(open);
+  const hasScrolledForOpenRef = useRef(false);
+  const suppressReturnFocusRef = useRef(false);
+
+  const [prevScope, setPrevScope] = useState({ open, streaming });
+  if (prevScope.open !== open || prevScope.streaming !== streaming) {
+    setPrevScope({ open, streaming });
+    if ((!open || !streaming) && askOpen) {
+      setAskOpen(false);
+    }
+    if (!open && prevScope.open) {
+      setConfirmingDeleteId(null);
+      setDeletingId(null);
+      setRenamingId(null);
+      setRenameDraft("");
+    }
+  }
+
+  const runtimeThreadIds = useAuiState((state) => state.threads.threadIds);
+  const runtimeIndexById = useMemo(
+    () => new Map(runtimeThreadIds.map((id, index) => [id, index])),
+    [runtimeThreadIds],
+  );
+
   // An empty transcript is only nothing to lose when nothing is on screen to
   // leave: the plus is the documented way out of the first-run setup, and a
   // disabled control there would strand the person in it.
   const nothingToLeave =
     messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
 
+  // Refresh conversations when opening the drawer after it was closed.
   useEffect(() => {
-    if (!menuOpen) {
-      return;
+    if (open && !wasOpenRef.current) {
+      suppressReturnFocusRef.current = false;
+      void refreshConversations?.();
     }
-    function onPointerDown(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setMenuOpen(false);
-      }
-    }
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [menuOpen]);
+    wasOpenRef.current = open;
+  }, [open, refreshConversations]);
 
   useEffect(() => {
     if (!askOpen) {
@@ -135,12 +174,45 @@ export function StudioBar({
     };
   }, [askOpen]);
 
-  function startThread() {
-    if (streaming) {
-      setAskOpen((open) => !open);
+  // The confirmation opens with focus on the choice that changes nothing, so an
+  // accidental Enter keeps the thread. #696's rule: a destructive ask is never
+  // answered by the key that opened it.
+  useEffect(() => {
+    if (confirmingDeleteId) {
+      keepThreadRef.current?.focus();
+    }
+  }, [confirmingDeleteId]);
+
+  // Landing on the active thread once per drawer opening: wait until the active
+  // row is mounted (including after async refreshConversations), then scroll once.
+  useEffect(() => {
+    if (!open) {
+      hasScrolledForOpenRef.current = false;
       return;
     }
+    if (hasScrolledForOpenRef.current) {
+      return;
+    }
+    const active = activeHistoryRef.current;
+    if (active) {
+      hasScrolledForOpenRef.current = true;
+      if (typeof active.scrollIntoView === "function") {
+        active.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+      }
+    }
+  }, [open, conversations, conversationId, runtimeIndexById, reduceMotion]);
+
+  function goHome() {
+    if (streaming) {
+      setAskOpen((openState) => !openState);
+      return;
+    }
+    onHome();
     onNew();
+    onThreadSwitch?.();
+    if (isMobile) {
+      onClose();
+    }
   }
 
   function onAskKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -151,69 +223,7 @@ export function StudioBar({
     // ask is not the same as cancelling the reply still streaming behind it.
     event.stopPropagation();
     setAskOpen(false);
-  }
-
-  // The history list is read when it opens, not polled: a thread created by a
-  // turn is added to the list by the turn itself.
-  useEffect(() => {
-    if (!historyOpen) {
-      return;
-    }
-    function onPointerDown(event: MouseEvent) {
-      if (historyRef.current && !historyRef.current.contains(event.target as Node)) {
-        setHistoryOpen(false);
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setHistoryOpen(false);
-        setConfirmingDeleteId(null);
-      }
-    }
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [historyOpen]);
-  // The confirmation opens with focus on the choice that changes nothing, so an
-  // accidental Enter keeps the thread. #696's rule: a destructive ask is never
-  // answered by the key that opened it.
-  useEffect(() => {
-    if (confirmingDeleteId) {
-      keepThreadRef.current?.focus();
-    }
-  }, [confirmingDeleteId]);
-  // Opening the list lands on the thread already on screen: with forty in the
-  // list the one being read can be well below the fold, and hunting for it is
-  // work the app can do. Reduced motion gets the jump instead of the glide.
-  useEffect(() => {
-    if (!historyOpen) {
-      return;
-    }
-    const active = activeHistoryRef.current;
-    if (active && typeof active.scrollIntoView === "function") {
-      active.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
-    }
-  }, [historyOpen, reduceMotion]);
-
-  function toggleHistory() {
-    setHistoryOpen((open) => {
-      if (!open) {
-        void refreshConversations();
-      }
-      return !open;
-    });
-  }
-
-  function selectConversation(id: string) {
-    setHistoryOpen(false);
-    if (id !== conversationId) {
-      void openConversation(id).catch(() =>
-        pushToast("error", "I couldn't open that conversation."),
-      );
-    }
+    newThreadRef.current?.focus();
   }
 
   function beginDelete(id: string) {
@@ -248,7 +258,7 @@ export function StudioBar({
     if (!next || next === currentTitle.trim()) {
       return;
     }
-    await renameConversation(id, next);
+    await renameConversation?.(id, next);
   }
 
   function onRenameKeyDown(event: ReactKeyboardEvent<HTMLInputElement>, id: string, currentTitle: string) {
@@ -256,11 +266,20 @@ export function StudioBar({
       event.preventDefault();
       void commitRename(id, currentTitle);
     } else if (event.key === "Escape") {
-      // Escape cancels the edit, not the whole menu: the keystroke must not
-      // reach the window listener that closes the history list.
+      // Escape cancels the edit without closing navigation on mobile.
       event.preventDefault();
       event.stopPropagation();
       cancelRename();
+    }
+  }
+
+  function runNavAction(action: () => void) {
+    if (isMobile) {
+      suppressReturnFocusRef.current = true;
+    }
+    action();
+    if (isMobile) {
+      onClose();
     }
   }
 
@@ -276,20 +295,41 @@ export function StudioBar({
       return;
     }
     setDeletingId(id);
-    const removed = await deleteConversation(id);
+    await deleteConversation(id);
     setDeletingId(null);
     setConfirmingDeleteId(null);
-    if (removed && id === conversationId) {
-      setHistoryOpen(false);
-    }
   }
 
-  function exportConversation() {
+  const exportConversation = useCallback(() => {
     const exportedAt = new Date();
     downloadMarkdown(conversationToMarkdown(messages, exportedAt), exportFilename(exportedAt));
-    setMenuOpen(false);
     pushToast("success", "Conversation exported as Markdown.");
-  }
+    if (isMobile) {
+      onClose();
+    }
+  }, [messages, pushToast, isMobile, onClose]);
+
+  // One action is a button, not a menu (#695 D20): Export is the icon beside
+  // Settings, and ⌘⇧E / Ctrl+Shift+E is the same action. With nothing to export
+  // the shortcut is inert, and a dialog owns its own keys.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const modifier = event.metaKey || event.ctrlKey;
+      if (!modifier || !event.shiftKey || event.altKey) {
+        return;
+      }
+      if (event.key.toLowerCase() !== "e") {
+        return;
+      }
+      if (messages.length === 0 || dialogOpen()) {
+        return;
+      }
+      event.preventDefault();
+      exportConversation();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [exportConversation, messages.length]);
 
   // A measured answer outranks an inference from the settings. The shipped desktop
   // default points at the sidecar's own proxy — a loopback address the browser cannot
@@ -337,14 +377,16 @@ export function StudioBar({
       ? `v${update.currentVersion}`
       : null;
 
-  return (
-    <header className="bar">
-      <div className="bar__left">
+  const drawerContent = (
+    <>
+      <div className="drawer__head">
         <button
           type="button"
           className="brand brand--home"
-          onClick={onHome}
+          onClick={goHome}
           aria-label={`${PRODUCT_NAME}, go to home`}
+          aria-haspopup={streaming ? "dialog" : undefined}
+          aria-expanded={streaming ? askOpen : undefined}
           title="Home"
         >
           <span className="brand__mark" aria-hidden="true">
@@ -352,44 +394,45 @@ export function StudioBar({
           </span>
           <span className="brand__wordmark">{PRODUCT_NAME}</span>
         </button>
+
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Hide navigation"
+          title="Hide navigation"
+          onClick={onClose}
+        >
+          <PanelLeftIcon size={17} />
+        </button>
       </div>
 
-      <div className="bar__right">
-        <button
-          type="button"
-          className="studio-pill pill-customize"
-          onClick={() => openCustomize()}
-          aria-label="Customize connectors"
-          title="Customize connectors"
-        >
-          <PlugIcon size={15} />
-          Customize
-        </button>
-
-        <button
-          type="button"
-          className="studio-pill pill-changelog"
-          onClick={onChangelog}
-          aria-label="Open What's New changelog"
-        >
-          ✨ What's New
-        </button>
-
-        <div className="bar__new-wrap" ref={askRef} onKeyDown={onAskKeyDown}>
-          <button
+      <div className="drawer__primary">
+        <div className="bar__new-wrap drawer__new-wrap" ref={askRef} onKeyDown={onAskKeyDown}>
+          <ThreadListPrimitive.New
+            ref={newThreadRef}
             type="button"
-            className="bar__new"
-            onClick={startThread}
+            className="bar__new drawer__new"
             disabled={nothingToLeave}
             aria-label="Start a new thread"
             aria-describedby={nothingToLeave ? "bar-new-reason" : undefined}
             aria-haspopup={streaming ? "dialog" : undefined}
             aria-expanded={streaming ? askOpen : undefined}
             title="New thread. Your jobs, outcomes, and evidence stay."
+            onClick={(event) => {
+              if (streaming) {
+                event.preventDefault();
+                setAskOpen((current) => !current);
+                return;
+              }
+              onThreadSwitch?.();
+              if (isMobile) {
+                onClose();
+              }
+            }}
           >
             <PlusIcon size={17} />
-            {wide && <span>New thread</span>}
-          </button>
+            <span>New thread</span>
+          </ThreadListPrimitive.New>
 
           {nothingToLeave && (
             <span id="bar-new-reason" className="sr-only">
@@ -404,7 +447,10 @@ export function StudioBar({
                 type="button"
                 ref={keepWritingRef}
                 className="bar__new-choice"
-                onClick={() => setAskOpen(false)}
+                onClick={() => {
+                  setAskOpen(false);
+                  newThreadRef.current?.focus();
+                }}
               >
                 Keep writing
               </button>
@@ -414,6 +460,11 @@ export function StudioBar({
                 onClick={() => {
                   setAskOpen(false);
                   onNew({ stop: true });
+                  onHome();
+                  onThreadSwitch?.();
+                  if (isMobile) {
+                    onClose();
+                  }
                 }}
               >
                 Stop and start
@@ -421,24 +472,88 @@ export function StudioBar({
             </div>
           )}
         </div>
-        <div className="bar__menu" ref={historyRef}>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Conversation history"
-            title="Conversation history"
-            aria-haspopup="menu"
-            aria-expanded={historyOpen}
-            onClick={toggleHistory}
-          >
-            <HistoryIcon size={17} />
-          </button>
-          {historyOpen && (
-            <div
-              className="bar__menu-list bar__history"
-              role="menu"
-              aria-label="Recent conversations"
+      </div>
+
+      <div className="drawer__body">
+        <WorkbenchRail
+          variant="drawer"
+          onSelect={isMobile ? () => runNavAction(() => {}) : undefined}
+        />
+
+        <section className="drawer__section" aria-label="Studio actions">
+          <p className="drawer__heading">Studio</p>
+          <nav className="drawer__nav" aria-label="Studio menu">
+            <button
+              type="button"
+              className="drawer__item"
+              aria-label={
+                unreadSignalCount > 0
+                  ? `What changed: ${unreadSignalCount} unread`
+                  : "What changed: no unread signals"
+              }
+              aria-current={activePanel === "catchup" ? "page" : undefined}
+              title="What changed"
+              onClick={() => runNavAction(() => openPanel("catchup"))}
             >
+              <BellIcon size={16} />
+              <span className="drawer__item-label">What changed</span>{" "}
+              {unreadSignalCount > 0 && (
+                <span className="bell-badge drawer__badge"> {unreadSignalCount}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="drawer__item"
+              aria-label="Customize connectors"
+              aria-current={customizeOpen ? "page" : undefined}
+              title="Customize connectors"
+              onClick={() => runNavAction(() => openCustomize())}
+            >
+              <PlugIcon size={16} />
+              <span className="drawer__item-label">Customize</span>
+            </button>
+
+            <button
+              type="button"
+              className="drawer__item"
+              aria-label="Open What's New changelog"
+              onClick={() => runNavAction(onChangelog)}
+            >
+              <span className="drawer__emoji" aria-hidden="true">
+                ✨
+              </span>
+              <span className="drawer__item-label">What&apos;s New</span>
+            </button>
+
+            <button
+              type="button"
+              className="drawer__item"
+              aria-label="Open settings"
+              aria-current={activePanel === "settings" ? "page" : undefined}
+              title="Settings"
+              onClick={() => runNavAction(() => openPanel("settings"))}
+            >
+              <SettingsIcon size={16} />
+              <span className="drawer__item-label">Settings</span>
+            </button>
+
+            <button
+              type="button"
+              className="drawer__item"
+              onClick={exportConversation}
+              disabled={messages.length === 0}
+            >
+              <FileIcon size={16} />
+              <span className="drawer__item-label">Export → Markdown</span>
+            </button>
+          </nav>
+        </section>
+
+        <section className="drawer__section drawer__history" aria-label="Conversations">
+          <p className="drawer__heading">Conversations</p>
+          <div className="drawer__history-list">
+            <ThreadListPrimitive.Root className="drawer__threads" aria-label="Recent conversations">
               {conversations.length === 0 ? (
                 <p className="bar__history-empty">No conversations yet.</p>
               ) : (
@@ -457,6 +572,10 @@ export function StudioBar({
                       const label = conversation.title.trim() || "New conversation";
                       const confirming = confirmingDeleteId === conversation.id;
                       const renaming = renamingId === conversation.id;
+                      const index = runtimeIndexById.get(conversation.id);
+                      if (index === undefined && !renaming && !confirming) {
+                        return null;
+                      }
                       return (
                         <div className="bar__history-row" key={conversation.id}>
                           {renaming ? (
@@ -473,27 +592,39 @@ export function StudioBar({
                               }
                               onBlur={() => void commitRename(conversation.id, conversation.title)}
                             />
-                          ) : (
-                            <button
-                              ref={current ? activeHistoryRef : undefined}
-                              type="button"
-                              role="menuitem"
-                              className="bar__menu-item bar__history-item"
-                              aria-current={current ? "true" : undefined}
-                              onClick={() => selectConversation(conversation.id)}
-                            >
-                              <span className="bar__history-title">{label}</span>
-                              {/* A thread with no turns has nothing to count, so
-                                  it says nothing rather than "0 turns". */}
-                              {conversation.turn_count > 0 ? (
-                                <span className="bar__history-meta">
-                                  {formatRelativeTime(conversation.updated_at)} ·{" "}
-                                  {conversation.turn_count}{" "}
-                                  {conversation.turn_count === 1 ? "turn" : "turns"}
-                                </span>
-                              ) : null}
-                            </button>
-                          )}
+                          ) : index !== undefined ? (
+                            <ThreadListItemByIndexProvider index={index} archived={false}>
+                              <ThreadListItemPrimitive.Root className="drawer__thread-item">
+                                <ThreadListItemPrimitive.Trigger
+                                  ref={current ? activeHistoryRef : undefined}
+                                  type="button"
+                                  className="bar__menu-item bar__history-item drawer__thread-trigger"
+                                  aria-current={current ? "true" : undefined}
+                                  onClick={() => {
+                                    closeSetup?.();
+                                    closeCustomize?.();
+                                    onThreadSwitch?.();
+                                    if (isMobile) {
+                                      onClose();
+                                    }
+                                  }}
+                                >
+                                  <span className="bar__history-title">
+                                    <ThreadListItemPrimitive.Title fallback="New conversation" />
+                                  </span>
+                                  {/* A thread with no turns has nothing to count, so
+                                      it says nothing rather than "0 turns". */}
+                                  {conversation.turn_count > 0 ? (
+                                    <span className="bar__history-meta">
+                                      {formatRelativeTime(conversation.updated_at)} ·{" "}
+                                      {conversation.turn_count}{" "}
+                                      {conversation.turn_count === 1 ? "turn" : "turns"}
+                                    </span>
+                                  ) : null}
+                                </ThreadListItemPrimitive.Trigger>
+                              </ThreadListItemPrimitive.Root>
+                            </ThreadListItemByIndexProvider>
+                          ) : null}
                           {!renaming && !confirming ? (
                             <button
                               type="button"
@@ -555,40 +686,16 @@ export function StudioBar({
                   </div>
                 ))
               )}
-            </div>
-          )}
-        </div>
+            </ThreadListPrimitive.Root>
+          </div>
+        </section>
+      </div>
 
-
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={`Switch to ${nextTheme} theme`}
-          title={`Switch to ${nextTheme} theme`}
-          onClick={() => saveSettings({ ...settings, theme: nextTheme })}
-        >
-          {theme === "dark" ? <SunIcon size={17} /> : <MoonIcon size={17} />}
-        </button>
-
-        <button
-          type="button"
-          className="icon-button bar__bell"
-          aria-label={
-            unreadSignalCount > 0
-              ? `What changed: ${unreadSignalCount} unread`
-              : "What changed: no unread signals"
-          }
-          title="What changed"
-          onClick={() => openPanel("catchup")}
-        >
-          <BellIcon size={17} />
-          {unreadSignalCount > 0 && <span className="bell-badge">{unreadSignalCount}</span>}
-        </button>
-
+      <footer className="drawer__foot">
         <button
           type="button"
           className="bar__health"
-          onClick={() => openPanel("settings")}
+          onClick={() => runNavAction(() => openPanel("settings"))}
           aria-label={`Model status: ${status}. ${statusDetail}`}
           title={statusDetail}
         >
@@ -608,7 +715,7 @@ export function StudioBar({
           <button
             type="button"
             className={`bar__version${updateReady ? " is-accent" : ""}`}
-            onClick={() => openPanel("settings")}
+            onClick={() => runNavAction(() => openPanel("settings"))}
             title={
               update.currentVersion
                 ? `${versionLabel(update.currentVersion)}, open software update settings`
@@ -622,47 +729,71 @@ export function StudioBar({
         <button
           type="button"
           className="icon-button"
-          aria-label="Open settings"
-          title="Settings"
-          onClick={() => openPanel("settings")}
+          aria-label={`Switch to ${nextTheme} theme`}
+          title={`Switch to ${nextTheme} theme`}
+          onClick={() => saveSettings({ ...settings, theme: nextTheme })}
         >
-          <SettingsIcon size={17} />
+          {theme === "dark" ? <SunIcon size={17} /> : <MoonIcon size={17} />}
         </button>
+      </footer>
+    </>
+  );
 
-        <div className="bar__menu" ref={menuRef}>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="More actions"
-            title="More actions"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <MenuIcon size={17} />
-          </button>
-          {menuOpen && (
-            <div className="bar__menu-list" role="menu" aria-label="More actions">
-              <button
-                type="button"
-                role="menuitem"
-                className="bar__menu-item"
-                onClick={exportConversation}
-                disabled={messages.length === 0}
-              >
-                Export → Markdown
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+  if (isMobile) {
+    return (
+      <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+        <SheetContent
+          id="studio-left-drawer"
+          className="drawer drawer--sheet"
+          side="left"
+          showCloseButton={false}
+          aria-label="Studio navigation"
+          onEscapeKeyDown={(event) => {
+            if (askOpen) {
+              event.preventDefault();
+              setAskOpen(false);
+              newThreadRef.current?.focus();
+              return;
+            }
+            if (renamingId) {
+              event.preventDefault();
+              cancelRename();
+              return;
+            }
+            if (confirmingDeleteId) {
+              event.preventDefault();
+              cancelDelete();
+            }
+          }}
+          onCloseAutoFocus={(event) => {
+            if (
+              suppressReturnFocusRef.current ||
+              Boolean(document.querySelector('#studio-right-drawer, [role="dialog"]'))
+            ) {
+              suppressReturnFocusRef.current = false;
+              event.preventDefault();
+            }
+          }}
+        >
+          <SheetTitle className="sr-only">Studio navigation</SheetTitle>
+          {drawerContent}
+        </SheetContent>
+      </Sheet>
+    );
+  }
 
-      {/* The bell's label carries the current count; this announces changes. */}
-      <p className="sr-only" role="status" aria-live="polite">
-        {unreadSignalCount > 0
-          ? `${unreadSignalCount} new ${unreadSignalCount === 1 ? "notification" : "notifications"}`
-          : ""}
-      </p>
-    </header>
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <aside
+      id="studio-left-drawer"
+      className="drawer"
+      role="complementary"
+      aria-label="Studio navigation"
+    >
+      {drawerContent}
+    </aside>
   );
 }

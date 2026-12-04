@@ -92,6 +92,7 @@ graph BT
     agentic_odi_cli["apps/cli — Typer CLI, local or MCP backend"]
 
     agentic_odi_mcp_server --> agentic_odi_core
+    agentic_odi_mcp_server --> agentic_odi_connectors
     agentic_odi_studio_api --> agentic_odi_core
     agentic_odi_studio_api --> agentic_odi_connectors
     agentic_odi_cli --> agentic_odi_core
@@ -244,6 +245,7 @@ Start here, then take the one that answers your question.
 | [Studio banners](banners.md) | The Studio's unified notice system. |
 | [Reuse first](reuse.md) | The ladder an agent walks before writing new code, its bounds, and the ledger a copy-in must appear in. |
 | [Vendor alley](vendor.md) | What may be copied into `src/vendor`, and how the boundary is enforced. |
+| [assistant-ui guidelines](assistant-ui-guidelines.md) | How assistant-ui primitives, external-store adapters, and registry Elements are adapted into the Studio. |
 | [Testing](testing.md) | Test layout, commands, and what each suite is responsible for. |
 | [Agent assignment](../agents.md) | Which agents can take an issue, how a claim is recorded, and what expires. |
 | [Decisions (ADRs)](adr/README.md) | Why the architecture looks the way it does. |
