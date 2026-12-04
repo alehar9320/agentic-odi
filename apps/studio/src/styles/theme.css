@@ -6950,6 +6950,7 @@ details[open] summary {
   flex: 1;
   min-width: 0;
   min-height: 0;
+  background: var(--bg-raised);
 }
 
 .workspace-stage__head {
