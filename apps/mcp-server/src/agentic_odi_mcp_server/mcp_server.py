@@ -12,6 +12,7 @@ import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -20,21 +21,33 @@ from agentic_odi_core import (
     ODI_ASSISTANT_PROMPT,
     ODI_FRAMEWORK_GUIDELINES,
     TOOL_SPECS,
+    AlternativeNotFoundError,
+    CandidateAlreadyDecidedError,
+    CandidateNotFoundError,
+    CandidateStatus,
     ClaimCheckError,
+    ConflictError,
     CustomerOutcomeNotFoundError,
     EvidenceItemType,
     EvidenceNotFoundError,
+    InterviewNotFoundError,
     InvalidOutcomeStatementError,
+    Job,
     JobNotFoundError,
     JobStage,
+    Link,
     OdiError,
     ODIService,
+    Outcome,
     OutcomeNotFoundError,
     OutcomeStatementError,
     ProposalStatus,
+    QuoteNotFoundError,
     Repository,
     ScheduledWorkNotFoundError,
+    ScoreMethod,
     SignalNotFoundError,
+    SnapshotNoteError,
     StepNotFoundError,
     ToolName,
     ValueOutOfRangeError,
@@ -45,17 +58,29 @@ from agentic_odi_core import (
     configure_logging,
     error_envelope,
     evaluate_outcome_statement,
+    evidence_not_found,
     invalid_strategy_request,
     job_not_found,
     odi_schema,
+    outcome_not_found,
     scheduled_work_not_found,
+)
+from agentic_odi_core import (
+    accept_candidate as accept_candidate_impl,
 )
 from agentic_odi_core import (
     customer_outcome_not_found as _cust_not_found,
 )
-from agentic_odi_core.errors import ValidationError as OdiValidationError
+from agentic_odi_core import (
+    merge_candidate as merge_candidate_impl,
+)
+from agentic_odi_core import (
+    reject_candidate as reject_candidate_impl,
+)
+from agentic_odi_core.errors import ValidationError as CoreValidationError
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
+from fastmcp.exceptions import ResourceError
 from fastmcp.server.middleware import Middleware
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -166,6 +191,16 @@ def _store() -> _Store:
 def _service() -> ODIService:
     """The service every tool body talks to."""
     return _store().service
+
+
+def get_repository() -> Repository:
+    """The repository this process's store was built over."""
+    return _store().repository
+
+
+def get_service() -> ODIService:
+    """The service bound to this process's store."""
+    return _service()
 
 
 def create_server(repository: Repository | None = None) -> FastMCP:
@@ -289,6 +324,215 @@ def _evidence_not_found(evidence_id: str, hint: str | None = None) -> str:
     return _fail(EvidenceNotFoundError(evidence_id, hint), message)
 
 
+# ---------------------------------------------------------------------------
+# Read-only resources. Every one has a read-tool twin and calls the same
+# ODIService method, so browsing clients and tool-only clients cannot disagree.
+# ---------------------------------------------------------------------------
+
+_RESOURCE_PAGE_DEFAULT = 25
+_RESOURCE_PAGE_MAX = 100
+
+
+def _resource_page(limit: int | None, offset: int) -> tuple[int, int]:
+    """Validate the body-level page window shared by every list resource."""
+    if offset < 0:
+        raise ResourceError(f"offset must be 0 or greater, got {offset}.")
+    page_limit = _RESOURCE_PAGE_DEFAULT if limit is None else limit
+    if not 1 <= page_limit <= _RESOURCE_PAGE_MAX:
+        raise ResourceError(f"limit must be between 1 and {_RESOURCE_PAGE_MAX}, got {page_limit}.")
+    return page_limit, offset
+
+
+def _envelope(
+    items: list[dict[str, Any]], *, limit: int, offset: int, total: int
+) -> dict[str, Any]:
+    next_offset = offset + len(items)
+    return {
+        "items": items,
+        "page": {
+            "limit": limit,
+            "offset": offset,
+            "total": total,
+            "next_offset": next_offset if next_offset < total else None,
+        },
+    }
+
+
+def _outcomes_by_score(outcomes: list[Outcome]) -> list[dict[str, Any]]:
+    ranked = sorted(
+        outcomes,
+        key=lambda item: (item.opportunity_score is None, -(item.opportunity_score or 0.0)),
+    )
+    return [item.model_dump(mode="json") for item in ranked]
+
+
+def _landscape_document(jobs: Sequence[Job]) -> dict[str, Any]:
+    """Every job and its outcomes, capped per job but counted in full.
+
+    A job can hold more outcomes than one body should carry, so the document
+    returns at most ``_RESOURCE_PAGE_MAX`` rows per job. ``counts`` still
+    describes the whole store: a capped list that reported its own length as
+    the total would read as "this is everything" when it is not.
+    """
+    returned: list[Outcome] = []
+    total: list[Outcome] = []
+    documents: list[dict[str, Any]] = []
+    for job in jobs:
+        outcomes = _service().get_outcomes(job_id=job.id)
+        total.extend(outcomes)
+        returned.extend(outcomes[:_RESOURCE_PAGE_MAX])
+        documents.append(job.model_dump(mode="json"))
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source": "local",
+        "jobs": documents,
+        "outcomes": _outcomes_by_score(returned),
+        "counts": {
+            "jobs": len(jobs),
+            "outcomes": len(total),
+            "underserved": sum(
+                1
+                for item in total
+                if item.opportunity_score is not None and item.opportunity_score > 10
+            ),
+        },
+    }
+
+
+@mcp.resource(
+    "odi://schema",
+    name="odi-schema",
+    description="The canonical JSON schema for every ODI entity.",
+    mime_type="application/schema+json",
+)
+def odi_schema_resource() -> dict[str, Any]:
+    return odi_schema()
+
+
+@mcp.resource(
+    "odi://capabilities",
+    description="The generated manifest of the MCP tool surface.",
+    mime_type="application/json",
+)
+def capabilities_resource() -> dict[str, Any]:
+    return capability_manifest()
+
+
+@mcp.resource(
+    "odi://framework",
+    description="The ODI framework guidelines as Markdown.",
+    mime_type="text/markdown",
+)
+def framework_resource() -> str:
+    return ODI_FRAMEWORK_GUIDELINES
+
+
+@mcp.resource(
+    "odi://landscape",
+    description="Every job and its ranked outcomes, with counts.",
+    mime_type="application/json",
+)
+def landscape_resource() -> dict[str, Any]:
+    return _landscape_document(_service().get_jobs())
+
+
+@mcp.resource(
+    "odi://vision",
+    description="The Studio brief. Not stored on the MCP server yet.",
+    mime_type="application/json",
+)
+def vision_resource() -> dict[str, Any]:
+    # No server-side brief store exists. An empty 200 would read as "no vision".
+    raise ResourceError(
+        "Vision is not stored on the MCP server yet: no brief store exists. "
+        "Capture it in the Studio; this resource will return it once it persists."
+    )
+
+
+@mcp.resource(
+    "odi://jobs/{job_id}",
+    description="One Job-to-be-Done by id.",
+    mime_type="application/json",
+)
+def job_resource(job_id: str) -> dict[str, Any]:
+    job = _service().get_job(job_id)
+    if job is None:
+        raise ResourceError(job_not_found(job_id))
+    return job.model_dump(mode="json")
+
+
+@mcp.resource(
+    "odi://jobs/{job_id}/landscape",
+    description="One job's outcomes, ranked, with counts.",
+    mime_type="application/json",
+)
+def job_landscape_resource(job_id: str) -> dict[str, Any]:
+    job = _service().get_job(job_id)
+    if job is None:
+        raise ResourceError(job_not_found(job_id))
+    return _landscape_document([job])
+
+
+@mcp.resource(
+    "odi://outcomes/{outcome_id}",
+    description="One desired outcome by id.",
+    mime_type="application/json",
+)
+def outcome_resource(outcome_id: str) -> dict[str, Any]:
+    outcome = _service().get_outcome(outcome_id)
+    if outcome is None:
+        raise ResourceError(outcome_not_found(outcome_id))
+    return outcome.model_dump(mode="json")
+
+
+@mcp.resource(
+    "odi://evidence/{evidence_id}",
+    description="One captured evidence record by id.",
+    mime_type="application/json",
+)
+def evidence_resource(evidence_id: str) -> dict[str, Any]:
+    evidence = _service().get_evidence(evidence_id)
+    if evidence is None:
+        raise ResourceError(evidence_not_found(evidence_id))
+    return evidence.model_dump(mode="json")
+
+
+@mcp.resource(
+    "odi://evidence{?job_id,outcome_id,limit,offset}",
+    description="Evidence records, filtered and paged.",
+    mime_type="application/json",
+)
+def evidence_list_resource(
+    job_id: str | None = None,
+    outcome_id: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> dict[str, Any]:
+    page_limit, page_offset = _resource_page(limit, offset)
+    records = _service().list_evidence(job_id=job_id, outcome_id=outcome_id)
+    window = records[page_offset : page_offset + page_limit]
+    return _envelope(
+        [record.model_dump(mode="json") for record in window],
+        limit=page_limit,
+        offset=page_offset,
+        total=len(records),
+    )
+
+
+def _interview_not_found(interview_id: str) -> str:
+    return _fail(
+        InterviewNotFoundError(interview_id), f"Error: Interview with ID {interview_id} not found."
+    )
+
+
+def _quote_not_found(quote_id: str) -> str:
+    return f"Error: Quote with ID {quote_id} not found."
+
+
+def _candidate_not_found(candidate_id: str) -> str:
+    return f"Error: Outcome candidate with ID {candidate_id} not found."
+
+
 @mcp.prompt
 def odi_assistant_prompt() -> str:
     return ODI_ASSISTANT_PROMPT
@@ -360,6 +604,10 @@ def add_outcome(
     importance: float | None = None,
     satisfaction: float | None = None,
     step_id: str | None = None,
+    importance_n: int | None = None,
+    satisfaction_n: int | None = None,
+    score_method: ScoreMethod = "estimate",
+    note: str | None = None,
     claim_check: dict[str, Any] | None = None,
     objectives: list[dict[str, str]] | None = None,
 ) -> str:
@@ -381,6 +629,13 @@ def add_outcome(
     Each skip needs a reason. To record an outcome before you have asked, omit
     both scores: an unscored outcome is legal, a bare number is not.
 
+    ``importance_n``/``satisfaction_n`` are how many people stand behind each
+    score, when known; omit them for a single-person estimate.
+    ``score_method`` is ``estimate`` (one person's judgment), ``survey`` or
+    ``import``. A count above one with ``estimate`` is refused, because an
+    estimate cannot have asked people.
+    ``note`` (max 500 characters) records why the number was given; it is kept
+    with the score snapshot.
     ``objectives`` names the V2MOM methods and measures this outcome advances,
     each as ``{"field": "method" | "measure", "text": "<objective text>"}``. The
     text must match an entry the vision holds now; an unknown one is refused with
@@ -388,11 +643,10 @@ def add_outcome(
     """
     if _service().get_job(job_id) is None:
         return _fail(JobNotFoundError(job_id), f"Error: Job with ID {job_id} not found.")
-    for score, name in ((importance, "importance"), (satisfaction, "satisfaction")):
+    for score in (importance, satisfaction):
         if score is not None and not (1.0 <= score <= 10.0):
             return _fail(
-                ValueOutOfRangeError(f"{name} must be between 1.0 and 10.0", field=name),
-                f"Error: {name} must be between 1.0 and 10.0",
+                ValueOutOfRangeError("importance and satisfaction must be between 1.0 and 10.0")
             )
     scored = importance is not None or satisfaction is not None
     if scored and claim_check is None:
@@ -411,6 +665,10 @@ def add_outcome(
             importance=importance,
             satisfaction=satisfaction,
             step_id=step_id,
+            importance_n=importance_n,
+            satisfaction_n=satisfaction_n,
+            score_method=score_method,
+            note=note,
             claim_check=claim_check,
             objectives=objectives,
         )
@@ -418,14 +676,20 @@ def add_outcome(
         return _fail(JobNotFoundError(job_id), f"Error: Job with ID {job_id} not found.")
     except StepNotFoundError:
         return _step_not_found(step_id)
+    except SnapshotNoteError as exc:
+        return _fail(exc)
     except ValueOutOfRangeError as exc:
-        return _fail(exc, "Error: importance and satisfaction must be between 1.0 and 10.0")
+        return _fail(exc)
     except ClaimCheckError as exc:
         return _fail(exc)
-    except OdiValidationError as exc:
+    except CoreValidationError as exc:
         return _fail(exc)
     except OutcomeStatementError as exc:
         return _fail(exc)
+    except ValidationError:
+        return _fail(
+            CoreValidationError("score_method 'estimate' cannot carry a sample count above 1")
+        )
     return f"Outcome created successfully: {outcome.model_dump_json()}"
 
 
@@ -561,6 +825,166 @@ def delete_customer_outcome(outcome_id: str) -> str:
 
 
 @mcp.tool
+def add_alternative(
+    job_id: str,
+    name: str,
+    kind: str,
+    notes: str | None = None,
+    source_kind: str = "manual",
+) -> str:
+    """Record what a customer uses today for one Job (M2-07).
+
+    ``kind`` is one of product, service, workaround, manual, nothing. A
+    ``nothing`` row is real evidence for a new-market bet, not an absent record.
+    ``source_kind`` is one of the provisional set ALTERNATIVE_SOURCE_KINDS.
+    """
+    try:
+        alternative = _service().add_alternative(job_id, name, kind, notes, source_kind)
+    except JobNotFoundError:
+        return job_not_found(job_id)
+    except ValidationError as e:
+        return _fail(e)
+    return json.dumps(alternative.model_dump())
+
+
+@mcp.tool
+def get_alternative(alternative_id: str) -> str:
+    """Get a single Alternative by ID."""
+    try:
+        alternative = _service().get_alternative(alternative_id)
+    except AlternativeNotFoundError as exc:
+        return _fail(exc, f"Error: Alternative with ID {alternative_id} not found.")
+    return json.dumps(alternative.model_dump())
+
+
+@mcp.tool
+def list_alternatives(job_id: str | None = None, limit: int | None = None, offset: int = 0) -> str:
+    """List the Alternatives recorded for a Job."""
+    items = _service().list_alternatives(job_id, limit=limit, offset=offset)
+    return json.dumps([item.model_dump() for item in items])
+
+
+@mcp.tool
+def add_solution(
+    title: str,
+    hypothesis: str,
+    outcome_ids: list[str],
+    evidence_ids: list[str] | None = None,
+    strategy_path: str | None = None,
+) -> str:
+    """Propose a solution for one or more underserved outcomes (Stage 6).
+
+    Refuses the proposal when none of the linked outcomes is underserved, so a
+    solution is never recorded for an already-served need.
+    """
+    try:
+        solution = _service().add_solution(
+            title=title,
+            hypothesis=hypothesis,
+            outcome_ids=outcome_ids,
+            evidence_ids=evidence_ids,
+            strategy_path=strategy_path,
+        )
+    except CoreValidationError as exc:
+        return _fail(exc)
+    return json.dumps(solution.model_dump())
+
+
+@mcp.tool
+def delete_alternative(alternative_id: str) -> str:
+    """Delete an Alternative and its links; its outcomes stay intact."""
+    try:
+        _service().delete_alternative(alternative_id)
+    except AlternativeNotFoundError as exc:
+        return _fail(exc, f"Error: Alternative with ID {alternative_id} not found.")
+    return f"Alternative deleted successfully: {alternative_id}"
+
+
+@mcp.tool
+def link_alternative(
+    outcome_id: str,
+    alternative_id: str,
+    adequacy: float,
+    usage_n: int | None = None,
+    note: str | None = None,
+) -> str:
+    """Rate one Alternative against one Outcome with the customer's adequacy (1-10)."""
+    try:
+        link = _service().link_alternative(outcome_id, alternative_id, adequacy, usage_n, note)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(outcome_id)
+    except AlternativeNotFoundError as exc:
+        return _fail(exc, f"Error: Alternative with ID {alternative_id} not found.")
+    except ValidationError as e:
+        return _fail(e)
+    return json.dumps(link.model_dump())
+
+
+@mcp.tool
+def unlink_alternative(outcome_id: str, alternative_id: str) -> str:
+    """Remove one Alternative-to-Outcome link; both records stay."""
+    try:
+        _service().unlink_alternative(outcome_id, alternative_id)
+    except ValidationError as e:
+        return _fail(e)
+    return json.dumps({"outcome_id": outcome_id, "alternative_id": alternative_id})
+
+
+@mcp.tool
+def get_outcome_alternatives(outcome_id: str) -> str:
+    """The Alternatives recorded for one Outcome, with each adequacy rating."""
+    try:
+        pairs = _service().outcome_alternatives(outcome_id)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(outcome_id)
+    return json.dumps(
+        [
+            {"alternative": alternative.model_dump(), "link": link.model_dump()}
+            for alternative, link in pairs
+        ]
+    )
+
+
+@mcp.tool
+def get_has_existing_solution(outcome_id: str) -> str:
+    """Whether an existing solution is recorded for an outcome (M2-07).
+
+    One of ``yes`` (a solution is recorded), ``no_linked_nothing`` (we asked and
+    the customer uses nothing today), or ``no_link_at_all`` (we have not asked).
+    Only ``yes`` means a solution exists; an empty inventory is not evidence.
+    """
+    try:
+        verdict = _service().has_existing_solution(outcome_id)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(outcome_id)
+    return json.dumps({"outcome_id": outcome_id, "existing_solution": verdict})
+
+
+@mcp.tool
+def list_alternative_links(job_id: str) -> str:
+    """Every recorded alternative for one Job, each with its outcome and adequacy (M2-07.2).
+
+    One call reads the whole job's inventory so a facet can compute a solution
+    state per outcome without a request per row. An unknown job is refused
+    rather than reported as an empty inventory.
+    """
+    try:
+        triples = _service().job_outcome_alternatives(job_id)
+    except JobNotFoundError:
+        return job_not_found(job_id)
+    return json.dumps(
+        [
+            {
+                "outcome_id": outcome_id,
+                "alternative": alternative.model_dump(),
+                "link": link.model_dump(),
+            }
+            for outcome_id, alternative, link in triples
+        ]
+    )
+
+
+@mcp.tool
 def compute_opportunity(importance: float, satisfaction: float) -> str:
     if not (1.0 <= importance <= 10.0) or not (1.0 <= satisfaction <= 10.0):
         return _fail(
@@ -662,8 +1086,19 @@ def update_outcome(
     importance: float | None = None,
     satisfaction: float | None = None,
     step_id: str | None = None,
+    importance_n: int | None = None,
+    satisfaction_n: int | None = None,
+    score_method: ScoreMethod | None = None,
+    note: str | None = None,
     objectives: list[dict[str, str]] | None = None,
 ) -> str:
+    """Update an Outcome's statement, scores, or sample metadata.
+
+    The resulting whole record is validated, so switching a survey to
+    ``estimate`` while a count above one remains is refused. ``note`` (max 500
+    characters) records why the number was given; it is kept with the score
+    snapshot.
+    """
     updates: dict = {}
     if statement is not None:
         updates["statement"] = statement
@@ -673,19 +1108,212 @@ def update_outcome(
         updates["satisfaction"] = satisfaction
     if step_id is not None:
         updates["step_id"] = step_id
+    if importance_n is not None:
+        updates["importance_n"] = importance_n
+    if satisfaction_n is not None:
+        updates["satisfaction_n"] = satisfaction_n
+    if score_method is not None:
+        updates["score_method"] = score_method
     if objectives is not None:
         updates["objectives"] = objectives
     try:
-        updated = _service().update_outcome(outcome_id, updates)
+        updated = _service().update_outcome(outcome_id, updates, note=note)
     except OutcomeNotFoundError:
         return _outcome_not_found(outcome_id)
     except OutcomeStatementError as exc:
         return _fail(exc)
-    except OdiValidationError as exc:
+    except SnapshotNoteError as exc:
+        return _fail(exc)
+    except CoreValidationError as exc:
         return _fail(exc)
     except ValueOutOfRangeError as exc:
-        return _fail(exc, "Error: importance and satisfaction must be between 1.0 and 10.0")
+        return _fail(exc)
+    except ValidationError:
+        return _fail(
+            CoreValidationError("score_method 'estimate' cannot carry a sample count above 1")
+        )
     return f"Outcome updated successfully: {updated.model_dump_json()}"
+
+
+@mcp.tool
+def get_outcome_history(outcome_id: str) -> str:
+    """List the accepted score snapshots for an Outcome, oldest first.
+
+    A snapshot records the score and its sample/method companions, so "did it
+    move?" is a subtraction.
+    """
+    try:
+        snapshots = _service().get_score_history(outcome_id)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(outcome_id)
+    return json.dumps([snapshot.model_dump() for snapshot in snapshots])
+
+
+@mcp.tool
+def get_outcome_delta(outcome_id: str, since: str | None = None) -> str:
+    """The signed score change across an Outcome's recorded snapshots.
+
+    ``since`` selects the baseline: the last snapshot at or before that ISO-8601
+    timestamp. A ``since`` before the first snapshot is an explicit error, not a
+    zero baseline. Without ``since`` the baseline is the earliest snapshot.
+    """
+    try:
+        delta = _service().get_outcome_delta(outcome_id, since)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(outcome_id)
+    except ValidationError as exc:
+        return _fail(exc)
+    return json.dumps(
+        {
+            "outcome_id": delta.outcome_id,
+            "importance": delta.importance,
+            "satisfaction": delta.satisfaction,
+            "opportunity": delta.opportunity,
+            "direction": delta.direction,
+        }
+    )
+
+
+@mcp.tool
+def get_outcome_interval(outcome_id: str) -> str:
+    """The stored band and its provenance for an Outcome, or a no-band result.
+
+    Reports the persisted bounds with the sample, seed, confidence level,
+    method and computed-at they were recorded with, and whether a later
+    snapshot moved the score the band was computed from. ``band: null`` means
+    the score carries no band at all — an estimate or an unscored outcome —
+    which is never the same as a zero-width band.
+    """
+    try:
+        provenance = _service().get_outcome_interval(outcome_id)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(outcome_id)
+    if provenance is None:
+        return json.dumps({"outcome_id": outcome_id, "band": None})
+    return json.dumps(
+        {
+            "outcome_id": provenance.outcome_id,
+            "band": {
+                "low": provenance.low,
+                "high": provenance.high,
+                "n": provenance.n,
+                "confidence_level": provenance.confidence_level,
+                "seed": provenance.seed,
+                "method": provenance.method,
+                "computed_at": provenance.computed_at,
+                "stale": provenance.stale,
+            },
+        }
+    )
+
+
+@mcp.tool
+def get_outcome_inputs(outcome_id: str) -> str:
+    """The paired survey inputs a stored band was reproduced from (B3.1).
+
+    Returns the de-identified paired ``(importance, satisfaction)`` values and
+    the versioned input ref, so a stored band can be reproduced after a reload.
+    ``inputs: null`` means no input set is retained — a legacy or aggregate-only
+    outcome — which is never an empty list that would read as zero responses.
+    """
+    try:
+        inputs = _service().get_outcome_inputs(outcome_id)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(outcome_id)
+    if inputs is None:
+        return json.dumps({"outcome_id": outcome_id, "inputs": None})
+    return json.dumps(
+        {
+            "outcome_id": outcome_id,
+            "inputs": [
+                {
+                    "respondent_id": item.respondent_id,
+                    "importance": item.importance,
+                    "satisfaction": item.satisfaction,
+                }
+                for item in inputs
+            ],
+        }
+    )
+
+
+@mcp.tool
+def import_survey(rows: list[dict[str, Any]]) -> str:
+    """Land a survey's per-outcome means, sample and band on matching Outcomes.
+
+    References are exact: an ``outcome_id`` must exist and an
+    ``outcome_statement`` must match exactly one outcome. A malformed row or an
+    unresolved reference fails the whole import without a partial write.
+    """
+    try:
+        updated = _service().import_survey(rows)
+    except OutcomeNotFoundError as exc:
+        return _fail(exc)
+    except ValidationError as exc:
+        return _fail(exc)
+    return json.dumps({outcome_id: outcome.model_dump() for outcome_id, outcome in updated.items()})
+
+
+@mcp.tool
+def get_survey_import_plan(
+    rows: list[dict[str, Any]], confirmed_matches: dict[str, str] | None = None
+) -> str:
+    """Plan a survey import without writing: every row's fate and line number.
+
+    Returns the per-row accepted/unmatched/ambiguous/invalid report with a
+    ``counts`` summary, so a dry run shows the report the real run would produce
+    and no row disappears without a report line.
+    """
+    plan = _service().get_survey_import_plan(rows, confirmed_matches=confirmed_matches)
+    counts = {"accepted": 0, "unmatched": 0, "ambiguous": 0, "invalid": 0}
+    reports = []
+    for row in plan.rows:
+        counts[row.status] += 1
+        reports.append(
+            {
+                "line": row.line,
+                "status": row.status,
+                "reason": row.reason,
+                "outcome_ref": row.outcome_ref,
+                "suggestion": row.suggestion,
+            }
+        )
+    counts["total"] = len(plan.rows)
+    return json.dumps({"rows": reports, "counts": counts, "writable": plan.writable})
+
+
+@mcp.tool
+def commit_survey_import(
+    rows: list[dict[str, Any]], confirmed_matches: dict[str, str] | None = None
+) -> str:
+    """Write a survey import only when every row resolves; otherwise refuse.
+
+    A plan with any unmatched, ambiguous or invalid row is refused as a whole, so
+    a partial score write is impossible. Accepted rows land through the same
+    sample/band path as ``import_survey``.
+    """
+    try:
+        updated = _service().commit_survey_import(rows, confirmed_matches=confirmed_matches)
+    except OutcomeNotFoundError as exc:
+        return _fail(exc)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc if isinstance(exc, OdiError) else ValidationError(str(exc)))
+    return json.dumps({outcome_id: outcome.model_dump() for outcome_id, outcome in updated.items()})
+
+
+@mcp.tool
+def rank_outcomes(job_id: str) -> str:
+    """Rank a Job's Outcomes by evidence strength into measured/thin/none sections.
+
+    The same read the landscape uses, so the terminal and the SPA cannot
+    disagree. Unscored outcomes stay in the ``none`` section, never sorted as a
+    zero.
+    """
+    try:
+        ranking = _service().rank_outcomes_for_job(job_id)
+    except JobNotFoundError:
+        return _fail(JobNotFoundError(job_id), f"Error: Job with ID {job_id} not found.")
+    return json.dumps(ranking)
 
 
 @mcp.tool
@@ -730,13 +1358,13 @@ async def add_evidence(
             confidence=confidence,
         )
     except JobNotFoundError:
-        return _fail(JobNotFoundError(job_id or ""), job_not_found(job_id or ""))
+        return job_not_found(job_id or "")
     except StepNotFoundError:
         return _step_not_found(step_id)
     except OutcomeNotFoundError:
         return _outcome_not_found(outcome_id)
     except (OdiError, ValueError) as exc:
-        return _fail(exc)
+        return _fail(exc if isinstance(exc, OdiError) else ValidationError(str(exc)))
     await ctx.report_progress(2, 2, "Evidence stored")
     return f"Evidence created successfully: {evidence.model_dump_json()}"
 
@@ -777,6 +1405,282 @@ def delete_evidence(evidence_id: str) -> str:
 
 
 @mcp.tool
+def add_interview(
+    title: str,
+    participant_label: str,
+    job_id: str | None = None,
+    participant_role: str | None = None,
+    conducted_at: str | None = None,
+    source_kind: str = "manual",
+    notes: str | None = None,
+) -> str:
+    """Record a research interview: who took part, when, and the job it informs.
+
+    ``participant_label`` is a free-text label such as ``"Ana"`` or
+    ``"Participant 3"`` — never a real name, email, or company.
+    """
+    try:
+        interview = _service().add_interview(
+            title=title,
+            participant_label=participant_label,
+            job_id=job_id,
+            participant_role=participant_role,
+            conducted_at=conducted_at,
+            source_kind=source_kind,
+            notes=notes,
+        )
+    except JobNotFoundError:
+        return _fail(JobNotFoundError(job_id or ""), job_not_found(job_id or ""))
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Interview created successfully: {interview.model_dump_json()}"
+
+
+@mcp.tool
+def get_interview(interview_id: str) -> str:
+    interview = _service().get_interview(interview_id)
+    if interview is None:
+        return _interview_not_found(interview_id)
+    return interview.model_dump_json()
+
+
+@mcp.tool
+def list_interviews(
+    job_id: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List interviews, optionally filtered by job, one page at a time."""
+    items = _service().list_interviews(job_id=job_id, limit=limit, offset=offset)
+    return json.dumps([item.model_dump() for item in items])
+
+
+@mcp.tool
+def delete_interview(interview_id: str) -> str:
+    """Delete an interview and the quotes it recorded."""
+    try:
+        _service().delete_interview(interview_id)
+    except InterviewNotFoundError:
+        return _interview_not_found(interview_id)
+    return f"Interview deleted successfully: {interview_id}"
+
+
+@mcp.tool
+def add_quote(
+    interview_id: str,
+    text: str,
+    speaker: str | None = None,
+    start_ms: int | None = None,
+    end_ms: int | None = None,
+) -> str:
+    """Append a verbatim quote to an interview; the service assigns its ordinal."""
+    try:
+        quote = _service().add_quote(
+            interview_id=interview_id,
+            text=text,
+            speaker=speaker,
+            start_ms=start_ms,
+            end_ms=end_ms,
+        )
+    except InterviewNotFoundError:
+        return _interview_not_found(interview_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Quote created successfully: {quote.model_dump_json()}"
+
+
+@mcp.tool
+def list_quotes(interview_id: str) -> str:
+    """List an interview's quotes in ordinal order."""
+    items = _service().list_quotes(interview_id)
+    return json.dumps([item.model_dump() for item in items])
+
+
+@mcp.tool
+def import_transcript(
+    text: str,
+    title: str,
+    participant_label: str,
+    filename: str | None = None,
+    format: str | None = None,
+    job_id: str | None = None,
+    participant_role: str | None = None,
+    conducted_at: str | None = None,
+) -> str:
+    """Parse a transcript and persist it as one interview with its quotes.
+
+    ``format`` is one of ``md``, ``txt``, ``vtt``, or ``srt``; omit it to detect
+    from ``filename`` and the content. A malformed transcript is refused before
+    anything is written, so a failure leaves no partial interview.
+    """
+    from agentic_odi_core.transcript import TranscriptFormatError
+
+    try:
+        interview, quotes = _service().import_transcript(
+            text,
+            title=title,
+            participant_label=participant_label,
+            filename=filename,
+            fmt=format,
+            job_id=job_id,
+            participant_role=participant_role,
+            conducted_at=conducted_at,
+        )
+    except JobNotFoundError:
+        return job_not_found(job_id or "")
+    except (TranscriptFormatError, OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps({"interview": interview.model_dump(), "quote_count": len(quotes)})
+
+
+@mcp.tool
+async def extract_candidates(
+    quote_id: str,
+    stage_hint: str | None = None,
+    quote: str | None = None,
+    job_id: str | None = None,
+    job_name: str | None = None,
+) -> str:
+    """Propose outcomes from a stored quote, or from raw text with a job."""
+    from agentic_odi_core import FixtureStatementExtractor
+    from agentic_odi_core.extraction import FixtureExtractor
+    from agentic_odi_core.spine_extraction import extract_candidates as extract_spine
+
+    if quote is not None:
+        if job_id is None or _service().get_job(job_id) is None:
+            return job_not_found(job_id or "")
+        try:
+            candidates = await extract_spine(
+                _store().repository,
+                FixtureStatementExtractor(),
+                quote_id=quote_id,
+                quote=quote,
+                job_id=job_id,
+                job_name=job_name,
+                stage_hint=stage_hint,
+            )
+        except (OdiError, ValueError) as exc:
+            return _fail(exc)
+        return json.dumps([candidate.model_dump(mode="json") for candidate in candidates])
+    try:
+        stored = _service().extract_candidates(quote_id, FixtureExtractor(), stage_hint)
+    except QuoteNotFoundError:
+        return _quote_not_found(quote_id)
+    except InterviewNotFoundError as exc:
+        return _interview_not_found(exc.interview_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps([candidate.model_dump() for candidate in stored])
+
+
+@mcp.tool
+def list_candidates(
+    interview_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+    quote_id: str | None = None,
+    job_id: str | None = None,
+) -> str:
+    """List outcome candidates, filtered by interview, quote, job or status."""
+    try:
+        resolved = CandidateStatus(status) if status is not None else None
+    except ValueError:
+        return _fail(ValueError(f"unknown candidate status: {status}"))
+    if quote_id is not None or job_id is not None:
+        spine_items = _store().repository.list_extracted_candidates(
+            quote_id=quote_id, job_id=job_id, status=resolved, limit=limit, offset=offset
+        )
+        return json.dumps([item.model_dump(mode="json") for item in spine_items])
+    items = _service().list_candidates(
+        interview_id=interview_id, status=resolved, limit=limit, offset=offset
+    )
+    return json.dumps([item.model_dump() for item in items])
+
+
+@mcp.tool
+def get_candidate(candidate_id: str) -> str:
+    """Get a single proposed or extracted candidate by ID."""
+    candidate = _service().get_candidate(candidate_id)
+    if candidate is None:
+        extracted = _store().repository.get_extracted_candidate(candidate_id)
+        if extracted is None:
+            return _fail(
+                CandidateNotFoundError(candidate_id),
+                f"Error: Candidate with ID {candidate_id} not found.",
+            )
+        return extracted.model_dump_json()
+    return candidate.model_dump_json()
+
+
+@mcp.tool
+def update_candidate(
+    candidate_id: str,
+    status: str | None = None,
+    statement: str | None = None,
+    decision_reason: str | None = None,
+) -> str:
+    """Update a candidate's review state or statement."""
+    updates: dict = {}
+    if status is not None:
+        try:
+            updates["status"] = CandidateStatus(status)
+        except ValueError:
+            return _fail(ValueError(f"unknown candidate status: {status}"))
+    if statement is not None:
+        updates["statement"] = statement
+    if decision_reason is not None:
+        updates["decision_reason"] = decision_reason
+    try:
+        candidate = _service().update_candidate(candidate_id, updates)
+    except CandidateNotFoundError:
+        return _candidate_not_found(candidate_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return candidate.model_dump_json()
+
+
+@mcp.tool
+def delete_candidate(candidate_id: str) -> str:
+    """Delete an outcome candidate."""
+    try:
+        _service().delete_candidate(candidate_id)
+    except CandidateNotFoundError:
+        return _candidate_not_found(candidate_id)
+    return f"Candidate deleted successfully: {candidate_id}"
+
+
+@mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List proposed solutions, filtered by the job their outcomes serve or by status."""
+    try:
+        items = _service().list_solutions(job_id=job_id, status=status, limit=limit, offset=offset)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps([item.model_dump(mode="json") for item in items])
+
+
+@mcp.tool
+def update_solution(solution_id: str, status: str | None = None) -> str:
+    """Move a proposed solution through its life and return the updated record."""
+    updates: dict = {}
+    if status is not None:
+        updates["status"] = status
+    try:
+        solution = _service().update_solution(solution_id, updates)
+    except CandidateNotFoundError:
+        return _candidate_not_found(solution_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return solution.model_dump_json()
+
+
+@mcp.tool
 def promote_evidence(
     evidence_id: str,
     target: str,
@@ -807,9 +1711,9 @@ def promote_evidence(
     except OutcomeNotFoundError:
         return _outcome_not_found(None)
     except ValueOutOfRangeError as exc:
-        return _fail(exc, "Error: importance and satisfaction must be between 1.0 and 10.0")
-    except (OdiError, ValueError) as exc:
         return _fail(exc)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc if isinstance(exc, OdiError) else ValidationError(str(exc)))
     label = "Job" if target == "job" else "Outcome"
     return f"{label} created successfully: {artifact.model_dump_json()}"
 
@@ -832,6 +1736,110 @@ async def evaluate_outcome(ctx: Context, statement: str, job_id: str | None = No
         ]
     await ctx.report_progress(2, 2, "Evaluation complete")
     return json.dumps(result)
+
+
+@mcp.tool
+def get_outcome_score(outcome_id: str) -> str:
+    """Read an outcome's scores as a sample; an unscored outcome reports nothing yet."""
+    from agentic_odi_core.spine_stages import SpineStageError, StoreScoreSampler
+
+    try:
+        sample = StoreScoreSampler(_store().repository).sample(outcome_id)
+    except SpineStageError:
+        return _outcome_not_found(outcome_id)
+    return json.dumps(
+        {
+            "outcome_id": sample.outcome_id,
+            "importance": sample.importance,
+            "satisfaction": sample.satisfaction,
+            "opportunity_score": sample.opportunity_score,
+            "sample_size": sample.sample_size,
+        }
+    )
+
+
+@mcp.tool
+def get_brief(subject_id: str) -> str:
+    """Render the brief for a subject; every figure carries the basis for its value."""
+    from agentic_odi_core.spine_stages import SpineStageError, StoreBriefRenderer
+
+    try:
+        brief = StoreBriefRenderer(_store().repository).render(subject_id)
+    except SpineStageError:
+        return _outcome_not_found(subject_id)
+    return json.dumps(
+        {
+            "subject_id": brief.subject_id,
+            "headline": brief.headline,
+            "figures": [
+                {"name": figure.name, "value": figure.value, "basis": figure.basis}
+                for figure in brief.figures
+            ],
+        }
+    )
+
+
+@mcp.tool
+def record_decision(subject_id: str, choice: str, rationale: str) -> str:
+    """Record a decision about a subject, with its rationale."""
+    from agentic_odi_core.spine_stages import SpineStageError, StoreDecisionRecorder
+
+    try:
+        decision = StoreDecisionRecorder(_store().repository).record(
+            subject_id=subject_id, choice=choice, rationale=rationale
+        )
+    except SpineStageError:
+        return _outcome_not_found(subject_id)
+    return json.dumps(
+        {
+            "id": decision.id,
+            "subject_id": decision.subject_id,
+            "choice": decision.choice,
+            "rationale": decision.rationale,
+            "decided_at": decision.decided_at,
+        }
+    )
+
+
+@mcp.tool
+def track_bet(decision_id: str, statement: str, metric: str) -> str:
+    """Track a bet under a decision, with the metric that would move."""
+    from agentic_odi_core.spine_stages import SpineStageError, StoreBetTracker
+
+    try:
+        bet = StoreBetTracker(_store().repository).track(
+            decision_id=decision_id, statement=statement, metric=metric
+        )
+    except SpineStageError as exc:
+        return _fail(exc, f"Error: Decision with ID {decision_id} not found.")
+    return json.dumps(
+        {
+            "id": bet.id,
+            "decision_id": bet.decision_id,
+            "statement": bet.statement,
+            "metric": bet.metric,
+            "baseline": bet.baseline,
+        }
+    )
+
+
+@mcp.tool
+def get_measurement(bet_id: str) -> str:
+    """Read what a bet measured; an unmeasured bet reports nothing yet, never a zero."""
+    from agentic_odi_core.spine_stages import SpineStageError, StoreMeasurementReader
+
+    try:
+        measurement = StoreMeasurementReader(_store().repository).measure(bet_id)
+    except SpineStageError as exc:
+        return _fail(exc, f"Error: Bet with ID {bet_id} not found.")
+    return json.dumps(
+        {
+            "bet_id": measurement.bet_id,
+            "metric": measurement.metric,
+            "value": measurement.value,
+            "observed_at": measurement.observed_at,
+        }
+    )
 
 
 @mcp.tool
@@ -898,6 +1906,70 @@ def trigger_scheduled_work(work_id: str) -> str:
 @mcp.tool
 def get_odi_schema() -> str:
     return json.dumps(odi_schema())
+
+
+@mcp.tool
+def accept_candidate(
+    candidate_id: str,
+    importance: float,
+    satisfaction: float,
+    statement: str | None = None,
+    step_id: str | None = None,
+) -> str:
+    """Accept a proposed outcome, creating exactly one Outcome."""
+    try:
+        outcome = accept_candidate_impl(
+            _service(),
+            _store().repository,
+            candidate_id,
+            statement=statement,
+            importance=importance,
+            satisfaction=satisfaction,
+            step_id=step_id,
+        )
+    except CandidateNotFoundError as exc:
+        return _fail(exc, f"Error: Candidate with ID {candidate_id} not found.")
+    except CandidateAlreadyDecidedError as exc:
+        return _fail(exc)
+    except JobNotFoundError:
+        return job_not_found("")
+    except StepNotFoundError:
+        return _step_not_found(step_id)
+    except ValueOutOfRangeError as exc:
+        return _fail(exc, "Error: importance and satisfaction must be between 1.0 and 10.0")
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Outcome created successfully: {outcome.model_dump_json()}"
+
+
+@mcp.tool
+def reject_candidate(candidate_id: str, reason: str) -> str:
+    """Reject a proposed outcome; the reason is required and kept."""
+    try:
+        candidate = reject_candidate_impl(_store().repository, candidate_id, reason=reason)
+    except CandidateNotFoundError as exc:
+        return _fail(exc, f"Error: Candidate with ID {candidate_id} not found.")
+    except CandidateAlreadyDecidedError as exc:
+        return _fail(exc)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Candidate rejected: {candidate.model_dump_json()}"
+
+
+@mcp.tool
+def merge_candidate(candidate_id: str, merged_into: str) -> str:
+    """Fold a proposed outcome into an existing Outcome; creates none."""
+    try:
+        candidate = merge_candidate_impl(_store().repository, candidate_id, merged_into=merged_into)
+    except CandidateNotFoundError as exc:
+        return _fail(exc, f"Error: Candidate with ID {candidate_id} not found.")
+    except CandidateAlreadyDecidedError as exc:
+        return _fail(exc)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(merged_into)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Candidate merged: {candidate.model_dump_json()}"
 
 
 @mcp.tool
@@ -1091,7 +2163,7 @@ def link_outcome(outcome_id: str, field: str, text: str) -> str:
         outcome = _service().link_outcome(outcome_id, field, text)
     except OutcomeNotFoundError as exc:
         return _fail(exc, f"Error: Outcome {outcome_id} not found.")
-    except OdiValidationError as exc:
+    except CoreValidationError as exc:
         return _fail(exc)
     return json.dumps(outcome.model_dump(mode="json"))
 
@@ -1110,8 +2182,51 @@ def unlink_outcome(outcome_id: str, field: str, key: str) -> str:
     return json.dumps(outcome.model_dump(mode="json"))
 
 
+#: Upper bound on a best-effort preview fetch, so a slow connector never blocks
+#: link creation. A timeout leaves ``preview`` null and the link is still written.
+LINK_PREVIEW_TIMEOUT_SECONDS = 2.0
+
+
+async def _resolve_link_preview(external_system: str, external_id: str) -> dict[str, Any] | None:
+    """Best-effort preview for a link target, or ``None`` when unavailable.
+
+    Resolves the connector named by ``external_system`` through the shared
+    registry and asks it to describe ``external_id``. Every failure path — an
+    unknown name, a disabled config, a build error, a timeout, or a connector
+    that returns ``None`` — leaves ``preview`` null and never fails the write.
+    """
+    from agentic_odi_connectors.factory import build_connector
+    from agentic_odi_connectors.paths import config_path
+    from agentic_odi_connectors.registry import (
+        ConnectorNotFoundError,
+        ConnectorRegistry,
+    )
+
+    try:
+        config = ConnectorRegistry(config_path()).get(external_system)
+    except ConnectorNotFoundError:
+        return None
+    if config.enabled is False:
+        return None
+    try:
+        connector = build_connector(config)
+    except Exception:  # noqa: BLE001 - a bad config must not fail the write
+        log.warning("mcp.link_preview name=%s outcome=build_error", external_system)
+        return None
+    try:
+        data = await asyncio.wait_for(
+            connector.preview(external_id), timeout=LINK_PREVIEW_TIMEOUT_SECONDS
+        )
+    except Exception:  # noqa: BLE001 - timeouts and connector errors are non-fatal
+        log.warning("mcp.link_preview name=%s outcome=fetch_error", external_system)
+        return None
+    if data is None:
+        return None
+    return data.model_dump(mode="json")
+
+
 @mcp.tool
-def links_add(
+async def links_add(
     source_type: str,
     source_id: str,
     target_type: str,
@@ -1121,11 +2236,34 @@ def links_add(
     external_id: str | None = None,
     preview: dict | None = None,
 ) -> str:
-    """Create a typed link between two entities. Not yet implemented."""
-    return _fail(
-        NotImplementedError("links_add is not yet implemented"),
-        "Error: links_add is not yet implemented. The Link model and repository are in progress.",
-    )
+    """Create a typed link between two entities.
+
+    When ``external_system`` and ``external_id`` are set and no ``preview`` is
+    supplied, the named connector is asked for a best-effort preview that is
+    cached on the link. A slow, missing, or failing connector leaves
+    ``preview`` null and never fails the write; a caller-supplied ``preview``
+    is kept as-is and triggers no fetch.
+    """
+    if preview is None and external_system and external_id:
+        preview = await _resolve_link_preview(external_system, external_id)
+    try:
+        link = Link(
+            source_type=source_type,
+            source_id=source_id,
+            target_type=target_type,
+            target_id=target_id,
+            relationship_type=relationship_type,
+            external_system=external_system,
+            external_id=external_id,
+            preview=preview,
+        )
+    except ValidationError as exc:
+        return _fail(exc)
+    try:
+        created = _store().repository.add_link(link)
+    except ConflictError as exc:
+        return _fail(exc, f"Error: {exc}")
+    return created.model_dump_json()
 
 
 @mcp.tool
@@ -1138,20 +2276,93 @@ def links_list(
     limit: int | None = None,
     offset: int | None = None,
 ) -> str:
-    """List links, optionally filtered by source, target, or relationship type. Not yet implemented."""
-    return _fail(
-        NotImplementedError("links_list is not yet implemented"),
-        "Error: links_list is not yet implemented. The Link model and repository are in progress.",
+    """List links, optionally filtered by source, target, or relationship type."""
+    links = _store().repository.list_links(
+        source_type=source_type,
+        source_id=source_id,
+        target_type=target_type,
+        target_id=target_id,
+        relationship_type=relationship_type,
+        limit=limit,
+        offset=offset if offset is not None else 0,
     )
+    return json.dumps([link.model_dump(mode="json") for link in links])
 
 
 @mcp.tool
 def links_remove(link_id: str) -> str:
-    """Remove a link by ID. Not yet implemented."""
-    return _fail(
-        NotImplementedError("links_remove is not yet implemented"),
-        "Error: links_remove is not yet implemented. The Link model and repository are in progress.",
-    )
+    """Remove a link by ID."""
+    removed = _store().repository.remove_link(link_id)
+    return json.dumps(removed)
+
+
+#: The directions ``links_traverse`` accepts, in the order it reports them.
+TRAVERSE_DIRECTIONS: tuple[str, ...] = ("outgoing", "incoming", "both")
+
+
+@mcp.tool
+def links_traverse(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    direction: str = "both",
+    limit: int | None = 50,
+) -> str:
+    """List the links touching one entity, naming the other endpoint on each row.
+
+    One hop only. ``outgoing`` means the entity is the link's source, so the
+    row names the target; ``incoming`` means it is the target, so the row names
+    the source; ``both`` is the union and every row says which it is. Ordering
+    is newest ``created_at`` first, then ``id``, so two identical calls agree.
+    ``limit`` bounds the whole answer, never each direction.
+    """
+    if direction not in TRAVERSE_DIRECTIONS:
+        return _fail(
+            CoreValidationError(
+                f"direction must be one of {', '.join(TRAVERSE_DIRECTIONS)}: got {direction!r}"
+            )
+        )
+
+    repository = _store().repository
+    hits: list[tuple[str, Link]] = []
+    if direction in ("outgoing", "both"):
+        for link in repository.list_links(
+            source_type=source_type,
+            source_id=source_id,
+            relationship_type=relationship_type,
+            limit=limit,
+        ):
+            hits.append(("outgoing", link))
+    if direction in ("incoming", "both"):
+        for link in repository.list_links(
+            target_type=source_type,
+            target_id=source_id,
+            relationship_type=relationship_type,
+            limit=limit,
+        ):
+            hits.append(("incoming", link))
+
+    hits.sort(key=lambda hit: hit[1].id)
+    hits.sort(key=lambda hit: hit[1].created_at, reverse=True)
+
+    rows: list[dict[str, Any]] = []
+    for walked, link in hits:
+        if walked == "outgoing":
+            entity_type, entity_id = link.target_type, link.target_id
+        else:
+            entity_type, entity_id = link.source_type, link.source_id
+        row: dict[str, Any] = {
+            "entity_type": entity_type.value,
+            "entity_id": entity_id,
+            "relationship_type": link.relationship_type.value,
+            "direction": walked,
+        }
+        if link.preview is not None:
+            row["preview"] = link.preview
+        rows.append(row)
+        if limit is not None and len(rows) >= limit:
+            break
+    return json.dumps(rows)
 
 
 @mcp.tool
@@ -1240,9 +2451,9 @@ def validate_tool_specs(
 
 
 def validate_at_startup(server: FastMCP | None = None) -> None:
-    server = mcp if server is None else server
     """Refuse to serve when the registry disagrees with the contract."""
-    errors = validate_tool_specs(tools=asyncio.run(server.list_tools()))
+    target = mcp if server is None else server
+    errors = validate_tool_specs(tools=asyncio.run(target.list_tools()))
     if not errors:
         return
     for error in errors:
@@ -1260,8 +2471,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     configure_logging()
-    # The store is built here, not at import (ADR 0011), so `main()` serves exactly
-    # the server `create_server()` built.
+    # The store is built here, not at import (ADR 0011), so `main()` serves
+    # exactly the server `create_server()` built.
     server = create_server()
     validate_at_startup(server)
     setup_graceful_shutdown()

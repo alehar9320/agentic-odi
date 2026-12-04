@@ -87,6 +87,16 @@ and stops there. `APP_STORAGE_KEYS` and `APP_STORAGE_PREFIXES` are that
 inventory, and a test fails when a writer uses a `studio.*` or `agentic-odi.*`
 key that the inventory does not cover.
 
+A full origin is a fourth fact, and it changes the write path rather than the
+inventory. `apps/studio/src/bff/store/storageFull.ts` wraps every store write;
+the first `QuotaExceededError` (or the Firefox `NS_ERROR_DOM_QUOTA_REACHED`)
+becomes one `StorageFullError`, and the guard pauses every later write before it
+reaches IndexedDB. Reads are not routed through the guard, so the work already
+stored stays readable and exportable, and the Studio raises one `storage-full`
+notice whose only action is Export. Nothing is cleared to make room, and a quota
+failure is never retried on a timer — the pause clears when the person frees
+space or takes the work with them.
+
 ## Runtime facts
 
 `apps/studio/src/bridge/runtime.ts` answers "which host am I in?" from one pure
@@ -122,7 +132,7 @@ MCP client / Studio MCP mode / CLI --backend mcp
   -> configured Repository
 ```
 
-`apps/mcp-server` builds its repository in `create_server()`, which `main()` calls when the process starts; importing the module opens nothing. Production uses SQLite; `AGENTIC_ODI_DB=:memory:` still selects the in-memory store, and tests hand `create_server()` one of their own. The sidecar (`create_app`) and the MCP server (`create_server`) now answer "when is the store opened?" the same way — see ADR 0011.
+`apps/mcp-server` builds its repository in `create_server()`, which `main()` calls when the process starts; importing the module opens nothing. Production uses SQLite; `AGENTIC_ODI_DB=:memory:` still selects the in-memory store, and tests hand `create_server()` one of their own. The sidecar (`create_app`) and the MCP server (`create_server`) now answer "when is the store opened?" the same way — see ADR 0012.
 
 ### Studio API
 
@@ -169,6 +179,15 @@ half-migrated, and a database already at the target version is a no-op.
 fails when the current version is raised without a registered step, and
 `packages/core/tests/test_migrations.py` opens a pre-change fixture and asserts
 its rows survive.
+
+A store written by a newer build is refused on open rather than migrated down:
+`IntentStore` raises `SchemaVersionError` (a `StoreError`, so the HTTP mapping
+keeps it at 500) naming the stored version, the version this build supports, and
+`odi update`. The gate runs before the `journal_mode=WAL` pragma, because that
+pragma rewrites the file header and a refusal must leave the file byte-for-byte
+unchanged. `SchemaVersionError` is distinct from `StoreCorrupt` and
+`MigrationError`, so a surface can say "upgrade this build" rather than "your
+data is broken".
 
 This replaced an older shape where each store compared `PRAGMA table_info`
 against a column list on every open and ran `ALTER TABLE` for each missing one.
@@ -281,6 +300,37 @@ Desired outcomes come back ranked by opportunity score (highest first, unscored
 last) unless a caller asks for insertion order. The Studio canvas falls back to
 the demo seed only in `mcp` mode when MCP is unreachable or returns no jobs. `local` mode returns exactly what is in the local database, including an empty canvas.
 
+An outcome's score history reads the same way in both modes. `fetchOutcomeHistory`
+and `fetchOutcomeInterval` go through the Studio API's `withLocal` seam: the
+sidecar answers when it is reachable, and a browser-only Studio falls back to the
+local BFF. The local BFF keeps one `ScoreSnapshot` per accepted score change in
+the `score_snapshots` IndexedDB store — `addOutcome` writes one, an
+`updateOutcome` that moves importance or satisfaction writes one more carrying
+its note, and a statement-only edit writes none — so a card can show how a score
+moved and the reason recorded with it without a server. `fetchOutcomeInterval`
+returns the no-band value locally: a browser records no survey band, and
+inventing one would be a lie.
+
+The sidecar's HTTP surface is described by one generated contract.
+`apps/studio/openapi.json` is produced from the running FastAPI app by
+`uv run python -m agentic_odi_studio_api.openapi --write`, and the SPA's
+`src/api/schema.d.ts` is generated from it by `npm run gen:api-types`. Neither is
+edited by hand: CI runs the `--check` form in the `docs` job (a required input to
+`CI green`), so a route the app serves and the contract does not describe fails
+the build. The SPA fallback (`/{full_path:path}`) is registered only when a built
+Studio is on disk and is therefore left out of the generated file, so the same
+checkout produces the same contract with or without `npm run build`.
+
+The generated types are load-bearing, not decorative.
+`apps/studio/src/api/contract.ts` asserts that the hand-written interfaces in
+`apps/studio/src/types.ts` satisfy the server's declared models
+(`Observation`, `Conversation`, `ConversationSummary`). A required field the
+server renames or removes fails `npm run typecheck`, which the `studio` CI job
+runs; `contract.ts` emits no JavaScript. The remaining gap is the 77 of 97 operations
+that still answer with an open object (no `response_model`); the ceiling for
+that count lives in `apps/studio-api/tests/test_openapi_contract.py` and may only
+go down.
+
 ## Configuration
 
 | Variable | Used by | Default |
@@ -292,6 +342,7 @@ the demo seed only in `mcp` mode when MCP is unreachable or returns no jobs. `lo
 | `AGENTIC_ODI_MCP_KEEPALIVE` | MCP session keepalive interval | `15` seconds (`0` disables) |
 | `AGENTIC_ODI_STUDIO_DB` | Studio API memory | `~/.agentic-odi/studio.db` |
 | `AGENTIC_ODI_BACKUP_DIR` | core recovery, boot failure message | `~/.agentic-odi/backups` |
+| `AGENTIC_ODI_BACKUP_KEEP` | core recovery retention, applied after a verified backup | `14` |
 | `AGENTIC_ODI_CHECKPOINT_SECONDS` | Studio API idle checkpoint interval | `60` seconds (`0` disables) |
 | `AGENTIC_ODI_CONNECTORS_CONFIG` | connectors registry (CLI, Studio, MCP) | `~/.config/agentic-odi/connectors.json` |
 | `AGENTIC_ODI_CONNECTOR_TIMEOUT` | connector health/ingest calls | `30` seconds |

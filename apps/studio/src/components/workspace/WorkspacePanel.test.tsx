@@ -33,6 +33,7 @@ const studio = vi.hoisted(() => ({
   canvasState: { kind: "ready", data: null } as unknown,
   canvasError: null,
   refreshCanvas: vi.fn(),
+  settings: { base_url: "", api_key: "", model_name: "", mcp_url: "", theme: "dark" },
 }));
 
 vi.mock("../../state/StudioContext", () => ({
@@ -73,11 +74,11 @@ import { WorkspacePanel } from "./WorkspacePanel";
  * The docked lens is the second panel of the stage split, so every test renders
  * it inside the same group App renders (#407).
  */
-function Stage() {
+function Stage({ open = false, onClose }: { open?: boolean; onClose?: () => void } = {}) {
   return (
     <ResizablePanelGroup orientation="horizontal">
       <ResizablePanel minSize="40%">thread</ResizablePanel>
-      <WorkspacePanel />
+      <WorkspacePanel open={open} onClose={onClose} />
     </ResizablePanelGroup>
   );
 }
@@ -116,12 +117,12 @@ describe("WorkspacePanel", () => {
   it("renders the view as a lens, not a takeover", () => {
     render(<Stage />);
 
-    const lens = screen.getByRole("complementary", { name: /opportunity landscape/i });
+    const lens = screen.getByRole("complementary", { name: /where to focus/i });
     expect(lens).toBeInTheDocument();
     expect(screen.getByText(/a lens on the conversation, not a separate place/i)).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /opportunity landscape/i }),
-    ).toHaveAccessibleName(/opportunity landscape/i);
+      screen.getByRole("heading", { name: /where to focus/i }),
+    ).toHaveAccessibleName(/where to focus/i);
   });
 
   it("returns to the conversation through a question, not a menu", () => {
@@ -149,7 +150,7 @@ describe("WorkspacePanel", () => {
 
     expect(screen.getByText("Pricing research")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /opportunity landscape/i }),
+      screen.getByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
   });
 
@@ -157,10 +158,14 @@ describe("WorkspacePanel", () => {
     const { rerender } = render(<Stage />);
 
     const siblingNav = screen.getByRole("navigation", { name: /other views|siblings/i });
-    expect(within(siblingNav).getByRole("button", { name: /job map.*1/i })).toBeInTheDocument();
-    expect(within(siblingNav).getByRole("button", { name: /evidence.*1/i })).toBeInTheDocument();
+    expect(
+      within(siblingNav).getByRole("button", { name: /steps in the job.*1/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(siblingNav).getByRole("button", { name: /what customers said.*1/i }),
+    ).toBeInTheDocument();
 
-    fireEvent.click(within(siblingNav).getByRole("button", { name: /job map/i }));
+    fireEvent.click(within(siblingNav).getByRole("button", { name: /steps in the job/i }));
 
     expect(studio.openPanel).toHaveBeenCalledWith("jobmap");
     expect(studio.closePanel).not.toHaveBeenCalled();
@@ -169,10 +174,10 @@ describe("WorkspacePanel", () => {
     rerender(<Stage />);
 
     expect(
-      screen.getByRole("complementary", { name: /universal job map/i }),
+      screen.getByRole("complementary", { name: /steps in the job/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /universal job map/i }),
+      screen.getByRole("heading", { name: /steps in the job/i }),
     ).toBeInTheDocument();
   });
 
@@ -184,7 +189,7 @@ describe("WorkspacePanel", () => {
 
     const { rerender } = render(<Stage />);
     expect(
-      screen.getByRole("heading", { name: /opportunity landscape/i }),
+      screen.getByRole("heading", { name: /where to focus/i }),
     ).toHaveFocus();
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -206,7 +211,7 @@ describe("WorkspacePanel", () => {
 
     const { rerender } = render(<Stage />);
 
-    const heading = screen.getByRole("heading", { name: /opportunity landscape/i });
+    const heading = screen.getByRole("heading", { name: /where to focus/i });
     expect(heading).toHaveFocus();
     expect(heading).toHaveAttribute("tabindex", "-1");
 
@@ -285,6 +290,18 @@ describe("WorkspacePanel", () => {
       "true",
     );
   });
+
+  it("renders an empty Details state with quick-open views when toggled open", () => {
+    studio.activePanel = null;
+    render(<Stage open />);
+
+    const panel = screen.getByRole("complementary", { name: "Details" });
+    expect(panel).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Details" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /where to focus/i }));
+    expect(studio.openPanel).toHaveBeenCalledWith("landscape");
+  });
 });
 
 describe("WorkspacePanel as a mobile sheet", () => {
@@ -320,7 +337,7 @@ describe("WorkspacePanel as a mobile sheet", () => {
   it("opens as a modal dialog with focus inside it", () => {
     render(<Stage />);
 
-    const dialog = screen.getByRole("dialog", { name: /opportunity landscape/i });
+    const dialog = screen.getByRole("dialog", { name: /where to focus/i });
     expect(dialog).toHaveAttribute("data-state", "open");
     expect(document.querySelector('[data-slot="sheet-overlay"]')).not.toBeNull();
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -329,7 +346,7 @@ describe("WorkspacePanel as a mobile sheet", () => {
   it("keeps Tab inside the sheet and wraps at both ends", () => {
     render(<Stage />);
 
-    const dialog = screen.getByRole("dialog", { name: /opportunity landscape/i });
+    const dialog = screen.getByRole("dialog", { name: /where to focus/i });
     const buttons = within(dialog).getAllByRole("button");
     const first = buttons[0];
     const last = buttons[buttons.length - 1];
@@ -364,7 +381,7 @@ describe("WorkspacePanel as a mobile sheet", () => {
     trigger.focus();
 
     const { rerender } = render(<Stage />);
-    const dialog = screen.getByRole("dialog", { name: /opportunity landscape/i });
+    const dialog = screen.getByRole("dialog", { name: /where to focus/i });
     expect(dialog.contains(document.activeElement)).toBe(true);
 
     studio.activePanel = null;
@@ -390,6 +407,45 @@ describe("WorkspacePanel as a mobile sheet", () => {
 
     expect(outside).not.toHaveAttribute("aria-hidden");
     outside.remove();
+  });
+
+  it("keeps the mobile focus trap live and moves focus when selecting a lens from empty Details", () => {
+    const trigger = document.createElement("button");
+    trigger.textContent = "Show details panel";
+    document.body.append(trigger);
+    trigger.focus();
+
+    studio.activePanel = null;
+    const onClose = vi.fn();
+    const { rerender } = render(<Stage open onClose={onClose} />);
+
+    const emptyDialog = screen.getByRole("dialog", { name: "Details" });
+    expect(emptyDialog.contains(document.activeElement)).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /where to focus/i }));
+    expect(studio.openPanel).toHaveBeenCalledWith("landscape");
+
+    studio.activePanel = "landscape";
+    rerender(<Stage open={false} onClose={onClose} />);
+
+    const liveDialog = screen.getByRole("dialog", { name: "Where to focus" });
+    expect(liveDialog).toBe(emptyDialog);
+    expect(screen.getByRole("heading", { name: "Where to focus" })).toHaveFocus();
+
+    const buttons = within(liveDialog).getAllByRole("button");
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(first).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: /close workspace view/i }));
+    expect(studio.closePanel).toHaveBeenCalled();
+
+    studio.activePanel = null;
+    rerender(<Stage open={false} onClose={onClose} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    trigger.remove();
   });
 });
 

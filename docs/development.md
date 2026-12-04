@@ -41,6 +41,18 @@ npm --prefix apps/studio audit --omit=dev --audit-level=high
 cargo audit --file apps/studio/src-tauri/Cargo.lock
 ```
 
+The local `cargo audit` clones the live RustSec database. CI does not: the
+`dependencies` job checks the database out at the last commit before the current
+UTC midnight and audits with `--no-fetch`, so every run on the same day audits
+the same data and the audited commit appears in the log (#1325). To reproduce a
+CI result exactly, use the commit the failing run logged:
+
+```bash
+git clone --quiet https://github.com/RustSec/advisory-db.git /tmp/advisory-db
+git -C /tmp/advisory-db checkout --quiet <commit-from-the-ci-log>
+cargo audit --file apps/studio/src-tauri/Cargo.lock --db /tmp/advisory-db --no-fetch
+```
+
 An advisory the repository accepts rather than fixes is recorded in
 `security/audit-ignore.toml` with a reason and an `expires` date no more than 90
 days out; `scripts/audit_ignore.py` reads that ledger, builds the tools' ignore
@@ -66,21 +78,21 @@ request touched. See
 uv run python scripts/doc_check.py
 ```
 
-`docs/roadmap.md` is a pointer page; its three lists point at the sources that
-own the facts (the changelog, the open pull-request list, and the ready-for-dev
-issue filter). No check requires a new capability to edit it.
+`docs/roadmap.md` is a pointer page, not a register. It keeps no shipped,
+in-flight, or queued lists of its own — those facts live in `CHANGELOG.md` and
+Releases, the open-pull-request list, and the `ready-for-dev` issue filter — so
+no capability change has to edit a roadmap file to land.
 
 It checks that documented CLI commands exist in the Typer tree, documented paths
 exist on disk, documented `/api` routes are served by the Studio router,
 documented `AGENTIC_ODI_*` variables are read somewhere, the README's Code
 Overview paths exist, and the assistant-ui ledger on its own page is internally honest:
-every Adopted row names a file that exists and cites a delivered issue or PR,
-the group counts match the tally, and the projection in
-[Living Studio](living-studio.md) matches the Adopted and Partial rows in it.
+every Adopted entry names a file that exists and cites a delivered issue or PR,
+and no Planned entry names a primitive already imported in `apps/studio/src/`.
 
 ## The assistant-ui ledger
 
-The coverage table has its own page, [The assistant-ui ledger](assistant-ui-ledger.md) — **52** of the library's 129 relevant capabilities deliver something a person can use, **20** more are carried by open issues, **26** wait on a named decision, and **31** are rejected with a reason. It moved off this page so the Development page stays inside its 100 KiB budget; `scripts/doc_check.py` still reads it there, and still fails if the projection in [Living Studio](living-studio.md) drifts from it.
+Each capability in [The assistant-ui ledger](assistant-ui-ledger.md) is stored in its own JSON file under `docs/assistant-ui-ledger/` so concurrent pull requests never conflict on a shared table or count block. Run `uv run python scripts/assistant_ui_ledger.py --score` for the live tally, `--render` for the full tables, or `--check` (also run by `scripts/doc_check.py`) to validate every entry. The coverage tables, score, and the projection in [Living Studio](living-studio.md) are generated at site build time rather than committed in git.
 
 ## Frontend & Desktop Checks (studio)
 
@@ -483,9 +495,39 @@ Per-command ceiling is 300s; designed for a 10–30 minute agent budget. CI owns
 rest are CI-only; `tests/scripts/test_verify_ci_parity.py` keeps that table
 equal to `ci-green.needs`. The PR body must list the tiers run and skipped.
 
+The full suite, one app, one package, or the cross-package contracts, when you
+want them by hand:
+
+```bash
+uv run pytest                        # everything
+uv run pytest -n auto                # the same suite, across CPU workers
+uv run pytest apps/cli               # one app
+uv run pytest packages/core          # one package
+uv run pytest tests/contract         # cross-package contracts
+uv run pytest tests/scripts          # dev launcher
+```
+
+`-n auto` is opt-in per invocation (pytest-xdist); it is not an `addopts`
+entry, so a plain `uv run pytest` still runs one worker. `auto` is one worker
+per visible CPU, which overstates a quota-limited container: `nproc` can
+report the host's cores while the cgroup allows a fraction of them. On a
+machine that shares its CPUs, or in such a container, name the count instead —
+`uv run pytest -n 4`, or `-n auto --maxprocesses 2` for a two-core quota. The
+suite is in-memory and each xdist worker is its own process, so the seven
+`conftest.py` files' module-level state and `monkeypatch` fixtures stay
+isolated. CI's `test` job runs with `-n auto` and keeps every `--cov*` flag;
+the measured serial and parallel wall clocks are in
+[the testing notes](architecture/testing.md#commands-reference).
+
 Tests use **pytest** with **pytest-asyncio** (strict mode) and run entirely
 in-memory — no running server required. Tests live next to the package they
 cover.
+
+The pre-PR procedure is not "run everything". It is the **default** tier in
+[`.agents/workflows/test.md`](../.agents/workflows/test.md): the fast tier,
+plus type checking, plus the studio units. The full tier — the studio build
+and the browser e2e suite — is CI's job and is not asked of anyone before
+they open a pull request.
 
 The MCP server contract test compares the live FastMCP registry with
 `packages/core/src/agentic_odi_core/contract.py`, so add or change a tool in
@@ -557,8 +599,9 @@ A third project, `screenshots`, is added only when `PR_SCREENSHOTS=1` is set.
 It runs `e2e/pr-screenshots.spec.ts`, which writes one PNG per key screen into
 the `pr-screenshots` directory under `apps/studio` for human review. The
 default `test:e2e` run never sees it. The `pr-screenshots` workflow sets the
-variable, captures the screens against a live backend, and posts them as a
-single comment on the pull request. The job is advisory — `continue-on-error:
+variable, captures the screens against a live backend, pushes them to a
+per-PR `pr-screenshots/pr-<number>` branch (deleted when the PR closes), and
+embeds them inline in a single comment on the pull request. The job is advisory — `continue-on-error:
 true` and no membership in `ci-green`'s `needs` — so a screenshot failure
 cannot block a merge.
 
@@ -717,8 +760,8 @@ uv run pytest \
   `scripts/`).
 - Every async test is decorated with `@pytest.mark.asyncio`.
 - Use `Client(mcp)` directly (no HTTP server needed) for fast, isolated tests.
-- The MCP server's `reset_db` autouse fixture clears in-memory state before
-  each test.
+- The MCP server's `configured_server` autouse fixture names a fresh
+  `InMemoryRepository` before each test.
 
 ### Test Coverage Map
 
@@ -739,6 +782,73 @@ uv run pytest \
 > [!TIP]
 > Type `/test` in the AI assistant to have the agent run all tests and report the
 > results automatically.
+
+## Store schema version
+
+The SQLite event store records its file-format version in the database file
+itself — `PRAGMA user_version` — and moves forward through the numbered ledger in
+`packages/core/src/agentic_odi_core/migrations.py`:
+
+- `MIGRATIONS` — an ordered tuple of `Migration` steps. The step whose
+  `version` is `n` upgrades a store from `n - 1` to `n`. `odi.db` owns this
+  ledger; `studio.db` passes its own (`studio.memory.STUDIO_MIGRATIONS`) to the
+  same runner.
+- `CURRENT_VERSION` — `len(MIGRATIONS)`, the format this build opens.
+  `agentic_odi_core.intent_store.CURRENT_SCHEMA_VERSION` is the name the store
+  and `docs/integration.md` use.
+- `tests/scripts/test_migrations_registry.py` fails when the current version is
+  raised without a registered step, or when a version is skipped.
+
+`migrate()` runs on every open of `odi.db` and `studio.db`:
+
+- A store already at the target version is left untouched (no migration, no
+  version write).
+- A pre-ledger store reads as version `0`, so every step in the ladder runs
+  against it once.
+- The ladder runs **in order inside one transaction**, and the `user_version`
+  write happens in that same transaction: a step that raises rolls back its data
+  *and* schema changes together, so a half-migrated event log can never be left
+  behind.
+- A store written by a newer build is refused on open with
+  `SchemaVersionError` — a `StoreError`, so the HTTP mapping keeps it at 500 —
+  naming the stored version, the version this build supports, and `odi update`.
+  The refusal runs before the `journal_mode=WAL` pragma, so the file is left
+  byte-for-byte unchanged.
+
+A schema change is a **new numbered migration**, never an edit to a released one.
+An additive field that needs no data change must not raise the version.
+
+## Contract drift snapshot
+
+`tests/contract/test_contract_snapshot.py` pins three surfaces together so an
+accidental change fails CI instead of a customer: `contract.TOOL_SPECS`, the
+live FastMCP registry's input schemas, and `schema.odi_schema()`.
+
+When you make a **deliberate** change to any of those, regenerate the snapshot
+locally, then review the diff like code before committing:
+
+```bash
+uv run pytest tests/contract/test_contract_snapshot.py --inline-snapshot=fix
+```
+
+CI never accepts a snapshot automatically; drift fails the build. A newly
+accepted snapshot is not proof of backward compatibility — an intentional
+breaking change needs its own compatibility decision.
+
+## The ninety-second tour
+
+`docs/tour/README.md` and `docs/tour/tour.cast` are generated, never hand-edited.
+Regenerate them in one command after a change that affects the walkthrough:
+
+```bash
+uv run python scripts/tour.py
+```
+
+`scripts/tour.py` executes every command in `docs/tour/script.md` against a
+disposable store, so a command that no longer runs fails the build rather than
+rotting in prose. `tests/test_tour.py` fails if the committed artifacts differ
+from a fresh run, if the walkthrough exceeds the ninety-second budget, or if a
+documented command cannot be executed.
 
 ## Agent Session Tracking
 

@@ -37,6 +37,12 @@ PYTHON_PACKAGES = set(WORKSPACE_MEMBERS)
 STUDIO_DIR = "apps/studio"
 WEBSITE_DIR = "website"
 
+#: Files release-please writes the released version into. Their contract lives in
+#: tests/scripts/test_version_sync.py, so an edit to one selects the root suite.
+_RELEASE_SURFACE_FILES = frozenset(
+    {"release-please-config.json", ".release-please-manifest.json", "wrangler.jsonc"}
+)
+
 BUDGET_CEILING_SECONDS = 300  # per command ceiling
 TOTAL_BUDGET_MINUTES = 30  # total including cold uv sync
 
@@ -51,6 +57,7 @@ TIERS = ("changed", "default", "full")
 CI_JOB_COVERAGE: dict[str, tuple[str, ...]] = {
     "lint": ("changed", "default", "full"),
     "typecheck": ("default", "full"),
+    "docs": ("changed", "default", "full"),
     "security": ("changed", "default", "full"),
     "dependencies": (),
     "test": ("changed", "default", "full"),
@@ -61,6 +68,7 @@ CI_JOB_COVERAGE: dict[str, tuple[str, ...]] = {
     "tauri-check": (),
     "tauri-build": (),
     "e2e": (),
+    "e2e-smoke": (),
 }
 
 CI_ONLY_REASONS: dict[str, str] = {
@@ -81,6 +89,10 @@ CI_ONLY_REASONS: dict[str, str] = {
         "drives Chromium against a built Studio and both services; advisory at merge time "
         "and owned by the e2e lane"
     ),
+    "e2e-smoke": (
+        "drives Chromium against a built Studio and both services; a real boot, and the "
+        "one browser lane that blocks a merge, so CI owns it"
+    ),
 }
 
 TIER_NOTES = {
@@ -88,7 +100,10 @@ TIER_NOTES = {
         "Not run: mypy, studio unit tests/build, website build, e2e, tauri, dependency audit."
     ),
     "default": "Not run: e2e (owned by the e2e lane), tauri, dependency audit.",
-    "full": ("Not run: e2e (owned by the e2e lane), tauri-check, tauri-build, dependency audit."),
+    "full": (
+        "Not run: e2e and e2e-smoke (owned by the e2e lane), tauri-check, tauri-build, "
+        "dependency audit."
+    ),
 }
 
 
@@ -193,7 +208,19 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
             targets["scripts"] = True
             mapped = True
             continue
+        if path in _RELEASE_SURFACE_FILES:
+            # release-please's declared surface. The versions these files carry are
+            # pinned by tests/scripts/test_version_sync.py in the root suite.
+            targets["tests_root"] = True
+            mapped = True
+            continue
         if path.startswith("tests/"):
+            targets["tests_root"] = True
+            mapped = True
+            continue
+        if path.startswith("infra/"):
+            # The Cloudflare Worker is TypeScript with no JS runner here, so its
+            # contract is pinned by the root suite (`tests/test_worker_*.py`).
             targets["tests_root"] = True
             mapped = True
             continue
@@ -276,6 +303,12 @@ def plan_changed(files: list[str]) -> list[Step]:
         Step(
             "documentation matches the code",
             ("uv", "run", "python", "scripts/doc_check.py"),
+        )
+    )
+    steps.append(
+        Step(
+            "the Studio OpenAPI contract matches the app",
+            ("uv", "run", "python", "-m", "agentic_odi_studio_api.openapi", "--check"),
         )
     )
 
@@ -393,6 +426,10 @@ def plan_full() -> list[Step]:
         Step(
             "generated documentation blocks are current",
             ("uv", "run", "python", "scripts/docs_index.py", "--check"),
+        ),
+        Step(
+            "the Studio OpenAPI contract matches the app",
+            ("uv", "run", "python", "-m", "agentic_odi_studio_api.openapi", "--check"),
         ),
         Step(
             "bandit (apps + packages)",

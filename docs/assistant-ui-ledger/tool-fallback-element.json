@@ -1,0 +1,8 @@
+{
+  "capability": "`tool-fallback` Element",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The tool-fallback Element. Our tool parts render through `tools: { Fallback: ToolPart }` in `parts.tsx`, which carries the ODI failure language. Vendor question: does the Element expose the metadata the failure panel reads?"
+}
