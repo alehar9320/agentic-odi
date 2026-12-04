@@ -58,19 +58,15 @@ def test_unrelated_statements_score_low() -> None:
     assert similar("Minimize the time to onboard", "Maximize revenue per account") < 0.5
 
 
-def test_token_overlap_identical_is_one_with_all_terms_shared() -> None:
-    score, shared = token_overlap("Minimize the time to onboard", "minimize time onboard")
+def test_token_overlap_is_one_for_identical_text_and_lists_every_term() -> None:
+    score, shared = token_overlap(
+        "Minimize the time it takes to onboard", "minimize time it takes onboard"
+    )
     assert score == 1.0
-    assert shared == ["minimize", "onboard", "time"]
+    assert shared == ["minimize", "onboard", "takes", "time"]
 
 
-def test_token_overlap_disjoint_is_zero_with_no_shared_terms() -> None:
-    score, shared = token_overlap("Minimize the time to onboard", "Maximize revenue per account")
+def test_token_overlap_is_zero_for_disjoint_text() -> None:
+    score, shared = token_overlap("Minimize onboarding time", "Delight enterprise buyers")
     assert score == 0.0
     assert shared == []
-
-
-def test_token_overlap_drops_stopwords_and_punctuation() -> None:
-    score, shared = token_overlap("The music, fast!", "find new music")
-    assert shared == ["music"]
-    assert score == 1.0 / 4

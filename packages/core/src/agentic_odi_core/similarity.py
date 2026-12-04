@@ -68,18 +68,16 @@ def normalize(text: str) -> str:
 
 
 def token_overlap(left: str, right: str) -> tuple[float, list[str]]:
-    """Jaccard overlap of the two statements' normalised token sets.
+    """Return the Jaccard score of two texts' normalised token sets.
 
-    Returns the score in ``[0, 1]`` and the shared tokens, sorted, so a caller
-    can render a human reason without recomputing the tokens. Two statements
-    that normalise to empty overlap on nothing: score ``0.0``, no shared terms.
+    The second element is the sorted list of shared terms, so a caller can say
+    *why* two texts scored as they did without tokenising a second time.
     """
     left_tokens = set(normalize(left).split())
     right_tokens = set(normalize(right).split())
-    shared = sorted(left_tokens & right_tokens)
     union = left_tokens | right_tokens
-    score = len(shared) / len(union) if union else 0.0
-    return score, shared
+    score = len(left_tokens & right_tokens) / len(union) if union else 0.0
+    return score, sorted(left_tokens & right_tokens)
 
 
 def similar(left: str, right: str) -> float:
@@ -102,6 +100,6 @@ def similar(left: str, right: str) -> float:
     if left_normalized == right_normalized:
         return 1.0
 
-    overlap, _shared = token_overlap(left, right)
+    overlap, _ = token_overlap(left, right)
     ratio = difflib.SequenceMatcher(None, left_normalized, right_normalized).ratio()
     return (overlap + ratio) / 2

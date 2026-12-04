@@ -1747,9 +1747,9 @@ def test_declared_tool_surface_snapshot() -> None:
                 "arguments": ["max_suggestions", "relationship_type", "source_id", "source_type"],
                 "effect": "read",
                 "required": ["source_id", "source_type"],
-                "returns": "A JSON array of {target_type, target_id, relationship_type, confidence, reason}. Pairs already linked in either direction are excluded, and nothing below confidence 0.35 is returned.",
+                "returns": "A list of suggestions: target_type, target_id, relationship_type, confidence (two decimals in [0, 1]), and the shared terms that justify it. Ordered by descending confidence, then target_id.",
                 "stage": None,
-                "summary": "Propose the most likely typed links for one entity, ranked by a deterministic lexical score with a human-readable reason. Read-only: it proposes, it never writes a link.",
+                "summary": "Propose typed links for one entity, ranked by shared vocabulary. Writes nothing: every row is a suggestion the caller may accept.",
             },
             "links_traverse": {
                 "arguments": [
