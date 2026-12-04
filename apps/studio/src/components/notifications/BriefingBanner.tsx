@@ -60,7 +60,7 @@ export function BriefingBanner() {
               <button
                 type="button"
                 className="briefing-banner__line"
-                aria-label={`${item.text}. Open the ${item.record_kind} ${item.record_id}.`}
+                aria-label={`${KIND_LABEL[item.kind]} ${item.text}. Open the ${item.record_kind} ${item.record_id}.`}
                 onClick={() => openRecord(item.record_kind, item.record_id)}
               >
                 <span className={`briefing-banner__kind briefing-banner__kind--${item.kind}`}>
