@@ -1,15 +1,17 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { CanvasData, Study } from "../../types";
+import type { CanvasData, Signal, Study } from "../../types";
 import { StudyInspector } from "./StudyInspector";
 
 const api = vi.hoisted(() => ({
   fetchStudies: vi.fn<() => Promise<unknown>>(),
+  fetchSignals: vi.fn<() => Promise<unknown>>(),
 }));
 
 vi.mock("../../api/studioApi", () => ({
   fetchStudies: api.fetchStudies,
+  fetchSignals: api.fetchSignals,
   asStudioError: (error: unknown) => ({
     code: "unknown",
     message: (error as Error).message ?? "Something went wrong.",
@@ -81,9 +83,22 @@ const CANVAS: CanvasData = {
   source: "seed",
 };
 
+function signal(overrides: Partial<Signal> & Pick<Signal, "id" | "created_at">): Signal {
+  return {
+    kind: "outcome_scored",
+    title: overrides.id,
+    severity: "info",
+    suppressed: false,
+    fingerprint: overrides.id,
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   api.fetchStudies.mockReset();
   api.fetchStudies.mockResolvedValue([STUDY]);
+  api.fetchSignals.mockReset();
+  api.fetchSignals.mockResolvedValue([]);
   harness.state.canvasState = { kind: "ready", data: CANVAS };
 });
 
@@ -165,5 +180,153 @@ describe("StudyInspector", () => {
 
     expect(screen.getByLabelText("Study Follow-up sweep")).toBeInTheDocument();
     expect(screen.getByText("closed")).toBeInTheDocument();
+  });
+});
+
+describe("StudyInspector activity timeline (#1148)", () => {
+  it("shows the study's markers and only its own signals, in stored time order", async () => {
+    api.fetchSignals.mockResolvedValue([
+      // A signal about one of this wave's outcomes.
+      signal({
+        id: "S-O1",
+        kind: "outcome_scored",
+        title: "Outcome scored",
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-02T10:00:00Z",
+      }),
+      // A signal about evidence linked to one of this wave's outcomes.
+      signal({
+        id: "S-E1",
+        kind: "evidence_ingested",
+        title: "Evidence ingested",
+        subject_kind: "evidence",
+        subject_id: "E-1",
+        created_at: "2026-11-03T10:00:00Z",
+      }),
+      // An unrelated outcome (no study) must not appear.
+      signal({
+        id: "S-OTHER",
+        title: "Unrelated outcome",
+        subject_kind: "outcome",
+        subject_id: "O-3",
+        created_at: "2026-11-01T09:00:00Z",
+      }),
+      // A job-subject signal is not part of a wave's history.
+      signal({
+        id: "S-JOB",
+        kind: "job_added",
+        title: "Job added",
+        subject_kind: "job",
+        subject_id: "JOB-1",
+        created_at: "2026-11-01T09:30:00Z",
+      }),
+    ]);
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    const labels = within(timeline)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+
+    // Opened (11-01 10:00) → outcome signal (11-02) → evidence signal (11-03).
+    expect(labels).toEqual([
+      expect.stringContaining("Study opened"),
+      expect.stringContaining("Outcome scored"),
+      expect.stringContaining("Evidence ingested"),
+    ]);
+    expect(within(timeline).queryByText("Unrelated outcome")).not.toBeInTheDocument();
+    expect(within(timeline).queryByText("Job added")).not.toBeInTheDocument();
+    expect(within(timeline).queryByText("No signal history recorded for this wave.")).not.toBeInTheDocument();
+  });
+
+  it("breaks equal timestamps by signal id for a deterministic order", async () => {
+    api.fetchSignals.mockResolvedValue([
+      signal({
+        id: "S-B",
+        title: "Signal B",
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-02T10:00:00Z",
+      }),
+      signal({
+        id: "S-A",
+        title: "Signal A",
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-02T10:00:00Z",
+      }),
+    ]);
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    const labels = within(timeline)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+
+    expect(labels).toEqual([
+      expect.stringContaining("Study opened"),
+      expect.stringContaining("Signal A"),
+      expect.stringContaining("Signal B"),
+    ]);
+  });
+
+  it("omits a missing closed_at and says so when an open wave has no recorded activity", async () => {
+    // Default STUDY is open (closed_at: null) and fetchSignals resolves to [].
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    expect(within(timeline).getByText("Study opened")).toBeInTheDocument();
+    expect(within(timeline).queryByText("Study closed")).not.toBeInTheDocument();
+    expect(within(timeline).getByText("No signal history recorded for this wave.")).toBeInTheDocument();
+  });
+
+  it("includes the stored closed_at marker for a closed wave", async () => {
+    const closed: Study = {
+      ...STUDY,
+      id: "STUDY-CLOSED",
+      name: "Closed sweep",
+      status: "closed",
+      closed_at: "2026-11-10T12:00:00Z",
+    };
+    api.fetchStudies.mockResolvedValue([closed]);
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Closed sweep");
+    const labels = within(timeline)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+
+    expect(labels).toEqual([
+      expect.stringContaining("Study opened"),
+      expect.stringContaining("Study closed"),
+    ]);
+  });
+
+  it("reports an unreadable signal feed without inventing rows", async () => {
+    api.fetchSignals.mockRejectedValue(new Error("feed down"));
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    expect(within(timeline).getByText("Signal history could not be read.")).toBeInTheDocument();
+    // The stored opened marker still shows; no "not recorded" claim is made.
+    expect(within(timeline).getByText("Study opened")).toBeInTheDocument();
+    expect(
+      within(timeline).queryByText("No signal history recorded for this wave."),
+    ).not.toBeInTheDocument();
   });
 });

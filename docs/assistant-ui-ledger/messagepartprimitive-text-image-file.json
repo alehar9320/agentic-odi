@@ -1,0 +1,8 @@
+{
+  "capability": "`MessagePartPrimitive.Text` / `.Image` / `.File`",
+  "group": "message-and-parts",
+  "status": "Partial",
+  "file": "apps/studio/src/assistant/parts.tsx",
+  "delivered": null,
+  "notes": "Rendered through the `components` map (custom `TextPart`, `FilePart`) rather than the bare primitives, which cannot show claim chips or extraction state."
+}
