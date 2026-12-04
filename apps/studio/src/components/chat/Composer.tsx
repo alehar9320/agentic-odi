@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, type RefObject } from "react";
 
 import { isCommandDraft, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
-import { buildPaletteItems } from "../../lib/palette";
+import { buildPaletteItems, paletteOptionId } from "../../lib/palette";
 import { readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { useStudio } from "../../state/StudioContext";
@@ -98,32 +98,10 @@ export function Composer({
   const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
   const activeItem = paletteItems[activeIndex];
   
-  // Compute the grouped ID for the active item to match CommandPalette's ID scheme
-  const activeOptionId = (() => {
-    if (!paletteOpen || !paletteItems.length || !activeItem) {
-      return undefined;
-    }
-    // Group items by group to match CommandPalette's grouping
-    const groups = new Map<string, PaletteItem[]>();
-    for (const item of paletteItems) {
-      const groupItems = groups.get(item.group) ?? [];
-      groupItems.push(item);
-      groups.set(item.group, groupItems);
-    }
-    const sortedGroups = Array.from(groups.entries()).sort(([a], [b]) => {
-      const aRank = ["Recents", "Start", "Explore", "Act", "Studio"].indexOf(a);
-      const bRank = ["Recents", "Start", "Explore", "Act", "Studio"].indexOf(b);
-      return (aRank === -1 ? 99 : aRank) - (bRank === -1 ? 99 : bRank);
-    });
-    // Find the group and index within group for the active item
-    for (const [groupName, groupItems] of sortedGroups) {
-      const indexInGroup = groupItems.findIndex((item) => item.id === activeItem.id);
-      if (indexInGroup >= 0) {
-        return `${paletteId}-option-${groupName}-${indexInGroup}`;
-      }
-    }
-    return `${paletteId}-option-${activeIndex}`;
-  })();
+  // The id must match the option `CommandPalette` renders (lib/palette option ids).
+  const activeOptionId = paletteOpen && activeItem
+    ? paletteOptionId(paletteId, paletteItems, activeIndex)
+    : undefined;
 
   function choose(item: PaletteItem) {
     onChange("");

@@ -1,0 +1,8 @@
+{
+  "capability": "`unstable_useMentionAdapter` / `unstable_useSlashCommandAdapter`",
+  "group": "state-hooks-and-utilities",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/mentions.ts",
+  "delivered": "#426",
+  "notes": "Canvas `@` mention adapter (`useCanvasMentionAdapter`) wraps `unstable_useMentionAdapter` with exact-id, prefix, recency ordering and 50-item cap; `/` commands stay on `CommandPalette` in `composerParts.tsx`."
+}

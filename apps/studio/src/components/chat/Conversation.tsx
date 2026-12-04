@@ -21,6 +21,7 @@ import {
 import {
   ActionBarMorePrimitive,
   ActionBarPrimitive,
+  AttachmentPrimitive,
   AuiIf,
   BranchPickerPrimitive,
   ComposerPrimitive,
@@ -422,15 +423,19 @@ function UserMessage() {
           const size = ready ? formatFileSize(ready.size) : "";
 
           return (
-            <span className="attachment-chip" data-aui-quote-selectable="false">
+            <AttachmentPrimitive.Root className="attachment-chip" data-aui-quote-selectable="false">
               {ready?.dataUrl ? (
-                <img className="attachment-chip__thumb" src={ready.dataUrl} alt="" />
+                <AttachmentPrimitive.unstable_Thumb>
+                  <img className="attachment-chip__thumb" src={ready.dataUrl} alt="" />
+                </AttachmentPrimitive.unstable_Thumb>
               ) : null}
               <span className="attachment-chip__meta">
-                <span className="attachment-chip__name">{attachment.name}</span>
+                <span className="attachment-chip__name">
+                  <AttachmentPrimitive.Name />
+                </span>
                 {size ? <span className="attachment-chip__size">{size}</span> : null}
               </span>
-            </span>
+            </AttachmentPrimitive.Root>
           );
         }}
       </MessagePrimitive.Attachments>

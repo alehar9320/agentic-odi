@@ -1490,7 +1490,7 @@ a {
 }
 
 /* Attachments: what is about to be sent, and what was sent */
-.composer.is-dragging .composer__shell {
+.composer[data-dragging="true"] .composer__shell {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(139, 140, 248, 0.16);
 }
@@ -1556,6 +1556,8 @@ a {
   place-items: center;
   width: 20px;
   height: 20px;
+  min-width: 24px;
+  min-height: 24px;
   flex: none;
   border: 0;
   border-radius: 50%;
@@ -1840,6 +1842,7 @@ a {
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
+  min-height: 24px;
 }
 
 .composer__model-select:hover {
@@ -2030,6 +2033,7 @@ a {
   color: var(--faint);
   font-size: var(--text-sm);
   cursor: pointer;
+  min-height: 24px;
 }
 
 .quiet-action:hover {
@@ -3987,12 +3991,6 @@ button.message__tag:hover {
 
   .before-after {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (hover: none) {
-  .message__actions {
-    opacity: 1;
   }
 }
 
@@ -6522,6 +6520,8 @@ details[open] summary {
 .branch-picker__step {
   width: 22px;
   height: 22px;
+  min-width: 24px;
+  min-height: 24px;
   border-radius: 6px;
   border: 1px solid var(--line);
   background: transparent;
@@ -6607,6 +6607,17 @@ details[open] summary {
 .message--user:hover .message__actions--user,
 .message__actions--user:focus-within {
   opacity: 1;
+}
+
+/* A finger has no hover. Declared after the rules that hide these rows, so
+   source order agrees with intent and the override cannot be beaten by a
+   later `opacity: 0`. */
+@media (hover: none) {
+  .message__actions,
+  .message__actions--user,
+  .message__time {
+    opacity: 1;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -6858,7 +6869,7 @@ details[open] summary {
   font-size: 10.5px;
 }
 
-.composer.is-dragging .composer__shell {
+.composer[data-dragging="true"] .composer__shell {
   border-color: rgba(139, 140, 248, 0.6);
   box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12), 0 14px 34px rgba(0, 0, 0, 0.3);
 }
@@ -6896,6 +6907,14 @@ details[open] summary {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* Every dock is the `<ol>` Radix renders for a toast viewport. Preflight is
+     deliberately off (#385), so the user agent's list box — 1em above and
+     below, a 40px indent, numbered markers — survives unless it is reset here.
+     Left alone, those margins reserve a 32px strip above the shell even while
+     the empty top dock is collapsed to zero height. */
+  margin: 0;
+  padding: 0;
+  list-style: none;
   pointer-events: none;
 }
 
@@ -6915,8 +6934,9 @@ details[open] summary {
 /* With nothing to show, the top strip must not leave a banner-shaped gap at the
    top of the window. The viewport stays mounted — Radix keeps it registered so
    the corner dock's toasts still portal into it — but it collapses to zero so
-   the chrome sits where it belongs. The overflow row rides along with the dock
-   that owns it, so it is not empty either. */
+   the chrome sits where it belongs. Zero height is only half of that: the list
+   margins are reset on `.banner-dock` above. The overflow row rides along with
+   the dock that owns it, so it is not empty either. */
 .banner-dock--top.banner-dock--empty {
   padding: 0;
   height: 0;
@@ -6929,8 +6949,10 @@ details[open] summary {
    padding, which is sized to frame a notice. The bar is the first thing at
    the top, and this is the only margin it pays. When a top banner is present
    the strip's own padding already frames the chrome, so this margin does not
-   apply and the strip's behaviour is unchanged. */
-.studio-app:not(:has(.banner-dock--top:not(.banner-dock--empty))) > .bar {
+   apply and the strip's behaviour is unchanged. The bar lives inside the
+   three-pane shell (`.shell > .shell__center`), not directly under
+   `.studio-app`. */
+.studio-app:not(:has(.banner-dock--top:not(.banner-dock--empty))) .shell__center > .bar {
   margin-top: 4px;
 }
 
@@ -7029,31 +7051,6 @@ details[open] summary {
   background: var(--surface);
   color: var(--faint);
   font-size: 0.72rem;
-}
-
-/* Radix needs a viewport to position toasts into; ours are the docks above. */
-.banner-viewport {
-  position: fixed;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  outline: none;
-}
-
-.banner-viewport--top {
-  top: 0;
-  left: 0;
-  right: 0;
-}
-
-.banner-viewport--corner {
-  right: 18px;
-  bottom: 18px;
-  width: min(380px, calc(100vw - 36px));
 }
 
 @keyframes bannerIn {
@@ -8302,8 +8299,11 @@ textarea,
 }
 
 .drawer__primary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   flex: none;
-  padding: 0 12px 10px;
+  padding: 2px 10px 8px;
 }
 
 .drawer__new-wrap {
@@ -8348,7 +8348,7 @@ textarea,
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 10px 16px;
+  padding: 8px 10px 16px;
   scrollbar-gutter: stable;
 }
 
@@ -8505,6 +8505,52 @@ textarea,
   gap: 2px;
 }
 
+.drawer .bar__history-group + .bar__history-group {
+  margin-top: 14px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.drawer .bar__history-day {
+  padding: 4px 9px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.drawer .bar__history-row {
+  position: relative;
+  align-items: center;
+}
+
+.drawer__row-actions {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 2px 18px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, transparent 0%, var(--surface-hover) 32%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) ease;
+}
+
+.drawer .bar__history-row:hover .drawer__row-actions,
+.drawer .bar__history-row:focus-within .drawer__row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.drawer .bar__history-rename-open,
+.drawer .bar__history-delete {
+  margin-top: 0;
+  opacity: 1;
+}
+
 .drawer__thread-item {
   flex: 1 1 auto;
   min-width: 0;
@@ -8518,9 +8564,11 @@ textarea,
 .drawer__foot {
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 8px;
   flex: none;
-  padding: 10px 12px;
+  min-height: 46px;
+  padding: 8px 10px;
   border-top: 1px solid var(--line);
 }
 
@@ -8528,8 +8576,123 @@ textarea,
   margin-right: auto;
 }
 
-.drawer__foot .bar__version {
+.drawer__foot-actions {
   display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.drawer__foot-btn {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+}
+
+.drawer__foot-btn:hover {
+  color: var(--text);
+}
+
+.drawer__menu-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.drawer__popover {
+  z-index: 60;
+  min-width: 224px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  animation: drawer-popover-in var(--motion-fast) var(--ease-out);
+}
+
+@keyframes drawer-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.drawer__popover-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.25;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.drawer__popover-item[data-highlighted],
+.drawer__popover-item:hover:not([data-disabled]) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.drawer__popover-item[data-current="true"] {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.drawer__popover-item[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.drawer__popover-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.drawer__popover-kbd {
+  flex: none;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+}
+
+.drawer__popover-badge {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer__popover-badge.is-accent {
+  background: rgba(139, 140, 248, 0.14);
+  color: var(--accent);
+}
+
+.drawer__popover-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
 }
 
 .rail--drawer {
@@ -8769,4 +8932,37 @@ textarea,
   color: var(--muted);
   font-size: 0.74rem;
   line-height: 1.4;
+}
+
+/* Global command palette (#1181): one overlay, mounted by the shell */
+.command-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.command-palette__input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.command-palette__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The composer palette floats above a textarea; in the dialog it is inline. */
+.command-palette .palette {
+  position: static;
+  max-height: min(360px, 50vh);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
 }

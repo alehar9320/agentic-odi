@@ -14,6 +14,8 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 
+import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
+
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { PRODUCT_NAME, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
@@ -29,11 +31,13 @@ import {
   BellIcon,
   FileIcon,
   MoonIcon,
+  MoreIcon,
   PanelLeftIcon,
   PencilIcon,
   PlugIcon,
   PlusIcon,
   SettingsIcon,
+  SparkIcon,
   SunIcon,
   TrashIcon,
 } from "../icons";
@@ -120,6 +124,7 @@ export function LeftDrawer({
   const wasOpenRef = useRef(open);
   const hasScrolledForOpenRef = useRef(false);
   const suppressReturnFocusRef = useRef(false);
+  const studioMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
   const [prevScope, setPrevScope] = useState({ open, streaming });
   if (prevScope.open !== open || prevScope.streaming !== streaming) {
@@ -472,6 +477,25 @@ export function LeftDrawer({
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          className="drawer__item"
+          aria-label={
+            unreadSignalCount > 0
+              ? `What changed: ${unreadSignalCount} unread`
+              : "What changed: no unread signals"
+          }
+          aria-current={activePanel === "catchup" ? "page" : undefined}
+          title="What changed"
+          onClick={() => runNavAction(() => openPanel("catchup"))}
+        >
+          <BellIcon size={16} />
+          <span className="drawer__item-label">What changed</span>{" "}
+          {unreadSignalCount > 0 && (
+            <span className="bell-badge drawer__badge"> {unreadSignalCount}</span>
+          )}
+        </button>
       </div>
 
       <div className="drawer__body">
@@ -479,79 +503,6 @@ export function LeftDrawer({
           variant="drawer"
           onSelect={isMobile ? () => runNavAction(() => {}) : undefined}
         />
-
-        <section className="drawer__section" aria-label="Studio actions">
-          <p className="drawer__heading">Studio</p>
-          <nav className="drawer__nav" aria-label="Studio menu">
-            <button
-              type="button"
-              className="drawer__item"
-              aria-label={
-                unreadSignalCount > 0
-                  ? `What changed: ${unreadSignalCount} unread`
-                  : "What changed: no unread signals"
-              }
-              aria-current={activePanel === "catchup" ? "page" : undefined}
-              title="What changed"
-              onClick={() => runNavAction(() => openPanel("catchup"))}
-            >
-              <BellIcon size={16} />
-              <span className="drawer__item-label">What changed</span>
-              {unreadSignalCount > 0 && (
-                <>
-                  {" "}
-                  <span className="bell-badge drawer__badge">{unreadSignalCount}</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              className="drawer__item"
-              aria-label="Customize connectors"
-              aria-current={customizeOpen ? "page" : undefined}
-              title="Customize connectors"
-              onClick={() => runNavAction(() => openCustomize())}
-            >
-              <PlugIcon size={16} />
-              <span className="drawer__item-label">Customize</span>
-            </button>
-
-            <button
-              type="button"
-              className="drawer__item"
-              aria-label="Open What's New changelog"
-              onClick={() => runNavAction(onChangelog)}
-            >
-              <span className="drawer__emoji" aria-hidden="true">
-                ✨
-              </span>
-              <span className="drawer__item-label">What&apos;s New</span>
-            </button>
-
-            <button
-              type="button"
-              className="drawer__item"
-              aria-label="Open settings"
-              aria-current={activePanel === "settings" ? "page" : undefined}
-              title="Settings"
-              onClick={() => runNavAction(() => openPanel("settings"))}
-            >
-              <SettingsIcon size={16} />
-              <span className="drawer__item-label">Settings</span>
-            </button>
-
-            <button
-              type="button"
-              className="drawer__item"
-              onClick={exportConversation}
-              disabled={messages.length === 0}
-            >
-              <FileIcon size={16} />
-              <span className="drawer__item-label">Export → Markdown</span>
-            </button>
-          </nav>
-        </section>
 
         <section className="drawer__section drawer__history" aria-label="Conversations">
           <p className="drawer__heading">Conversations</p>
@@ -629,15 +580,26 @@ export function LeftDrawer({
                             </ThreadListItemByIndexProvider>
                           ) : null}
                           {!renaming && !confirming ? (
-                            <button
-                              type="button"
-                              className="bar__history-rename-open"
-                              aria-label={`Rename ${label}`}
-                              title={`Rename ${label}`}
-                              onClick={() => beginRename(conversation.id, conversation.title)}
-                            >
-                              <PencilIcon size={14} />
-                            </button>
+                            <div className="drawer__row-actions">
+                              <button
+                                type="button"
+                                className="bar__history-rename-open"
+                                aria-label={`Rename ${label}`}
+                                title={`Rename ${label}`}
+                                onClick={() => beginRename(conversation.id, conversation.title)}
+                              >
+                                <PencilIcon size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                className="bar__history-delete"
+                                aria-label={`Delete ${label}`}
+                                title={`Delete ${label}`}
+                                onClick={() => beginDelete(conversation.id)}
+                              >
+                                <TrashIcon size={14} />
+                              </button>
+                            </div>
                           ) : null}
                           {confirming ? (
                             <div
@@ -672,17 +634,7 @@ export function LeftDrawer({
                                 </button>
                               </div>
                             </div>
-                          ) : renaming ? null : (
-                            <button
-                              type="button"
-                              className="bar__history-delete"
-                              aria-label={`Delete ${label}`}
-                              title={`Delete ${label}`}
-                              onClick={() => beginDelete(conversation.id)}
-                            >
-                              <TrashIcon size={14} />
-                            </button>
-                          )}
+                          ) : null}
                         </div>
                       );
                     })}
@@ -714,30 +666,96 @@ export function LeftDrawer({
           {status}
         </button>
 
-        {versionText && (
+        <div className="drawer__foot-actions">
           <button
             type="button"
-            className={`bar__version${updateReady ? " is-accent" : ""}`}
+            className={`icon-button drawer__foot-btn${activePanel === "settings" ? " is-active" : ""}`}
+            aria-label="Open settings"
+            aria-current={activePanel === "settings" ? "page" : undefined}
+            title="Settings"
             onClick={() => runNavAction(() => openPanel("settings"))}
-            title={
-              update.currentVersion
-                ? `${versionLabel(update.currentVersion)}, open software update settings`
-                : "Open software update settings"
-            }
           >
-            {versionText}
+            <SettingsIcon size={16} />
           </button>
-        )}
 
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={`Switch to ${nextTheme} theme`}
-          title={`Switch to ${nextTheme} theme`}
-          onClick={() => saveSettings({ ...settings, theme: nextTheme })}
-        >
-          {theme === "dark" ? <SunIcon size={17} /> : <MoonIcon size={17} />}
-        </button>
+          <DropdownMenuPrimitive.Root modal={false}>
+            <DropdownMenuPrimitive.Trigger asChild>
+              <button
+                ref={studioMenuTriggerRef}
+                type="button"
+                className={`icon-button drawer__foot-btn${customizeOpen ? " is-active" : ""}`}
+                aria-label={updateReady ? "Studio menu, update ready" : "Studio menu"}
+                title={
+                  updateReady
+                    ? "Studio menu — update ready"
+                    : update.currentVersion
+                      ? `Studio menu (${versionLabel(update.currentVersion)})`
+                      : "Studio menu"
+                }
+              >
+                <MoreIcon size={16} />
+                {updateReady && <span className="drawer__menu-dot" aria-hidden="true" />}
+              </button>
+            </DropdownMenuPrimitive.Trigger>
+            <DropdownMenuPrimitive.Portal>
+              <DropdownMenuPrimitive.Content
+                className="drawer__popover"
+                side="top"
+                align="end"
+                sideOffset={8}
+              >
+                <DropdownMenuPrimitive.Item
+                  className="drawer__popover-item"
+                  data-current={customizeOpen ? "true" : undefined}
+                  onSelect={() => runNavAction(() => openCustomize())}
+                >
+                  <PlugIcon size={15} />
+                  <span className="drawer__popover-label">Customize connectors</span>
+                </DropdownMenuPrimitive.Item>
+
+                <DropdownMenuPrimitive.Item
+                  className="drawer__popover-item"
+                  disabled={messages.length === 0}
+                  onSelect={exportConversation}
+                >
+                  <FileIcon size={15} />
+                  <span className="drawer__popover-label">Export → Markdown</span>
+                  <span className="drawer__popover-kbd" aria-hidden="true">
+                    ⌘⇧E
+                  </span>
+                </DropdownMenuPrimitive.Item>
+
+                <DropdownMenuPrimitive.Separator className="drawer__popover-sep" />
+
+                <DropdownMenuPrimitive.Item
+                  className="drawer__popover-item"
+                  onSelect={() => {
+                    // Focus the trigger before the modal captures activeElement,
+                    // because the menuitem unmounts as soon as the menu closes.
+                    studioMenuTriggerRef.current?.focus();
+                    runNavAction(onChangelog);
+                  }}
+                >
+                  <SparkIcon size={15} />
+                  <span className="drawer__popover-label">What&apos;s New</span>
+                  {versionText && (
+                    <span className={`drawer__popover-badge${updateReady ? " is-accent" : ""}`}>
+                      {versionText}
+                    </span>
+                  )}
+                </DropdownMenuPrimitive.Item>
+
+                <DropdownMenuPrimitive.Item
+                  className="drawer__popover-item"
+                  onSelect={() => saveSettings({ ...settings, theme: nextTheme })}
+                >
+                  {theme === "dark" ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+                  <span className="drawer__popover-label">Switch to {nextTheme} theme</span>
+                </DropdownMenuPrimitive.Item>
+              </DropdownMenuPrimitive.Content>
+            </DropdownMenuPrimitive.Portal>
+          </DropdownMenuPrimitive.Root>
+        </div>
       </footer>
     </>
   );
