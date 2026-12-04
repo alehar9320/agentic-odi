@@ -8165,8 +8165,11 @@ textarea,
 }
 
 .drawer__primary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   flex: none;
-  padding: 0 12px 10px;
+  padding: 2px 10px 8px;
 }
 
 .drawer__new-wrap {
@@ -8211,7 +8214,7 @@ textarea,
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 10px 16px;
+  padding: 8px 10px 16px;
   scrollbar-gutter: stable;
 }
 
@@ -8368,6 +8371,52 @@ textarea,
   gap: 2px;
 }
 
+.drawer .bar__history-group + .bar__history-group {
+  margin-top: 14px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.drawer .bar__history-day {
+  padding: 4px 9px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.drawer .bar__history-row {
+  position: relative;
+  align-items: center;
+}
+
+.drawer__row-actions {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 2px 18px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, transparent 0%, var(--surface-hover) 32%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) ease;
+}
+
+.drawer .bar__history-row:hover .drawer__row-actions,
+.drawer .bar__history-row:focus-within .drawer__row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.drawer .bar__history-rename-open,
+.drawer .bar__history-delete {
+  margin-top: 0;
+  opacity: 1;
+}
+
 .drawer__thread-item {
   flex: 1 1 auto;
   min-width: 0;
@@ -8381,9 +8430,11 @@ textarea,
 .drawer__foot {
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 8px;
   flex: none;
-  padding: 10px 12px;
+  min-height: 46px;
+  padding: 8px 10px;
   border-top: 1px solid var(--line);
 }
 
@@ -8391,8 +8442,123 @@ textarea,
   margin-right: auto;
 }
 
-.drawer__foot .bar__version {
+.drawer__foot-actions {
   display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.drawer__foot-btn {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+}
+
+.drawer__foot-btn:hover {
+  color: var(--text);
+}
+
+.drawer__menu-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.drawer__popover {
+  z-index: 60;
+  min-width: 224px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  animation: drawer-popover-in var(--motion-fast) var(--ease-out);
+}
+
+@keyframes drawer-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.drawer__popover-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.25;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.drawer__popover-item[data-highlighted],
+.drawer__popover-item:hover:not([data-disabled]) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.drawer__popover-item[data-current="true"] {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.drawer__popover-item[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.drawer__popover-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.drawer__popover-kbd {
+  flex: none;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+}
+
+.drawer__popover-badge {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer__popover-badge.is-accent {
+  background: rgba(139, 140, 248, 0.14);
+  color: var(--accent);
+}
+
+.drawer__popover-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
 }
 
 .rail--drawer {
