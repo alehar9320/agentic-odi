@@ -5,7 +5,8 @@ import {
   type Capability,
   type CapabilityId,
 } from "../../bff/capabilities/registry";
-import { useFocusTrap } from "../../lib/useFocusTrap";
+import { dialogOpen } from "../../lib/composerFocus";
+import { focusableWithin } from "../../lib/useFocusTrap";
 import { useStudio } from "../../state/StudioContext";
 import { SignalIcon } from "../icons";
 
@@ -47,9 +48,9 @@ const REQUIREMENT: Record<CapabilityId, "none" | "model" | "service"> = {
 };
 
 function stateFor(id: CapabilityId, probed: Capability | undefined): CapabilityState {
-  // A capability no probe has reached is unknown, never working: an empty list
-  // is not evidence that anything is missing or that anything is present.
-  if (!probed) return "unknown";
+  // A capability no probe has reached, or whose probe threw, is unknown, never
+  // working and never a missing requirement.
+  if (!probed || probed.failed) return "unknown";
   if (probed.status === "available") return "works";
   // A probe can answer "unknown" itself — configured, but not proven (#515).
   // That is not a failed probe, so it may not be turned into a requirement.
@@ -84,25 +85,20 @@ export function CapabilityPopover() {
   const { capabilities, openSetup, refreshCapabilities } = useStudio();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const rows = describeCapabilities(capabilities ?? []);
+  const probeFailed = (capabilities ?? []).some((capability) => capability.failed === true);
   const needsService = rows.some((row) => row.state === "needs-service");
-  // A probe that ran and failed is worth running again; one that never ran is
-  // not, so only a reported reason counts as a failure here.
-  const probeFailed = (capabilities ?? []).some(
-    (capability) => capability.status === "unavailable" && Boolean(capability.reason),
-  );
-
-  useFocusTrap(dialogRef, open);
 
   useEffect(() => {
     if (!open) {
       return;
     }
-    // The trap focuses the first focusable control; when the dialog holds none,
-    // focus the container itself so a keyboard reader is still inside it.
-    if (!dialogRef.current?.contains(document.activeElement)) {
-      dialogRef.current?.focus();
+    const dialog = dialogRef.current;
+    if (dialog) {
+      const firstControl = focusableWithin(dialog)[0];
+      (firstControl ?? dialog).focus();
     }
     function onPointerDown(event: MouseEvent) {
       if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
@@ -111,20 +107,30 @@ export function CapabilityPopover() {
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        // A real modal above this popover owns its own Escape.
+        if (dialogOpen()) {
+          return;
+        }
+        // Stop Escape in capture phase so the shell's window listener cannot
+        // also stop a streaming reply or move focus to the composer.
+        event.stopPropagation();
+        event.stopImmediatePropagation();
         setOpen(false);
+        triggerRef.current?.focus();
       }
     }
     window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open]);
 
   return (
     <div className="bar__menu" ref={wrapRef}>
       <button
+        ref={triggerRef}
         type="button"
         className="icon-button"
         aria-label="What works here"
@@ -153,7 +159,15 @@ export function CapabilityPopover() {
               </li>
             ))}
           </ul>
-          {needsService ? (
+          {probeFailed ? (
+            <button
+              type="button"
+              className="capability-popover__action"
+              onClick={() => void refreshCapabilities()}
+            >
+              Retry
+            </button>
+          ) : needsService ? (
             <button
               type="button"
               className="capability-popover__action"
@@ -163,14 +177,6 @@ export function CapabilityPopover() {
               }}
             >
               Start the local service
-            </button>
-          ) : probeFailed ? (
-            <button
-              type="button"
-              className="capability-popover__action"
-              onClick={() => void refreshCapabilities()}
-            >
-              Retry
             </button>
           ) : null}
         </div>

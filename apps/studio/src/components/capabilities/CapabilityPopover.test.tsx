@@ -27,9 +27,15 @@ function probed(
   id: string,
   status: "available" | "unavailable" | "unknown",
   reason?: string,
+  failed?: boolean,
 ): Capability {
   const entry = capabilityCatalogue.find((capability) => capability.id === id)!;
-  return { ...entry, status, ...(reason ? { reason } : {}) };
+  return {
+    ...entry,
+    status,
+    ...(reason ? { reason } : {}),
+    ...(failed ? { failed: true } : {}),
+  };
 }
 
 beforeEach(() => {
@@ -78,6 +84,16 @@ describe("describeCapabilities", () => {
     expect(row?.word).toBe("Unknown — not checked yet");
   });
 
+  it("shows a failed probe as Unknown instead of inventing a missing requirement", () => {
+    const rows = describeCapabilities([
+      probed("sidecar-mcp", "unknown", "MCP probe exploded", true),
+    ]);
+    const row = rows.find((entry) => entry.id === "sidecar-mcp");
+    expect(row?.state).toBe("unknown");
+    expect(row?.word).toBe("Unknown — not checked yet");
+    expect(row?.reason).toBe("MCP probe exploded");
+  });
+
   it("never claims a capability works when no probe has reached it", () => {
     const rows = describeCapabilities([]);
     for (const row of rows) {
@@ -106,7 +122,7 @@ describe("CapabilityPopover", () => {
     expect(container.querySelector(".bell-badge")).toBeNull();
   });
 
-  it("opens a titled dialog from the keyboard and closes on Escape", () => {
+  it("opens a titled dialog from the keyboard, closes on Escape, and returns focus to the trigger", () => {
     renderPopover();
     const trigger = screen.getByRole("button", { name: "What works here" });
 
@@ -114,10 +130,12 @@ describe("CapabilityPopover", () => {
     fireEvent.click(trigger);
     const dialog = screen.getByRole("dialog", { name: "What works here" });
     expect(within(dialog).getByText("What works here")).toBeInTheDocument();
+    expect(document.activeElement).toBe(dialog);
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("says Unknown for a capability no probe has reached, never Works", () => {
@@ -149,17 +167,75 @@ describe("CapabilityPopover", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("offers Retry, not the service action, when a model probe failed", () => {
+  it("offers Retry, not the service action, when a probe failed", () => {
     const refreshCapabilities = vi.fn(async () => undefined);
     renderPopover({
       refreshCapabilities,
-      capabilities: [probed("endpoint-model", "unavailable", "This endpoint is on your machine.")],
+      capabilities: [
+        probed("sidecar-mcp", "unknown", "MCP probe exploded", true),
+      ],
     });
     fireEvent.click(screen.getByRole("button", { name: "What works here" }));
 
     expect(screen.queryByRole("button", { name: "Start the local service" })).toBeNull();
+    expect(screen.queryByText("Needs the local service")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refreshCapabilities).toHaveBeenCalledOnce();
+  });
+
+  it("does not offer Retry for a deterministic unavailable reason when no probe failed", () => {
+    renderPopover({
+      capabilities: [
+        probed("endpoint-model", "unavailable", "This endpoint is on your machine."),
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "What works here" }));
+
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start the local service" })).toBeNull();
+  });
+
+  it("does not trap Tab inside the non-modal popover", () => {
+    renderPopover({
+      capabilities: [probed("sidecar-connectors", "unavailable")],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "What works here" }));
+    const action = screen.getByRole("button", { name: "Start the local service" });
+    expect(document.activeElement).toBe(action);
+
+    const tabEvent = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    action.dispatchEvent(tabEvent);
+    expect(tabEvent.defaultPrevented).toBe(false);
+
+    const shiftTabEvent = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    action.dispatchEvent(shiftTabEvent);
+    expect(shiftTabEvent.defaultPrevented).toBe(false);
+  });
+
+  it("stops Escape from reaching the shell's window listener while open", () => {
+    const shellListener = vi.fn();
+    window.addEventListener("keydown", shellListener);
+    try {
+      renderPopover({
+        capabilities: [probed("sidecar-connectors", "unavailable")],
+      });
+      const trigger = screen.getByRole("button", { name: "What works here" });
+      fireEvent.click(trigger);
+      const action = screen.getByRole("button", { name: "Start the local service" });
+
+      fireEvent.keyDown(action, { key: "Escape" });
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(shellListener).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      window.removeEventListener("keydown", shellListener);
+    }
   });
 
   it("offers no footer action when nothing needs the service and no probe failed", () => {

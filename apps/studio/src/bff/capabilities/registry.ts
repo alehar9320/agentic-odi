@@ -38,6 +38,8 @@ export interface Capability {
   description: string;
   status: CapabilityStatus;
   reason?: string;
+  /** True only when the probe threw instead of returning a result. */
+  failed?: boolean;
 }
 
 export interface CapabilityProbe {
@@ -279,6 +281,12 @@ export class CapabilityRegistry {
     },
   ];
 
+  constructor(probes?: CapabilityProbe[]) {
+    if (probes) {
+      this.probes = probes;
+    }
+  }
+
   async statuses(settings: StudioConfig): Promise<Capability[]> {
     this.configuredEndpoint = settings.base_url || null;
     // A recorded block names one endpoint. Changing the endpoint makes the
@@ -291,6 +299,7 @@ export class CapabilityRegistry {
         let ok: boolean;
         let reason: string | undefined;
         let unproven = false;
+        let failed = false;
         try {
           const result = await probe.check(settings);
           ok = result.ok;
@@ -298,17 +307,21 @@ export class CapabilityRegistry {
           unproven = result.unproven === true;
         } catch (error) {
           ok = false;
+          failed = true;
           reason = error instanceof Error ? error.message : "Probe failed.";
         }
-        const status: Capability["status"] = ok
-          ? unproven
-            ? "unknown"
-            : "available"
-          : "unavailable";
+        const status: Capability["status"] = failed
+          ? "unknown"
+          : ok
+            ? unproven
+              ? "unknown"
+              : "available"
+            : "unavailable";
         return {
           ...localStatuses[probe.id],
           status,
-          ...(ok ? {} : { reason }),
+          ...(failed ? { failed: true } : {}),
+          ...(!ok && reason !== undefined ? { reason } : {}),
         };
       }),
     );
