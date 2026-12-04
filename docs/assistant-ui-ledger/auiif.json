@@ -1,0 +1,8 @@
+{
+  "capability": "`AuiIf`",
+  "group": "state-hooks-and-utilities",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Conversation.tsx",
+  "delivered": "#238",
+  "notes": "The conditional idiom in use."
+}

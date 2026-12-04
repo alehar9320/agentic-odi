@@ -1,0 +1,8 @@
+{
+  "capability": "`CodeHeader`",
+  "group": "markdown-rendering",
+  "status": "Adopted",
+  "file": "apps/studio/src/vendor/components/assistant/code-header.tsx",
+  "delivered": "#1358",
+  "notes": "Vendored header showing fenced block language label and clipboard copy control via `useCopyToClipboard`; verified in `code-header.test.tsx` and `Markdown.test.tsx`."
+}

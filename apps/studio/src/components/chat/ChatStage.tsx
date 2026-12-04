@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ThreadPrimitive, useThreadViewport } from "@assistant-ui/react";
 
@@ -18,13 +18,16 @@ import type { WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
 import { BlockedReasonNote } from "../BlockedReasonNote";
+import { SearchIcon } from "../icons";
 import { ThreadElement } from "../../vendor/components/assistant/thread";
 import { Conversation } from "./Conversation";
+import { ConversationSearchBar } from "./ConversationSearchBar";
 import { GuidanceHint } from "./GuidanceHint";
 import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
+import { registerCommandRunner } from "../../lib/composerFocus";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
@@ -85,7 +88,11 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   );
 }
 
-export function ChatStage() {
+export function ChatStage({
+  onClearWorkspace,
+}: {
+  onClearWorkspace?: () => void;
+} = {}) {
   const {
     messages,
     threadRestoring,
@@ -109,6 +116,8 @@ export function ChatStage() {
   // The provenance chip the rail already shows, reused here so the inquiry's
   // own bar says whether the board it describes is real or a sample (#737).
   const provenance = canvasStatus(canvas);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   function runCommand(command: StudioCommand) {
     if (VIEW_COMMANDS.has(command.id)) {
@@ -124,6 +133,7 @@ export function ChatStage() {
       case "home":
         clearChat();
         closePanel();
+        onClearWorkspace?.();
         return;
       case "start":
         openSetup();
@@ -183,6 +193,10 @@ export function ChatStage() {
         return;
     }
   }
+
+  // The global palette reaches this stage's command dispatcher from any view;
+  // it re-registers each render so the closure never sees stale canvas data.
+  useEffect(() => registerCommandRunner(runCommand));
 
   function submitCommand(text: string) {
     if (!isSlashCommand(text)) {
@@ -261,15 +275,36 @@ export function ChatStage() {
             <h2 className="mainstage__title">
               {brief?.product_name || brief?.job_statement || "This conversation"}
             </h2>
-            {provenance ? (
-              <span
-                className={`mainstage__provenance${provenance.label === "OFFLINE" ? " is-offline" : ""}`}
-                title={provenance.detail}
+            <div className="mainstage__bar-actions">
+              {provenance ? (
+                <span
+                  className={`mainstage__provenance${provenance.label === "OFFLINE" ? " is-offline" : ""}`}
+                  title={provenance.detail}
+                >
+                  {provenance.label}
+                </span>
+              ) : null}
+              <button
+                ref={searchTriggerRef}
+                type="button"
+                className="quiet-action mainstage__find"
+                aria-label="Find in conversation"
+                aria-expanded={searchOpen}
+                onClick={() => setSearchOpen((open) => !open)}
               >
-                {provenance.label}
-              </span>
-            ) : null}
+                <SearchIcon size={13} />
+                <span>Find</span>
+              </button>
+            </div>
           </header>
+          {searchOpen ? (
+            <ConversationSearchBar
+              onClose={() => {
+                setSearchOpen(false);
+                searchTriggerRef.current?.focus();
+              }}
+            />
+          ) : null}
         </>
       }
       messages={<Conversation />}

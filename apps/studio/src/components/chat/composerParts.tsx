@@ -10,10 +10,10 @@
  */
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { useAuiState } from "@assistant-ui/react";
+import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 
 import { isCommandDraft, STUDIO_COMMANDS } from "../../lib/commands";
-import type { PaletteItem } from "../../lib/palette";
+import { groupPaletteItems, type PaletteItem } from "../../lib/palette";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
@@ -25,21 +25,13 @@ const PILL_ICONS: ReactNode[] = [
   <CaptureIcon size={15} key="capture" />,
 ];
 
-interface QuickPill {
-  id: string;
-  label: string;
-  icon: ReactNode;
-  run: () => void;
-  preview?: string;
-}
-
 /**
  * The runtime's suggestions, pinned to the composer so they stay reachable
  * once the thread starts. What is offered here and what the thread knows are
  * the same store, so they cannot drift apart.
  */
 export function SuggestionPills() {
-  const { canvas, llmHealth, openPanel, sendMessage } = useStudio();
+  const { canvas, llmHealth, openPanel } = useStudio();
   const suggestions = useAuiState((state) => state.thread.suggestions);
 
   const jobs = canvas?.jobs.length ?? 0;
@@ -59,35 +51,38 @@ export function SuggestionPills() {
           run: () => openPanel("landscape"),
         };
 
-  const cards: QuickPill[] = suggestions.map((suggestion, index) => ({
-    id: `suggestion-${index}`,
-    label: suggestion.title ?? suggestion.prompt,
-    icon: PILL_ICONS[index % PILL_ICONS.length],
-    run: () => void sendMessage(suggestion.prompt),
-    preview: (suggestion as { artifact?: string }).artifact,
-  }));
-
   return (
     <>
       <ul className="composer__starters" role="list" aria-label="Suggested next steps">
-        {cards.map((card) => (
-          <li key={card.id}>
-            <button type="button" className="suggestion suggestion--card" onClick={card.run}>
-              {card.icon}
-              <div className="suggestion__copy">
-                <div className="suggestion__title">{card.label}</div>
-                {card.preview && (
-                  <div className="suggestion__description">
-                    <span className="suggestion__produces" aria-hidden="true">
-                      Produces
-                    </span>
-                    <span className="sr-only">Example:</span> {card.preview}
+        {suggestions.map((suggestion, index) => {
+          // The runtime stores the artifact line beside the suggestion, but the
+          // assistant-ui `SuggestionState` only carries title/label/prompt.
+          const preview = (suggestion as { artifact?: string }).artifact;
+          return (
+            <li key={`suggestion-${index}`}>
+              <ThreadPrimitive.Suggestion
+                className="suggestion suggestion--card"
+                prompt={suggestion.prompt}
+                send
+              >
+                {PILL_ICONS[index % PILL_ICONS.length]}
+                <div className="suggestion__copy">
+                  <div className="suggestion__title">
+                    {suggestion.title ?? suggestion.prompt}
                   </div>
-                )}
-              </div>
-            </button>
-          </li>
-        ))}
+                  {preview && (
+                    <div className="suggestion__description">
+                      <span className="suggestion__produces" aria-hidden="true">
+                        Produces
+                      </span>
+                      <span className="sr-only">Example:</span> {preview}
+                    </div>
+                  )}
+                </div>
+              </ThreadPrimitive.Suggestion>
+            </li>
+          );
+        })}
       </ul>
       <button type="button" className="composer__starter--link" aria-label={landscape.label} onClick={landscape.run}>
         {landscape.icon} {landscape.label}
@@ -134,7 +129,11 @@ function PaletteOption({
   const isRecents = item.group === "Recents";
   const label = item.title;
   const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
-  const description = isRecents ? "Recent destination" : command?.description ?? "";
+  const description = !item.enabled && item.disabledReason
+    ? item.disabledReason
+    : isRecents
+      ? "Recent destination"
+      : command?.description ?? "";
   const commandName = isRecents ? item.id : command?.name ?? item.id;
 
   return (
@@ -179,20 +178,8 @@ export function CommandPalette({
     return null;
   }
 
-  // Group items by group
-  const groups = new Map<string, PaletteItem[]>();
-  for (const item of items) {
-    const groupItems = groups.get(item.group) ?? [];
-    groupItems.push(item);
-    groups.set(item.group, groupItems);
-  }
-
-  // Sort groups by GROUP_ORDER
-  const sortedGroups = Array.from(groups.entries()).sort(([a], [b]) => {
-    const aRank = ["Recents", "Start", "Explore", "Act", "Studio"].indexOf(a);
-    const bRank = ["Recents", "Start", "Explore", "Act", "Studio"].indexOf(b);
-    return (aRank === -1 ? 99 : aRank) - (bRank === -1 ? 99 : bRank);
-  });
+  // Group items by group, in the shared order the active-option id also uses.
+  const sortedGroups = groupPaletteItems(items);
 
   return (
     <div className="palette" role="listbox" id={id} aria-label="Commands">

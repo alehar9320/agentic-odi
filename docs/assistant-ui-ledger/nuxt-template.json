@@ -1,0 +1,8 @@
+{
+  "capability": "`nuxt` template",
+  "group": "templates",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Vue, not React. The Studio is React; adopting a Vue template would mean a second component model."
+}
