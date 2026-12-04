@@ -1,0 +1,8 @@
+{
+  "capability": "`threadlist-sidebar` Element",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The thread-list sidebar Element. Deferred with the thread list (#408), which owns the switcher. Vendor question: does the Element carry timestamps, which the sidecar does not yet provide?"
+}

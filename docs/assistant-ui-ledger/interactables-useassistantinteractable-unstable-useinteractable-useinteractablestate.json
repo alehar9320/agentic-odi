@@ -1,0 +1,8 @@
+{
+  "capability": "`Interactables` (`useAssistantInteractable`, `unstable_useInteractable`, `useInteractableState`)",
+  "group": "tools-and-toolkits",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The strongest unreleased idea on this list: the agent hands back a live control whose state it can read next turn. Needs a protocol decision — who owns the state, and what happens on reload — before it is an increment."
+}

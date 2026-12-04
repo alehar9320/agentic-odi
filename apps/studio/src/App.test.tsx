@@ -789,8 +789,8 @@ describe("boot failure", () => {
   });
 });
 
-describe("composer shortcuts (#692)", () => {
-  it("puts the caret in the composer with Meta+K from the home stage", async () => {
+describe("global command palette (#1181)", () => {
+  it("opens the one palette with Meta+K from the home stage", async () => {
     render(<App />);
 
     const composer = await screen.findByRole("textbox", { name: /message the studio/i });
@@ -799,21 +799,69 @@ describe("composer shortcuts (#692)", () => {
 
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
-    expect(composer).toHaveFocus();
+    expect(
+      await screen.findByRole("combobox", { name: /search commands and views/i }),
+    ).toBeInTheDocument();
+    expect(composer).not.toHaveFocus();
   });
 
-  it("leaves the composer alone while a modal owns the screen", async () => {
+  it("leaves the palette closed while a modal owns the screen", async () => {
     render(<App />);
 
-    const composer = await screen.findByRole("textbox", { name: /message the studio/i });
+    await screen.findByRole("textbox", { name: /message the studio/i });
     fireEvent.click(screen.getByRole("button", { name: /open what's new changelog/i }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
-    expect(composer).not.toHaveFocus();
+    expect(
+      screen.queryByRole("combobox", { name: /search commands and views/i }),
+    ).toBeNull();
   });
 
+  it("filters, invokes with the keyboard, and keeps the composer draft", async () => {
+    render(<App />);
+
+    const composer = await screen.findByRole("textbox", { name: /message the studio/i });
+    composer.focus();
+    fireEvent.change(composer, { target: { value: "half-written thought" } });
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const input = await screen.findByRole("combobox", {
+      name: /search commands and views/i,
+    });
+
+    fireEvent.change(input, { target: { value: "dashboard" } });
+    expect(screen.getByRole("option", { name: /dashboard/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("combobox", { name: /search commands and views/i }),
+      ).toBeNull(),
+    );
+    expect(composer).toHaveValue("half-written thought");
+  });
+
+  it("shows command destinations disabled when the stage is not mounted", async () => {
+    render(<App />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Customize connectors" }),
+    );
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+
+    const input = await screen.findByRole("combobox", {
+      name: /search commands and views/i,
+    });
+    fireEvent.change(input, { target: { value: "new conversation" } });
+
+    expect(screen.getByRole("option", { name: /new conversation/i })).toBeDisabled();
+  });
+});
+
+describe("composer shortcuts (#692)", () => {
   it("starts a command from outside an editable field with /", async () => {
     render(<App />);
 
