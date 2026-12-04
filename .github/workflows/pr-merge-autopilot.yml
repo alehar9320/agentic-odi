@@ -57,6 +57,11 @@ jobs:
     name: Decide and arm
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      issues: write
     steps:
       # A fork pull request gets a read-only token, so it cannot be labeled or
       # armed. Say so instead of failing red on a pull request we may not touch.
@@ -75,7 +80,10 @@ jobs:
           persist-credentials: false
 
       - name: Ensure the merge labels exist
-        if: ${{ ! github.event.pull_request.head.repo.fork }}
+        if: >-
+          ${{ ! github.event.pull_request.head.repo.fork &&
+          ((github.event_name == 'workflow_dispatch' && !inputs.dry_run) ||
+          (github.event_name != 'workflow_dispatch' && vars.AGENTIC_ODI_MERGE_AUTOPILOT_WRITE == 'true')) }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -120,13 +128,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           AGENTIC_ODI_E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
+          AUTOPILOT_WRITE: ${{ vars.AGENTIC_ODI_MERGE_AUTOPILOT_WRITE }}
         run: |
-          # Writes are on for every automatic trigger. A manual dispatch
-          # defaults to a dry run, so a human can reproduce a decision first.
+          # Automatic triggers default to a dry run until the rollout switch
+          # AGENTIC_ODI_MERGE_AUTOPILOT_WRITE=true is enabled, so the autopilot
+          # cannot fight the legacy workflows before label ownership transfers.
+          # Manual dispatch keeps its own dry_run input (default: true).
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             DRY_RUN="${{ inputs.dry_run }}"
-          else
+          elif [ "$AUTOPILOT_WRITE" = "true" ]; then
             DRY_RUN="false"
+          else
+            DRY_RUN="true"
           fi
 
           {
@@ -140,11 +153,27 @@ jobs:
             [ -z "$PR_NUMBER" ] && continue
 
             # Self-protection: never arm a pull request that edits this
-            # workflow. It must be landed by a human.
-            if gh api "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
-              --jq '.[].filename' 2>/dev/null \
-              | grep -qx '.github/workflows/pr-merge-autopilot.yml'; then
-              echo "PR #$PR_NUMBER: skipped (edits the autopilot; needs a human)" \
+            # workflow, and disarm it if it was already armed. Enumerate every
+            # page and fail closed on any API error.
+            files_file="$RUNNER_TEMP/pr-files-$PR_NUMBER.txt"
+            if ! gh api "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --paginate \
+              --jq '.[].filename' > "$files_file"; then
+              echo "PR #$PR_NUMBER: skipped (could not enumerate changed files; failing closed)" \
+                >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if grep -qx '.github/workflows/pr-merge-autopilot.yml' "$files_file"; then
+              self_edit_note="skipped (edits the autopilot; needs a human)"
+              if [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" \
+                --json autoMergeRequest -q 'if .autoMergeRequest == null then "no" else "yes" end')" = "yes" ]; then
+                if [ "$DRY_RUN" != "true" ]; then
+                  gh pr merge --disable-auto "$PR_NUMBER" --repo "$REPO" || true
+                  self_edit_note="skipped (edits the autopilot; needs a human; disarmed)"
+                else
+                  self_edit_note="skipped (edits the autopilot; needs a human; would disarm, dry run)"
+                fi
+              fi
+              echo "PR #$PR_NUMBER: $self_edit_note" \
                 >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
@@ -169,6 +198,7 @@ jobs:
             remove="$(jq -r '.actions.remove[]?' <<<"$decision")"
             arm="$(jq -r '.actions.arm' <<<"$decision")"
             disarm="$(jq -r '.actions.disarm' <<<"$decision")"
+            head="$(jq -r '.head // ""' <<<"$decision")"
 
             done_list=""
             for label in $add; do
@@ -184,10 +214,10 @@ jobs:
                 gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label "$label" || true
               fi
             done
-            if [ "$arm" = "true" ]; then
+            if [ "$arm" = "true" ] && [ -n "$head" ]; then
               done_list="$done_list arm"
               if [ "$DRY_RUN" != "true" ]; then
-                gh pr merge --auto --squash "$PR_NUMBER" --repo "$REPO"
+                gh pr merge --auto --squash "$PR_NUMBER" --repo "$REPO" --match-head-commit "$head"
               fi
             fi
             if [ "$disarm" = "true" ]; then
