@@ -1,0 +1,44 @@
+# Accepted findings for the workflow security analyzer.
+#
+# `zizmor` runs in the required `workflow-analysis` CI job at
+# `--min-severity high --min-confidence high`. An entry here accepts one audit
+# in one file; a finding anywhere else fails the build. Nothing is accepted
+# repository-wide, so a new workflow, or a new `uses:` in an already-accepted
+# file, still has to pass.
+#
+# Add an entry only with a reason that a reviewer can check, and cite the issue
+# that removes it when one exists.
+
+rules:
+  # Every third-party action in this repository is referenced by a moving major
+  # tag, not an immutable commit. That is one repository-wide decision, and it
+  # has its own issue: #1218 pins them. Listing the files keeps the audit live
+  # for any workflow that is added or renamed before #1218 lands, instead of
+  # switching the audit off and forgetting it.
+  unpinned-uses:
+    ignore:
+      - chromatic.yml
+      - ci.yml
+      - pages.yml
+      - pr-ai-authorize.yml
+      - pr-ai-merge-act.yml
+      - pr-ai-merge.yml
+      - pr-guardrails.yml
+      - pr-risk.yml
+      - pr-screenshots.yml
+      - pr-sweep.yml
+      - release-please.yml
+      - release.yml
+      - tauri-release.yml
+
+  # These three workflows declare `contents: write` (and pages declares
+  # `pages`/`id-token`) at workflow level because the publishing job in each one
+  # needs it. zizmor reports the breadth because some jobs in the same file do
+  # not write anything. Narrowing is a per-job permissions refactor of the
+  # release path, which is out of scope for a change that only adds a gate; the
+  # accepted scope is the three files, not the rule.
+  excessive-permissions:
+    ignore:
+      - pages.yml
+      - release.yml
+      - tauri-release.yml

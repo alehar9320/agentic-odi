@@ -33,37 +33,43 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Fetch the base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags origin \
-            "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+          git fetch --no-tags origin "$BASE_REF:refs/remotes/origin/$BASE_REF"
 
       # The diff-shape gate is the only gate that blocks, and it runs on the
       # cumulative diff: a tree-replacement commit in the middle of a branch
       # stays visible here.
       - name: Diff-shape gate
         if: always()
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           uv run python scripts/pr_guards.py diff-shape \
-            --base-ref "origin/${{ github.base_ref }}"
+            --base-ref "origin/$BASE_REF"
 
       - name: Body-truth gate
         if: always()
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
           uv run python scripts/pr_guards.py body-truth \
-            --base-ref "origin/${{ github.base_ref }}" \
+            --base-ref "origin/$BASE_REF" \
             --body-file "$RUNNER_TEMP/pr-body.md" \
             --title "$PR_TITLE" \
             --warnings-out "$RUNNER_TEMP/body-warnings.txt"
 
       - name: Fabrication guard
         if: always()
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           uv run python scripts/pr_guards.py fabrication \
-            --base-ref "origin/${{ github.base_ref }}" \
+            --base-ref "origin/$BASE_REF" \
             --warnings-out "$RUNNER_TEMP/fabrication-warnings.txt"
 
       - name: Publish guardrail warnings

@@ -67,6 +67,7 @@ CI_JOB_COVERAGE: dict[str, tuple[str, ...]] = {
     "contrast": (),
     "tauri-check": (),
     "tauri-build": (),
+    "workflow-analysis": (),
     "e2e": (),
     "e2e-smoke": (),
 }
@@ -81,6 +82,11 @@ CI_ONLY_REASONS: dict[str, str] = {
         "not a unit test"
     ),
     "contrast": "drives Chromium against a built Studio; browser lane",
+    "workflow-analysis": (
+        "downloads two pinned analyzers and reads every workflow file; needs the network and "
+        "judges the workflows themselves rather than the diff (run them by hand, see "
+        "docs/architecture/testing.md)"
+    ),
     "tauri-check": "needs the Rust toolchain and the Linux webview libraries",
     "tauri-build": (
         "builds and bundles the desktop app; needs the Rust toolchain and the webview libraries"
