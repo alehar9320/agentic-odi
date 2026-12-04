@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -12,7 +12,9 @@ import { ChangelogModal } from "./components/ChangelogModal";
 import { ChatStage } from "./components/chat/ChatStage";
 import { BriefingBanner } from "./components/notifications/BriefingBanner";
 import { ConnectorSuggestionModal } from "./components/customize/ConnectorSuggestionModal";
-import { CustomizePage } from "./components/customize/CustomizePage";
+const CustomizePage = lazy(() =>
+  import("./components/customize/CustomizePage").then((m) => ({ default: m.CustomizePage })),
+);
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LeftDrawer } from "./components/layout/LeftDrawer";
 import { ShellBar } from "./components/layout/ShellBar";
@@ -366,7 +368,9 @@ function StudioShell() {
               <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
                 <ResizablePanel className="stage__thread" minSize="40%">
                   {customizeOpen ? (
-                    <CustomizePage />
+                    <Suspense fallback={null}>
+                      <CustomizePage />
+                    </Suspense>
                   ) : (
                     <>
                       <BriefingBanner />

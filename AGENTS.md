@@ -210,6 +210,7 @@ For the full Kiro tool reference including subagent dispatch patterns and git wo
 - **A new fact adds a file; it never edits an index.** One PR touches at most one generated block. Where a register is needed, change the source — a directory, a front-matter field, or a contract — and run the generator (`scripts/docs_index.py --write`). Hand-editing a generated block is a broken invariant. See the "Where truth lives" table in `.agents/rules/agent_instructions.md`.
 - Architecture and data-flow details live in `docs/architecture/`; update them when the package graph or runtime boundaries change.
 - Superpowers artifacts belong under `docs/superpowers/`: designs in `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, plans in `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`.
+- Before using `ui-sdk`, follow the `ui-sdk` skill if it's installed, and read `apps/studio/node_modules/@ui-sdk/react/docs/llms.txt`. To build a new component, also search `apps/studio/node_modules/@ui-sdk/react/docs/core.md` by heading, and read `rendering.md` next to it.
 - **Before opening a PR**, run the pre-PR tier: `uv run python scripts/verify.py --changed` (see `.agents/workflows/test.md`). CI owns `--full`. Before asking for merge review, run `--default`. See `docs/architecture/testing.md` for details.
 - Run `uv run pytest` from the root; see `.agents/workflows/test.md` and `docs/architecture/testing.md` for focused commands.
 

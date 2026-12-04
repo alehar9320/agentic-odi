@@ -2,6 +2,7 @@ import ast
 import inspect
 import json
 import re
+from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -546,8 +547,91 @@ async def test_links_list_filters_by_relationship_type():
         assert [link["source_id"] for link in links] == ["ev-2"]
 
 
-def test_links_list_is_a_read_tool():
-    assert TOOL_SPECS["links_list"].effect is ToolEffect.READ
+STATEMENT = "Minimize the time it takes to ship when a release is cut"
+
+
+async def _valid_outcome(client: Client, job_id: str, statement: str) -> str:
+    res = await client.call_tool("add_outcome", {"job_id": job_id, "statement": statement})
+    content = res.content[0]
+    assert isinstance(content, TextContent)
+    return cast(str, _extract_id(content.text))
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_ranks_identical_statements_first():
+    async with Client(mcp) as client:
+        job = await client.call_tool("add_job", {"name": "Platform", "description": STATEMENT})
+        job_id = _extract_id(job.content[0].text)
+
+        match_id = await _valid_outcome(client, job_id, STATEMENT)
+        unrelated_id = await _valid_outcome(client, job_id, "Maximize revenue per account")
+
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id})
+        suggestions = json.loads(res.content[0].text)
+        assert [s["target_id"] for s in suggestions] == [match_id]
+        first = suggestions[0]
+        assert 0.0 <= first["confidence"] <= 1.0
+        assert round(first["confidence"], 2) == first["confidence"]
+        shared = first["reason"].removeprefix("shared terms: ").split(", ")
+        assert len(shared) <= 3
+        assert unrelated_id not in {s["target_id"] for s in suggestions}
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_excludes_already_linked_pairs():
+    async with Client(mcp) as client:
+        job = await client.call_tool("add_job", {"name": "Platform", "description": STATEMENT})
+        job_id = _extract_id(job.content[0].text)
+        match_id = await _valid_outcome(client, job_id, STATEMENT)
+
+        await client.call_tool(
+            "links_add",
+            {
+                "source_type": "job",
+                "source_id": job_id,
+                "target_type": "outcome",
+                "target_id": match_id,
+                "relationship_type": "relates_to",
+            },
+        )
+
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id})
+        suggestions = json.loads(res.content[0].text)
+        assert match_id not in {s["target_id"] for s in suggestions}
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_is_deterministic():
+    async with Client(mcp) as client:
+        job = await client.call_tool("add_job", {"name": "Platform", "description": STATEMENT})
+        job_id = _extract_id(job.content[0].text)
+        await _valid_outcome(client, job_id, STATEMENT)
+        await _valid_outcome(client, job_id, STATEMENT)
+        first = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id})
+        second = await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": job_id}
+        )
+        assert first.content[0].text == second.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_clamps_max_suggestions_to_twenty():
+    async with Client(mcp) as client:
+        job = await client.call_tool("add_job", {"name": "Platform", "description": STATEMENT})
+        job_id = _extract_id(job.content[0].text)
+        for _ in range(25):
+            await _valid_outcome(client, job_id, STATEMENT)
+
+        res = await client.call_tool(
+            "links_suggest",
+            {"source_type": "job", "source_id": job_id, "max_suggestions": 50},
+        )
+        suggestions = json.loads(res.content[0].text)
+        assert len(suggestions) == 20
+
+
+def test_links_suggest_is_a_read_tool():
+    assert TOOL_SPECS["links_suggest"].effect is ToolEffect.READ
 
 
 # --- links_add preview cache (#1010) -----------------------------------------
