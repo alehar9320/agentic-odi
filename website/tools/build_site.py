@@ -143,11 +143,30 @@ def _tokens_css() -> str:
         body = "\n".join(f"  {name}: {value};" for name, value in pairs.items())
         return f"{selector} {{\n{body}\n}}"
 
+    legacy_aliases = {
+        "--bg": "var(--background)",
+        "--bg-raised": "var(--card)",
+        "--text": "var(--foreground)",
+        "--muted": "var(--muted-foreground)",
+        "--faint": "var(--muted-foreground)",
+        "--accent": "var(--primary)",
+        "--accent-strong": "var(--primary-strong)",
+        "--green": "var(--success)",
+        "--amber": "var(--warning)",
+        "--line": "var(--border)",
+        "--line-strong": "var(--border-strong)",
+        "--surface": "var(--muted)",
+        "--surface-hover": "var(--accent)",
+        "--font": "var(--font-sans)",
+        "--mono": "var(--font-mono)",
+    }
+
     return (
         "\n\n".join(
             [
                 "/* Generated from apps/studio/src/styles/theme.css. Do not edit by hand. */",
                 block(tokens),
+                block(legacy_aliases),
                 block(easings),
                 block(site_only),
                 themed_block(':root[data-theme="light"]', light),
