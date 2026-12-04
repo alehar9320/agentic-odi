@@ -12,7 +12,7 @@
  */
 
 import type { ReactNode } from "react";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import {
   AssistantRuntimeProvider,
@@ -280,6 +280,15 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
       await respondToApproval(approvalId, approved, reason);
     },
   });
+
+  useEffect(() => {
+    attachments.setAttachmentCountReader(
+      () => runtime.thread.composer.getState().attachments.length,
+    );
+    return () => {
+      attachments.setAttachmentCountReader(null);
+    };
+  }, [attachments, runtime]);
 
   return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>;
 }

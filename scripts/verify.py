@@ -60,6 +60,7 @@ CI_JOB_COVERAGE: dict[str, tuple[str, ...]] = {
     "docs": ("changed", "default", "full"),
     "security": ("changed", "default", "full"),
     "dependencies": (),
+    "workflow-analysis": (),
     "test": ("changed", "default", "full"),
     "smoke": (),
     "website": ("changed", "default", "full"),
@@ -79,6 +80,10 @@ CI_ONLY_REASONS: dict[str, str] = {
     "smoke": (
         "starts both services and probes them over HTTP on fixed ports; a real boot, "
         "not a unit test"
+    ),
+    "workflow-analysis": (
+        "runs pinned actionlint and zizmor against .github/workflows; a linter over the "
+        "workflow definitions, not the diff, so CI owns it (see docs/development.md)"
     ),
     "contrast": "drives Chromium against a built Studio; browser lane",
     "tauri-check": "needs the Rust toolchain and the Linux webview libraries",
@@ -239,7 +244,11 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
         # Markdown and agent-facing docs are covered by the documentation drift
         # test and the root suite. A docs-only PR must still be verifiable, and
         # handing .md paths to ruff would fail for the wrong reason.
-        if path.startswith(("docs/", ".agents/")) or path.endswith(".md"):
+        if (
+            path.startswith(("docs/", ".agents/"))
+            or path.endswith(".md")
+            or path == "skills-lock.json"
+        ):
             targets["tests_root"] = True
             mapped = True
             continue
