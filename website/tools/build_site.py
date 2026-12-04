@@ -165,8 +165,7 @@ def _tokens_css() -> str:
         "\n\n".join(
             [
                 "/* Generated from apps/studio/src/styles/theme.css. Do not edit by hand. */",
-                block(tokens),
-                block(legacy_aliases),
+                block({**tokens, **legacy_aliases}),
                 block(easings),
                 block(site_only),
                 themed_block(':root[data-theme="light"]', light),
