@@ -1,0 +1,8 @@
+{
+  "capability": "Tool approval gate",
+  "group": "tools-and-toolkits",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/convert.ts",
+  "delivered": "#238",
+  "notes": "Plus the sidecar approval registry; a pending write blocks the turn."
+}
