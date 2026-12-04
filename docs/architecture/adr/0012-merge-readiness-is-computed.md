@@ -58,9 +58,12 @@ decision is one pure function with a single owner, so a test can pin every
 gate. `--decide` makes a wrong decision debuggable without changing state.
 
 The old four-workflow cascade stays in the tree until the autopilot has landed
-one real pull request; until then a manual `workflow_dispatch` defaults to a dry
-run, so the two paths cannot fight. Deleting the old workflows, and their pin
-tests, is the follow-up that completes #1267. `compute_merge_readiness()` also
+one real pull request; until then, manual `workflow_dispatch` defaults to a dry
+run and automatic triggers stay in dry-run mode until
+`AGENTIC_ODI_MERGE_AUTOPILOT_WRITE=true` is set, so the two paths cannot fight.
+The autopilot also enforces the `scripts/pr_ai_merge.py` trust gates before
+granting `ai-merge-safe` / `ai-merge-authorized` or arming auto-merge. Deleting
+the old workflows, and their pin tests, is the follow-up that completes #1267. `compute_merge_readiness()` also
 has to be kept in step with the ruleset by hand: it reads check names the
 repository cannot see, which is the same limitation ADR 0009 records.
 

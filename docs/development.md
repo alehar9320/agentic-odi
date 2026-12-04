@@ -449,13 +449,14 @@ event and no human action is required — and an advisory check such as a red
 `UNSTABLE` while any non-required check is red, so requiring a `clean` merge
 state is what made `ready-for-merge` unreachable.
 
-The [merge autopilot](.github/workflows/pr-merge-autopilot.yml) is the sole
+The [merge autopilot](../.github/workflows/pr-merge-autopilot.yml) is the sole
 owner of the merge labels and the arming state. It wakes on pull request
 activity, on `CI` and `PR guardrails` completing, and on a 15-minute schedule —
 never on a `labeled` event, which GitHub does not deliver when `GITHUB_TOKEN`
 applied the label. It keys `concurrency` on the pull request or head commit,
 passes `--limit` to every `gh pr list`, posts one summary row per pull request,
-and skips (and never arms) a pull request that edits the autopilot itself.
+and skips (and never arms, disarming if already armed) a pull request that edits
+the autopilot itself.
 
 ```bash
 python3 scripts/pr_ai_authorize.py --decide 1246 --repo owner/name        # decision, writes nothing
@@ -463,7 +464,10 @@ python3 scripts/pr_ai_authorize.py --decide 1246 --repo owner/name --json # mach
 ```
 
 Writes sit behind `dry_run`: a manual `workflow_dispatch` defaults to a dry
-run, every automatic trigger applies the decision. The older
+run, and automatic triggers stay in dry-run mode until the repository variable
+`AGENTIC_ODI_MERGE_AUTOPILOT_WRITE=true` is set. Before applying
+`ai-merge-safe` / `ai-merge-authorized` or arming auto-merge, the autopilot
+also enforces the same trust gates as `scripts/pr_ai_merge.py`. The older
 `pr-ai-merge.yml`, `pr-ai-authorize.yml`, `pr-ai-merge-act.yml` and
 `label-merge-conflicts.yml` workflows remain until the autopilot has landed one
 real pull request; they are removed in the follow-up (#1267).
