@@ -175,12 +175,13 @@ mounted for one release.
 #### Starter references
 
 Six familiar problem spaces from Y Combinator's *Requests for Startups* are
-stored as a catalog, three featured and three behind "show more". The RFS text
-is a committed snapshot, not a runtime fetch:
+stored as a catalog: three are marked `featured` and three are not. The records
+hold the five introduction answers as data; nothing in the Studio browses or
+uses them yet — a picker and the pre-fill are follow-up work (#1391–#1394).
+The RFS text is a committed snapshot, not a runtime fetch:
 `apps/studio/src/data/yc-rfs.snapshot.json` holds the Winter 2027 page,
 `apps/studio/src/lib/starterReferences.ts` curates six of its entries into
-`StarterReference` records (`id` is `REF-<slug>`), and each record carries the
-five introduction answers it pre-fills.
+`StarterReference` records (`id` is `REF-<slug>`).
 
 A maintainer refreshes the snapshot on demand — never at Studio runtime:
 
@@ -191,9 +192,12 @@ python3 scripts/fetch_yc_rfs.py --from-file page.html --out /tmp/rfs.json
 ```
 
 The script is standard library only and parses the page's `html.parser` markup;
-a changed page fails loudly rather than writing an empty snapshot. The catalog
-test cross-references every curated slug against the snapshot, so a curated
-entry that the page no longer publishes fails before it ships.
+a page it cannot parse fails loudly, and an invalid parse never replaces the
+committed snapshot. It cannot tell that a single entry disappeared from
+otherwise-valid markup, so read the diff of a refreshed snapshot before
+committing it. The catalog test cross-references the six curated slugs against
+the snapshot, so a curated entry that the page no longer publishes fails before
+it ships; the other entries are not checked.
 
 ### Guidance, not gates
 

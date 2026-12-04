@@ -81,6 +81,57 @@ def test_the_committed_snapshot_is_valid() -> None:
     assert len(data["items"]) >= 6
 
 
+def _two_entry_page(alpha_description: str, alpha_byline: str | None = None) -> str:
+    """A page shaped like the live RFS markup, narrowed to two entries."""
+    byline = alpha_byline or ('<a href="https://www.ycombinator.com/people/ada">Ada</a>')
+    return f"""<html><body>
+<h2 class="mb-3 font-['Source_Serif_4',serif]">Winter 2027</h2>
+<div id="alpha-entry"><div class="border-t py-10">
+<h3>Alpha Entry</h3><span>By {byline}</span>
+<div class="whitespace-pre-wrap">{alpha_description}</div></div></div>
+<div id="beta-entry"><div class="border-t py-10">
+<h3>Beta Entry</h3>
+<span>By <a href="https://www.ycombinator.com/people/grace">Grace</a></span>
+<div class="whitespace-pre-wrap">Beta description.</div></div></div>
+</body></html>"""
+
+
+def test_a_void_element_does_not_shift_entry_depth() -> None:
+    # A <br> has no end tag; counting it as open corrupted every later depth,
+    # which dropped the next entry and gave the first one the wrong author.
+    _, items = fetch_yc_rfs.parse_page(_two_entry_page("Line one<br>Line two"))
+
+    assert [item["slug"] for item in items] == ["alpha-entry", "beta-entry"]
+    assert items[0]["author"] == "Ada"
+    assert items[0]["description"] == "Line one Line two"
+    assert items[1]["author"] == "Grace"
+    assert items[1]["description"] == "Beta description."
+
+
+def test_a_people_link_inside_the_description_is_not_the_byline() -> None:
+    _, items = fetch_yc_rfs.parse_page(
+        _two_entry_page(
+            'See <a href="https://www.ycombinator.com/people/someone">a founder</a> for context.'
+        )
+    )
+
+    assert items[0]["author"] == "Ada"
+    assert items[0]["author_url"] == "https://www.ycombinator.com/people/ada"
+    assert items[0]["description"] == "See a founder for context."
+
+
+def test_an_invalid_parse_never_overwrites_the_snapshot(tmp_path: Path) -> None:
+    out = tmp_path / "snapshot.json"
+    out.write_text('{"sentinel": true}\n', encoding="utf-8")
+    missing_author = tmp_path / "page.html"
+    missing_author.write_text(
+        _two_entry_page("Alpha text.", alpha_byline="Anonymous"), encoding="utf-8"
+    )
+
+    assert fetch_yc_rfs.main(["--from-file", str(missing_author), "--out", str(out)]) == 1
+    assert out.read_text(encoding="utf-8") == '{"sentinel": true}\n'
+
+
 def test_the_script_imports_only_the_standard_library() -> None:
     tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
     roots: set[str] = set()
