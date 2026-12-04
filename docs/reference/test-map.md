@@ -456,6 +456,7 @@ isolation, and coverage rules stay in
 | `tests/contract/test_mcp_contract.py` | Keep the live MCP surface in lockstep with the core contract. |
 | `tests/contract/test_no_unregistered_gitlinks.py` | Index gitlinks must be registered submodules with a url. |
 | `tests/contract/test_protected_files.py` | Protected files must never be deleted on main. |
+| `tests/contract/test_workflow_analysis.py` | Workflow analysis job must exist and be required by ci-green. |
 | `tests/e2e/__init__.py` | — |
 | `tests/e2e/test_spine.py` | End-to-end proof: one quote travels the whole spine and survives a reopen. |
 | `tests/scripts/conftest.py` | Make the standalone scripts in scripts/ importable under pytest. |
