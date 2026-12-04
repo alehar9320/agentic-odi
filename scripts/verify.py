@@ -239,7 +239,7 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
         # Markdown and agent-facing docs are covered by the documentation drift
         # test and the root suite. A docs-only PR must still be verifiable, and
         # handing .md paths to ruff would fail for the wrong reason.
-        if path.startswith(("docs/", ".agents/")) or path.endswith(".md"):
+        if path.startswith(("docs/", ".agents/")) or path.endswith(".md") or path == "skills-lock.json":
             targets["tests_root"] = True
             mapped = True
             continue
