@@ -54,11 +54,43 @@ def test_ci_green_counts_the_job_and_reports_it() -> None:
     assert "workflow analysis" in script
 
 
-def test_both_analyzers_run() -> None:
-    script = _run_blocks()
+def _analysis_commands(tool: str) -> list[str]:
+    """The job's `tool` invocations, with shell line continuations joined.
 
-    assert re.search(r"^actionlint ", script, re.MULTILINE), "actionlint must run"
-    assert re.search(r"^zizmor ", script, re.MULTILINE), "zizmor must run"
+    A version print is not an analysis. `actionlint -version` and
+    `zizmor --version` share the analyzer's name, so matching the bare command
+    let the real invocation be deleted with this suite still green.
+    """
+
+    script = _run_blocks().replace("\\\n", " ")
+    return [
+        line.strip()
+        for line in script.splitlines()
+        if re.match(rf"^{tool}(?:\s|$)", line.strip()) and not re.search(r"\s--?version\b", line)
+    ]
+
+
+def test_both_analyzers_run() -> None:
+    for tool in ("actionlint", "zizmor"):
+        commands = _analysis_commands(tool)
+        assert len(commands) == 1, (
+            f"{tool} must analyze the files exactly once, not just print its version: {commands}"
+        )
+
+    # The audit targets are the contract: `zizmor` needs both directories named,
+    # and `actionlint` walks `.github/workflows` on its own only with no argument.
+    (audit,) = _analysis_commands("zizmor")
+    assert ".github/workflows" in audit and ".github/actions" in audit
+
+    # actionlint's two suppressions excuse one action's one message; a blanket
+    # ignore would hide a new finding in that file instead.
+    (lint,) = _analysis_commands("actionlint")
+    ignores = re.findall(r"-ignore '([^']*)'", lint)
+    assert ignores, "actionlint must run without a blanket ignore"
+    for pattern in ignores:
+        assert re.search(r'action "[^"]+"', pattern), (
+            f"an ignore must name the action it excuses: {pattern!r}"
+        )
 
 
 def test_neither_analyzer_is_advisory() -> None:
