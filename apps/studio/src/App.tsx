@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -11,14 +11,18 @@ import { BootFailurePage } from "./components/BootFailurePage";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ChatStage } from "./components/chat/ChatStage";
 import { ConnectorSuggestionModal } from "./components/customize/ConnectorSuggestionModal";
-import { CustomizePage } from "./components/customize/CustomizePage";
+const CustomizePage = lazy(() =>
+  import("./components/customize/CustomizePage").then((m) => ({ default: m.CustomizePage })),
+);
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LeftDrawer } from "./components/layout/LeftDrawer";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
-import { WorkspaceStage } from "./components/workspace/WorkspaceStage";
+const WorkspaceStage = lazy(() =>
+  import("./components/workspace/WorkspaceStage").then((m) => ({ default: m.WorkspaceStage })),
+);
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
 import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
 import { isEditableTarget } from "./lib/commands";
@@ -383,9 +387,13 @@ function StudioShell() {
               <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
                 <ResizablePanel className="stage__thread" minSize="40%">
                   {customizeOpen ? (
-                    <CustomizePage />
+                    <Suspense fallback={null}>
+                      <CustomizePage />
+                    </Suspense>
                   ) : stageView ? (
-                    <WorkspaceStage panelId={stageView} />
+                    <Suspense fallback={null}>
+                      <WorkspaceStage panelId={stageView} />
+                    </Suspense>
                   ) : (
                     <ChatStage onClearWorkspace={closeRightDrawer} />
                   )}
