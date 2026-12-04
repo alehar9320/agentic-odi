@@ -36,6 +36,27 @@ SNAPSHOT_PATH = (
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _WAYBACK_PREFIX = re.compile(r"^https?://web\.archive\.org/web/\d+/")
 
+# HTMLParser never emits an end tag for these, so they must not be pushed onto
+# the depth stack: doing so would shift every later depth comparison.
+_VOID_ELEMENTS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
+
 
 def _clean(text: str) -> str:
     """Collapse source whitespace while keeping paragraph breaks."""
@@ -75,6 +96,12 @@ class RfsParser(HTMLParser):
         self._item_depth = 0
 
     def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in _VOID_ELEMENTS:
+            # A line break inside a description stays a break, not a join.
+            if tag == "br" and self._capture is not None:
+                self._buffer.append("\n")
+            return
+
         attributes = dict(attrs)
         self._stack.append(tag)
         depth = len(self._stack)
@@ -118,9 +145,23 @@ class RfsParser(HTMLParser):
 
         if tag == "h3" and not self._item["title"]:
             self._start("title", depth)
-        elif tag == "a" and "/people/" in (attributes.get("href") or ""):
+        elif (
+            tag == "a"
+            and self._capture is None
+            and not self._item["author"]
+            and not self._item["description"]
+            and "/people/" in (attributes.get("href") or "")
+        ):
+            # Only the byline link names the author: a /people/ link inside the
+            # description text would otherwise replace it and eat the prose.
             self._item["author_url"] = _canonical_url(attributes["href"])
             self._start("author", depth)
+
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        self.handle_starttag(tag, attrs)
+        if tag in _VOID_ELEMENTS:
+            return
+        self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
         if self._capture is not None and len(self._stack) == self._capture_depth:
@@ -171,13 +212,19 @@ def build_snapshot(html: str, *, source_url: str = SOURCE_URL) -> dict:
         raise ValueError("no batch heading found; the page markup may have changed")
     if not items:
         raise ValueError("no RFS entries found; the page markup may have changed")
-    return {
+    snapshot = {
         "schema_version": SCHEMA_VERSION,
         "source_url": source_url,
         "batch": batch,
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "items": items,
     }
+    # Validate before anyone can write: a partial parse must fail loudly, never
+    # replace the committed snapshot with entries the catalog cannot use.
+    problems = validate_snapshot(snapshot)
+    if problems:
+        raise ValueError("parsed snapshot is not valid: " + "; ".join(problems))
+    return snapshot
 
 
 def validate_snapshot(data: object) -> list[str]:
