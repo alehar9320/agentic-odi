@@ -63,6 +63,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_segments_cli.py` | Tests for the segments and strategy CLI groups (Stages 5 and 6). |
 | `apps/cli/tests/test_settings_cli.py` | Tests for settings and feature flags CLI commands. |
 | `apps/cli/tests/test_signals_cli.py` | Tests for the signals CLI group. |
+| `apps/cli/tests/test_solutions_cli.py` | Tests for the solutions CLI group. |
 | `apps/cli/tests/test_startup_perf.py` | Guard against importing heavy dependencies at CLI module load time. |
 | `apps/cli/tests/test_stats_cli.py` | `odi stats` — the funnel, printed from the machine that counted it. |
 | `apps/cli/tests/test_steps_cli.py` | — |
@@ -250,7 +251,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/customize/CustomizePage.test.tsx` | `com.acme/thing` installs as `thing`, so matching on the raw name would |
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
-| `apps/studio/src/components/layout/StudioBar.test.tsx` | #309: an unconfigured browser is a fact about the settings, not a failure |
+| `apps/studio/src/components/layout/LeftDrawer.test.tsx` | #309: an unconfigured browser is a fact about the settings, not a failure |
+| `apps/studio/src/components/layout/ShellBar.test.tsx` | — |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | Point the mocked store at a feed; `unread` defaults to what the feed shows. */ |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | The signal inbox is evidence-first: every card is a change the store |
@@ -271,6 +273,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | The build table would otherwise name this `IntroConversation.visual` after |
 | `apps/studio/src/components/status/StatusDot.test.tsx` | The bug this file exists for: a shared `::before` rule painted a second, |
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | Chromatic would otherwise name this build `StatusDot.visual` after the file. |
+| `apps/studio/src/components/studies/StudyInspector.test.tsx` | The outcome with no study_id belongs to no wave and must not appear. |
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | The map promises a number; the lens below it renders rows. This suite renders |
 | `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | Three outcomes carry a note but only one record was stored: the chip used |
 | `apps/studio/src/components/workspace/WorkspacePanel.test.tsx` | The docked lens is the second panel of the stage split, so every test renders |
@@ -446,6 +449,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_trust_seams.py` | The trust surfaces behave per their named provisional conventions. |
 | `packages/core/tests/test_trust_service.py` | The trust read/write service paths: survey import, ranking and staleness. |
 | `tests/conftest.py` | Shared test configuration for cross-package tests. |
+| `tests/contract/conftest.py` | Name a store for every contract test that drives the live MCP registry. |
 | `tests/contract/test_cli_contract.py` | The CLI's local backend must stay aligned with the core contract. |
 | `tests/contract/test_contract_snapshot.py` | ALH-61 / H1 — pin the contract, fail on drift. |
 | `tests/contract/test_contract_snapshot_drift.py` | ALH-61 / H1 — the snapshot gate must actually fail on each kind of drift. |
@@ -457,7 +461,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/conftest.py` | Make the standalone scripts in scripts/ importable under pytest. |
 | `tests/scripts/test_artifact_a11y.py` | The shared structural audit for artifact HTML (issue ALH-238). |
 | `tests/scripts/test_artifact_inventory.py` | The renderer inventory and the gate that keeps it true. |
-| `tests/scripts/test_assistant_ui_ledger.py` | Tests for the assistant-ui ledger check in scripts/doc_check.py (issue #429). |
+| `tests/scripts/test_assistant_ui_ledger.py` | Tests for the per-capability assistant-ui ledger in scripts/assistant_ui_ledger.py. |
 | `tests/scripts/test_audit_ignore.py` | The accepted-advisory ledger is the gate's memory (#1090). |
 | `tests/scripts/test_blind_excepts.py` | Every broad ``except`` must say what it swallowed (issue #1091). |
 | `tests/scripts/test_bundle_budget.py` | The cold-start bundle budget gate (#529). |
