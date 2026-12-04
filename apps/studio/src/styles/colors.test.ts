@@ -191,7 +191,16 @@ function colorLiterals(file: string, source: string): Finding[] {
 
 const scanned = Object.entries(SOURCES)
   .filter(([file]) => !/\.(test|spec)\./.test(file))
-  .filter(([file]) => file.replace(/^\//, "") !== TOKEN_FILE);
+  .map(([file, source]) => {
+    const clean =
+      file.replace(/^\//, "") === TOKEN_FILE
+        ? source
+            .split("\n")
+            .map((line) => (/^\s*--[a-z0-9-]+\s*:/.test(line) ? "" : line))
+            .join("\n")
+        : source;
+    return [file, clean] as const;
+  });
 
 const findings = scanned.flatMap(([file, source]) =>
   colorLiterals(file.replace(/^\//, ""), source),
