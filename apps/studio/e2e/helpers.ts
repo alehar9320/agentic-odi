@@ -146,9 +146,12 @@ export function rail(page: Page) {
  * rather than the attribute a particular shell happens to write.
  */
 export function lens(page: Page, name: string) {
-  // The guidance line is also an `aside` with an accessible name, so it is
-  // complementary too; the name keeps the two apart.
-  return page.getByRole("complementary", { name, exact: true });
+  // Primary workspace views open in the center stage (`section[aria-labelledby]`,
+  // role `region`); detail / side-by-side views dock in the right drawer
+  // (`aside`, role `complementary`). Match either by its accessible title.
+  return page
+    .getByRole("region", { name, exact: true })
+    .or(page.getByRole("complementary", { name, exact: true }));
 }
 
 /**
@@ -156,13 +159,16 @@ export function lens(page: Page, name: string) {
  *
  * For assertions about the shell rather than the view — "close the lens",
  * "something opened" — where the caller does not know or care which panel it
- * is. The chrome's close control is what makes an `aside` a lens rather than
- * another complementary region.
+ * is. Matches either the center-stage workspace or the right-hand drawer.
  */
 export function openLens(page: Page) {
   return page
-    .getByRole("complementary")
-    .filter({ has: page.getByRole("button", { name: "Close workspace view" }) });
+    .locator("#studio-workspace-stage")
+    .or(
+      page
+        .getByRole("complementary")
+        .filter({ has: page.getByRole("button", { name: "Close workspace view" }) }),
+    );
 }
 
 /**

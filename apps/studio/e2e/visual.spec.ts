@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
-import { openStudio, rail } from "./helpers";
+import { lens, openStudio, rail } from "./helpers";
 import { MULTI_JOB, RECORD_JOB, seedCanvas } from "./visual/fixtures";
 
 /**
@@ -53,7 +53,7 @@ test.describe("the visual harness", () => {
 
         await openView(page, "Records");
 
-        await expect(page.getByRole("complementary", { name: "Records" })).toBeVisible();
+        await expect(lens(page, "Records")).toBeVisible();
         await expect(page.getByText("On-call incident report")).toBeVisible();
 
         await expect(page).toHaveScreenshot(
@@ -72,7 +72,7 @@ test.describe("the visual harness", () => {
         await openView(page, "Where to focus");
 
         await expect(
-          page.getByRole("complementary", { name: "Where to focus" }),
+          lens(page, "Where to focus"),
         ).toBeVisible();
 
         await expect(page).toHaveScreenshot(
@@ -96,7 +96,7 @@ test.describe("the visual harness", () => {
           .click();
 
         await expect(
-          page.getByRole("complementary", { name: "Add what you heard" }),
+          lens(page, "Add what you heard"),
         ).toBeVisible();
 
         await expect(page).toHaveScreenshot(
