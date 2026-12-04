@@ -71,7 +71,7 @@ describe("reduced transparency", () => {
       expect(block, `${selector} keeps its blur`).toContain(selector);
     }
     expect(block).toContain("backdrop-filter: none");
-    expect(block).toContain("background-color: var(--bg-raised)");
+    expect(block).toContain("background-color: var(--card)");
   });
 });
 
