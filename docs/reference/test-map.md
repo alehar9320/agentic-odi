@@ -83,6 +83,7 @@ isolation, and coverage rules stay in
 | `apps/mcp-server/tests/test_customer_outcomes.py` | Tests for Customer Outcome entities. |
 | `apps/mcp-server/tests/test_graceful_shutdown.py` | Tests for the MCP server's graceful shutdown path. |
 | `apps/mcp-server/tests/test_health.py` | The store health tool reports readiness without touching ODI data. |
+| `apps/mcp-server/tests/test_import_side_effects.py` | Importing the MCP server must not build a store or touch the filesystem. |
 | `apps/mcp-server/tests/test_interviews.py` | MCP coverage for transcript import and the interview quote tools (A2). |
 | `apps/mcp-server/tests/test_odi.py` | — |
 | `apps/mcp-server/tests/test_parity.py` | — |
