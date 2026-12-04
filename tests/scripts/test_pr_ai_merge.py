@@ -19,6 +19,7 @@ from pr_ai_merge import (  # noqa: E402
     MANAGED_LABELS,
     _size_label,
     compute_ai_merge_label,
+    evaluate_ai_merge_trust,
 )
 
 PROTECTED = """# Critical paths that must never be deleted on main.
@@ -332,3 +333,34 @@ def test_managed_cli_prints_only_ai_merge_safe():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == LABEL
+
+
+def test_evaluate_trust_allows_omitting_ready_label_when_computed():
+    facts = base_facts(
+        labels=["safe to merge"],
+        files=[{"filename": "src/a.py", "additions": 10, "deletions": 2}],
+    )
+    trusted, reasons = evaluate_ai_merge_trust(facts, PROTECTED, require_ready_label=False)
+    assert trusted is True
+    assert reasons == ()
+
+
+def test_evaluate_trust_fails_closed_when_files_missing():
+    facts = base_facts(labels=["safe to merge", "ready-for-merge"], files=None)
+    trusted, reasons = evaluate_ai_merge_trust(facts, PROTECTED, require_ready_label=True)
+    assert trusted is False
+    assert any("files" in reason for reason in reasons)
+
+
+def test_evaluate_trust_reports_reasons_for_large_and_sensitive_pr():
+    facts = base_facts(
+        labels=[],
+        files=[{"filename": ".github/workflows/ci.yml", "additions": 300, "deletions": 0}],
+    )
+    trusted, reasons = evaluate_ai_merge_trust(facts, PROTECTED, require_ready_label=False)
+    assert trusted is False
+    joined = " | ".join(reasons)
+    assert "safe to merge" in joined
+    assert "size" in joined
+    assert "sensitive" in joined
+
