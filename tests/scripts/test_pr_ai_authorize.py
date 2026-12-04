@@ -611,7 +611,9 @@ def test_decide_combines_all_check_run_pages_and_blocks_on_page_two_failure():
     assert decision["ready"] is False
     assert decision["state"] == "blocked"
     assert any(
-        "--paginate" in cmd and "--slurp" in cmd for cmd in commands if "check-runs" in " ".join(cmd)
+        "--paginate" in cmd and "--slurp" in cmd
+        for cmd in commands
+        if "check-runs" in " ".join(cmd)
     )
 
 
@@ -676,7 +678,14 @@ def test_a_ready_pull_request_failing_trust_gates_is_not_armed_and_loses_trust_l
 def test_decide_denies_trust_for_large_diff():
     commands = []
     large_files = [
-        [{"filename": "packages/core/foo.py", "additions": 300, "deletions": 0, "status": "modified"}]
+        [
+            {
+                "filename": "packages/core/foo.py",
+                "additions": 300,
+                "deletions": 0,
+                "status": "modified",
+            }
+        ]
     ]
     decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, files=large_files))
     assert decision["ready"] is True
@@ -688,7 +697,14 @@ def test_decide_denies_trust_for_large_diff():
 def test_decide_denies_trust_for_sensitive_workflow_path():
     commands = []
     ci_files = [
-        [{"filename": ".github/workflows/ci.yml", "additions": 2, "deletions": 1, "status": "modified"}]
+        [
+            {
+                "filename": ".github/workflows/ci.yml",
+                "additions": 2,
+                "deletions": 1,
+                "status": "modified",
+            }
+        ]
     ]
     decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, files=ci_files))
     assert decision["ready"] is True
@@ -742,5 +758,3 @@ def test_decide_fails_closed_on_trust_when_files_lookup_errors():
     assert decision["ready"] is True
     assert decision["trust_safe"] is False
     assert decision["actions"]["arm"] is False
-
-

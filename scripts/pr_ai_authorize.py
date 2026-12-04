@@ -369,9 +369,7 @@ def plan_actions(
     if readiness.ready:
         return {
             "add": sorted({"ready-for-merge"} - labels),
-            "remove": sorted(
-                {"merge-conflict", "ai-merge-safe", "ai-merge-authorized"} & labels
-            ),
+            "remove": sorted({"merge-conflict", "ai-merge-safe", "ai-merge-authorized"} & labels),
             "arm": False,
             "disarm": armed,
         }
@@ -410,9 +408,7 @@ def _flatten_check_runs(payload) -> list[dict]:
         if isinstance(total, int):
             expected_total = max(expected_total or 0, total)
     if expected_total is not None and len(runs) < expected_total:
-        raise ValueError(
-            f"incomplete check-runs pagination: got {len(runs)} of {expected_total}"
-        )
+        raise ValueError(f"incomplete check-runs pagination: got {len(runs)} of {expected_total}")
     return runs
 
 
