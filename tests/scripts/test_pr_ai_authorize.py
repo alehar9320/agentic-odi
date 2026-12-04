@@ -575,3 +575,63 @@ def test_decide_reports_a_blocked_pull_request():
     decision = decide(7, "alehar9320/agentic-odi", run=_fake_runner(commands, meta=meta))
     assert decision["ready"] is False
     assert decision["actions"]["arm"] is False
+
+
+def test_decide_combines_all_check_run_pages_and_blocks_on_page_two_failure():
+    commands = []
+    pages = [
+        {"total_count": 3, "check_runs": [check("CI green"), check("PR guardrails")]},
+        {"total_count": 3, "check_runs": [check("lint", conclusion="failure")]},
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, checks=pages))
+    assert decision["ready"] is False
+    assert decision["state"] == "blocked"
+    assert any(
+        "--paginate" in cmd and "--slurp" in cmd for cmd in commands if "check-runs" in " ".join(cmd)
+    )
+
+
+def test_decide_combines_all_check_run_pages_and_finds_required_check_on_page_two():
+    commands = []
+    pages = [
+        {"total_count": 2, "check_runs": [check("CI green")]},
+        {"total_count": 2, "check_runs": [check("PR guardrails")]},
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, checks=pages))
+    assert decision["ready"] is True
+
+
+def test_decide_fails_closed_when_check_runs_pagination_is_incomplete():
+    commands = []
+    pages = [
+        {"total_count": 5, "check_runs": [check("CI green"), check("PR guardrails")]},
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, checks=pages))
+    assert decision["ready"] is False
+    assert any("check-runs" in reason for reason in decision["reasons"])
+
+
+def test_decide_fails_closed_when_check_runs_lookup_errors():
+    def failing_run(args):
+        if args[:2] == ["pr", "view"]:
+            return json.dumps(
+                {
+                    "author": {"login": "alehar9320"},
+                    "body": "",
+                    "headRefName": "fix/one-thing",
+                    "baseRefName": "main",
+                    "isDraft": False,
+                    "state": "OPEN",
+                    "labels": [{"name": "safe to merge"}],
+                    "mergeable": "MERGEABLE",
+                    "headRefOid": "abc123",
+                }
+            )
+        if any("check-runs" in arg for arg in args):
+            raise RuntimeError("HTTP 502 Bad Gateway")
+        return json.dumps([])
+
+    decision = decide(42, "alehar9320/agentic-odi", run=failing_run)
+    assert decision["ready"] is False
+    assert any("check-runs" in reason for reason in decision["reasons"])
+
