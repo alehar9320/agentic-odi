@@ -72,6 +72,12 @@ def test_permissions_are_the_minimum_the_decision_needs():
     assert permissions["checks"] == "read"
     assert permissions["issues"] == "write"
 
+    job_permissions = WORKFLOW_YAML["jobs"]["autopilot"]["permissions"]
+    assert job_permissions["contents"] == "write"
+    assert job_permissions["pull-requests"] == "write"
+    assert job_permissions["checks"] == "read"
+    assert job_permissions["issues"] == "write"
+
 
 def test_every_pr_list_passes_a_limit():
     """``gh pr list`` caps at 30 rows without ``--limit``, so a six-hourly
@@ -88,8 +94,41 @@ def test_the_decision_is_computed_before_anything_is_written():
 
 
 def test_writes_are_behind_a_dry_run_gate():
-    assert 'DRY_RUN="false"' in TEXT
+    assert "AGENTIC_ODI_MERGE_AUTOPILOT_WRITE" in TEXT
+    assert (
+        'if [ "$AUTOPILOT_WRITE" = "true" ]' in TEXT
+        or 'elif [ "$AUTOPILOT_WRITE" = "true" ]' in TEXT
+    )
+    assert 'DRY_RUN="true"' in TEXT
     assert 'if [ "$DRY_RUN" != "true" ]' in TEXT
+
+
+def test_label_initialization_respects_dry_run():
+    steps = WORKFLOW_YAML["jobs"]["autopilot"]["steps"]
+    label_step = next(s for s in steps if s.get("name") == "Ensure the merge labels exist")
+    cond = label_step["if"]
+    assert "inputs.dry_run" in cond
+    assert "AGENTIC_ODI_MERGE_AUTOPILOT_WRITE" in cond
+
+
+def test_self_edit_check_paginates_and_fails_closed():
+    assert 'repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --paginate' in TEXT
+    assert "2>/dev/null" not in TEXT
+    assert "could not enumerate changed files" in TEXT
+
+
+def test_self_editing_pr_is_disarmed_before_skipping():
+    self_edit_section = TEXT.split(".github/workflows/pr-merge-autopilot.yml")[1].split(
+        "decide_args="
+    )[0]
+    assert "autoMergeRequest" in self_edit_section
+    assert "gh pr merge --disable-auto" in self_edit_section
+    assert 'if [ "$DRY_RUN" != "true" ]' in self_edit_section
+
+
+def test_arm_pins_judged_head_commit():
+    assert 'head="$(jq -r \'.head // ""\' <<<"$decision")"' in TEXT
+    assert '--match-head-commit "$head"' in TEXT
 
 
 def test_it_never_arms_a_pull_request_that_edits_itself():
