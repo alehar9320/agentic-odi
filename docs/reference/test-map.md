@@ -276,6 +276,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | The build table would otherwise name this `IntroConversation.visual` after |
 | `apps/studio/src/components/status/StatusDot.test.tsx` | The bug this file exists for: a shared `::before` rule painted a second, |
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | Chromatic would otherwise name this build `StatusDot.visual` after the file. |
+| `apps/studio/src/components/studies/StudyComparison.test.tsx` | The two-wave study comparison (#1150): exact unique statement pairing, |
 | `apps/studio/src/components/studies/StudyInspector.test.tsx` | The outcome with no study_id belongs to no wave and must not appear. |
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | The map promises a number; the lens below it renders rows. This suite renders |
 | `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | Three outcomes carry a note but only one record was stored: the chip used |
