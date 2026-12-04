@@ -345,7 +345,10 @@ def compute_merge_readiness(facts: dict) -> MergeReadiness:
     elif mergeable is False:
         reasons.append("pull request has merge conflicts")
 
-    if checks["state"] != "green":
+    checks_error = facts.get("checks_error")
+    if checks_error:
+        reasons.append(f"check-runs lookup failed: {checks_error}")
+    elif checks["state"] != "green":
         reasons.append("checks are " + checks["state"] + ": " + checks["reason"])
 
     if checks["advisory"]:
@@ -407,6 +410,28 @@ def _gh(args: list[str]) -> str:
     return completed.stdout
 
 
+def _flatten_check_runs(payload) -> list[dict]:
+    """Combine paginated ``check-runs`` pages and reject incomplete responses."""
+    pages = payload if isinstance(payload, list) else [payload]
+    runs: list[dict] = []
+    expected_total: int | None = None
+    for page in pages:
+        if not isinstance(page, dict):
+            raise ValueError("unexpected check-runs page shape")
+        page_runs = page.get("check_runs")
+        if not isinstance(page_runs, list):
+            raise ValueError("check-runs page missing check_runs list")
+        runs.extend(page_runs)
+        total = page.get("total_count")
+        if isinstance(total, int):
+            expected_total = max(expected_total or 0, total)
+    if expected_total is not None and len(runs) < expected_total:
+        raise ValueError(
+            f"incomplete check-runs pagination: got {len(runs)} of {expected_total}"
+        )
+    return runs
+
+
 def gather_facts(number: int, repo: str, run=_gh) -> dict:
     """Assemble the fact sheet ``compute_merge_readiness`` reads.
 
@@ -428,6 +453,7 @@ def gather_facts(number: int, repo: str, run=_gh) -> dict:
     )
     head = str(meta.get("headRefOid") or "")
     check_runs: list = []
+    checks_error: str | None = None
     if head:
         try:
             payload = json.loads(
@@ -435,12 +461,15 @@ def gather_facts(number: int, repo: str, run=_gh) -> dict:
                     [
                         "api",
                         f"repos/{repo}/commits/{head}/check-runs?per_page=100&filter=latest",
+                        "--paginate",
+                        "--slurp",
                     ]
                 )
             )
-            check_runs = payload.get("check_runs") or []
-        except (RuntimeError, json.JSONDecodeError):
+            check_runs = _flatten_check_runs(payload)
+        except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
             check_runs = []
+            checks_error = str(error)
     return {
         "author": meta.get("author"),
         "branch": meta.get("headRefName"),
@@ -456,6 +485,7 @@ def gather_facts(number: int, repo: str, run=_gh) -> dict:
         "mergeable": meta.get("mergeable"),
         "head": head,
         "checks": check_runs,
+        "checks_error": checks_error,
     }
 
 
