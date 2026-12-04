@@ -124,6 +124,24 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.tag }}
 
+      - name: Run the current updater proof, not the tag's stale copy
+        # The harness is CI code, not the artifact under test: it builds and drives
+        # the tagged AppImage but never ships. It changes on the default branch (the
+        # fixed 15-second sleep became a poll after #613), and a tag never receives
+        # those changes — yet this job gates the release that would create the next
+        # tag. v0.14.0's copy still sleeps 15s, so all 17 runs of this job in the week
+        # to 2026-12-03 failed on `The updated app never checked the feed`, while the
+        # same harness passes on main's weekly `updater-e2e` job. Take the proof's own
+        # code from the default branch and keep the product tree from the tag, so a
+        # harness fix on main can unblock the release it was written for.
+        if: ${{ inputs.skip_updater_proof != true }}
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "refs/heads/$DEFAULT_BRANCH"
+          git checkout FETCH_HEAD -- scripts/verify-desktop-update.sh
+
       - name: Record a maintainer's override of the proof
         if: ${{ inputs.skip_updater_proof == true }}
         run: |

@@ -10,7 +10,7 @@ import { ShellBar } from "./ShellBar";
 
 describe("ShellBar", () => {
   it("shows only the right drawer toggle while the desktop left drawer is open", () => {
-    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0 } as never);
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
     render(
       <ShellBar
         leftDrawerOpen
@@ -27,7 +27,7 @@ describe("ShellBar", () => {
   });
 
   it("wires aria-controls only when the target drawer is present", () => {
-    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0 } as never);
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
     const { rerender } = render(
       <ShellBar
         leftDrawerOpen={false}
@@ -61,7 +61,7 @@ describe("ShellBar", () => {
   });
 
   it("calls the drawer toggle callbacks on click", () => {
-    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 2 } as never);
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 2, activePanel: null, openPanel: vi.fn() } as never);
     const onToggleLeftDrawer = vi.fn();
     const onToggleRightDrawer = vi.fn();
 
