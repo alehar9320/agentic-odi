@@ -121,7 +121,7 @@ function expectLandscapePaint(container: HTMLElement) {
   expect(primary.backgroundImage).toContain("linear-gradient(");
 
   // The metric cards are cards: a 1px solid border, not the shorthand's initial
-  // `none` that a dropped `var(--studio-border)` leaves behind.
+  // `none` that a dropped `var(--border)` leaves behind.
   const metric = painted(container, ".studio-metric");
   expect(metric.borderTopStyle).toBe("solid");
   expect(metric.borderTopWidth).toBe("1px");

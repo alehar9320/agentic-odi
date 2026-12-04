@@ -13,7 +13,7 @@
   gap: 12px;
   flex: none;
   padding: 10px 22px 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 
 /* The serif voice from #734. It falls back to the platform serif until that
@@ -24,11 +24,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-serif, Georgia, "Times New Roman", serif);
+  font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 600;
   letter-spacing: 0.01em;
-  color: var(--text);
+  color: var(--foreground);
 }
 
 /* A sample or an offline board says so where the thread is read, reusing the
@@ -36,10 +36,10 @@
 .mainstage__provenance {
   flex: none;
   padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--amber) 14%, transparent);
-  color: var(--amber);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--warning);
   font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -47,9 +47,9 @@
 }
 
 .mainstage__provenance.is-offline {
-  border-color: var(--line-strong);
-  background: var(--surface-hover);
-  color: var(--muted);
+  border-color: var(--border-strong);
+  background: var(--accent);
+  color: var(--muted-foreground);
 }
 
 /* A user turn reads as a column under its own name, with the initial beside it,
@@ -70,7 +70,7 @@
 
 .message__byline {
   margin: 0;
-  color: var(--faint);
+  color: var(--muted-foreground);
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -79,9 +79,9 @@
 /* The initial is the person, not the agent: a neutral surface, never the
    assistant's indigo gradient. */
 .message__avatar--user {
-  background: var(--surface-hover);
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
+  background: var(--accent);
+  border: 1px solid var(--border-strong);
+  color: var(--muted-foreground);
   font-size: 0.72rem;
   font-weight: 600;
 }
@@ -101,6 +101,6 @@
 
 .mainstage__search {
   padding: 8px 22px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
 }
