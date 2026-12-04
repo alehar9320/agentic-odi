@@ -17,8 +17,8 @@ import { waitForStudioReady } from "./helpers";
  * which `bootShell.test.ts` keeps the inline copies in step with.
  */
 
-const DARK_BG = "rgb(10, 11, 14)"; // #0a0b0e
-const LIGHT_BG = "rgb(245, 246, 248)"; // #f5f6f8
+const DARK_BG = "rgb(10, 10, 10)"; // #0a0a0a
+const LIGHT_BG = "rgb(255, 255, 255)"; // #ffffff
 
 /**
  * The React bundle: Vite's hashed entry under `/assets`, and nothing else.
