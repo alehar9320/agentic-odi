@@ -2158,19 +2158,13 @@ def unlink_outcome(outcome_id: str, field: str, key: str) -> str:
     return json.dumps(outcome.model_dump(mode="json"))
 
 
-#: Upper bound on a best-effort preview fetch, so a slow connector never blocks
-#: link creation. A timeout leaves ``preview`` null and the link is still written.
+#: Upper bound on how long ``links_add`` waits for an external preview.
 LINK_PREVIEW_TIMEOUT_SECONDS = 2.0
 
 
 async def _resolve_link_preview(external_system: str, external_id: str) -> dict[str, Any] | None:
-    """Best-effort preview for a link target, or ``None`` when unavailable.
-
-    Resolves the connector named by ``external_system`` through the shared
-    registry and asks it to describe ``external_id``. Every failure path — an
-    unknown name, a disabled config, a build error, a timeout, or a connector
-    that returns ``None`` — leaves ``preview`` null and never fails the write.
-    """
+    if not external_system or not external_id:
+        return None
     from agentic_odi_connectors.factory import build_connector
     from agentic_odi_connectors.paths import config_path
     from agentic_odi_connectors.registry import (
