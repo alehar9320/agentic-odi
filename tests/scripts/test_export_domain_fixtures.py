@@ -1,0 +1,59 @@
+"""The committed promote fixture must equal a fresh run of the Python service.
+
+The fixture is the contract the Studio's local ``promoteEvidence`` port is
+checked against, so it can only be trusted while it is generated, not typed.
+Regenerate it with::
+
+    uv run python scripts/export_domain_fixtures.py promote --write
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+import scripts.export_domain_fixtures as fixtures
+
+
+def test_committed_promote_fixture_matches_a_fresh_run() -> None:
+    committed = json.loads(fixtures.PROMOTE_FIXTURE_PATH.read_text(encoding="utf-8"))
+
+    assert committed == fixtures.build_promote_fixture()
+
+
+def test_promote_fixture_covers_every_behaviour_the_port_must_reproduce() -> None:
+    cases = {entry["case"] for entry in fixtures.build_promote_fixture()}
+
+    assert {
+        "job_from_payload_name",
+        "job_from_content_first_line",
+        "job_from_evidence_name",
+        "job_without_name_or_content",
+        "outcome_claimed_confidence",
+        "outcome_claimed_floor_inputs",
+        "outcome_verified_confidence",
+        "outcome_statement_overrides_evidence_name",
+        "outcome_missing_scores",
+        "outcome_missing_job",
+        "outcome_repeat_promote_returns_existing",
+        "outcome_force_creates_second",
+        "unknown_target_is_refused",
+    } <= cases
+
+
+def test_every_case_records_either_a_result_or_a_named_refusal() -> None:
+    for entry in fixtures.build_promote_fixture():
+        expected = entry["expected"]
+        assert ("error" in expected) != ("kind" in expected), entry["case"]
+        if "error" in expected:
+            assert expected["message"], entry["case"]
+
+
+@pytest.mark.parametrize("confidence", ["claimed", "verified"])
+def test_outcome_inputs_are_discounted_by_confidence(confidence: str) -> None:
+    entries = {entry["case"]: entry["expected"] for entry in fixtures.build_promote_fixture()}
+    claimed = entries[f"outcome_{confidence}_confidence"]
+
+    assert claimed["importance"] <= 8.0
+    assert claimed["satisfaction"] <= 3.0

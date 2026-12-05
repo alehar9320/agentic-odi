@@ -1,0 +1,240 @@
+[
+  {
+    "case": "job_from_payload_name",
+    "evidence": {
+      "name": "Renewals are manual",
+      "content": "Manual renewals\nOur rep rebuilds the same sheet every week."
+    },
+    "payload": {
+      "target": "job",
+      "name": "Manual renewals"
+    },
+    "expected": {
+      "kind": "job",
+      "label": "Manual renewals",
+      "description": "Manual renewals\nOur rep rebuilds the same sheet every week."
+    }
+  },
+  {
+    "case": "job_from_content_first_line",
+    "evidence": {
+      "name": "   ",
+      "content": "Manual renewals\nOur rep rebuilds the same sheet every week."
+    },
+    "payload": {
+      "target": "job"
+    },
+    "expected": {
+      "kind": "job",
+      "label": "Manual renewals",
+      "description": "Manual renewals\nOur rep rebuilds the same sheet every week."
+    }
+  },
+  {
+    "case": "job_from_evidence_name",
+    "evidence": {
+      "name": "  Rep rebuilds the sheet  ",
+      "content": "Renewals take three days and we lose deals."
+    },
+    "payload": {
+      "target": "job"
+    },
+    "expected": {
+      "kind": "job",
+      "label": "Rep rebuilds the sheet",
+      "description": "Renewals take three days and we lose deals."
+    }
+  },
+  {
+    "case": "job_without_name_or_content",
+    "evidence": {
+      "name": "",
+      "content": "   \n  "
+    },
+    "payload": {
+      "target": "job"
+    },
+    "expected": {
+      "kind": "job",
+      "label": "Imported job",
+      "description": "   \n  "
+    }
+  },
+  {
+    "case": "outcome_claimed_confidence",
+    "evidence": {
+      "name": "Minimize the time to complete a renewal when the contract ends",
+      "content": "Renewals take three days and we lose deals.",
+      "confidence": "claimed"
+    },
+    "payload": {
+      "target": "outcome",
+      "importance": 8.0,
+      "satisfaction": 3.0
+    },
+    "expected": {
+      "kind": "outcome",
+      "statement": "Minimize the time to complete a renewal when the contract ends",
+      "importance": 4.0,
+      "satisfaction": 1.5,
+      "opportunity_score": 6.5,
+      "step_id": null
+    }
+  },
+  {
+    "case": "outcome_claimed_floor_inputs",
+    "evidence": {
+      "name": "Minimize the time to complete a renewal when the contract ends",
+      "content": "Renewals take three days and we lose deals.",
+      "confidence": "claimed"
+    },
+    "payload": {
+      "target": "outcome",
+      "importance": 0.2,
+      "satisfaction": 0.2
+    },
+    "expected": {
+      "kind": "outcome",
+      "statement": "Minimize the time to complete a renewal when the contract ends",
+      "importance": 1.0,
+      "satisfaction": 1.0,
+      "opportunity_score": 1.0,
+      "step_id": null
+    }
+  },
+  {
+    "case": "outcome_verified_confidence",
+    "evidence": {
+      "name": "Minimize the time to complete a renewal when the contract ends",
+      "content": "Renewals take three days and we lose deals.",
+      "confidence": "verified"
+    },
+    "payload": {
+      "target": "outcome",
+      "importance": 8.0,
+      "satisfaction": 3.0
+    },
+    "expected": {
+      "kind": "outcome",
+      "statement": "Minimize the time to complete a renewal when the contract ends",
+      "importance": 8.0,
+      "satisfaction": 3.0,
+      "opportunity_score": 13.0,
+      "step_id": null
+    }
+  },
+  {
+    "case": "outcome_statement_overrides_evidence_name",
+    "evidence": {
+      "name": "Minimize the time to complete a renewal when the contract ends",
+      "content": "Renewals take three days and we lose deals.",
+      "confidence": "verified"
+    },
+    "payload": {
+      "target": "outcome",
+      "statement": "Maximize the number of renewals completed when the contract ends",
+      "importance": 9.0,
+      "satisfaction": 4.0
+    },
+    "expected": {
+      "kind": "outcome",
+      "statement": "Maximize the number of renewals completed when the contract ends",
+      "importance": 9.0,
+      "satisfaction": 4.0,
+      "opportunity_score": 14.0,
+      "step_id": null
+    }
+  },
+  {
+    "case": "outcome_missing_scores",
+    "evidence": {
+      "name": "Minimize the time to complete a renewal when the contract ends",
+      "content": "Renewals take three days and we lose deals."
+    },
+    "payload": {
+      "target": "outcome",
+      "importance": 8.0
+    },
+    "expected": {
+      "error": "ValidationError",
+      "message": "Promoting evidence to an outcome requires both importance and satisfaction scores."
+    }
+  },
+  {
+    "case": "outcome_missing_job",
+    "evidence": {
+      "name": "Minimize the time to complete a renewal when the contract ends",
+      "content": "Renewals take three days and we lose deals."
+    },
+    "payload": {
+      "target": "outcome",
+      "importance": 8.0,
+      "satisfaction": 3.0
+    },
+    "expected": {
+      "error": "ValidationError",
+      "message": "job_id is required to promote evidence to an outcome"
+    }
+  },
+  {
+    "case": "outcome_repeat_promote_returns_existing",
+    "evidence": {
+      "name": "Minimize the time to complete a renewal when the contract ends",
+      "content": "Renewals take three days and we lose deals.",
+      "confidence": "verified"
+    },
+    "payload": {
+      "target": "outcome",
+      "importance": 8.0,
+      "satisfaction": 3.0
+    },
+    "expected": {
+      "kind": "outcome",
+      "statement": "Minimize the time to complete a renewal when the contract ends",
+      "importance": 8.0,
+      "satisfaction": 3.0,
+      "opportunity_score": 13.0,
+      "step_id": null,
+      "same_outcome": true,
+      "outcome_count": 1
+    }
+  },
+  {
+    "case": "outcome_force_creates_second",
+    "evidence": {
+      "name": "Minimize the time to complete a renewal when the contract ends",
+      "content": "Renewals take three days and we lose deals.",
+      "confidence": "verified"
+    },
+    "payload": {
+      "target": "outcome",
+      "importance": 8.0,
+      "satisfaction": 3.0,
+      "force": true
+    },
+    "expected": {
+      "kind": "outcome",
+      "statement": "Minimize the time to complete a renewal when the contract ends",
+      "importance": 8.0,
+      "satisfaction": 3.0,
+      "opportunity_score": 13.0,
+      "step_id": null,
+      "same_outcome": false,
+      "outcome_count": 2
+    }
+  },
+  {
+    "case": "unknown_target_is_refused",
+    "evidence": {
+      "name": "Minimize the time to complete a renewal when the contract ends",
+      "content": "Renewals take three days and we lose deals."
+    },
+    "payload": {
+      "target": "segment"
+    },
+    "expected": {
+      "error": "ValidationError",
+      "message": "Unknown promotion target: segment"
+    }
+  }
+]
