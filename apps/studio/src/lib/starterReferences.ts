@@ -6,6 +6,10 @@
  * this module only curates which entries to offer and how they map onto the
  * five introduction answers. Nothing here fetches at runtime — a maintainer
  * refreshes the snapshot with `scripts/fetch_yc_rfs.py`.
+ *
+ * The curated answers are illustrative starting copy, never recorded evidence:
+ * a surface that shows them must present them as an example to edit (see
+ * #1391), and must not imply the person already ran those interviews.
  */
 
 import snapshot from "../data/yc-rfs.snapshot.json";
@@ -34,6 +38,12 @@ export interface StarterReference {
   /** The three shown first; the rest sit behind "show more". */
   featured: boolean;
   source: StarterReferenceSource;
+  /**
+   * Illustrative answers that pre-fill the first-run interview. They are example
+   * copy to edit, not evidence anyone recorded, so a surface that shows them has
+   * to say so; the introduction stores a real answer only once the person edits
+   * and accepts one.
+   */
   introAnswers: IntroAnswers;
 }
 

@@ -178,6 +178,9 @@ Six familiar problem spaces from Y Combinator's *Requests for Startups* are
 stored as a catalog: three are marked `featured` and three are not. The records
 hold the five introduction answers as data; nothing in the Studio browses or
 uses them yet — a picker and the pre-fill are follow-up work (#1391–#1394).
+Those five answers are illustrative starting copy, not recorded evidence: a
+surface that pre-fills them shows them as an example to edit, and the
+introduction stores an answer only once the person accepts one.
 The RFS text is a committed snapshot, not a runtime fetch:
 `apps/studio/src/data/yc-rfs.snapshot.json` holds the Winter 2027 page,
 `apps/studio/src/lib/starterReferences.ts` curates six of its entries into
