@@ -28,6 +28,8 @@ import type { StudioBrief, WorkspacePanelId } from "../../types";
 import { Composer } from "../chat/Composer";
 import { Markdown } from "../chat/Markdown";
 import { SparkIcon } from "../icons";
+import { starterReferenceById } from "../../lib/starterReferences";
+import { StarterReferencePicker } from "./StarterReferencePicker";
 
 const PANEL_COMMANDS = new Set<string>([
   "landscape",
@@ -187,6 +189,7 @@ export function IntroConversation() {
     pushToast,
     sendMessage,
     llmHealth,
+    pendingStarterReferenceId,
   } = useStudio();
 
   const editing = Boolean(brief);
@@ -197,6 +200,10 @@ export function IntroConversation() {
     migrateLegacyDraft();
     return loadIntroDraft();
   });
+
+  // Handle pre-selected starter reference from Hero or FirstRunWizard
+  const [starterRefApplied, setStarterRefApplied] = useState(false);
+  const starterRef = pendingStarterReferenceId ? starterReferenceById(pendingStarterReferenceId) : null;
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -208,6 +215,24 @@ export function IntroConversation() {
   const phase = phaseOf(draft);
   const current = phase.kind === "question" ? INTRO_TURNS[phase.index] : null;
   const team = deriveTeam(draft.answers.role);
+
+  // Apply starter reference when it's provided and we're at the start
+  useEffect(() => {
+    if (starterRef && !starterRefApplied && !editing && draft.turn === 0 && !hasIntroAnswers(draft.answers)) {
+      const nextTurn = SUMMARY_INDEX;
+      applyDraft({
+        ...draft,
+        turn: nextTurn,
+        answers: starterRef.introAnswers,
+        quotes: starterRef.introQuotes,
+      });
+      // Defer state updates to avoid synchronous setState in effect
+      setTimeout(() => {
+        setStarterRefApplied(true);
+        setNotice(`Loaded starter reference: ${starterRef.title}. Review the brief below.`);
+      }, 0);
+    }
+  }, [starterRef, starterRefApplied, editing, draft.turn, draft.answers]);
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -361,6 +386,7 @@ export function IntroConversation() {
     setBusy(true);
 
     const fields = briefFromAnswers(draft.answers);
+    const starterRefUsed = starterRefApplied ? (pendingStarterReferenceId ? starterReferenceById(pendingStarterReferenceId) : null) : null;
     const context: StudioBrief = {
       product_name: fields.product_name,
       product_url: brief?.product_url,
@@ -371,6 +397,15 @@ export function IntroConversation() {
       team: fields.team,
       evidence_at_hand: fields.evidence_at_hand,
       v2mom: draft.note ? { ...brief?.v2mom, vision: draft.note } : brief?.v2mom,
+      starter_reference: starterRefUsed
+        ? {
+            id: starterRefUsed.id,
+            title: starterRefUsed.title,
+            source_label: starterRefUsed.sourceLabel,
+            source_url: starterRefUsed.sourceUrl,
+            batch: starterRefUsed.batch,
+          }
+        : undefined,
     };
     const jobName = context.job_statement || context.product_name;
     const description = [context.target_user, context.core_problem]
@@ -458,6 +493,30 @@ export function IntroConversation() {
     ];
   });
 
+  // Show starter picker at the start when no brief exists and no starter ref applied
+  const showStarterPicker = !editing && !starterRefApplied && draft.turn === 0 && !hasIntroAnswers(draft.answers);
+
+  function handleStarterSelect(referenceId: string) {
+    const ref = starterReferenceById(referenceId);
+    if (!ref) {
+      return;
+    }
+    const nextTurn = SUMMARY_INDEX;
+    applyDraft({
+      ...draft,
+      turn: nextTurn,
+      answers: ref.introAnswers,
+      quotes: ref.introQuotes,
+    });
+    setStarterRefApplied(true);
+    setNotice(`Loaded starter reference: ${ref.title}. Review the brief below.`);
+  }
+
+  function handleUseOwnContext() {
+    setStarterRefApplied(true);
+    // Just close the picker and let the normal flow continue
+  }
+
   return (
     <section className="chat chat--setup" aria-label="Studio introduction">
       <div className="setup__meta">
@@ -477,7 +536,12 @@ export function IntroConversation() {
             {notice ? <AssistantTurn content={notice} /> : null}
           </div>
 
-          {current ? (
+          {showStarterPicker ? (
+            <StarterReferencePicker
+              onSelect={handleStarterSelect}
+              onUseOwn={handleUseOwnContext}
+            />
+          ) : current ? (
             <div className="setup__replies" aria-label="Question options">
               <button
                 type="button"

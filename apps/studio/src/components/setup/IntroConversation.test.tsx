@@ -144,6 +144,9 @@ describe("IntroConversation", () => {
   it("skipping a turn stores nothing and moves on", () => {
     render(<IntroConversation />);
 
+    // Dismiss starter picker to get to the first question
+    fireEvent.click(screen.getByRole("button", { name: "I'll enter my own context" }));
+
     fireEvent.click(screen.getByRole("button", { name: "Skip this question" }));
 
     expect(

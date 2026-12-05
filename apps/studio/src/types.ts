@@ -520,6 +520,14 @@ export interface StudioBrief {
   evidence_at_hand?: string[];
   job_id?: string;
   v2mom?: V2Mom;
+  /** Metadata about the starter reference used to create this brief, if any. */
+  starter_reference?: {
+    id: string;
+    title: string;
+    source_label: string;
+    source_url: string;
+    batch: string;
+  };
 }
 
 /**

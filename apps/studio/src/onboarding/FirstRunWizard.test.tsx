@@ -43,7 +43,10 @@ import { OnboardingProvider } from "./OnboardingProvider";
 import { useOnboarding } from "./context";
 
 function TourOpener() {
-  const { openTour } = useOnboarding();
+  const { enabled, openTour } = useOnboarding();
+  if (!enabled) {
+    return null;
+  }
   return (
     <button type="button" onClick={openTour}>
       Show me around
@@ -374,6 +377,18 @@ describe("FirstRunWizard", () => {
     renderClosed(false);
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // Use a test button that calls openTour directly, since TourOpener
+    // doesn't render when the flag is off.
+    function TestTourButton() {
+      const { openTour } = useOnboarding();
+      return <button type="button" onClick={openTour}>Show me around</button>;
+    }
+    render(
+      <OnboardingProvider enabled={false}>
+        <FirstRunWizard />
+        <TestTourButton />
+      </OnboardingProvider>,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Show me around" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(window.localStorage.getItem(ONBOARDING_STORAGE_KEY)).toBeNull();
@@ -459,5 +474,31 @@ describe("FirstRunWizard", () => {
     await waitFor(() =>
       expect(stored()).toMatchObject({ status: "active", step: 0, goal: null }),
     );
+  });
+
+  it("shows the 'Explore a starter problem' goal option", () => {
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+      "What's on your mind?",
+    );
+    expect(screen.getByRole("button", { name: /Explore a starter problem/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pick a familiar problem from YC/ })).toBeInTheDocument();
+  });
+
+  it("opens IntroConversation with StarterReferencePicker when 'Explore a starter problem' is chosen", async () => {
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /Explore a starter problem/ }));
+    fireEvent.click(continueButton());
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(studio.openSetup).toHaveBeenCalledTimes(1);
+    // openSetup should be called without a specific reference ID (user will pick in IntroConversation)
+    expect(studio.openSetup).toHaveBeenCalledWith();
   });
 });
