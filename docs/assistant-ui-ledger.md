@@ -9,13 +9,15 @@ slug: assistant-ui-ledger
 # The assistant-ui ledger
 
 The Studio runs on assistant-ui, and "we use assistant-ui" is not a coverage
-claim. This is. Every relevant capability from `@assistant-ui/react@0.15.31`,
-`@assistant-ui/core@0.3.31`, and `@assistant-ui/react-markdown@0.14.24` (read
+claim. This is. Every relevant capability from `@assistant-ui/react@0.15.37`,
+`@assistant-ui/core@0.3.37`, and `@assistant-ui/react-markdown@0.14.26` (read
 from the published type definitions, not from docs prose) lives as its own
 JSON record under `docs/assistant-ui-ledger/`, each in exactly one state, each
 Adopted row citing the issue or PR that put it in a person's hands. The surface
 areas `@assistant-ui/vue`, `/ink`, `/native`, `cli`, and `cloud` are out of
 scope by platform, not by judgement: this is a React app with a local sidecar.
+Architectural rules for adopting primitives and copy-in Elements live
+in [assistant-ui guidelines](architecture/assistant-ui-guidelines.md).
 
 **Counting rule.** A row is *Adopted* only when all four hold: a person can use
 the capability in the Studio today; the `file` field names a file that exists;
