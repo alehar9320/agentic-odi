@@ -2005,10 +2005,24 @@ def merge_candidates(target_id: str, merged_ids: list[str]) -> str:
     )
 
 
-@mcp.tool
-def list_signals(unread_only: bool = False, limit: int = 50) -> str:
-    """List recorded signals, newest first; ``unread_only`` trims to the badge."""
-    signals = get_service().list_signals(unread_only=unread_only, limit=limit)
+def list_signals(
+    unread_only: bool = False,
+    limit: int = 50,
+    subject_kind: str | None = None,
+    subject_ids: list[str] | None = None,
+) -> str:
+    """List recorded signals, newest first; ``unread_only`` trims to the badge.
+
+    ``subject_kind`` narrows the feed to one kind of subject and
+    ``subject_ids`` to those records, so a caller holding a subject reads that
+    subject's whole history instead of the newest page of the whole feed.
+    """
+    signals = get_service().list_signals(
+        unread_only=unread_only,
+        limit=limit,
+        subject_kind=subject_kind,
+        subject_ids=subject_ids,
+    )
     return json.dumps([signal.model_dump(mode="json") for signal in signals])
 
 

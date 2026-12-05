@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlparse
 
 import httpx
@@ -1189,20 +1189,39 @@ async def get_signals(
     request: Request,
     unread_only: bool = Query(False),
     limit: int = Query(50, ge=1, le=1000),
+    subject_kind: str | None = Query(None),
+    # ``Annotated`` keeps the repeated `subject_ids` a query parameter without a
+    # call in its default, which the lint rules forbid for a mutable container.
+    subject_ids: Annotated[list[str] | None, Query()] = None,
     mcp_url: str | None = Query(None),
 ) -> list[dict[str, Any]]:
-    """The signal feed, newest first. Same facts under both backends."""
+    """The signal feed, newest first. Same facts under both backends.
+
+    ``subject_kind``/``subject_ids`` read one subject's history instead of the
+    whole feed: the filter applies before the page, so a subject whose signals
+    are older than the newest page still has its own complete read.
+    """
     if _uses_mcp(request):
+        arguments: dict[str, Any] = {"unread_only": unread_only, "limit": limit}
+        if subject_kind is not None:
+            arguments["subject_kind"] = subject_kind
+        if subject_ids:
+            arguments["subject_ids"] = subject_ids
         result = await call_mcp_tool(
             _require_mcp_url(mcp_url or ""),
             ToolName.LIST_SIGNALS.value,
-            {"unread_only": unread_only, "limit": limit},
+            arguments,
         )
         parsed = _json_or_raw(result)
         return parsed if isinstance(parsed, list) else []
     return [
         signal.model_dump(mode="json")
-        for signal in _service(request).list_signals(unread_only=unread_only, limit=limit)
+        for signal in _service(request).list_signals(
+            unread_only=unread_only,
+            limit=limit,
+            subject_kind=subject_kind,
+            subject_ids=subject_ids,
+        )
     ]
 
 

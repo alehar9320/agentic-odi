@@ -858,7 +858,14 @@ export async function streamChat(
  */
 export async function fetchSignals(
   mcpUrl: string,
-  options: { unreadOnly?: boolean; limit?: number } = {},
+  options: {
+    unreadOnly?: boolean;
+    limit?: number;
+    /** Narrow to one kind of subject, so a page reads one history. */
+    subjectKind?: string;
+    /** Read only these subjects; the filter applies before the page. */
+    subjectIds?: string[];
+  } = {},
 ): Promise<Signal[]> {
   const params = new URLSearchParams({ mcp_url: mcpUrl });
   if (options.unreadOnly) {
@@ -866,6 +873,12 @@ export async function fetchSignals(
   }
   if (options.limit !== undefined) {
     params.set("limit", String(options.limit));
+  }
+  if (options.subjectKind) {
+    params.set("subject_kind", options.subjectKind);
+  }
+  for (const id of options.subjectIds ?? []) {
+    params.append("subject_ids", id);
   }
   return getJson<Signal[]>(`/api/signals?${params.toString()}`);
 }

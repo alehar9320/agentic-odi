@@ -6,6 +6,9 @@ import { useStudio } from "../../state/StudioContext";
 import type { Evidence, Outcome, Signal, StudioError, Study } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 
+/** The most signals one subject's history read returns; the route's ceiling. */
+const SUBJECT_SIGNAL_LIMIT = 1000;
+
 /**
  * A read-only inspector for one study wave (#1147).
  *
@@ -267,14 +270,62 @@ export function StudyInspector() {
     };
   }, [settings.mcp_url]);
 
+  const outcomes = useMemo(() => canvasState.data?.outcomes ?? [], [canvasState.data]);
+  const evidence = useMemo(() => canvasState.data?.evidence ?? [], [canvasState.data]);
+
+  const selected = studies.find((study) => study.id === selectedId) ?? studies[0] ?? null;
+  const selectedStudyId = selected?.id ?? null;
+
+  // The selected wave's own subjects: its outcomes, and the evidence linked to
+  // one of them. The timeline reads these, never the whole feed.
+  const outcomeIds = useMemo(() => {
+    if (!selectedStudyId) {
+      return [];
+    }
+    return outcomes
+      .filter((outcome) => outcome.study_id === selectedStudyId && outcome.id)
+      .map((outcome) => outcome.id as string);
+  }, [outcomes, selectedStudyId]);
+  const evidenceIds = useMemo(() => {
+    const own = new Set(outcomeIds);
+    return evidence
+      .filter((item) => item.id && item.outcome_id && own.has(item.outcome_id))
+      .map((item) => item.id as string);
+  }, [evidence, outcomeIds]);
+
   useEffect(() => {
     let cancelled = false;
-    fetchSignals(settings.mcp_url)
-      .then((result) => {
-        if (!cancelled) {
-          setSignals(result);
-          setSignalsError(null);
+    // One subject-scoped read per kind. The feed is capped at its newest page,
+    // so a wave whose signals are older than that page would otherwise be
+    // reported as having no recorded activity at all. A wave with no outcomes
+    // has no subject to read, so the store is not asked to invent one.
+    void Promise.all([
+      outcomeIds.length
+        ? fetchSignals(settings.mcp_url, {
+            subjectKind: "outcome",
+            subjectIds: outcomeIds,
+            limit: SUBJECT_SIGNAL_LIMIT,
+          })
+        : Promise.resolve<Signal[]>([]),
+      evidenceIds.length
+        ? fetchSignals(settings.mcp_url, {
+            subjectKind: "evidence",
+            subjectIds: evidenceIds,
+            limit: SUBJECT_SIGNAL_LIMIT,
+          })
+        : Promise.resolve<Signal[]>([]),
+    ])
+      .then(([outcomeSignals, evidenceSignals]) => {
+        if (cancelled) {
+          return;
         }
+        // A signal both reads name is still one row in the timeline.
+        const byId = new Map<string, Signal>();
+        for (const signal of [...outcomeSignals, ...evidenceSignals]) {
+          byId.set(signal.id, signal);
+        }
+        setSignals([...byId.values()]);
+        setSignalsError(null);
       })
       .catch((error: unknown) => {
         // A failed signal read is reported on the timeline; it never invents rows.
@@ -285,12 +336,7 @@ export function StudyInspector() {
     return () => {
       cancelled = true;
     };
-  }, [settings.mcp_url]);
-
-  const outcomes = useMemo(() => canvasState.data?.outcomes ?? [], [canvasState.data]);
-  const evidence = useMemo(() => canvasState.data?.evidence ?? [], [canvasState.data]);
-
-  const selected = studies.find((study) => study.id === selectedId) ?? studies[0] ?? null;
+  }, [settings.mcp_url, outcomeIds, evidenceIds]);
 
   return (
     <div className="stack study-inspector" role="region" aria-label="Study inspector">

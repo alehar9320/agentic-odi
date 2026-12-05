@@ -837,6 +837,14 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {
                     "limit": {"default": 50, "type": "integer"},
+                    "subject_ids": {
+                        "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "subject_kind": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "unread_only": {"default": False, "type": "boolean"},
                 },
                 "type": "object",
@@ -1868,7 +1876,7 @@ def test_declared_tool_surface_snapshot() -> None:
                 "summary": "List scheduled work, optionally filtered by Job or status.",
             },
             "list_signals": {
-                "arguments": ["limit", "unread_only"],
+                "arguments": ["limit", "subject_ids", "subject_kind", "unread_only"],
                 "effect": "read",
                 "required": [],
                 "returns": "A list of Signals, newest first.",

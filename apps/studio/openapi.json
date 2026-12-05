@@ -7243,7 +7243,7 @@
     },
     "/api/signals": {
       "get": {
-        "description": "The signal feed, newest first. Same facts under both backends.",
+        "description": "The signal feed, newest first. Same facts under both backends.\n\n``subject_kind``/``subject_ids`` read one subject's history instead of the\nwhole feed: the filter applies before the page, so a subject whose signals\nare older than the newest page still has its own complete read.",
         "operationId": "get_signals_api_signals_get",
         "parameters": [
           {
@@ -7266,6 +7266,41 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject Ids"
             }
           },
           {
