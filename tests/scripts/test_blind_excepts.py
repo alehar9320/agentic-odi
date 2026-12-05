@@ -44,7 +44,7 @@ ALLOWED_CAP = 77
 #: that moves leaves the old key stale and the new site unlisted, so both fail
 #: and the next person re-reviews rather than inheriting a silent gap.
 ALLOWED: dict[str, str] = {
-    "apps/cli/src/agentic_odi_cli/backend.py:1658": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/backend.py:1703": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:87": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:224": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:290": "reviewed 2026-11-16; optional context",

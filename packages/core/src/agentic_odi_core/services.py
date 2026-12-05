@@ -90,7 +90,7 @@ from agentic_odi_core.segmentation import (
     SegmentationStrategy,
     unclustered_outcomes,
 )
-from agentic_odi_core.similarity import normalize
+from agentic_odi_core.similarity import DUPLICATE_THRESHOLD, find_duplicate_groups, normalize
 from agentic_odi_core.stats import DEFAULT_SEED, opportunity_interval
 from agentic_odi_core.strategy import propose_strategy as build_strategy
 from agentic_odi_core.survey import SurveyPlan, aggregate_survey, parse_survey, plan_survey
@@ -1755,6 +1755,139 @@ class ODIService:
     def delete_candidate(self, candidate_id: str) -> None:
         if not self.repo.delete_outcome_candidate(candidate_id):
             raise CandidateNotFoundError(candidate_id)
+
+    def suggest_duplicate_groups(
+        self,
+        interview_id: str | None = None,
+        threshold: float = DUPLICATE_THRESHOLD,
+    ) -> list[list[str]]:
+        """Candidate id groups that look like the same need. Read-only.
+
+        Only candidates still ``proposed`` are compared -- an accepted, rejected
+        or merged candidate is a settled decision, not a merge source. Nothing is
+        written, so a suggestion can never itself change the store.
+        """
+        candidates = self.list_candidates(
+            interview_id=interview_id, status=CandidateStatus.PROPOSED
+        )
+        return find_duplicate_groups(candidates, threshold)
+
+    def merge_candidates(
+        self,
+        target_id: str,
+        merged_ids: list[str],
+    ) -> tuple[Outcome, list[Evidence], list[OutcomeCandidate]]:
+        """Absorb other candidates' quotes into one accepted outcome.
+
+        ``target_id`` is an **outcome** id -- the outcome a person already
+        accepted. Each id in ``merged_ids`` is a *proposed* candidate whose
+        verbatim quote is written as an additional ``Evidence`` row on that
+        outcome and then marked ``merged`` with ``merged_into=target_id``. No
+        second outcome is created, and the source candidate and its quote are
+        retained, so the original can be traced.
+
+        Everything is validated before any write: an unknown target, a source
+        that is accepted/rejected, or a source already merged elsewhere fails
+        without moving anything. A source already merged into this same target
+        is skipped, so repeating a merge changes nothing and duplicates no
+        evidence. If a write fails part-way, the evidence rows and candidate
+        updates made by this call are rolled back.
+        """
+        target = self.repo.get_outcome(target_id)
+        if target is None:
+            # A candidate id here is the common mistake: name it, rather than
+            # reporting a bare "outcome not found".
+            if self.repo.get_outcome_candidate(target_id) is not None:
+                raise ValidationError(
+                    f"{target_id} is a candidate, not an outcome; pass the outcome it was "
+                    "accepted into as the merge target."
+                )
+            raise OutcomeNotFoundError(target_id)
+
+        sources: list[OutcomeCandidate] = []
+        interviews: dict[str, Interview | None] = {}
+        seen: set[str] = set()
+        for candidate_id in merged_ids:
+            if candidate_id in seen:
+                continue
+            seen.add(candidate_id)
+            candidate = self.repo.get_outcome_candidate(candidate_id)
+            if candidate is None:
+                raise CandidateNotFoundError(candidate_id)
+            if candidate.status is CandidateStatus.MERGED:
+                if candidate.merged_into == target_id:
+                    continue  # already absorbed here; repeating changes nothing
+                raise ValidationError(
+                    f"Candidate {candidate_id} is already merged into "
+                    f"{candidate.merged_into}; only a proposed candidate can be merged."
+                )
+            if candidate.status is not CandidateStatus.PROPOSED:
+                raise ValidationError(
+                    f"Candidate {candidate_id} is {candidate.status.value}; "
+                    "only a proposed candidate can be merged."
+                )
+            interview = self.repo.get_interview(candidate.interview_id)
+            if interview is not None and interview.job_id and target.job_id != interview.job_id:
+                raise ValidationError(
+                    f"Candidate {candidate_id} belongs to job {interview.job_id}, but outcome "
+                    f"{target_id} belongs to job {target.job_id}."
+                )
+            interviews[candidate_id] = interview
+            sources.append(candidate)
+
+        written_evidence: list[Evidence] = []
+        merged: list[OutcomeCandidate] = []
+        try:
+            for candidate in sources:
+                quote = self.repo.get_quote(candidate.quote_id)
+                if quote is None:
+                    raise QuoteNotFoundError(candidate.quote_id)
+                interview = interviews.get(candidate.id)
+                source_name = interview.title if interview is not None else "Interview quote"
+                raw: dict[str, Any] = {
+                    "candidate_id": candidate.id,
+                    "quote_id": quote.id,
+                    "merged_from_candidate_id": candidate.id,
+                }
+                if interview is not None:
+                    raw["interview_id"] = interview.id
+                # ``add_evidence`` de-duplicates by fingerprint and returns an
+                # existing row instead of writing a second one. Track only the
+                # rows this call actually created, so a rollback cannot delete
+                # evidence that was already in the store.
+                existing = self.repo.get_evidence_by_fingerprint(
+                    "interview", source_name, "quote", quote.text, None, raw
+                )
+                if existing is None:
+                    written_evidence.append(
+                        self.add_evidence(
+                            source_name=source_name,
+                            source_kind="interview",
+                            name="quote",
+                            content=quote.text,
+                            item_type="manual",
+                            raw=raw,
+                            outcome_id=target_id,
+                        )
+                    )
+                updated = self.repo.update_outcome_candidate(
+                    candidate.id,
+                    {"status": CandidateStatus.MERGED, "merged_into": target_id},
+                )
+                if updated is None:  # the candidate existed a moment ago
+                    raise CandidateNotFoundError(candidate.id)
+                merged.append(updated)
+        except Exception as exc:  # noqa: BLE001 - roll back on every failure, then re-raise
+            log.warning("candidate merge rolled back after %s", type(exc).__name__)
+            for evidence in written_evidence:
+                self.repo.delete_evidence(evidence.id)
+            for candidate in merged:
+                self.repo.update_outcome_candidate(
+                    candidate.id,
+                    {"status": CandidateStatus.PROPOSED, "merged_into": None},
+                )
+            raise
+        return target, written_evidence, merged
 
     # -- Candidate solutions: the proposed bets that serve underserved outcomes.
 
