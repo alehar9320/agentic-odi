@@ -21,16 +21,6 @@ export interface Toast {
   durationMs?: number;
 }
 
-export const SIDECAR_NOTICE_DISMISSED_KEY = "studio.sidecarNoticeDismissed";
-
-function loadSidecarNoticeDismissed(): boolean {
-  try {
-    return localStorage.getItem(SIDECAR_NOTICE_DISMISSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
 /** Subscribes only to the toast list: re-renders when a toast appears or leaves. */
 const ToastsContext = createContext<{ toasts: Toast[] } | null>(null);
 
@@ -43,13 +33,10 @@ const NoticesActionsContext = createContext<{
     options?: { action?: { label: string; run: () => void }; durationMs?: number },
   ) => number;
   dismissToast: (id: number) => void;
-  dismissedSidecarNotice: boolean;
-  setDismissedSidecarNotice: (dismissed: boolean) => void;
 } | null>(null);
 
 export function NoticesProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [dismissedSidecarNotice, setDismissedSidecarNoticeState] = useState<boolean>(loadSidecarNoticeDismissed());
   const toastId = useRef(0);
 
   const pushToast = useCallback(
@@ -81,21 +68,12 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
-  const setDismissedSidecarNotice = useCallback((dismissed: boolean) => {
-    setDismissedSidecarNoticeState(dismissed);
-    try {
-      localStorage.setItem(SIDECAR_NOTICE_DISMISSED_KEY, dismissed ? "1" : "0");
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
-
   /** Re-renders only when the list actually changes. */
   const toastsValue = useMemo(() => ({ toasts }), [toasts]);
-  /** Identity-stable unless a notice is dismissed. */
+  /** Identity-stable: a toast push never re-renders an action-only consumer. */
   const actionsValue = useMemo(
-    () => ({ pushToast, dismissToast, dismissedSidecarNotice, setDismissedSidecarNotice }),
-    [pushToast, dismissToast, dismissedSidecarNotice, setDismissedSidecarNotice],
+    () => ({ pushToast, dismissToast }),
+    [pushToast, dismissToast],
   );
 
   return (

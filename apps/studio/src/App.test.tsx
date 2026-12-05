@@ -390,9 +390,10 @@ describe("studio shell", () => {
   });
 
   it("stays quiet when a sidecar it had been reaching stops answering", async () => {
-    // #511: the assistant answers from the built-in fallback when the sidecar is
-    // unreachable, so a sidecar that goes away is no longer an outage to name.
-    // The reply carries the "Built-in assistant" tag instead of a banner.
+    // #507/#511: a sidecar that goes away is a supported browser-only state, not
+    // an outage. The assistant answers from the built-in fallback, the reply
+    // carries the "Built-in assistant" tag, and nothing is announced; the
+    // capability control (#509) is where a person reads the state on request.
     vi.useFakeTimers();
     try {
       render(<App />);

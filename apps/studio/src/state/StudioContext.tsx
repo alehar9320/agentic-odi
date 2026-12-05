@@ -402,8 +402,6 @@ export interface StudioContextValue {
   migrationError: StudioError | null;
   /** Retry migrating the captured legacy key to the sidecar's write-only store. */
   retryLegacyMigration: () => Promise<void>;
-  /** Whether the user has dismissed this session's sidecar-down notice. */
-  dismissedSidecarNotice: boolean;
   /**
    * True once a local write was refused for lack of space. The studio stops
    * offering writes, keeps the work it already has, and offers Export as the
@@ -414,7 +412,6 @@ export interface StudioContextValue {
   exportWorkspace: () => Promise<void>;
   /** Probe again now, e.g. after the user started the sidecar. */
   recheckConnections: () => Promise<void>;
-  dismissSidecarNotice: () => void;
   /** Probe the sidecar, MCP server, and model. Optionally against unsaved config. */
   checkConnections: (override?: Partial<StudioConfig>) => Promise<ConnectionReport>;
   /** Measure the same three connections for one panel, without changing what the studio believes. */
@@ -759,12 +756,7 @@ function loadTheses(): Thesis[] {
 
 function StudioProviderInner({ children }: { children: ReactNode }) {
   const { settings, saveSettings: persistSettings } = useSettings();
-  const {
-    pushToast,
-    dismissToast,
-    setDismissedSidecarNotice,
-    dismissedSidecarNotice,
-  } = useNoticesActions();
+  const { pushToast, dismissToast } = useNoticesActions();
   const [displayName, setDisplayNameState] = useState<string>(loadDisplayName);
   const [brief, setBrief] = useState<StudioBrief | null>(loadBrief);
   // The context conversation is never a gate. It opens from the stage, from a
@@ -1492,12 +1484,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       } else {
         setLlmHealth((previous) => (previous.healthy === true ? llm : previous));
       }
-      if (sidecar) {
-        setDismissedSidecarNotice(false);
-      }
       return report;
     },
-    [setDismissedSidecarNotice],
+    [],
   );
 
   /**
@@ -1603,10 +1592,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     idleProbeRef.current = null;
     handle?.cancel();
   }, []);
-
-  const dismissSidecarNotice = useCallback(() => {
-    setDismissedSidecarNotice(true);
-  }, [setDismissedSidecarNotice]);
 
   /**
    * The in-flight canvas read, shared by every concurrent caller (#505).
@@ -3257,10 +3242,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       migrationError,
       recheckBoot,
       retryLegacyMigration,
-      dismissedSidecarNotice,
       storageFull,
       exportWorkspace,
-      dismissSidecarNotice,
       recheckConnections,
       checkConnections,
       surveyConnections,
@@ -3382,10 +3365,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       migrationError,
       recheckBoot,
       retryLegacyMigration,
-      dismissedSidecarNotice,
       storageFull,
       exportWorkspace,
-      dismissSidecarNotice,
       recheckConnections,
       checkConnections,
       surveyConnections,
