@@ -1,3 +1,4 @@
+import { opportunityScore } from "../lib/odi";
 import { newId, nowIso } from "./id";
 import { drainOutbox } from "./outbox";
 import type { LocalStore, OutboxRecord, StoredOutcome } from "./store/types";
@@ -122,9 +123,11 @@ export function outcomeFromCapture(record: OutboxRecord): StoredOutcome {
     statement: payload.statement ?? "",
     importance,
     satisfaction,
+    // The score comes from `lib/odi`, the one owner of the arithmetic: a
+    // queued capture cannot disagree with the score the canvas computes.
     opportunity_score:
       importance !== null && satisfaction !== null
-        ? importance + Math.max(importance - satisfaction, 0)
+        ? opportunityScore(importance, satisfaction)
         : null,
     seq: 0,
     created_at: record.created_at,
