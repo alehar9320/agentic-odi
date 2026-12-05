@@ -8,7 +8,8 @@ import type { LocalStore } from "./store/types";
  * only a sequence counter, so no write time is stored anywhere to read. `bytes` is the origin's
  * usage as the browser measures it, not this database's share of it, which is why an absent
  * `estimate()` is reported as `unknown` rather than as zero. No value is ever read out of
- * storage here: `studio.settings` holds an API key, and a size costs nothing to show.
+ * storage here: the model key lives in the sidecar's write-only store, not in `studio.settings`,
+ * and a size costs nothing to show.
  */
 
 export type ByteTotal = number | "unknown";
@@ -31,14 +32,21 @@ export interface KeyFacts {
 export const APP_STORAGE_KEYS: readonly string[] = [
   "agentic-odi.changelog.read",
   "agentic-odi.evidence-order",
+  "studio.apiKey",
   "studio.brief",
+  "studio.conversationId",
   "studio.canvas",
+  "studio.composerDrafts.v1",
   "studio.displayName",
   "studio.guidance",
   "studio.intro",
+  "studio.layout.leftDrawerOpen",
+  "studio.lensWidth",
   "studio.onboarding",
+  "studio.palette.recents",
   "studio.session",
   "studio.settings",
+  "studio.settings.section",
   "studio.setupDraft",
   "studio.setupStep",
   "studio.sidecarNoticeDismissed",
@@ -47,6 +55,7 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "studio.token",
   "studio.update.autoCheck",
   "studio.update.skippedVersion",
+  "studio.workspace.id",
 ];
 
 /** Keys the app writes under a namespace it does not enumerate in advance. */

@@ -70,3 +70,60 @@ def test_release_please_workflow_guards_on_app_credentials() -> None:
     assert "Check for GitHub App credentials" in text
     assert "RELEASE_PLEASE_APP_CLIENT_ID" in text
     assert "RELEASE_PLEASE_APP_PRIVATE_KEY" in text
+
+
+def test_release_please_arms_auto_merge_when_the_release_pr_is_created_or_updated() -> None:
+    """`prs_created` already covers updated release PRs, so one condition is enough.
+
+    googleapis/release-please-action derives `prs_created` from the list its
+    `createPullRequests()` call returns, and that call yields a pull request when
+    it opened *or* updated one (an unchanged one is dropped). The boolean is
+    therefore the "created or updated" signal this step needs. A second
+    `|| prs != ''` test can never be what makes the step run, because `prs` is
+    only set when that same list is non-empty. This lock exists because the
+    opposite was assumed once: the condition was widened to "fix" auto-merge on
+    updated release PRs, which changed no behaviour and misdescribed the action.
+    """
+    text = _workflow("release-please.yml")
+    auto_merge = text.split("Arm auto-merge on the release PR", 1)[1]
+    condition = next(
+        line.strip() for line in auto_merge.splitlines() if line.strip().startswith("if:")
+    )
+
+    assert condition == "if: steps.release.outputs.prs_created == 'true'"
+    # The step loops over the very output the boolean is derived from, so a PR
+    # release-please updated is armed exactly like one it just opened.
+    assert "PRS: ${{ steps.release.outputs.prs }}" in auto_merge
+
+
+def test_release_please_supports_manual_workflow_dispatch() -> None:
+    text = _workflow("release-please.yml")
+    triggers = text.split("\njobs:\n", 1)[0]
+    assert "workflow_dispatch:" in triggers
+
+
+def test_release_please_falls_back_when_app_token_creation_fails() -> None:
+    text = _workflow("release-please.yml")
+    after_app_token = text.split("Create GitHub App token", 1)[1]
+    app_token_step, rest = after_app_token.split("\n      - name:", 1)
+
+    assert "continue-on-error: true" in app_token_step
+    assert "steps.app-token.outcome != 'success'" in rest
+    assert "::warning" in rest
+    assert "installed" in rest.lower()
+    assert "GITHUB_TOKEN" in rest
+
+    release_step = rest.split("Arm auto-merge on the release PR", 1)[0]
+    auto_merge_step = rest.split("Arm auto-merge on the release PR", 1)[1]
+    assert "token: ${{ steps.app-token.outputs.token || github.token }}" in release_step
+    assert "GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}" in auto_merge_step
+
+
+def test_tauri_release_only_exports_apple_signing_env_when_certificate_is_set() -> None:
+    text = _workflow("tauri-release.yml")
+    build_job = text.split("\n  build:\n", 1)[1].split("\n  verify:\n", 1)[0]
+    before_attach, attach_step = build_job.split("- name: Build and attach release", 1)
+
+    assert "APPLE_CERTIFICATE:" not in attach_step
+    assert '-z "$APPLE_CERTIFICATE"' in before_attach
+    assert "GITHUB_ENV" in before_attach

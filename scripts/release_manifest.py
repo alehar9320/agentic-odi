@@ -128,9 +128,7 @@ def select_artifact(key: str, names: list[str], suffixes: tuple[str, ...]) -> st
         if not hits:
             continue
         if arch_tokens:
-            arch_hits = [
-                name for name in hits if any(token in name for token in arch_tokens)
-            ]
+            arch_hits = [name for name in hits if any(token in name for token in arch_tokens)]
             chosen = arch_hits[0] if arch_hits else hits[0]
         else:
             chosen = hits[0]
