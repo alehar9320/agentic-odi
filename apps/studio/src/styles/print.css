@@ -177,6 +177,13 @@
     background: #fff;
   }
 
+  /* A stage holding anything but the brief is chrome too: without this the
+     view behind the brief prints above it. The stage names the view it holds
+     in `data-panel`, so the brief keeps its body wherever it is shown. */
+  body.brief-printing .workspace-stage:not([data-panel="brief"]) .workspace-stage__body {
+    display: none !important;
+  }
+
   body.brief-printing .lens {
     margin-top: 0;
     border: none;

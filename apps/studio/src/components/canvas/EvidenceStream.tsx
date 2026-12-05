@@ -297,7 +297,16 @@ export function EvidenceStream() {
               aria-roledescription="sortable evidence record"
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
-                  // Close the lens and hand focus back to the chip that asked.
+                  // One owner for region dismissal, in the shell's order: a
+                  // detail in the right region closes before the stage that
+                  // holds this stream, and the shell already owns that case
+                  // (#735). Only handle Escape when this stream is the thing
+                  // that closes, so one key press never closes two regions.
+                  if (detail && detail.panel !== "evidence") {
+                    return;
+                  }
+                  event.preventDefault();
+                  event.stopPropagation();
                   if (detail?.panel === "evidence") {
                     closeDetail();
                   } else {

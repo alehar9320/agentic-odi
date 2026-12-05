@@ -70,6 +70,7 @@ export function WorkspaceStage({ panelId }: { panelId: WorkspacePanelId }) {
     <section
       id="studio-workspace-stage"
       className="workspace-stage"
+      data-panel={panel.id}
       aria-labelledby={`stage-title-${panel.id}`}
     >
       <header className="workspace-stage__head">
@@ -131,7 +132,9 @@ export function WorkspaceStage({ panelId }: { panelId: WorkspacePanelId }) {
 
       <div className="workspace-stage__body" ref={bodyRef} onScroll={rememberScroll}>
         <div className="workspace-stage__content">
-          <PanelBoundary name={panel.id}>
+          {/* Keyed by lens so a failure in one view does not follow the person
+              to the next one they pick (#735). */}
+          <PanelBoundary key={panel.id} name={panel.id}>
             <StageBody panel={panel} />
           </PanelBoundary>
         </div>
