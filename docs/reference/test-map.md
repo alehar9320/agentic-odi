@@ -251,9 +251,10 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/customize/CustomizePage.test.tsx` | `com.acme/thing` installs as `thing`, so matching on the raw name would |
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
-| `apps/studio/src/components/layout/LeftDrawer.test.tsx` | #309: an unconfigured browser is a fact about the settings, not a failure |
+| `apps/studio/src/components/layout/LeftDrawer.test.tsx` | Secondary actions stay tucked inside the Studio menu until requested. |
 | `apps/studio/src/components/layout/ShellBar.test.tsx` | — |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
+| `apps/studio/src/components/layout/ViewsMenu.test.tsx` | — |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | Point the mocked store at a feed; `unread` defaults to what the feed shows. */ |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | The signal inbox is evidence-first: every card is a change the store |
 | `apps/studio/src/components/records/RecordDetail.test.tsx` | The detail as the lens renders it: a real row out of the real builder, so a field the |
@@ -457,6 +458,7 @@ isolation, and coverage rules stay in
 | `tests/contract/test_mcp_contract.py` | Keep the live MCP surface in lockstep with the core contract. |
 | `tests/contract/test_no_unregistered_gitlinks.py` | Index gitlinks must be registered submodules with a url. |
 | `tests/contract/test_protected_files.py` | Protected files must never be deleted on main. |
+| `tests/contract/test_workflow_analysis.py` | Workflow analysis job must exist and be required by ci-green. |
 | `tests/e2e/__init__.py` | — |
 | `tests/e2e/test_spine.py` | End-to-end proof: one quote travels the whole spine and survives a reopen. |
 | `tests/scripts/conftest.py` | Make the standalone scripts in scripts/ importable under pytest. |

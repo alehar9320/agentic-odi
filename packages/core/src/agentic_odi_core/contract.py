@@ -113,6 +113,7 @@ class ToolName(str, Enum):
     LINKS_LIST = "links_list"
     LINKS_REMOVE = "links_remove"
     LINKS_TRAVERSE = "links_traverse"
+    LINKS_SUGGEST = "links_suggest"
 
 
 class ToolEffect(str, Enum):
@@ -1100,6 +1101,27 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "A list of rows naming the other endpoint: entity_type, entity_id, "
             "relationship_type, direction (outgoing | incoming), and preview when "
             "the stored link carries one. Newest first, then id."
+        ),
+    ),
+    ToolName.LINKS_SUGGEST.value: ToolSpec(
+        name="links_suggest",
+        summary=(
+            "Propose the most likely typed links for one entity, ranked by a "
+            "deterministic lexical score with a human-readable reason. Read-only: "
+            "it proposes, it never writes a link."
+        ),
+        effect=ToolEffect.READ,
+        arguments=(
+            "source_type",
+            "source_id",
+            "relationship_type",
+            "max_suggestions",
+        ),
+        required=("source_type", "source_id"),
+        returns=(
+            "A JSON array of {target_type, target_id, relationship_type, "
+            "confidence, reason}. Pairs already linked in either direction are "
+            "excluded, and nothing below confidence 0.35 is returned."
         ),
     ),
 }
