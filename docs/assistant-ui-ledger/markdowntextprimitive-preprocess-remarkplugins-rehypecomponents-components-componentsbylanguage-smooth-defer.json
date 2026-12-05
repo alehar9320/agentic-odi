@@ -1,0 +1,8 @@
+{
+  "capability": "`MarkdownTextPrimitive` (`preprocess`, `remarkPlugins`, `rehypeComponents`, `components`, `componentsByLanguage`, `smooth`, `defer`)",
+  "group": "markdown-rendering",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/parts.tsx",
+  "delivered": "#394",
+  "notes": "Renders transcript prose (`TextPart`) and reasoning (`ReasoningPart`) through `memoizeMarkdownComponents` and `remarkGfm`, hiding claim markers via `preprocess={hideMarkers}`."
+}

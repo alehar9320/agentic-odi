@@ -1,4 +1,5 @@
 import { apiUrl } from "../bridge/desktopBridge";
+import { LocalAnonymousSession, STUDIO_TOKEN_KEY } from "../bff/auth/session";
 import { getStudioBff } from "../bff/index";
 import type {
   AddConnectorPayload,
@@ -25,7 +26,7 @@ import type {
   McpHealth,
   ModelList,
   Observation,
-  ObservationKind,
+  ObservationCategory,
   ObservationStatus,
   ObservationSubjectType,
   Outcome,
@@ -35,9 +36,12 @@ import type {
   OutcomeInputs,
   ScoreSnapshot,
   Segment,
+  SettingsSummary,
   Signal,
   Step,
+  StoredBrief,
   Strategy,
+  StudioBrief,
   StudioConfig,
   SharedArtifactPayload,
   ShareLink,
@@ -48,6 +52,7 @@ import type {
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
+import { BffError } from "../bff/errors";
 import { applyPendingWrites } from "../bff/pending";
 
 /** A failure the sidecar reported, kept whole so the UI can show it. */
@@ -147,6 +152,11 @@ export function asStudioError(error: unknown): StudioError {
   if (error instanceof StudioApiError) {
     return error.error;
   }
+  // A local BFF failure already carries a code the UI can branch on — most
+  // importantly `storage_full`, which must not be flattened into "internal".
+  if (error instanceof BffError) {
+    return error.studioError;
+  }
   // A network-level failure means the sidecar (or the Worker that fronts it)
   // never answered: frame it as a sidecar problem with a path back, not a
   // generic "something went wrong".
@@ -172,9 +182,6 @@ export function asStudioError(error: unknown): StudioError {
   };
 }
 
-/** The per-install sidecar token, shared with the sidecar and the MCP server. */
-const STUDIO_TOKEN_KEY = "studio.token";
-
 export function getStudioToken(): string | null {
   if (typeof localStorage === "undefined") {
     return null;
@@ -182,10 +189,15 @@ export function getStudioToken(): string | null {
   return localStorage.getItem(STUDIO_TOKEN_KEY);
 }
 
-/** Headers attaching the bearer token to every sidecar call. */
+/**
+ * The session decides which credential a call carries, so adding accounts later
+ * changes one implementation instead of every call site (#1294).
+ */
+const sidecarSession = new LocalAnonymousSession();
+
+/** Headers attaching the sidecar credential to every sidecar call. */
 export function authHeaders(): HeadersInit {
-  const token = getStudioToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  return sidecarSession.headers("sidecar");
 }
 
 async function studioError(response: Response): Promise<StudioApiError> {
@@ -256,7 +268,7 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 async function sendJson<T>(
   method: "POST" | "PATCH" | "PUT",
   path: string,
-  body: unknown
+  body: unknown,
 ): Promise<T> {
   const response = await fetch(apiUrl(path), {
     method,
@@ -417,6 +429,18 @@ export async function fetchCanvas(mcpUrl: string): Promise<CanvasData> {
   // A queued write has not reached the sidecar, so a read that answered from it
   // would erase the optimistic edit. Overlay the outbox on every read path.
   return overlayPending(canvas);
+}
+
+/** True while a full origin has paused every local write. */
+export async function isStorageFull(): Promise<boolean> {
+  const bff = await getStudioBff();
+  return bff.storageFull;
+}
+
+/** Notify when the store pauses or resumes writes. Returns the unsubscribe. */
+export async function subscribeStorageFull(listener: () => void): Promise<() => void> {
+  const bff = await getStudioBff();
+  return bff.subscribeStorageFull(listener);
 }
 
 export function healthMcp(mcpUrl: string): Promise<McpHealth> {
@@ -830,8 +854,6 @@ export async function streamChat(
     await bff.chat.stream(request, onEvent, signal);
   }
 }
-
-
 /**
  * The signal inbox. Signals live in the shared store, so the CLI and the Studio
  * read the same feed; there is no browser-side copy to diverge into.
@@ -922,11 +944,14 @@ export async function fetchMemory(subject?: {
 }
 
 export interface AddObservationPayload {
-  kind: ObservationKind;
+  category?: ObservationCategory;
   text: string;
   data?: Record<string, unknown>;
   confidence?: number;
+  /** Only a person confirms; the agent proposing a fact never sets this. */
   confirmed?: boolean;
+  conversation_id?: string | null;
+  source_message_id?: string | null;
   subject_type?: ObservationSubjectType | null;
   subject_id?: string | null;
 }
@@ -937,13 +962,21 @@ export async function addObservation(payload: AddObservationPayload): Promise<Ob
       postJson<{ observation: Observation }>("/api/memory/observations", payload).then(
         (body) => body.observation,
       ),
-    (bff) => bff.memory.addObservation(payload),
+    (bff) =>
+      bff.memory.addObservation({
+        kind: payload.category ?? "other",
+        text: payload.text,
+        data: payload.data,
+        confidence: payload.confidence,
+        confirmed: payload.confirmed,
+      }),
   );
 }
 
 export interface UpdateObservationPayload {
   text?: string;
   status?: ObservationStatus;
+  category?: ObservationCategory;
   data?: Record<string, unknown>;
   confidence?: number;
 }
@@ -965,10 +998,7 @@ export async function updateObservation(
 
 export function deleteObservation(observationId: string): Promise<{ ok: boolean }> {
   return withLocal(
-    () =>
-      deleteJson<{ ok: boolean }>(
-        `/api/memory/observations/${encodeURIComponent(observationId)}`,
-      ),
+    () => deleteJson<{ ok: boolean }>(`/api/memory/observations/${encodeURIComponent(observationId)}`),
     async (bff) => bff.memory.deleteObservation(observationId),
   );
 }
@@ -991,10 +1021,90 @@ export async function listConversations(): Promise<ConversationSummary[]> {
   );
 }
 
+export function fetchSettings(): Promise<SettingsSummary> {
+  return getJson<SettingsSummary>("/api/settings");
+}
+
+export function saveSettings(payload: {
+  base_url: string;
+  model: string;
+  mcp_url: string;
+  /** Omitted or null leaves the stored key alone; a value replaces it. */
+  api_key?: string | null;
+}): Promise<SettingsSummary> {
+  return postJson<SettingsSummary & { settings?: SettingsSummary }>(
+    "/api/settings",
+    payload,
+  ).then(
+    // The sidecar answers with the summary itself; a proxy that wraps it in
+    // `{ settings }` is the other shape the same call can take.
+    (body) => body.settings ?? body,
+  );
+}
+
+/** The brief the CLI and MCP server also read; `localStorage` is only its cache. */
+export async function fetchBrief(): Promise<StudioBrief | null> {
+  const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
+  return body.brief ? toBrief(body.brief) : null;
+}
+
+export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
+  return putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) =>
+    body.brief ? toBrief(body.brief) : null
+  );
+}
+
+/** Storage columns belong to the sidecar; the browser keeps only the brief. */
+function toBrief(stored: StoredBrief): StudioBrief {
+  const { product_name, target_user, job_statement, core_problem } = stored;
+  const brief: StudioBrief = { product_name, target_user, job_statement, core_problem };
+  if (stored.product_url !== undefined) {
+    brief.product_url = stored.product_url;
+  }
+  if (stored.job_id !== undefined) {
+    brief.job_id = stored.job_id;
+  }
+  return brief;
+}
+
 export function fetchLatestConversation(): Promise<LatestConversation> {
   return withLocal(
     () => getJson<LatestConversation>("/api/conversations/latest"),
     async (bff) => bff.memory.latestConversation(),
+  );
+}
+
+/** Newest first, archived included: the switcher decides what to show. */
+export async function fetchConversations(limit = 20): Promise<Conversation[]> {
+  return withLocal(
+    () =>
+      getJson<{ conversations: Conversation[] }>(
+        `/api/conversations?limit=${encodeURIComponent(String(limit))}`,
+      ).then((body) => body.conversations ?? []),
+    async (bff) => bff.memory.listConversations(),
+  );
+}
+
+/** The transcript and the branch that was on screen. */
+export async function fetchConversation(conversationId: string): Promise<ConversationTree> {
+  return withLocal(
+    () =>
+      getJson<ConversationTree>(`/api/conversations/${encodeURIComponent(conversationId)}`),
+    async (bff) => {
+      const tree = await bff.memory.conversationTree(conversationId);
+      return {
+        conversation: tree.conversation,
+        messages: tree.messages.map((turn) => ({
+          id: turn.id,
+          parent_id: turn.parent_id ?? null,
+          role: turn.role,
+          content: turn.content,
+          created_at: turn.created_at,
+          ...(turn.parts ? { parts: turn.parts } : {}),
+        })),
+        head_id: tree.head_id,
+      };
+    },
   );
 }
 
@@ -1010,11 +1120,12 @@ export async function fetchConversationTree(conversationId: string): Promise<Con
       return {
         conversation: tree.conversation,
         messages: tree.messages.map((turn) => ({
-          id: String(turn.message_id ?? turn.id),
+          id: turn.id,
           parent_id: turn.parent_id ?? null,
           role: turn.role,
           content: turn.content,
           created_at: turn.created_at,
+          ...(turn.parts ? { parts: turn.parts } : {}),
         })),
         head_id: tree.head_id,
       };
@@ -1278,6 +1389,12 @@ export async function getDataStatus(): Promise<DataStatus> {
   return getJson<DataStatus>("/api/data/status");
 }
 
+/**
+ * The whole local workspace as one JSON document.
+ *
+ * This reads the browser store directly: it is the escape hatch that must work
+ * when writes have paused, so it never routes through the sidecar.
+ */
 export async function exportWorkspace(): Promise<string> {
   const bff = await getStudioBff();
   return bff.exportWorkspace();

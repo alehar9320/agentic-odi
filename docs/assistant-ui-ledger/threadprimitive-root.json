@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadPrimitive.Root`",
+  "group": "thread",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/ChatStage.tsx",
+  "delivered": "#238",
+  "notes": "The transcript's shell."
+}

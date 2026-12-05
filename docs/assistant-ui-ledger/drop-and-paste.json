@@ -1,0 +1,8 @@
+{
+  "capability": "Drop and paste",
+  "group": "attachments",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/ThreadComposer.tsx",
+  "delivered": "#238",
+  "notes": "The composer follows the same accept rules as the input."
+}

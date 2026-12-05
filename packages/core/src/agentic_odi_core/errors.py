@@ -89,6 +89,17 @@ class StoreError(OdiError):
     """The persistence layer could not complete the operation."""
 
 
+class SchemaVersionError(StoreError):
+    """The store was written by a newer build than this one.
+
+    A caller can tell this apart from a damaged store (:class:`StoreCorrupt`) or
+    a migration that failed (:class:`MigrationError`), so a surface can say
+    "upgrade this build" instead of "your data is broken". The message always
+    names the stored version, the version this build supports, and
+    ``odi update``.
+    """
+
+
 class StoreCorrupt(StoreError):
     """The database failed its integrity check and must not be read or written.
 

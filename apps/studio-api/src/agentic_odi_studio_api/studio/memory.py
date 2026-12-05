@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from agentic_odi_core import Brief
 from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.integrity import ensure_intact
 from agentic_odi_core.migrations import Migration, migrate
@@ -36,12 +37,18 @@ OBSERVATION_KINDS: frozenset[str] = frozenset(
         "career",
         "opportunity",
         "business",
-        "stakeholder",
+        "customer",
         "constraint",
+        "decision",
+        "stakeholder",
         "evidence",
         "preference",
+        "other",
     }
 )
+#: The same set under the name the memory screen uses, kept so a caller written
+#: against the older spelling keeps working.
+OBSERVATION_CATEGORIES: frozenset[str] = OBSERVATION_KINDS
 OBSERVATION_STATUSES: frozenset[str] = frozenset({"suggested", "confirmed", "dismissed"})
 #: What an observation may be about. An observation with no subject is legal:
 #: it is a note about the person or the work as a whole.
@@ -74,6 +81,19 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _json_parts(raw: Any) -> list[dict[str, Any]]:
+    """Parts as stored, one JSON array per row; a bad row reads as none."""
+    if not raw:
+        return []
+    try:
+        loaded = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(loaded, list):
+        return []
+    return [part for part in loaded if isinstance(part, dict)]
+
+
 def _json_values(raw: Any) -> list[str]:
     """Read a snapshot column: a JSON array, or a single plain value."""
     if not isinstance(raw, str):
@@ -104,6 +124,8 @@ class Conversation:
     updated_at: str
     #: The visible leaf of the branch tree. ``None`` until a turn is persisted.
     head_id: str | None = None
+    #: Archived threads stay readable but leave the rail.
+    archived: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -112,6 +134,7 @@ class Conversation:
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "head_id": self.head_id,
+            "archived": self.archived,
         }
 
 
@@ -147,6 +170,9 @@ class Turn:
     #: Stable client-facing id, so a branch can be rebuilt without guessing.
     message_id: str | None = None
     parent_id: str | None = None
+    #: The ordered surfaces the client renders, so a reload is not a plainer
+    #: version of the thread it replaced.
+    parts: list[dict[str, Any]] = field(default_factory=list)
     #: What each sentence of this turn stands behind, when it was recorded.
     claims: list[Claim] = field(default_factory=list)
 
@@ -159,6 +185,7 @@ class Turn:
             "created_at": self.created_at,
             "message_id": self.message_id,
             "parent_id": self.parent_id,
+            "parts": [dict(part) for part in self.parts],
             "claims": [claim.to_dict() for claim in self.claims],
         }
 
@@ -188,18 +215,33 @@ class Observation:
     status: str = "suggested"
     confidence: float = 0.5
     source_turn: int | None = None
+    #: The conversation and message a remembered fact came from, so a person can
+    #: see where the agent picked it up.
+    conversation_id: str | None = None
+    source_message_id: str | None = None
     subject_type: str | None = None
     subject_id: str | None = None
     created_at: str = ""
     updated_at: str = ""
 
+    @property
+    def category(self) -> str:
+        """The kind under the name the memory screen has always shown."""
+        return self.kind
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "kind": self.kind,
+            #: The same value under the name the memory screen shows.
+            "category": self.kind,
+            "conversation_id": self.conversation_id,
+            "source_message_id": self.source_message_id,
             "text": self.text,
             "data": self.data,
-            "status": self.status,
+            # Stored as ``suggested``; the screen calls an unconfirmed fact
+            # ``proposed``, and that is what a client acts on.
+            "status": "proposed" if self.status == "suggested" else self.status,
             "confidence": self.confidence,
             "source_turn": self.source_turn,
             "subject_type": self.subject_type,
@@ -273,7 +315,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     title TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    head_id TEXT
+    head_id TEXT,
+    archived INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS turns (
@@ -283,7 +326,8 @@ CREATE TABLE IF NOT EXISTS turns (
     content TEXT NOT NULL,
     created_at TEXT NOT NULL,
     message_id TEXT,
-    parent_id TEXT
+    parent_id TEXT,
+    parts TEXT
 );
 
 CREATE INDEX IF NOT EXISTS turns_by_conversation ON turns(conversation_id);
@@ -307,6 +351,8 @@ CREATE TABLE IF NOT EXISTS observations (
     status TEXT NOT NULL DEFAULT 'suggested',
     confidence REAL NOT NULL DEFAULT 0.5,
     source_turn INTEGER,
+    conversation_id TEXT,
+    source_message_id TEXT,
     subject_type TEXT,
     subject_id TEXT,
     created_at TEXT NOT NULL,
@@ -333,6 +379,12 @@ CREATE INDEX IF NOT EXISTS theses_by_job ON theses(job_id);
 CREATE UNIQUE INDEX IF NOT EXISTS theses_by_outcome_created ON theses(outcome_id, created_at);
 CREATE INDEX IF NOT EXISTS observations_by_status ON observations(status);
 
+CREATE TABLE IF NOT EXISTS brief (
+    id TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS shares (
     id TEXT PRIMARY KEY,
     token_hash TEXT NOT NULL UNIQUE,
@@ -354,8 +406,12 @@ CREATE INDEX IF NOT EXISTS shares_by_hash ON shares(token_hash);
 #: step that only adds an index is its own entry rather than a re-run on open.
 _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("conversations", "head_id", "TEXT"),
+    ("conversations", "archived", "INTEGER NOT NULL DEFAULT 0"),
     ("turns", "message_id", "TEXT"),
     ("turns", "parent_id", "TEXT"),
+    ("turns", "parts", "TEXT"),
+    ("observations", "conversation_id", "TEXT"),
+    ("observations", "source_message_id", "TEXT"),
     ("observations", "subject_type", "TEXT"),
     ("observations", "subject_id", "TEXT"),
 )
@@ -402,6 +458,10 @@ def _validate_kind(kind: str) -> str:
 
 
 def _validate_status(status: str) -> str:
+    # The screen's word for an unconfirmed fact is ``proposed``; one status is
+    # stored for it however it was asked for.
+    if status == "proposed":
+        status = "suggested"
     if status not in OBSERVATION_STATUSES:
         raise MemoryError(f"unknown observation status: {status}")
     return status
@@ -440,7 +500,7 @@ def _validate_subject(
 class StudioMemory:
     """A small SQLite store for conversations, turns, and observations."""
 
-    def __init__(self, path: str | Path | None = None) -> None:
+    def __init__(self, path: str | Path | None = None, *, import_legacy: bool = False) -> None:
         resolved = default_db_path() if path is None else path
         self._memory = str(resolved) == ":memory:"
         self.db_path = Path(":memory:") if self._memory else Path(resolved)
@@ -469,6 +529,11 @@ class StudioMemory:
             with self._connection:
                 self._connection.executescript(_SCHEMA)
                 migrate(self._connection, STUDIO_MIGRATIONS, label="Your Studio memory")
+            if not self._memory and (import_legacy or path is not None):
+                # A pre-core ``studio.db`` is moved in once, then renamed. The
+                # store opened on that very file never imports it: that would
+                # empty a live conversation log.
+                _import_legacy(self._connection, str(self.db_path), default_db_path())
         except sqlite3.DatabaseError as exc:
             self._connection.close()
             raise StoreCorrupt(str(self.db_path), [str(exc)], label="Your Studio memory") from exc
@@ -545,6 +610,7 @@ class StudioMemory:
                        (SELECT COUNT(*) FROM turns
                          WHERE turns.conversation_id = conversations.id) AS turn_count
                   FROM conversations
+                 WHERE conversations.archived = 0
                  ORDER BY conversations.updated_at DESC, conversations.created_at DESC
                  LIMIT ?
                 """,
@@ -569,6 +635,7 @@ class StudioMemory:
         content: str,
         message_id: str | None = None,
         parent_id: str | None = None,
+        parts: list[dict[str, Any]] | None = None,
     ) -> int:
         """Record a turn and return its row id, so citations can be attached."""
         if role not in TURN_ROLES:
@@ -584,9 +651,17 @@ class StudioMemory:
 
             cursor = self._connection.execute(
                 "INSERT INTO turns "
-                "(conversation_id, role, content, created_at, message_id, parent_id) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (conversation_id, role, content, now, message_id, parent_id),
+                "(conversation_id, role, content, created_at, message_id, parent_id, parts) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    conversation_id,
+                    role,
+                    content,
+                    now,
+                    message_id,
+                    parent_id,
+                    json.dumps(list(parts or [])),
+                ),
             )
             if message_id:
                 self._connection.execute(
@@ -611,11 +686,14 @@ class StudioMemory:
 
     # -- citations ---------------------------------------------------------
 
-    def add_citations(self, turn_id: int, claims: list[Claim]) -> None:
+    def add_citations(self, turn: int | Turn, claims: list[Claim]) -> None:
         """Store one row per claim, idempotently.
 
         A duplicate retry rewrites the same rows instead of stacking new ones.
+        The turn itself is accepted as well as its row id, because a caller
+        that just stored one holds the object and not the number.
         """
+        turn_id = turn if isinstance(turn, int) else turn.id
         with self._lock, self._connection:
             self._connection.execute("DELETE FROM turn_citations WHERE turn_id = ?", (turn_id,))
             for claim in claims:
@@ -716,6 +794,21 @@ class StudioMemory:
             )
         return self._updated_conversation(conversation_id)
 
+    def set_archived(self, conversation_id: str, archived: bool) -> Conversation:
+        """Take a thread out of the rail without destroying it."""
+        now = _now()
+        with self._lock, self._connection:
+            exists = self._connection.execute(
+                "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
+            ).fetchone()
+            if exists is None:
+                raise ConversationNotFoundError(conversation_id)
+            self._connection.execute(
+                "UPDATE conversations SET archived = ?, updated_at = ? WHERE id = ?",
+                (1 if archived else 0, now, conversation_id),
+            )
+        return self._updated_conversation(conversation_id)
+
     def delete_conversation(self, conversation_id: str) -> None:
         """Remove a conversation and everything hanging off it, in one transaction.
 
@@ -723,9 +816,13 @@ class StudioMemory:
         ``ON DELETE CASCADE`` and ``PRAGMA foreign_keys`` is on, so the single
         delete takes the turns and their citations with it. An unknown id is a
         not-found, not a silent success: the caller asked to destroy something
-        that was not there.
+        that was not there. A fact remembered in the thread has no foreign key
+        to the conversation, so its rows are removed by the thread column.
         """
         with self._lock, self._connection:
+            self._connection.execute(
+                "DELETE FROM observations WHERE conversation_id = ?", (conversation_id,)
+            )
             cursor = self._connection.execute(
                 "DELETE FROM conversations WHERE id = ?", (conversation_id,)
             )
@@ -759,6 +856,31 @@ class StudioMemory:
             previous = turn.message_id
             turn.claims = self.claims_for_turn(turn)
         return turns
+
+    # -- brief -------------------------------------------------------------
+
+    def get_brief(self) -> Brief | None:
+        """The standing context, or None before anything was saved."""
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT data FROM brief WHERE id = ?", ("brief",)
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            return Brief.model_validate_json(row["data"])
+        except ValueError:
+            return None
+
+    def save_brief(self, values: dict[str, Any]) -> Brief:
+        """Replace the standing context; the client sends the whole block."""
+        brief = Brief(**values)
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT OR REPLACE INTO brief (id, data, updated_at) VALUES (?, ?, ?)",
+                ("brief", brief.model_dump_json(), _now()),
+            )
+        return brief
 
     # -- observations ------------------------------------------------------
 
@@ -795,6 +917,8 @@ class StudioMemory:
         status: str = "suggested",
         confidence: float = 0.5,
         source_turn: int | None = None,
+        conversation_id: str | None = None,
+        source_message_id: str | None = None,
         subject_type: str | None = None,
         subject_id: str | None = None,
     ) -> Observation:
@@ -808,6 +932,8 @@ class StudioMemory:
             status=_validate_status(status),
             confidence=_validate_confidence(confidence),
             source_turn=source_turn,
+            conversation_id=conversation_id,
+            source_message_id=source_message_id,
             subject_type=clean_subject_type,
             subject_id=clean_subject_id,
             created_at=now,
@@ -831,8 +957,9 @@ class StudioMemory:
             self._connection.execute(
                 "INSERT INTO observations "
                 "(id, kind, text, data, status, confidence, source_turn, "
-                "subject_type, subject_id, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "conversation_id, source_message_id, subject_type, subject_id, "
+                "created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     observation.id,
                     observation.kind,
@@ -841,6 +968,8 @@ class StudioMemory:
                     observation.status,
                     observation.confidence,
                     observation.source_turn,
+                    observation.conversation_id,
+                    observation.source_message_id,
                     observation.subject_type,
                     observation.subject_id,
                     observation.created_at,
@@ -1109,6 +1238,7 @@ class StudioMemory:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             head_id=row["head_id"] if "head_id" in keys else None,
+            archived=bool(row["archived"]) if "archived" in keys else False,
         )
 
     @staticmethod
@@ -1122,6 +1252,7 @@ class StudioMemory:
             created_at=row["created_at"],
             message_id=row["message_id"] if "message_id" in keys else None,
             parent_id=row["parent_id"] if "parent_id" in keys else None,
+            parts=_json_parts(row["parts"]) if "parts" in keys else [],
         )
 
     @staticmethod
@@ -1175,6 +1306,8 @@ class StudioMemory:
             status=row["status"],
             confidence=row["confidence"],
             source_turn=row["source_turn"],
+            conversation_id=row["conversation_id"] if "conversation_id" in keys else None,
+            source_message_id=(row["source_message_id"] if "source_message_id" in keys else None),
             subject_type=row["subject_type"] if "subject_type" in keys else None,
             subject_id=row["subject_id"] if "subject_id" in keys else None,
             created_at=row["created_at"],
@@ -1195,6 +1328,82 @@ class StudioMemory:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
+
+
+#: The pre-core Studio tables, named literally so no SQL is built from a value.
+_LEGACY_QUERIES = (
+    ("conversations", "SELECT * FROM conversations ORDER BY rowid"),
+    ("turns", "SELECT * FROM turns ORDER BY rowid"),
+    ("observations", "SELECT * FROM observations ORDER BY rowid"),
+)
+
+
+def _read_legacy(path: Path) -> dict[str, list[dict[str, Any]]]:
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        tables = {
+            str(row["name"])
+            for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        return {
+            name: [dict(row) for row in connection.execute(sql)]
+            for name, sql in _LEGACY_QUERIES
+            if name in tables
+        }
+    finally:
+        connection.close()
+
+
+def _import_legacy(connection: sqlite3.Connection, live: str, path: Path) -> None:
+    """Move a pre-core ``studio.db`` into this store, once.
+
+    The file is renamed, not deleted, so a person who wants to undo the import
+    still has what the sidecar used to keep.
+    """
+    if live != ":memory:":
+        try:
+            if Path(live).resolve() == path.resolve():
+                return
+        except OSError:
+            return
+    if not path.is_file():
+        return
+    imported = path.with_suffix(path.suffix + ".imported")
+    if imported.exists():
+        return
+    try:
+        rows = _read_legacy(path)
+    except (sqlite3.Error, KeyError, TypeError, ValueError):
+        return
+    with connection:
+        for table, _sql in _LEGACY_QUERIES:
+            legacy_rows = rows.get(table) or []
+            if not legacy_rows:
+                continue
+            columns = [
+                str(row["name"])
+                for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
+            ]
+            usable = [column for column in columns if column in legacy_rows[0]]
+            if not usable:
+                continue
+            placeholders = ", ".join("?" for _ in usable)
+            statement = (
+                f"INSERT OR IGNORE INTO {table} ({', '.join(usable)}) VALUES ({placeholders})"
+            )
+            for row in legacy_rows:
+                row = dict(row)
+                if table == "observations":
+                    if row.get("kind") not in OBSERVATION_KINDS:
+                        row["kind"] = "other"
+                    status = row.get("status")
+                    row["status"] = "suggested" if status == "proposed" else status
+                connection.execute(statement, tuple(row[column] for column in usable))
+    try:
+        path.rename(imported)
+    except OSError:
+        return
 
 
 __all__ = [

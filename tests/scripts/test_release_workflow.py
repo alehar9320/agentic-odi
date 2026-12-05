@@ -11,6 +11,9 @@ make asset attachment independent of who created the tag.
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -18,6 +21,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 TAURI = ROOT / ".github" / "workflows" / "tauri-release.yml"
+BUILD_BINARY = ROOT / "scripts" / "build_binary.sh"
 
 RELEASE_PLEASE_WORKFLOW = '"release-please"'
 RESOLVED_TAG = "${{ needs.resolve.outputs.tag }}"
@@ -74,3 +78,65 @@ def test_release_page_instructions_are_published() -> None:
     text = _normalized(RELEASE)
     assert "release_instructions.py" in text
     assert "release-instructions:" in text
+
+
+@pytest.mark.parametrize("path", [RELEASE, TAURI], ids=["release", "tauri-release"])
+def test_workflow_run_only_triggers_asset_builds_after_successful_release_please(
+    path: Path,
+) -> None:
+    text = path.read_text(encoding="utf-8")
+    resolve_block = text.split("\n  resolve:\n", 1)[1].split("\n    steps:\n", 1)[0]
+    assert (
+        "github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'"
+        in resolve_block
+    )
+
+
+def test_tauri_verify_uses_the_resolved_tag() -> None:
+    text = TAURI.read_text(encoding="utf-8")
+    verify_block = text.split("\n  verify:\n", 1)[1]
+    needs_line = next(
+        line.strip() for line in verify_block.splitlines() if line.strip().startswith("needs:")
+    )
+    assert "resolve" in needs_line
+    assert "build" in needs_line
+    assert "TAG: ${{ needs.resolve.outputs.tag }}" in verify_block
+
+
+def test_release_workflow_serializes_concurrent_runs() -> None:
+    text = RELEASE.read_text(encoding="utf-8")
+    header = text.split("\njobs:\n", 1)[0]
+    assert "\nconcurrency:\n" in header
+    concurrency_block = header.split("\nconcurrency:\n", 1)[1].split("\npermissions:\n", 1)[0]
+    assert "cancel-in-progress: false" in concurrency_block
+
+
+def test_release_build_step_explicitly_uses_bash() -> None:
+    text = RELEASE.read_text(encoding="utf-8")
+    build_job = text.split("\n  build:\n", 1)[1].split("\n  checksums:\n", 1)[0]
+    build_step = build_job.split("- name: Build\n", 1)[1].split("- name: Write checksums\n", 1)[0]
+    assert "shell: bash" in build_step
+
+
+def test_build_binary_zips_windows_archive_with_python_stdlib(tmp_path: Path) -> None:
+    script = BUILD_BINARY.read_text(encoding="utf-8")
+    assert "zip -r" not in script
+    assert "shutil.make_archive" in script
+
+    match = re.search(r'python -c "([^"]+)"', script)
+    assert match is not None, "expected inline python -c call using shutil.make_archive"
+    code = match.group(1)
+
+    bundle_dir = tmp_path / "dist" / "odi"
+    bundle_dir.mkdir(parents=True)
+    (bundle_dir / "odi.exe").write_bytes(b"mz")
+
+    subprocess.run(
+        [sys.executable, "-c", code, "odi_0.15.0_windows_x86_64"],
+        cwd=tmp_path,
+        check=True,
+    )
+    archive = tmp_path / "odi_0.15.0_windows_x86_64.zip"
+    assert archive.is_file()
+    with zipfile.ZipFile(archive) as zf:
+        assert "odi.exe" in zf.namelist()

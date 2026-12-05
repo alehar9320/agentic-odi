@@ -1,5 +1,4 @@
 import "@testing-library/jest-dom/vitest";
-import { beforeEach } from "vitest";
 
 // assistant-ui's viewport measures the scroll container. jsdom has no layout,
 // so the observer only needs to exist and to be inert.
@@ -85,9 +84,32 @@ Object.defineProperty(globalThis.URL, "revokeObjectURL", {
   writable: true,
 });
 
-// The studio reads the address bar on boot. A test is a page load, so each one
-// starts at the home address instead of inheriting a deep link from the test
-// before it.
-beforeEach(() => {
-  window.history.replaceState({}, "", "/");
-});
+// jsdom lacks the Popover API, Web Animations, and layout geometry that
+// @ui-sdk/core popups and menus call when opening.
+if (typeof HTMLElement.prototype.showPopover !== "function") {
+  HTMLElement.prototype.showPopover = function () {};
+}
+if (typeof HTMLElement.prototype.hidePopover !== "function") {
+  HTMLElement.prototype.hidePopover = function () {};
+}
+if (typeof Element.prototype.getAnimations !== "function") {
+  Element.prototype.getAnimations = () => [];
+}
+if (typeof Element.prototype.scrollIntoView !== "function") {
+  Element.prototype.scrollIntoView = function () {};
+}
+if (typeof Element.prototype.checkVisibility !== "function") {
+  Element.prototype.checkVisibility = () => true;
+}
+if (typeof document.elementFromPoint !== "function") {
+  document.elementFromPoint = () => null;
+}
+if (typeof document.elementsFromPoint !== "function") {
+  document.elementsFromPoint = () => [];
+}
+document.head.append(
+  Object.assign(document.createElement("style"), {
+    textContent: "[popover]:not([hidden]) { display: block !important }",
+  }),
+);
+
