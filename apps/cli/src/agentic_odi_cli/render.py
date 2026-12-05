@@ -944,6 +944,45 @@ def render_candidate_list(items: Any, *, as_json: bool) -> str:
     )
 
 
+def render_duplicate_groups(payload: Any, *, as_json: bool) -> str:
+    """Render suggested duplicate candidate groups as a table or JSON."""
+    if as_json:
+        return _json(payload)
+    groups = payload.get("groups", []) if isinstance(payload, dict) else payload
+    if not isinstance(groups, list):
+        return str(payload)
+    return _table(
+        ("group", "candidate_ids"),
+        [
+            (str(index), ", ".join(str(candidate_id) for candidate_id in group))
+            for index, group in enumerate(groups, start=1)
+        ],
+        empty="No duplicate candidates suggested.",
+    )
+
+
+def render_candidate_merge(payload: Any, *, as_json: bool) -> str:
+    """Render a group merge: the target outcome, new evidence, merged candidates."""
+    if not isinstance(payload, dict):
+        return _json(payload) if as_json else str(payload)
+    if as_json:
+        return _json(payload)
+    outcome = payload.get("outcome") or {}
+    evidence = payload.get("evidence") or []
+    merged = payload.get("merged") or []
+    return _block(
+        [
+            ("outcome_id", outcome.get("id", "")),
+            ("statement", outcome.get("statement", "")),
+            ("evidence_added", len(evidence)),
+            (
+                "candidates_merged",
+                ", ".join(str(item.get("id", "")) for item in merged) or "none",
+            ),
+        ]
+    )
+
+
 def render_link_list(items: Any, *, as_json: bool) -> str:
     """Render links as an aligned table or JSON."""
     if not isinstance(items, list):

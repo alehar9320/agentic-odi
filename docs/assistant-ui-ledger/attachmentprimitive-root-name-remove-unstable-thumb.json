@@ -1,0 +1,8 @@
+{
+  "capability": "`AttachmentPrimitive.Root` / `.Name` / `.Remove` / `unstable_Thumb`",
+  "group": "attachments",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/ThreadComposer.tsx",
+  "delivered": "#859",
+  "notes": "Composer chips in `ThreadComposer.tsx` and sent-turn attachment chips in `Conversation.tsx` both compose `AttachmentPrimitive` (`Root`, `.Name`, `unstable_Thumb`, plus `.Remove` in the composer); inline `FilePart` in `parts.tsx` renders non-attachment `file` parts outside an attachment scope."
+}

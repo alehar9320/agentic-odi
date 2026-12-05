@@ -322,17 +322,19 @@ export class MemoryLocalStore implements LocalStore {
   async listTurns(conversationId: string): Promise<StoredTurn[]> {
     return this.turns
       .filter((turn) => turn.conversation_id === conversationId)
-      .sort((left, right) => left.id - right.id);
+      .sort((left, right) => left.id.localeCompare(right.id));
   }
 
   async countTurns(conversationId: string): Promise<number> {
     return this.turns.filter((turn) => turn.conversation_id === conversationId).length;
   }
 
-  async appendTurn(turn: Omit<StoredTurn, "id">): Promise<StoredTurn> {
+  async appendTurn(
+    turn: Omit<StoredTurn, "id"> & { id?: string },
+  ): Promise<StoredTurn> {
     return this.write(async () => {
       this.turnId += 1;
-      const stored = { ...turn, id: this.turnId };
+      const stored = { ...turn, id: turn.id ?? String(this.turnId) };
       this.turns.push(stored);
       return stored;
     });
@@ -466,7 +468,7 @@ export class MemoryLocalStore implements LocalStore {
         ...snapshot.outcomes.map((outcome) => outcome.seq),
         ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
       );
-      this.turnId = Math.max(0, ...snapshot.turns.map((turn) => turn.id ?? 0));
+      this.turnId = Math.max(0, ...snapshot.turns.map((turn) => Number(turn.id) || 0));
     });
   }
 

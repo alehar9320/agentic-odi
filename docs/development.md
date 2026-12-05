@@ -87,13 +87,12 @@ It checks that documented CLI commands exist in the Typer tree, documented paths
 exist on disk, documented `/api` routes are served by the Studio router,
 documented `AGENTIC_ODI_*` variables are read somewhere, the README's Code
 Overview paths exist, and the assistant-ui ledger on its own page is internally honest:
-every Adopted row names a file that exists and cites a delivered issue or PR,
-the group counts match the tally, and the projection in
-[Living Studio](living-studio.md) matches the Adopted and Partial rows in it.
+every Adopted entry names a file that exists and cites a delivered issue or PR,
+and no Planned entry names a primitive already imported in `apps/studio/src/`.
 
 ## The assistant-ui ledger
 
-The coverage table has its own page, [The assistant-ui ledger](assistant-ui-ledger.md) — **52** of the library's 129 relevant capabilities deliver something a person can use, **20** more are carried by open issues, **26** wait on a named decision, and **31** are rejected with a reason. It moved off this page so the Development page stays inside its 100 KiB budget; `scripts/doc_check.py` still reads it there, and still fails if the projection in [Living Studio](living-studio.md) drifts from it.
+Each capability in [The assistant-ui ledger](assistant-ui-ledger.md) is stored in its own JSON file under `docs/assistant-ui-ledger/` so concurrent pull requests never conflict on a shared table or count block. Run `uv run python scripts/assistant_ui_ledger.py --score` for the live tally, `--render` for the full tables, or `--check` (also run by `scripts/doc_check.py`) to validate every entry. The coverage tables, score, and the projection in [Living Studio](living-studio.md) are generated at site build time rather than committed in git.
 
 ## Frontend & Desktop Checks (studio)
 
@@ -496,9 +495,39 @@ Per-command ceiling is 300s; designed for a 10–30 minute agent budget. CI owns
 rest are CI-only; `tests/scripts/test_verify_ci_parity.py` keeps that table
 equal to `ci-green.needs`. The PR body must list the tiers run and skipped.
 
+The full suite, one app, one package, or the cross-package contracts, when you
+want them by hand:
+
+```bash
+uv run pytest                        # everything
+uv run pytest -n auto                # the same suite, across CPU workers
+uv run pytest apps/cli               # one app
+uv run pytest packages/core          # one package
+uv run pytest tests/contract         # cross-package contracts
+uv run pytest tests/scripts          # dev launcher
+```
+
+`-n auto` is opt-in per invocation (pytest-xdist); it is not an `addopts`
+entry, so a plain `uv run pytest` still runs one worker. `auto` is one worker
+per visible CPU, which overstates a quota-limited container: `nproc` can
+report the host's cores while the cgroup allows a fraction of them. On a
+machine that shares its CPUs, or in such a container, name the count instead —
+`uv run pytest -n 4`, or `-n auto --maxprocesses 2` for a two-core quota. The
+suite is in-memory and each xdist worker is its own process, so the seven
+`conftest.py` files' module-level state and `monkeypatch` fixtures stay
+isolated. CI's `test` job runs with `-n auto` and keeps every `--cov*` flag;
+the measured serial and parallel wall clocks are in
+[the testing notes](architecture/testing.md#commands-reference).
+
 Tests use **pytest** with **pytest-asyncio** (strict mode) and run entirely
 in-memory — no running server required. Tests live next to the package they
 cover.
+
+The pre-PR procedure is not "run everything". It is the **default** tier in
+[`.agents/workflows/test.md`](../.agents/workflows/test.md): the fast tier,
+plus type checking, plus the studio units. The full tier — the studio build
+and the browser e2e suite — is CI's job and is not asked of anyone before
+they open a pull request.
 
 The MCP server contract test compares the live FastMCP registry with
 `packages/core/src/agentic_odi_core/contract.py`, so add or change a tool in
