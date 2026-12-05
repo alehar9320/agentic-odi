@@ -12,6 +12,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState }
 import {
   ActionBarMorePrimitive,
   ActionBarPrimitive,
+  AttachmentPrimitive,
   AuiIf,
   BranchPickerPrimitive,
   ComposerPrimitive,
@@ -140,6 +141,7 @@ function AssistantMessage() {
           the same `article` the turn had before. */}
       <MessagePrimitive.Root
         className="message message--assistant"
+        data-message-id={id}
         aria-busy={running}
         render={<article />}
       >
@@ -267,7 +269,7 @@ function AssistantMessage() {
                 )
               }
             >
-              <ActionBarPrimitive.Speak className="quiet-action" aria-label="Read reply aloud">
+              <ActionBarPrimitive.Speak className="quiet-action" aria-label="Read aloud">
                 <SpeakerIcon size={14} />
                 Read aloud
               </ActionBarPrimitive.Speak>
@@ -332,6 +334,7 @@ function AssistantMessage() {
 
 function UserMessage() {
   const { displayName } = useStudio();
+  const messageId = useAuiState((state) => state.message.id);
   const copied = useAuiState((state) => state.message.isCopied);
   const stamp = useMessageStamp();
   // One name source: the same `displayName` the greeting and settings use.
@@ -358,7 +361,11 @@ function UserMessage() {
   return (
     <>
       <DayDivider />
-      <MessagePrimitive.Root className="message message--user" render={<article />}>
+      <MessagePrimitive.Root
+        className="message message--user"
+        data-message-id={messageId}
+        render={<article />}
+      >
       <div className="message__column message__column--user">
       <p className="message__byline">{name}</p>
       <div
@@ -387,15 +394,19 @@ function UserMessage() {
           const size = ready ? formatFileSize(ready.size) : "";
 
           return (
-            <span className="attachment-chip" data-aui-quote-selectable="false">
+            <AttachmentPrimitive.Root className="attachment-chip" data-aui-quote-selectable="false">
               {ready?.dataUrl ? (
-                <img className="attachment-chip__thumb" src={ready.dataUrl} alt="" />
+                <AttachmentPrimitive.unstable_Thumb>
+                  <img className="attachment-chip__thumb" src={ready.dataUrl} alt="" />
+                </AttachmentPrimitive.unstable_Thumb>
               ) : null}
               <span className="attachment-chip__meta">
-                <span className="attachment-chip__name">{attachment.name}</span>
+                <span className="attachment-chip__name">
+                  <AttachmentPrimitive.Name />
+                </span>
                 {size ? <span className="attachment-chip__size">{size}</span> : null}
               </span>
-            </span>
+            </AttachmentPrimitive.Root>
           );
         }}
       </MessagePrimitive.Attachments>
@@ -429,10 +440,15 @@ function UserMessage() {
 }
 
 function SystemMessage() {
+  const messageId = useAuiState((state) => state.message.id);
   return (
     <>
       <DayDivider />
-      <MessagePrimitive.Root className="message message--notice" render={<article />}>
+      <MessagePrimitive.Root
+        className="message message--notice"
+        data-message-id={messageId}
+        render={<article />}
+      >
         <MessagePrimitive.Parts components={{ Text: TextPart }} />
       </MessagePrimitive.Root>
     </>

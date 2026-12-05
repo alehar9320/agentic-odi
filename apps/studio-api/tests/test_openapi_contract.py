@@ -13,11 +13,9 @@ Three properties, checked here so a green build means them:
 3. The number of operations that answer with an open object does not grow. A
    route with no ``response_model`` exports ``additionalProperties: true``, so
    the generated TypeScript types it as an open object and a renamed field
-   becomes ``undefined`` at runtime instead of a compile error. A route that
-   answers with a file declares ``response_class=FileResponse`` and so carries
-   no JSON content at all, which the SPA cannot type and this ratchet does not
-   count. The count is a ratchet, not a licence: it may only go down, and typing
-   a route lowers ``OPEN_RESPONSE_MODEL_CEILING`` in the same change.
+   becomes ``undefined`` at runtime instead of a compile error. The count is a
+   ratchet, not a licence: it may only go down, and typing a route lowers
+   ``OPEN_RESPONSE_MODEL_CEILING`` in the same change.
 """
 
 from __future__ import annotations
@@ -26,14 +24,15 @@ import json
 
 from agentic_odi_studio_api.openapi import CONTRACT, build_contract, normalise
 
-# 77 of the 97 operations still answer with an open object — the two SSE routes
+# 78 of the 98 operations still answer with an open object — the two SSE routes
 # (`/api/chat`, `/api/llm/chat`) are among them, because a stream has no JSON
-# model. It was 60 of 80 when this check landed; `main` has since added 17
+# model. It was 60 of 80 when this check landed; `main` has since added 18
 # operations (alternatives, outcome delta/history/inputs/interval,
-# existing-solution, data status, the model-key settings pair), none of which
-# declares a `response_model`. The baseline is re-measured against the merged
-# route surface. From here it may only go down: typing a route lowers this
-# number in the same change. See issue #1088.
+# existing-solution, data status, data export, the model-key settings pair),
+# none of which declares a `response_model`. `GET /api/data/export` serves a
+# SQLite file, so it has no JSON contract to type. The baseline is re-measured
+# against the merged route surface. From here it may only go down: typing a
+# route lowers this number in the same change. See issue #1088.
 OPEN_RESPONSE_MODEL_CEILING = 77
 
 _SUCCESS_CODES = ("200", "201", "202", "204")
@@ -48,11 +47,11 @@ def _success_schema(operation: dict) -> dict | None:
         if code == "204":
             return {"__empty__": True}
         content = response.get("content", {})
-        if "application/json" not in content:
-            # A download answers with a file, not JSON: the contract exports no
-            # object for the SPA to compile against, open or otherwise.
-            return {"__no_json__": True}
-        return content["application/json"].get("schema")
+        if "application/json" in content:
+            return content["application/json"].get("schema")
+        if len(content) == 1:
+            return next(iter(content.values())).get("schema")
+        return None
     return None
 
 
@@ -60,7 +59,7 @@ def _is_typed(schema: dict | None) -> bool:
     """True when the schema names a shape rather than an open object."""
     if schema is None:
         return False
-    if schema.get("__empty__") or schema.get("__no_json__"):
+    if schema.get("__empty__"):
         return True
     if "$ref" in schema or schema.get("properties"):
         return True
@@ -109,11 +108,28 @@ def test_untyped_success_responses_only_shrink() -> None:
     )
 
 
-def test_a_download_is_not_an_open_object() -> None:
-    # `GET /api/data/export` answers with a SQLite file (#1184). It declares
-    # `response_class=FileResponse`, so its success response carries no JSON
-    # content and the SPA has no type to compile against it — the ratchet is
-    # about open objects, and a file is not one.
-    operation = {"responses": {"200": {"description": "Successful Response"}}}
-    assert _is_typed(_success_schema(operation)) is True
-    assert _untyped_success_responses({"paths": {"/api/download": {"get": operation}}}) == []
+def test_non_json_binary_response_schema_is_checked() -> None:
+    typed_binary: dict[str, object] = {
+        "responses": {
+            "200": {
+                "content": {
+                    "application/vnd.sqlite3": {
+                        "schema": {"type": "string", "format": "binary"},
+                    }
+                }
+            }
+        }
+    }
+    untyped_binary: dict[str, object] = {
+        "responses": {
+            "200": {
+                "content": {
+                    "application/vnd.sqlite3": {
+                        "schema": {},
+                    }
+                }
+            }
+        }
+    }
+    assert _is_typed(_success_schema(typed_binary))
+    assert not _is_typed(_success_schema(untyped_binary))

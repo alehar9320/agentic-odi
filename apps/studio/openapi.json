@@ -503,6 +503,25 @@
         "title": "AttachmentRef",
         "type": "object"
       },
+      "BriefResponse": {
+        "description": "The standing brief, or null before anything was saved.",
+        "properties": {
+          "brief": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief"
+          }
+        },
+        "title": "BriefResponse",
+        "type": "object"
+      },
       "BusinessImpactCategory": {
         "enum": [
           "revenue_growth",
@@ -1736,6 +1755,17 @@
       },
       "ObservationCreateRequest": {
         "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "confidence": {
             "default": 0.6,
             "maximum": 1.0,
@@ -1761,17 +1791,24 @@
             "title": "Data"
           },
           "kind": {
-            "enum": [
-              "career",
-              "opportunity",
-              "business",
-              "stakeholder",
-              "constraint",
-              "evidence",
-              "preference"
+            "anyOf": [
+              {
+                "enum": [
+                  "career",
+                  "opportunity",
+                  "business",
+                  "stakeholder",
+                  "constraint",
+                  "evidence",
+                  "preference"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Kind",
-            "type": "string"
+            "title": "Kind"
           },
           "subject_id": {
             "anyOf": [
@@ -1811,7 +1848,6 @@
           }
         },
         "required": [
-          "kind",
           "text"
         ],
         "title": "ObservationCreateRequest",
@@ -1984,6 +2020,17 @@
           }
         },
         "title": "ObservationUpdateRequest",
+        "type": "object"
+      },
+      "OkResponse": {
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "title": "OkResponse",
         "type": "object"
       },
       "PromoteEvidenceRequest": {
@@ -2201,6 +2248,94 @@
         "title": "ScheduleWorkRequest",
         "type": "object"
       },
+      "SettingsResponse": {
+        "description": "The sidecar's non-secret settings, plus whether a key is set.",
+        "properties": {
+          "base_url": {
+            "default": "",
+            "title": "Base Url",
+            "type": "string"
+          },
+          "has_api_key": {
+            "default": false,
+            "title": "Has Api Key",
+            "type": "boolean"
+          },
+          "masked": {
+            "default": "",
+            "title": "Masked",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "model_key": {
+            "additionalProperties": true,
+            "title": "Model Key",
+            "type": "object"
+          }
+        },
+        "title": "SettingsResponse",
+        "type": "object"
+      },
+      "SettingsUpdateRequest": {
+        "description": "A partial edit of the sidecar's own settings; an omitted key is kept.",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "mcp_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Url"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "title": "SettingsUpdateRequest",
+        "type": "object"
+      },
       "ShareMintResponse": {
         "description": "The one time the raw token is shown. Only its hash is stored.",
         "properties": {
@@ -2273,6 +2408,174 @@
           }
         },
         "title": "SignalActionRequest",
+        "type": "object"
+      },
+      "StoreObservationCreateRequest": {
+        "description": "A fact the studio proposes about the person, in the store's vocabulary.",
+        "properties": {
+          "category": {
+            "default": "other",
+            "enum": [
+              "career",
+              "opportunity",
+              "business",
+              "customer",
+              "constraint",
+              "decision",
+              "stakeholder",
+              "evidence",
+              "preference",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "confidence": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "source_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Message Id"
+          },
+          "text": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "StoreObservationCreateRequest",
+        "type": "object"
+      },
+      "StoreObservationListResponse": {
+        "properties": {
+          "observations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Observations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "observations"
+        ],
+        "title": "StoreObservationListResponse",
+        "type": "object"
+      },
+      "StoreObservationResponse": {
+        "properties": {
+          "observation": {
+            "additionalProperties": true,
+            "title": "Observation",
+            "type": "object"
+          }
+        },
+        "required": [
+          "observation"
+        ],
+        "title": "StoreObservationResponse",
+        "type": "object"
+      },
+      "StoreObservationUpdateRequest": {
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "proposed",
+                  "confirmed",
+                  "dismissed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "StoreObservationUpdateRequest",
         "type": "object"
       },
       "StudioBrief": {
@@ -3253,6 +3556,60 @@
         "summary": "Resolve Approval"
       }
     },
+    "/api/brief": {
+      "get": {
+        "operationId": "get_brief_api_brief_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Brief"
+      },
+      "put": {
+        "operationId": "put_brief_api_brief_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioBrief"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Brief"
+      }
+    },
     "/api/canvas": {
       "get": {
         "operationId": "get_canvas_api_canvas_get",
@@ -4060,7 +4417,15 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "content": {
+              "application/vnd.sqlite3": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Consistent SQLite snapshot download."
           },
           "422": {
             "content": {
@@ -5152,6 +5517,146 @@
           }
         },
         "summary": "Post Models"
+      }
+    },
+    "/api/observations": {
+      "get": {
+        "operationId": "list_store_observations_api_observations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreObservationListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Store Observations"
+      },
+      "post": {
+        "operationId": "create_store_observation_api_observations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreObservationCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreObservationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Store Observation"
+      }
+    },
+    "/api/observations/{observation_id}": {
+      "delete": {
+        "operationId": "delete_store_observation_api_observations__observation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "title": "Observation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Store Observation"
+      },
+      "patch": {
+        "operationId": "update_store_observation_api_observations__observation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "title": "Observation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreObservationUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreObservationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Store Observation"
       }
     },
     "/api/outcomes": {
@@ -6473,6 +6978,62 @@
           }
         },
         "summary": "Get Segments"
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "description": "The redacted settings: whether a key is set, never the key itself.",
+        "operationId": "get_settings_api_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Settings"
+      },
+      "post": {
+        "description": "Save the connection settings; a supplied key goes to the secret store.\n\nThe key is never written to ``studio.json``: it belongs to the write-only\nstore, so a settings form and the ``/settings/model-key`` route rotate the\nsame credential instead of two copies that can disagree.",
+        "operationId": "post_settings_api_settings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Settings"
       }
     },
     "/api/settings/model-key": {

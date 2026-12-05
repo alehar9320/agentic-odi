@@ -1,0 +1,8 @@
+{
+  "capability": "`ComposerPrimitive.Dictate` / `.StopDictation` / `.DictationTranscript`",
+  "group": "composer",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/dictation.ts",
+  "delivered": "#433",
+  "notes": "Dictation, hidden where unsupported."
+}

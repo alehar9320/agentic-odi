@@ -696,6 +696,23 @@ class LocalBackend(Backend):
             raise BackendError(outcome_not_found(outcome_id)) from None
         return {"outcome_id": outcome_id, "existing_solution": verdict}
 
+    def _add_solution(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core.errors import NotFoundError, ValidationError
+
+        try:
+            solution = self.service.add_solution(
+                title=args["title"],
+                hypothesis=args["hypothesis"],
+                outcome_ids=args["outcome_ids"],
+                evidence_ids=args.get("evidence_ids", []),
+                strategy_path=args.get("strategy_path"),
+            )
+        except NotFoundError as exc:
+            raise BackendError(str(exc)) from exc
+        except ValidationError as exc:
+            raise BackendError(str(exc)) from exc
+        return solution.model_dump(mode="json")
+
     def _list_alternative_links(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         from agentic_odi_core import JobNotFoundError, job_not_found
 
@@ -1265,6 +1282,49 @@ class LocalBackend(Backend):
             raise BackendError(str(exc)) from exc
         return candidate.model_dump(mode="json")
 
+    def _suggest_duplicate_candidates(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
+
+        threshold = args.get("threshold")
+        groups = self.service.suggest_duplicate_groups(
+            args.get("interview_id"),
+            DUPLICATE_THRESHOLD if threshold is None else float(threshold),
+        )
+        return {"groups": groups}
+
+    def _merge_candidates(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import (
+            CandidateNotFoundError,
+            InterviewNotFoundError,
+            OutcomeNotFoundError,
+            QuoteNotFoundError,
+            candidate_not_found,
+            outcome_not_found,
+            quote_not_found,
+        )
+        from agentic_odi_core.errors import ValidationError
+
+        target_id = args["target_id"]
+        try:
+            outcome, evidence, merged = self.service.merge_candidates(
+                target_id, list(args["merged_ids"])
+            )
+        except CandidateNotFoundError as exc:
+            raise BackendError(candidate_not_found(exc.resource_id)) from None
+        except OutcomeNotFoundError:
+            raise BackendError(outcome_not_found(target_id)) from None
+        except QuoteNotFoundError as exc:
+            raise BackendError(quote_not_found(exc.resource_id)) from None
+        except InterviewNotFoundError as exc:
+            raise BackendError(f"Interview with ID {exc.interview_id} not found.") from None
+        except ValidationError as exc:
+            raise BackendError(str(exc)) from exc
+        return {
+            "outcome": outcome.model_dump(mode="json"),
+            "evidence": [item.model_dump(mode="json") for item in evidence],
+            "merged": [item.model_dump(mode="json") for item in merged],
+        }
+
     def _get_outcome_score(self, args: dict[str, Any]) -> dict[str, Any]:
         from agentic_odi_core import outcome_not_found
         from agentic_odi_core.spine_stages import SpineStageError, StoreScoreSampler
@@ -1496,6 +1556,9 @@ class LocalBackend(Backend):
     def _links_traverse(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         raise NotImplementedError("links_traverse is not yet implemented")
 
+    def _links_suggest(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        raise NotImplementedError("links_suggest is not yet implemented")
+
 
 _LOCAL_HANDLERS = {
     "add_job": LocalBackend._add_job,
@@ -1534,6 +1597,7 @@ _LOCAL_HANDLERS = {
     "unlink_alternative": LocalBackend._unlink_alternative,
     "get_outcome_alternatives": LocalBackend._get_outcome_alternatives,
     "get_has_existing_solution": LocalBackend._get_has_existing_solution,
+    "add_solution": LocalBackend._add_solution,
     "list_alternative_links": LocalBackend._list_alternative_links,
     "add_evidence": LocalBackend._add_evidence,
     "get_evidence": LocalBackend._get_evidence,
@@ -1572,6 +1636,8 @@ _LOCAL_HANDLERS = {
     "accept_candidate": LocalBackend._accept_candidate,
     "reject_candidate": LocalBackend._reject_candidate,
     "merge_candidate": LocalBackend._merge_candidate,
+    "suggest_duplicate_candidates": LocalBackend._suggest_duplicate_candidates,
+    "merge_candidates": LocalBackend._merge_candidates,
     "get_outcome_score": LocalBackend._get_outcome_score,
     "get_brief": LocalBackend._get_brief,
     "record_decision": LocalBackend._record_decision,
@@ -1594,6 +1660,7 @@ _LOCAL_HANDLERS = {
     "links_list": LocalBackend._links_list,
     "links_remove": LocalBackend._links_remove,
     "links_traverse": LocalBackend._links_traverse,
+    "links_suggest": LocalBackend._links_suggest,
     "get_health": LocalBackend._get_health,
 }
 

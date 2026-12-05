@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { chromaticPlugin } from "@chromatic-com/vitest/plugin";
@@ -5,6 +6,10 @@ import { playwright } from "@vitest/browser-playwright";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+
+const studioPackage = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
 
 /**
  * Chromatic's visual tests run in Vitest Browser Mode, so they get their own
@@ -35,12 +40,16 @@ export default defineConfig({
     include: [
       "@assistant-ui/react",
       "@assistant-ui/react-markdown",
+      "@chromatic-com/vitest",
+      "@radix-ui/react-toast",
       "idb",
       "lucide-react",
       "mammoth",
       "pdfjs-dist/legacy/build/pdf.mjs",
+      "radix-ui",
       "react-markdown",
       "remark-gfm",
+      "vitest-browser-react",
     ],
   },
   plugins: [
@@ -54,6 +63,15 @@ export default defineConfig({
       pauseAnimationAtEnd: true,
     }),
   ],
+  define: {
+    __STUDIO_BUILD_DATE__: JSON.stringify(
+      process.env.STUDIO_BUILD_DATE ?? new Date().toISOString().slice(0, 10),
+    ),
+    __STUDIO_BUILD_COMMIT__: JSON.stringify(
+      process.env.STUDIO_BUILD_COMMIT ?? process.env.GITHUB_SHA ?? "dev",
+    ),
+    __STUDIO_VERSION__: JSON.stringify(studioPackage.version),
+  },
   test: {
     include: ["src/**/*.visual.test.tsx"],
     browser: {
