@@ -64,5 +64,60 @@ describe("region reducer", () => {
     const state: RegionState = INITIAL_REGIONS;
     expect(regionReducer(state, { type: "close-detail" })).toBe(state);
     expect(regionReducer(state, { type: "close-drawer" })).toBe(state);
+    expect(regionReducer(state, { type: "close-stage" })).toBe(state);
+    expect(regionReducer(state, { type: "dock-stage-to-right" })).toBe(state);
+    expect(regionReducer(state, { type: "promote-detail-to-stage" })).toBe(state);
+  });
+
+  it("opens a center-stage view and clears detail only if it shows the same panel", () => {
+    let state = regionReducer(INITIAL_REGIONS, {
+      type: "open-detail",
+      panel: "evidence",
+      subject: { kind: "evidence", id: "E-1" },
+    });
+    state = regionReducer(state, { type: "open-stage", panel: "landscape" });
+    expect(state.stageView).toBe("landscape");
+    expect(state.detail).toEqual({ panel: "evidence", subject: { kind: "evidence", id: "E-1" } });
+
+    state = regionReducer(state, { type: "open-stage", panel: "evidence" });
+    expect(state.stageView).toBe("evidence");
+    expect(state.detail).toBeNull();
+  });
+
+  it("opens a detail beside a different center-stage view and clears stageView if same panel", () => {
+    let state = regionReducer(INITIAL_REGIONS, { type: "open-stage", panel: "catchup" });
+    state = regionReducer(state, {
+      type: "open-detail",
+      panel: "landscape",
+      subject: { kind: "outcome", id: "O-1" },
+    });
+    expect(state.stageView).toBe("catchup");
+    expect(state.detail).toEqual({ panel: "landscape", subject: { kind: "outcome", id: "O-1" } });
+
+    state = regionReducer(state, { type: "open-detail", panel: "catchup" });
+    expect(state.stageView).toBeNull();
+    expect(state.detail).toEqual({ panel: "catchup" });
+  });
+
+  it("closes stageView without touching detail or drawerOpen", () => {
+    let state = regionReducer(INITIAL_REGIONS, { type: "open-drawer" });
+    state = regionReducer(state, { type: "open-stage", panel: "dashboard" });
+    state = regionReducer(state, { type: "open-detail", panel: "evidence" });
+    state = regionReducer(state, { type: "close-stage" });
+
+    expect(state.stageView).toBeNull();
+    expect(state.detail).toEqual({ panel: "evidence" });
+    expect(state.drawerOpen).toBe(true);
+  });
+
+  it("docks stageView to right panel and promotes detail back to center stage", () => {
+    let state = regionReducer(INITIAL_REGIONS, { type: "open-stage", panel: "landscape" });
+    state = regionReducer(state, { type: "dock-stage-to-right" });
+    expect(state.stageView).toBeNull();
+    expect(state.detail).toEqual({ panel: "landscape" });
+
+    state = regionReducer(state, { type: "promote-detail-to-stage" });
+    expect(state.stageView).toBe("landscape");
+    expect(state.detail).toBeNull();
   });
 });

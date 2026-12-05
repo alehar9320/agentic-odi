@@ -6,7 +6,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useStudio } from "../../state/StudioContext";
 import { useNavigationCounts, type CountedPanelId, type NavigationCounts } from "../../state/useNavigationCounts";
 import { useMediaQuery } from "../../lib/useMediaQuery";
-import { CloseIcon, ExpandIcon, PanelRightIcon } from "../icons";
+import { ArrowLeftIcon, CloseIcon, ExpandIcon, PanelRightIcon } from "../icons";
 import { PanelBoundary } from "./PanelBoundary";
 import type { WorkspacePanelId } from "../../types";
 import { stepContextLine } from "./panelContext";
@@ -60,6 +60,8 @@ interface LensChromeProps {
   onClose: () => void;
   onTalk: () => void;
   onExpand: () => void;
+  /** Move this lens into the center stage, beside nothing. */
+  onPromote: () => void;
   expanded: boolean;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   bodyRef: React.RefObject<HTMLDivElement | null>;
@@ -79,6 +81,7 @@ function LensChrome({
   onClose,
   onTalk,
   onExpand,
+  onPromote,
   expanded,
   headingRef,
   bodyRef,
@@ -148,6 +151,15 @@ function LensChrome({
           <button
             type="button"
             className="icon-button"
+            aria-label="Open in center stage"
+            title="Open in center stage"
+            onClick={onPromote}
+          >
+            <ArrowLeftIcon size={16} />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
             aria-label={expanded ? "Restore workspace view" : "Expand workspace view"}
             aria-pressed={expanded}
             title={expanded ? "Restore" : "Expand"}
@@ -169,7 +181,9 @@ function LensChrome({
 
       <div className="lens__body" ref={bodyRef} onScroll={onScroll}>
         <div className="lens__content">
-          <PanelBoundary name={panel.id}>
+          {/* Keyed by lens so a failure in one view does not follow the person
+              to the next one they pick (#735). */}
+          <PanelBoundary key={panel.id} name={panel.id}>
             <PanelBody panel={panel} />
           </PanelBoundary>
         </div>
@@ -282,25 +296,26 @@ export function WorkspacePanel({
   fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 } = {}) {
   const {
-    activePanel,
-    openPanel,
-    closePanel,
+    detail,
+    openDetail,
+    closeDetail,
+    promoteDetailToStage,
+    closeStageView,
     sendMessage,
     streaming = false,
     canvas,
     conversations = [],
     conversationId = null,
-    detail,
   } = useStudio();
   const isMobile = useMediaQuery(MOBILE_QUERY);
-  const panel = activePanel ? findPanel(activePanel) : null;
+  const panel = detail ? findPanel(detail.panel) : null;
   const panelId = panel?.id ?? null;
   const isOpen = Boolean(panel) || open;
   const activeKey = panel?.id ?? (open ? "__empty__" : null);
   const handleClose = useCallback(() => {
-    closePanel();
+    closeDetail();
     onClose?.();
-  }, [closePanel, onClose]);
+  }, [closeDetail, onClose]);
   const contextLine = stepContextLine(detail, canvas);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -481,6 +496,9 @@ export function WorkspacePanel({
       return;
     }
     handleClose();
+    // Asking from a lens hands the screen back to the conversation, whether the
+    // lens is the right region or the center stage.
+    closeStageView();
     void sendMessage(panel.talk.intent);
   }
 
@@ -489,18 +507,23 @@ export function WorkspacePanel({
       panel={panel}
       conversationTitle={conversationTitle}
       counts={counts}
-      onOpenPanel={openPanel}
+      onOpenPanel={(id) => openDetail(id)}
       contextLine={contextLine}
       onClose={handleClose}
       onTalk={talk}
       onExpand={toggleExpand}
+      onPromote={promoteDetailToStage}
       expanded={expanded}
       headingRef={headingRef}
       bodyRef={bodyRef}
       onScroll={rememberScroll}
     />
   ) : open ? (
-    <EmptyDetailsChrome onOpenPanel={openPanel} onClose={handleClose} headingRef={headingRef} />
+    <EmptyDetailsChrome
+      onOpenPanel={(id) => openDetail(id)}
+      onClose={handleClose}
+      headingRef={headingRef}
+    />
   ) : null;
 
   // The sheet stays mounted while the lens is closed so the copied primitive

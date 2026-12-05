@@ -526,12 +526,24 @@ export interface StudioContextValue {
       satisfaction?: number;
     },
   ) => Promise<void>;
+  /** The center stage: one primary view, at the width the conversation had. */
+  stageView: WorkspacePanelId | null;
+  openStageView: (panel: WorkspacePanelId) => void;
+  closeStageView: () => void;
+  /** Hand the stage's view to the right region, beside the conversation. */
+  dockStageToRight: () => void;
+  /** Promote the right region's detail into the stage. */
+  promoteDetailToStage: () => void;
+  /**
+   * The view the workspace navigation addresses, always the center stage's.
+   * `openPanel` opens it there and `closePanel` closes whatever is showing, so
+   * a caller that pairs them never leaves a region behind.
+   */
   activePanel: WorkspacePanelId | null;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
   /**
-   * The right region's one detail (#735). `openDetail` is the single entry;
-   * `openPanel` is the one-hop alias that remains during transition.
+   * The right region's one detail (#735). `openDetail` is the single entry.
    */
   detail: Detail | null;
   openDetail: (panel: WorkspacePanelId, subject?: { kind: string; id: string }) => void;
@@ -816,13 +828,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [thinkingPhase, setThinkingPhase] = useState<string | null>(null);
   const [toolActivity, setToolActivity] = useState<ToolActivity[]>([]);
   // The three-region contract (#735), declared once in its own module so this
-  // provider's in-flight splits (#345, #506) do not collide with it. The right
-  // region's `detail` is the single source of truth: `activePanel` is derived
-  // from it, and `openPanel` is the one-hop alias that writes through.
+  // provider's in-flight splits (#345, #506) do not collide with it. Each region
+  // has one source of truth: `stageView` is the center stage's, `detail` is the
+  // right region's. `activePanel`/`openPanel`/`closePanel` keep addressing the
+  // center stage, which is where navigation sends a primary view.
   const regions = useRegionState();
-  // The right region holds exactly one detail; its panel id is what the lens
-  // renders. Kept derived so no caller can set one without the other.
-  const activePanel: WorkspacePanelId | null = regions.detail?.panel ?? null;
+  const stageView: WorkspacePanelId | null = regions.stageView;
+  const activePanel: WorkspacePanelId | null = regions.stageView;
   const [connectors, setConnectors] = useState<ConnectorListItem[]>([]);
   const [presets, setPresets] = useState<ConnectorPreset[]>([]);
   const [presetError, setPresetError] = useState<StudioError | null>(null);
@@ -1271,7 +1283,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const openCustomize = useCallback((target?: CustomizeTarget) => {
     setCustomizeTarget(target ?? null);
     setCustomizeOpen(true);
-  }, []);
+    regions.closeStageView();
+  }, [regions.closeStageView]);
 
   const closeCustomize = useCallback(() => {
     setCustomizeOpen(false);
@@ -1367,9 +1380,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   }, []);
 
   const openSetup = useCallback(() => {
+    // Setup is a full conversation, so it cannot open under a stage view; the
+    // reverse direction is already handled by `openStageView`.
     regions.closeDetail();
+    regions.closeStageView();
     setSetupOpen(true);
-  }, [regions.closeDetail]);
+  }, [regions.closeDetail, regions.closeStageView]);
 
   const closeSetup = useCallback(() => {
     setSetupOpen(false);
@@ -1815,17 +1831,37 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [settings.mcp_url, pushToast, refreshCanvas],
   );
-  const closePanel = useCallback(() => regions.closeDetail(), [regions.closeDetail]);
+  const closeStageView = useCallback(() => regions.closeStageView(), [regions.closeStageView]);
 
-  const openPanel = useCallback(
+  const openStageView = useCallback(
     (panel: WorkspacePanelId) => {
       if (setupOpen) {
         closeSetup();
       }
-      regions.openDetail(panel);
+      setCustomizeOpen(false);
+      setCustomizeTarget(null);
+      regions.openStageView(panel);
     },
-    [setupOpen, closeSetup, regions.openDetail],
+    [setupOpen, closeSetup, regions.openStageView],
   );
+
+  const dockStageToRight = useCallback(() => regions.dockStageToRight(), [regions.dockStageToRight]);
+
+  const promoteDetailToStage = useCallback(() => {
+    if (setupOpen) {
+      closeSetup();
+    }
+    setCustomizeOpen(false);
+    setCustomizeTarget(null);
+    regions.promoteDetailToStage();
+  }, [setupOpen, closeSetup, regions.promoteDetailToStage]);
+
+  const closePanel = useCallback(() => {
+    regions.closeStageView();
+    regions.closeDetail();
+  }, [regions.closeStageView, regions.closeDetail]);
+
+  const openPanel = openStageView;
 
   /**
    * Point the studio at a subject and persist it, so a reload can resume on
@@ -1890,22 +1926,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       focusSubject(kind, id);
       const panel = PANEL_FOR_SUBJECT[kind];
       if (panel) {
-        openPanel(panel);
+        openDetail(panel, { kind, id });
       }
     },
-    [markSignalAsRead, openPanel, focusSubject],
+    [markSignalAsRead, openDetail, focusSubject],
   );
 
   /**
-   * A citation chip opens the record it names: the Evidence lens, focused on
-   * that row. The snapshot label stays even when the record is gone.
+   * A citation chip opens the record it names: the Evidence lens in the right
+   * panel, focused on that row. The snapshot label stays even when the record is gone.
    */
   const focusEvidence = useCallback(
     (evidenceId: string) => {
       setFocusedEvidenceId(evidenceId);
-      openPanel("evidence");
+      openDetail("evidence", { kind: "evidence", id: evidenceId });
     },
-    [openPanel],
+    [openDetail],
   );
 
   /**
@@ -1923,9 +1959,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
     const panel = PANEL_FOR_SUBJECT[focusedSubject.kind];
     if (panel) {
-      openPanel(panel);
+      openDetail(panel, focusedSubject);
     }
-  }, [focusedSubject, focusEvidence, openPanel]);
+  }, [focusedSubject, focusEvidence, openDetail]);
 
   /**
    * What the snapshot calls the focused record, or null when it holds no such
@@ -2676,13 +2712,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
 
-  /** The single conversational exit from any lens. */
+  /** The single conversational exit from any lens, whichever region holds it. */
   const ask = useCallback(
     (intent: string) => {
       regions.closeDetail();
+      regions.closeStageView();
       void sendMessage(intent);
     },
-    [sendMessage, regions.closeDetail],
+    [sendMessage, regions.closeDetail, regions.closeStageView],
   );
 
   const refreshMemory = useCallback(async () => {
@@ -3295,6 +3332,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      stageView,
+      openStageView,
+      closeStageView,
+      dockStageToRight,
+      promoteDetailToStage,
       activePanel,
       openPanel,
       closePanel,
@@ -3420,6 +3462,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      stageView,
+      openStageView,
+      closeStageView,
+      dockStageToRight,
+      promoteDetailToStage,
       activePanel,
       openPanel,
       closePanel,
