@@ -6,7 +6,9 @@ import { StudyInspector } from "./StudyInspector";
 
 const api = vi.hoisted(() => ({
   fetchStudies: vi.fn<() => Promise<unknown>>(),
-  fetchSignals: vi.fn<() => Promise<unknown>>(),
+  fetchSignals: vi.fn<
+    (url: string, options?: { subjectKind?: string; subjectIds?: string[]; limit?: number }) => Promise<unknown>
+  >(),
 }));
 
 vi.mock("../../api/studioApi", () => ({
@@ -184,6 +186,37 @@ describe("StudyInspector", () => {
 });
 
 describe("StudyInspector activity timeline (#1148)", () => {
+  it("reads the wave's own subjects instead of the newest page of the feed", async () => {
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalledTimes(2));
+
+    // O-3 belongs to no wave and a job subject is never a wave's history, so
+    // the timeline names the wave's outcomes and the evidence linked to them.
+    expect(api.fetchSignals.mock.calls.map(([, options]) => options)).toEqual([
+      { subjectKind: "outcome", subjectIds: ["O-1", "O-2"], limit: 1000 },
+      { subjectKind: "evidence", subjectIds: ["E-1"], limit: 1000 },
+    ]);
+  });
+
+  it("asks the store for nothing when the wave has no outcomes", async () => {
+    api.fetchStudies.mockResolvedValue([{ ...STUDY, name: "Empty wave" }]);
+    harness.state.canvasState = {
+      kind: "ready",
+      data: { jobs: [], steps: [], outcomes: [], evidence: [], source: "seed" },
+    };
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+    expect(api.fetchSignals).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByLabelText("Activity timeline for Empty wave")).getByText(
+        "No signal history recorded for this wave.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows the study's markers and only its own signals, in stored time order", async () => {
     api.fetchSignals.mockResolvedValue([
       // A signal about one of this wave's outcomes.
@@ -290,9 +323,10 @@ describe("StudyInspector activity timeline (#1148)", () => {
   });
 
   it("includes the stored closed_at marker for a closed wave", async () => {
+    // The same wave, closed: it keeps its outcomes, so the timeline still
+    // reads its subjects and adds the stored closed marker.
     const closed: Study = {
       ...STUDY,
-      id: "STUDY-CLOSED",
       name: "Closed sweep",
       status: "closed",
       closed_at: "2026-11-10T12:00:00Z",

@@ -126,6 +126,30 @@ def unread_signals(signals: list[Signal]) -> list[Signal]:
     return [signal for signal in rank_signals(signals) if signal.read_at is None]
 
 
+def signals_about(
+    signals: list[Signal],
+    subject_kind: str | None = None,
+    subject_ids: list[str] | None = None,
+) -> list[Signal]:
+    """Signals whose subject is one of ``subject_ids``, and never another one.
+
+    ``None`` means "do not filter": a caller passes ids only when it holds a
+    subject, so an empty list matches nothing rather than quietly reading as the
+    whole feed. ``subject_kind`` narrows the match to one kind, because ids are
+    unique within a kind and not across kinds.
+    """
+    if subject_ids is None:
+        return list(signals)
+    allowed = set(subject_ids)
+    return [
+        signal
+        for signal in signals
+        if signal.subject_id is not None
+        and signal.subject_id in allowed
+        and (subject_kind is None or signal.subject_kind == subject_kind)
+    ]
+
+
 OUTCOME_SORTS = ("opportunity_score", "insertion")
 
 
@@ -330,7 +354,13 @@ class Repository(Protocol):
     ) -> list[MeasurementRecord]: ...
     def add_signal(self, signal: Signal) -> Signal: ...
     def get_signal(self, signal_id: str) -> Signal | None: ...
-    def list_signals(self, unread_only: bool = False, limit: int = 50) -> list[Signal]: ...
+    def list_signals(
+        self,
+        unread_only: bool = False,
+        limit: int = 50,
+        subject_kind: str | None = None,
+        subject_ids: list[str] | None = None,
+    ) -> list[Signal]: ...
     def mark_signal_read(self, signal_id: str) -> Signal | None: ...
     def dismiss_signal(self, signal_id: str) -> Signal | None: ...
     def count_unread_signals(self) -> int: ...
@@ -968,12 +998,21 @@ class InMemoryRepository:
     def get_signal(self, signal_id: str) -> Signal | None:
         return self.signals.get(signal_id)
 
-    def list_signals(self, unread_only: bool = False, limit: int = 50) -> list[Signal]:
-        items = (
-            unread_signals(list(self.signals.values()))
-            if unread_only
-            else rank_signals(list(self.signals.values()))
+    def list_signals(
+        self,
+        unread_only: bool = False,
+        limit: int = 50,
+        subject_kind: str | None = None,
+        subject_ids: list[str] | None = None,
+    ) -> list[Signal]:
+        # The subject filter applies before the page, so a subject read is a page
+        # of that subject's history and not a page of the feed it might miss.
+        items = signals_about(
+            list(self.signals.values()),
+            subject_kind=subject_kind,
+            subject_ids=subject_ids,
         )
+        items = unread_signals(items) if unread_only else rank_signals(items)
         return page(items, limit)
 
     def mark_signal_read(self, signal_id: str) -> Signal | None:
