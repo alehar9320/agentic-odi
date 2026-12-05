@@ -8014,6 +8014,13 @@ textarea,
   caret-color: var(--accent);
 }
 
+.memory-item__source {
+  color: var(--faint);
+  font-size: 0.76rem;
+  font-style: italic;
+  margin: 0 0 4px;
+}
+
 /* The calls a turn is waiting on (issue #390). A summary, not a second
    transcript: it sits below the last message and carries only what is still in
    flight, in the transcript's own row anatomy. */
