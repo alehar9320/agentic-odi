@@ -493,6 +493,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_pr_guards.py` | Unit tests for scripts/pr_guards.py (issue #86). |
 | `tests/scripts/test_pr_labeler_workflow.py` | The labeler workflows, pinned so the silent failures cannot come back. |
 | `tests/scripts/test_pr_labels.py` | — |
+| `tests/scripts/test_pr_merge_autopilot_workflow.py` | Pin the merge autopilot contract (#1267). |
 | `tests/scripts/test_pr_provenance.py` | — |
 | `tests/scripts/test_pr_sweep.py` | ``scripts/pr_sweep.py``, the read-only view of the open pull request queue. |
 | `tests/scripts/test_pr_sweep_workflow.py` | The PR sweep weekly workflow, pinned so the schedule and permissions cannot regress. |

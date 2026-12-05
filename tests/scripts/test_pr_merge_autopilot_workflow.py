@@ -1,0 +1,141 @@
+"""Pin the merge autopilot contract (#1267).
+
+Each assertion is a way the previous four-workflow cascade silently failed:
+a trigger GitHub never delivers, a concurrency group shared by every pull
+request, a gate stricter than branch protection, and an unpaged sweep.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github" / "workflows" / "pr-merge-autopilot.yml"
+TEXT = WORKFLOW.read_text(encoding="utf-8")
+WORKFLOW_YAML = yaml.safe_load(TEXT)
+
+
+def _triggers() -> dict:
+    parsed = WORKFLOW_YAML
+    return parsed[True] if True in parsed else parsed["on"]
+
+
+def test_the_autopilot_exists():
+    assert WORKFLOW.is_file()
+
+
+def test_no_label_event_trigger():
+    """GitHub creates no run for ``labeled`` events caused by ``GITHUB_TOKEN``,
+    which is exactly why the label cascade never fired (RC1)."""
+    triggers = _triggers()
+    assert "pull_request" in triggers
+    types = triggers["pull_request"].get("types") or []
+    assert "labeled" not in types
+    assert "unlabeled" not in types
+    assert "types: [labeled" not in TEXT
+    assert "  - labeled" not in TEXT
+
+
+def test_it_wakes_on_pull_request_activity_and_finished_checks():
+    triggers = _triggers()
+    types = set(triggers["pull_request"].get("types") or [])
+    assert {"opened", "synchronize", "reopened", "ready_for_review"} <= types
+    assert set(triggers["workflow_run"]["workflows"]) == {"CI", "PR guardrails"}
+
+
+def test_it_sweeps_on_a_schedule_and_offers_a_dry_run_dispatch():
+    triggers = _triggers()
+    assert triggers["schedule"]
+    dry_run = triggers["workflow_dispatch"]["inputs"]["dry_run"]
+    assert dry_run["type"] == "boolean"
+    assert dry_run["default"] is True
+
+
+def test_concurrency_is_per_pull_request_not_per_ref():
+    """``github.ref`` is ``refs/heads/main`` for every ``workflow_run`` and
+    ``schedule`` run, so a group keyed on it cancelled every run but one (RC2)."""
+    concurrency = WORKFLOW_YAML["concurrency"]
+    group = concurrency["group"]
+    assert "github.ref" not in group
+    assert "github.event.pull_request.number" in group
+    assert "github.event.workflow_run.head_sha" in group
+    assert concurrency["cancel-in-progress"] is False
+
+
+def test_permissions_are_the_minimum_the_decision_needs():
+    permissions = WORKFLOW_YAML["permissions"]
+    assert permissions["contents"] == "read"
+    assert permissions["pull-requests"] == "write"
+    assert permissions["checks"] == "read"
+    assert permissions["issues"] == "write"
+
+    job_permissions = WORKFLOW_YAML["jobs"]["autopilot"]["permissions"]
+    assert job_permissions["contents"] == "write"
+    assert job_permissions["pull-requests"] == "write"
+    assert job_permissions["checks"] == "read"
+    assert job_permissions["issues"] == "write"
+
+
+def test_every_pr_list_passes_a_limit():
+    """``gh pr list`` caps at 30 rows without ``--limit``, so a six-hourly
+    unpaged sweep never saw the whole queue (RC4)."""
+    calls = TEXT.split("gh pr list")[1:]
+    assert calls, "the autopilot sweeps the queue"
+    for call in calls:
+        assert "--limit" in call[:200], "a `gh pr list` is missing --limit"
+
+
+def test_the_decision_is_computed_before_anything_is_written():
+    assert "--decide" in TEXT
+    assert TEXT.index("--decide") < TEXT.index("--add-label")
+
+
+def test_writes_are_behind_a_dry_run_gate():
+    assert "AGENTIC_ODI_MERGE_AUTOPILOT_WRITE" in TEXT
+    assert (
+        'if [ "$AUTOPILOT_WRITE" = "true" ]' in TEXT
+        or 'elif [ "$AUTOPILOT_WRITE" = "true" ]' in TEXT
+    )
+    assert 'DRY_RUN="true"' in TEXT
+    assert 'if [ "$DRY_RUN" != "true" ]' in TEXT
+
+
+def test_label_initialization_respects_dry_run():
+    steps = WORKFLOW_YAML["jobs"]["autopilot"]["steps"]
+    label_step = next(s for s in steps if s.get("name") == "Ensure the merge labels exist")
+    cond = label_step["if"]
+    assert "inputs.dry_run" in cond
+    assert "AGENTIC_ODI_MERGE_AUTOPILOT_WRITE" in cond
+
+
+def test_self_edit_check_paginates_and_fails_closed():
+    assert 'repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --paginate' in TEXT
+    assert "2>/dev/null" not in TEXT
+    assert "could not enumerate changed files" in TEXT
+
+
+def test_self_editing_pr_is_disarmed_before_skipping():
+    self_edit_section = TEXT.split(".github/workflows/pr-merge-autopilot.yml")[1].split(
+        "decide_args="
+    )[0]
+    assert "autoMergeRequest" in self_edit_section
+    assert "gh pr merge --disable-auto" in self_edit_section
+    assert 'if [ "$DRY_RUN" != "true" ]' in self_edit_section
+
+
+def test_arm_pins_judged_head_commit():
+    assert 'head="$(jq -r \'.head // ""\' <<<"$decision")"' in TEXT
+    assert '--match-head-commit "$head"' in TEXT
+
+
+def test_it_never_arms_a_pull_request_that_edits_itself():
+    assert ".github/workflows/pr-merge-autopilot.yml" in TEXT
+    assert "skipped (edits the autopilot" in TEXT
+
+
+def test_the_summary_reports_every_pull_request_it_considered():
+    assert "GITHUB_STEP_SUMMARY" in TEXT
+    assert re.search(r"\|\s*#\$PR_NUMBER\s*\|", TEXT), "the summary table has one row per PR"

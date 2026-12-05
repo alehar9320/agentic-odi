@@ -25,6 +25,9 @@ from pr_ai_authorize import (  # noqa: E402
     MANAGED_LABELS,
     compute_ai_merge_authorized,
     compute_ci_state,
+    compute_merge_readiness,
+    decide,
+    plan_actions,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -230,9 +233,12 @@ def _job_names(path: Path) -> set[str]:
 
 def test_the_control_check_names_are_the_workflow_job_names():
     """A renamed job would count its own run and never turn green again."""
-    names = _job_names(WORKFLOWS / "pr-ai-authorize.yml") | _job_names(
-        WORKFLOWS / "pr-ai-merge-act.yml"
+    names = (
+        _job_names(WORKFLOWS / "pr-ai-authorize.yml")
+        | _job_names(WORKFLOWS / "pr-ai-merge-act.yml")
+        | _job_names(WORKFLOWS / "pr-merge-autopilot.yml")
     )
+    assert "Decide and arm" in CONTROL_CHECKS
     assert CONTROL_CHECKS <= names, (
         f"the verdict ignores {sorted(CONTROL_CHECKS)}, but the workflows name "
         f"{sorted(names)}; the gate would count its own running job"
@@ -400,3 +406,365 @@ def test_the_checkout_pins_the_base_ref_not_the_pull_request_head():
     assert checkouts, "the labeler runs scripts/pr_ai_authorize.py and needs a tree"
     for step in checkouts:
         assert step["with"]["ref"] == "${{ github.event.pull_request.base.ref || github.ref }}"
+
+
+# ---------------------------------------------------------------------------
+# Merge readiness — computed, never an input (#1267)
+# ---------------------------------------------------------------------------
+
+
+def ready_facts(**overrides):
+    """Facts for a pull request branch protection would accept."""
+    facts = base_facts(labels=[], mergeable="MERGEABLE")
+    facts.update(overrides)
+    return facts
+
+
+def test_green_and_mergeable_is_ready_without_any_label():
+    """Readiness needs no ``ready-for-merge`` label and no human action."""
+    readiness = compute_merge_readiness(ready_facts())
+    assert readiness.ready is True
+    assert readiness.state == "ready"
+    assert readiness.reasons == ()
+
+
+def test_a_red_advisory_check_is_a_note_never_a_reason():
+    """``End-to-end`` red leaves GitHub's merge state ``UNSTABLE``; that is the
+    bug that made ``ready-for-merge`` unreachable. It must not block."""
+    checks = [c for c in green_checks() if c["name"] != "End-to-end"]
+    checks.append(check("End-to-end", conclusion="failure"))
+    readiness = compute_merge_readiness(ready_facts(checks=checks))
+    assert readiness.ready is True
+    assert any("End-to-end" in note for note in readiness.notes)
+    assert readiness.reasons == ()
+
+
+def test_a_required_check_pending_is_not_ready():
+    checks = [check("CI green", status="in_progress", conclusion=None), check("PR guardrails")]
+    readiness = compute_merge_readiness(ready_facts(checks=checks))
+    assert readiness.ready is False
+    assert readiness.state == "pending"
+
+
+def test_a_failing_required_check_blocks():
+    checks = [check("CI green", conclusion="failure"), check("PR guardrails")]
+    readiness = compute_merge_readiness(ready_facts(checks=checks))
+    assert readiness.ready is False
+    assert readiness.state == "blocked"
+
+
+def test_conflicting_pull_request_is_not_ready():
+    readiness = compute_merge_readiness(ready_facts(mergeable="CONFLICTING"))
+    assert readiness.ready is False
+    assert any("conflict" in reason for reason in readiness.reasons)
+
+
+def test_unknown_mergeability_fails_closed():
+    """GitHub reports ``UNKNOWN`` while it computes mergeability."""
+    assert compute_merge_readiness(ready_facts(mergeable="UNKNOWN")).ready is False
+    missing = ready_facts()
+    del missing["mergeable"]
+    assert compute_merge_readiness(missing).ready is False
+
+
+def test_a_draft_is_not_ready():
+    assert compute_merge_readiness(ready_facts(draft=True)).ready is False
+
+
+def test_a_non_main_base_is_not_ready():
+    assert compute_merge_readiness(ready_facts(base={"ref": "release/1"})).ready is False
+
+
+def test_a_human_override_blocks_readiness():
+    readiness = compute_merge_readiness(ready_facts(labels=["do-not-merge"]))
+    assert readiness.ready is False
+    assert any("override" in reason for reason in readiness.reasons)
+
+
+def test_empty_facts_fail_closed_without_raising():
+    readiness = compute_merge_readiness({})
+    assert readiness.ready is False
+    assert readiness.reasons
+
+
+# ---------------------------------------------------------------------------
+# The label and arming plan
+# ---------------------------------------------------------------------------
+
+
+def test_a_ready_pull_request_gets_every_label_and_is_armed():
+    actions = plan_actions(compute_merge_readiness(ready_facts()), [], armed=False, trust_safe=True)
+    assert actions["add"] == ["ai-merge-authorized", "ai-merge-safe", "ready-for-merge"]
+    assert actions["arm"] is True
+    assert actions["disarm"] is False
+
+
+def test_an_already_armed_ready_pull_request_is_not_rearmed():
+    """Re-issuing ``--auto`` every run is noise; a green verdict never disarms."""
+    actions = plan_actions(compute_merge_readiness(ready_facts()), [], armed=True, trust_safe=True)
+    assert actions["arm"] is False
+    assert actions["disarm"] is False
+
+
+def test_a_blocked_pull_request_loses_the_merge_labels_and_is_disarmed():
+    readiness = compute_merge_readiness(ready_facts(mergeable="CONFLICTING"))
+    actions = plan_actions(readiness, ["ready-for-merge", "ai-merge-safe"], armed=True)
+    assert "ready-for-merge" in actions["remove"]
+    assert actions["disarm"] is True
+    assert actions["add"] == ["merge-conflict"]
+
+
+def test_a_human_override_is_never_fought():
+    labels = ["do-not-merge", "ready-for-merge", "ai-merge-safe"]
+    readiness = compute_merge_readiness(ready_facts(labels=labels))
+    actions = plan_actions(readiness, labels, armed=True)
+    assert actions["add"] == []
+    assert actions["remove"] == []
+
+
+# ---------------------------------------------------------------------------
+# --decide performs no mutating call
+# ---------------------------------------------------------------------------
+
+
+def _fake_runner(commands, meta=None, checks=None, commits=None, files=None):
+    """A ``gh`` stand-in that records every command it is asked to run."""
+    meta = meta or {
+        "author": {"login": "alehar9320"},
+        "body": "",
+        "headRefName": "fix/one-thing",
+        "baseRefName": "main",
+        "isDraft": False,
+        "state": "OPEN",
+        "labels": [{"name": "safe to merge"}],
+        "mergeable": "MERGEABLE",
+        "headRefOid": "abc123",
+    }
+    checks = (
+        checks
+        if checks is not None
+        else [{"total_count": len(green_checks()), "check_runs": green_checks()}]
+    )
+    commits = commits if commits is not None else [[{"sha": "abc123"}]]
+    files = (
+        files
+        if files is not None
+        else [
+            [
+                {
+                    "filename": "packages/core/foo.py",
+                    "additions": 10,
+                    "deletions": 2,
+                    "status": "modified",
+                }
+            ]
+        ]
+    )
+
+    def run(args):
+        commands.append(list(args))
+        if args[:2] == ["pr", "view"]:
+            return json.dumps(meta)
+        endpoint = args[1] if len(args) > 1 else ""
+        if "/commits?" in endpoint:
+            return json.dumps(commits)
+        if "/files?" in endpoint:
+            return json.dumps(files)
+        return json.dumps(checks)
+
+    return run
+
+
+def test_decide_writes_nothing_and_reads_only():
+    commands = []
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands))
+    assert decision["ready"] is True
+    assert decision["actions"]["arm"] is True
+    assert commands, "the decision must read facts"
+    forbidden = {"edit", "merge", "comment", "close", "reopen", "label", "delete"}
+    for args in commands:
+        assert not (set(args) & forbidden), f"mutating call: {args}"
+
+
+def test_decide_reports_a_blocked_pull_request():
+    commands = []
+    meta = {
+        "author": {"login": "alehar9320"},
+        "body": "",
+        "headRefName": "fix/one-thing",
+        "baseRefName": "main",
+        "isDraft": False,
+        "state": "OPEN",
+        "labels": [],
+        "mergeable": "CONFLICTING",
+        "headRefOid": "abc123",
+    }
+    decision = decide(7, "alehar9320/agentic-odi", run=_fake_runner(commands, meta=meta))
+    assert decision["ready"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_combines_all_check_run_pages_and_blocks_on_page_two_failure():
+    commands = []
+    pages = [
+        {"total_count": 3, "check_runs": [check("CI green"), check("PR guardrails")]},
+        {"total_count": 3, "check_runs": [check("lint", conclusion="failure")]},
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, checks=pages))
+    assert decision["ready"] is False
+    assert decision["state"] == "blocked"
+    assert any(
+        "--paginate" in cmd and "--slurp" in cmd
+        for cmd in commands
+        if "check-runs" in " ".join(cmd)
+    )
+
+
+def test_decide_combines_all_check_run_pages_and_finds_required_check_on_page_two():
+    commands = []
+    pages = [
+        {"total_count": 2, "check_runs": [check("CI green")]},
+        {"total_count": 2, "check_runs": [check("PR guardrails")]},
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, checks=pages))
+    assert decision["ready"] is True
+
+
+def test_decide_fails_closed_when_check_runs_pagination_is_incomplete():
+    commands = []
+    pages = [
+        {"total_count": 5, "check_runs": [check("CI green"), check("PR guardrails")]},
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, checks=pages))
+    assert decision["ready"] is False
+    assert any("check-runs" in reason for reason in decision["reasons"])
+
+
+def test_decide_fails_closed_when_check_runs_lookup_errors():
+    def failing_run(args):
+        if args[:2] == ["pr", "view"]:
+            return json.dumps(
+                {
+                    "author": {"login": "alehar9320"},
+                    "body": "",
+                    "headRefName": "fix/one-thing",
+                    "baseRefName": "main",
+                    "isDraft": False,
+                    "state": "OPEN",
+                    "labels": [{"name": "safe to merge"}],
+                    "mergeable": "MERGEABLE",
+                    "headRefOid": "abc123",
+                }
+            )
+        if any("check-runs" in arg for arg in args):
+            raise RuntimeError("HTTP 502 Bad Gateway")
+        return json.dumps([])
+
+    decision = decide(42, "alehar9320/agentic-odi", run=failing_run)
+    assert decision["ready"] is False
+    assert any("check-runs" in reason for reason in decision["reasons"])
+
+
+def test_a_ready_pull_request_failing_trust_gates_is_not_armed_and_loses_trust_labels():
+    actions = plan_actions(
+        compute_merge_readiness(ready_facts()),
+        ["ai-merge-safe", "ai-merge-authorized"],
+        armed=True,
+        trust_safe=False,
+    )
+    assert actions["add"] == ["ready-for-merge"]
+    assert actions["remove"] == ["ai-merge-authorized", "ai-merge-safe"]
+    assert actions["arm"] is False
+    assert actions["disarm"] is True
+
+
+def test_decide_denies_trust_for_large_diff():
+    commands = []
+    large_files = [
+        [
+            {
+                "filename": "packages/core/foo.py",
+                "additions": 300,
+                "deletions": 0,
+                "status": "modified",
+            }
+        ]
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, files=large_files))
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["add"] == ["ready-for-merge"]
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_denies_trust_for_sensitive_workflow_path():
+    commands = []
+    ci_files = [
+        [
+            {
+                "filename": ".github/workflows/ci.yml",
+                "additions": 2,
+                "deletions": 1,
+                "status": "modified",
+            }
+        ]
+    ]
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, files=ci_files))
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_denies_trust_for_disqualifying_telemetry_or_missing_safe_to_merge():
+    commands = []
+    meta = {
+        "author": {"login": "alehar9320"},
+        "body": "",
+        "headRefName": "fix/one-thing",
+        "baseRefName": "main",
+        "isDraft": False,
+        "state": "OPEN",
+        "labels": [{"name": "safe to merge"}, {"name": "breaking change"}],
+        "mergeable": "MERGEABLE",
+        "headRefOid": "abc123",
+    }
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, meta=meta))
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_fails_closed_on_trust_when_files_lookup_errors():
+    def failing_files_run(args):
+        if args[:2] == ["pr", "view"]:
+            return json.dumps(
+                {
+                    "author": {"login": "alehar9320"},
+                    "body": "",
+                    "headRefName": "fix/one-thing",
+                    "baseRefName": "main",
+                    "isDraft": False,
+                    "state": "OPEN",
+                    "labels": [{"name": "safe to merge"}],
+                    "mergeable": "MERGEABLE",
+                    "headRefOid": "abc123",
+                }
+            )
+        endpoint = args[1] if len(args) > 1 else ""
+        if "/files?" in endpoint:
+            raise RuntimeError("HTTP 500")
+        if "/commits?" in endpoint:
+            return json.dumps([[{"sha": "abc123"}]])
+        return json.dumps([{"total_count": len(green_checks()), "check_runs": green_checks()}])
+
+    decision = decide(42, "alehar9320/agentic-odi", run=failing_files_run)
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_in_progress_autopilot_control_check_does_not_block_readiness():
+    checks = green_checks() + [check("Decide and arm", status="in_progress", conclusion="")]
+    readiness = compute_merge_readiness(ready_facts(checks=checks))
+    assert readiness.ready is True
+    assert "Decide and arm" in readiness.checks["control"]

@@ -28,9 +28,19 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
+from dataclasses import dataclass
+
+from pr_ai_merge import compute_ai_merge_label
 
 LABEL = "ai-merge-authorized"
+
+# The branch every merge candidate must target.
+MERGE_BASE = "main"
+
+# Labels a human applies to stop the autopilot touching a pull request.
+OVERRIDE_LABELS: frozenset[str] = frozenset({"do-not-merge", "needs human review"})
 
 # Labels the PR must carry to be authorized for AI merge.
 REQUIRED_LABELS = frozenset({"ai-merge-safe", "ready-for-merge"})
@@ -75,7 +85,9 @@ ACTIONS_APP = "github-actions"
 # values of pr-ai-authorize.yml (``Label pull request``) and
 # pr-ai-merge-act.yml (``Auto-merge authorized PR``); a test reads those files
 # so a rename cannot quietly bring the deadlock back.
-CONTROL_CHECKS: frozenset[str] = frozenset({"Auto-merge authorized PR", "Label pull request"})
+CONTROL_CHECKS: frozenset[str] = frozenset(
+    {"Auto-merge authorized PR", "Decide and arm", "Label pull request"}
+)
 
 
 def advisory_checks() -> frozenset[str]:
@@ -223,6 +235,332 @@ def compute_ai_merge_authorized(facts: dict) -> set[str]:
     return {LABEL}
 
 
+def _normalise_mergeable(value) -> bool | None:
+    """``gh pr view --json mergeable`` as ``True``/``False``/``None``.
+
+    GitHub reports ``MERGEABLE``, ``CONFLICTING`` or ``UNKNOWN``; anything else
+    (including a missing key) is unknown, so the caller fails closed.
+    """
+    if isinstance(value, bool):
+        return value
+    text = str(value or "").strip().upper()
+    if text == "MERGEABLE":
+        return True
+    if text == "CONFLICTING":
+        return False
+    return None
+
+
+@dataclass(frozen=True)
+class MergeReadiness:
+    """Whether branch protection would accept a pull request, and why.
+
+    ``reasons`` block arming. ``notes`` are advisory facts recorded for the
+    summary and never gate: a red ``End-to-end`` is a note, not a reason.
+    """
+
+    ready: bool
+    state: str
+    reasons: tuple[str, ...]
+    notes: tuple[str, ...]
+    checks: dict
+
+    def as_dict(self) -> dict:
+        return {
+            "ready": self.ready,
+            "state": self.state,
+            "reasons": list(self.reasons),
+            "notes": list(self.notes),
+            "checks": self.checks,
+        }
+
+
+def compute_merge_readiness(facts: dict) -> MergeReadiness:
+    """Decide readiness from facts alone, failing closed on anything unknown.
+
+    Readiness is computed, never an input: no label event, no human action and
+    no ``ready-for-merge`` label is required. A pull request that branch
+    protection would accept is ready, and an advisory red check cannot make it
+    unready -- that was the bug that left ``ready-for-merge`` unreachable,
+    because GitHub reports ``UNSTABLE`` while ``End-to-end`` is red.
+    """
+    reasons: list[str] = []
+    notes: list[str] = []
+    checks = compute_ci_state(facts)
+
+    labels = set(facts.get("labels") or [])
+    overrides = sorted(labels & OVERRIDE_LABELS)
+    if overrides:
+        reasons.append("human override label present: " + ", ".join(overrides))
+
+    state = str(facts.get("state") or "").strip().lower()
+    if state != "open":
+        reasons.append(f"pull request is not open (state: {state or 'unknown'})")
+
+    if facts.get("draft") is True:
+        reasons.append("pull request is a draft")
+
+    base = facts.get("base")
+    if isinstance(base, dict):
+        base = base.get("ref")
+    if base is None:
+        base = facts.get("base_ref")
+    if base != MERGE_BASE:
+        reasons.append(f"pull request targets {base or 'an unknown branch'}, not {MERGE_BASE}")
+
+    mergeable = _normalise_mergeable(facts.get("mergeable"))
+    if mergeable is None:
+        reasons.append("mergeability is unknown; GitHub has not finished computing it")
+    elif mergeable is False:
+        reasons.append("pull request has merge conflicts")
+
+    checks_error = facts.get("checks_error")
+    if checks_error:
+        reasons.append(f"check-runs lookup failed: {checks_error}")
+    elif checks["state"] != "green":
+        reasons.append("checks are " + checks["state"] + ": " + checks["reason"])
+
+    if checks["advisory"]:
+        notes.append("advisory checks failed (not blocking): " + ", ".join(checks["advisory"]))
+
+    ready = not reasons
+    if ready:
+        verdict = "ready"
+    elif checks["state"] == "pending":
+        verdict = "pending"
+    else:
+        verdict = "blocked"
+    return MergeReadiness(
+        ready=ready,
+        state=verdict,
+        reasons=tuple(reasons),
+        notes=tuple(notes),
+        checks=checks,
+    )
+
+
+def plan_actions(
+    readiness: MergeReadiness,
+    labels,
+    armed: bool,
+    *,
+    trust_safe: bool = False,
+) -> dict:
+    """The label and arming changes a ready/blocked decision implies.
+
+    Pure, so the autopilot's write step can be pinned without a network. A
+    human override is never fought: when one is present nothing is added and
+    nothing is removed. Trust labels (``ai-merge-safe``, ``ai-merge-authorized``)
+    and auto-merge arming require both ``readiness.ready`` and ``trust_safe``.
+    """
+    labels = set(labels or [])
+    overridden = bool(labels & OVERRIDE_LABELS)
+
+    if overridden:
+        return {"add": [], "remove": [], "arm": False, "disarm": armed}
+
+    if readiness.ready and trust_safe:
+        wanted = {"ready-for-merge", "ai-merge-safe", "ai-merge-authorized"}
+        return {
+            "add": sorted(wanted - labels),
+            "remove": sorted({"merge-conflict"} & labels),
+            "arm": not armed,
+            "disarm": False,
+        }
+
+    if readiness.ready:
+        return {
+            "add": sorted({"ready-for-merge"} - labels),
+            "remove": sorted({"merge-conflict", "ai-merge-safe", "ai-merge-authorized"} & labels),
+            "arm": False,
+            "disarm": armed,
+        }
+
+    return {
+        "add": sorted({"merge-conflict"} - labels)
+        if any("conflict" in reason for reason in readiness.reasons)
+        else [],
+        "remove": sorted({"ready-for-merge", "ai-merge-safe", "ai-merge-authorized"} & labels),
+        "arm": False,
+        "disarm": armed,
+    }
+
+
+def _gh(args: list[str]) -> str:
+    """Run one read-only ``gh`` command and return stdout."""
+    completed = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+    if completed.returncode != 0:
+        raise RuntimeError(completed.stderr.strip() or f"gh {' '.join(args)} failed")
+    return completed.stdout
+
+
+def _flatten_check_runs(payload) -> list[dict]:
+    """Combine paginated ``check-runs`` pages and reject incomplete responses."""
+    pages = payload if isinstance(payload, list) else [payload]
+    runs: list[dict] = []
+    expected_total: int | None = None
+    for page in pages:
+        if not isinstance(page, dict):
+            raise ValueError("unexpected check-runs page shape")
+        page_runs = page.get("check_runs")
+        if not isinstance(page_runs, list):
+            raise ValueError("check-runs page missing check_runs list")
+        runs.extend(page_runs)
+        total = page.get("total_count")
+        if isinstance(total, int):
+            expected_total = max(expected_total or 0, total)
+    if expected_total is not None and len(runs) < expected_total:
+        raise ValueError(f"incomplete check-runs pagination: got {len(runs)} of {expected_total}")
+    return runs
+
+
+def _flatten_paginated_list(payload) -> list[dict]:
+    """Flatten a ``gh api --paginate --slurp`` array of pages into one list."""
+    if not isinstance(payload, list):
+        raise ValueError("expected paginated list response")
+    items: list[dict] = []
+    for entry in payload:
+        if isinstance(entry, list):
+            for item in entry:
+                if not isinstance(item, dict):
+                    raise ValueError("expected object inside paginated list")
+                items.append(item)
+        elif isinstance(entry, dict):
+            items.append(entry)
+        else:
+            raise ValueError("unexpected item in paginated list")
+    return items
+
+
+def compute_ai_merge_trust(facts: dict, readiness: MergeReadiness) -> bool:
+    """Apply the ``pr_ai_merge.py`` trust gates before granting trust or arming.
+
+    Fails closed when readiness is false or when ``files``/``commits`` could not
+    be enumerated. Injects ``ready-for-merge`` into the evaluated label view so
+    readiness stays computed rather than circularly required as an input label.
+    """
+    if not readiness.ready:
+        return False
+    if facts.get("files_error") or facts.get("commits_error"):
+        return False
+    eval_labels = sorted(set(facts.get("labels") or []) | {"ready-for-merge"})
+    eval_facts = {**facts, "labels": eval_labels}
+    return bool(compute_ai_merge_label(eval_facts))
+
+
+def gather_facts(number: int, repo: str, run=_gh) -> dict:
+    """Assemble the fact sheet ``compute_merge_readiness`` reads.
+
+    Only read commands are issued. ``run`` is injectable so a test can prove
+    ``--decide`` never calls a mutating ``gh`` subcommand.
+    """
+    meta = json.loads(
+        run(
+            [
+                "pr",
+                "view",
+                str(number),
+                "--repo",
+                repo,
+                "--json",
+                "author,body,headRefName,baseRefName,isDraft,state,labels,mergeable,headRefOid",
+            ]
+        )
+    )
+    head = str(meta.get("headRefOid") or "")
+    check_runs: list = []
+    checks_error: str | None = None
+    if head:
+        try:
+            payload = json.loads(
+                run(
+                    [
+                        "api",
+                        f"repos/{repo}/commits/{head}/check-runs?per_page=100&filter=latest",
+                        "--paginate",
+                        "--slurp",
+                    ]
+                )
+            )
+            check_runs = _flatten_check_runs(payload)
+        except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
+            check_runs = []
+            checks_error = str(error)
+
+    commits: list[dict] = []
+    commits_error: str | None = None
+    try:
+        commits_payload = json.loads(
+            run(
+                [
+                    "api",
+                    f"repos/{repo}/pulls/{number}/commits?per_page=100",
+                    "--paginate",
+                    "--slurp",
+                ]
+            )
+        )
+        commits = _flatten_paginated_list(commits_payload)
+    except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
+        commits = []
+        commits_error = str(error)
+
+    files: list[dict] = []
+    files_error: str | None = None
+    try:
+        files_payload = json.loads(
+            run(
+                [
+                    "api",
+                    f"repos/{repo}/pulls/{number}/files?per_page=100",
+                    "--paginate",
+                    "--slurp",
+                ]
+            )
+        )
+        files = _flatten_paginated_list(files_payload)
+    except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
+        files = []
+        files_error = str(error)
+
+    return {
+        "author": meta.get("author"),
+        "branch": meta.get("headRefName"),
+        "body": meta.get("body"),
+        "commits": commits,
+        "commits_error": commits_error,
+        "files": files,
+        "files_error": files_error,
+        "labels": [
+            entry.get("name") for entry in meta.get("labels") or [] if isinstance(entry, dict)
+        ],
+        "state": meta.get("state"),
+        "draft": meta.get("isDraft"),
+        "base": meta.get("baseRefName"),
+        "mergeable": meta.get("mergeable"),
+        "head": head,
+        "checks": check_runs,
+        "checks_error": checks_error,
+    }
+
+
+def decide(number: int, repo: str, run=_gh, armed: bool = False) -> dict:
+    """Compute the decision and the actions it implies, writing nothing."""
+    facts = gather_facts(number, repo, run=run)
+    readiness = compute_merge_readiness(facts)
+    trust_safe = compute_ai_merge_trust(facts, readiness)
+    labels = facts.get("labels") or []
+    actions = plan_actions(readiness, labels, armed, trust_safe=trust_safe)
+    return {
+        "number": number,
+        "head": facts.get("head"),
+        "labels": labels,
+        "trust_safe": trust_safe,
+        "actions": actions,
+        **readiness.as_dict(),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     """Print the label for the workflow, or ``--managed`` to list owned labels."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -247,10 +585,57 @@ def main(argv: list[str] | None = None) -> int:
             "merge-act workflow reads its state field before arming auto-merge"
         ),
     )
+    parser.add_argument(
+        "--decide",
+        metavar="NUMBER",
+        type=int,
+        help=(
+            "print the merge-readiness decision for one pull request and write "
+            "nothing; the autopilot runs this before any mutating call"
+        ),
+    )
+    parser.add_argument(
+        "--repo",
+        default=os.environ.get("GITHUB_REPOSITORY", ""),
+        help="owner/name; defaults to GITHUB_REPOSITORY",
+    )
+    parser.add_argument(
+        "--armed",
+        action="store_true",
+        help="with --decide: report the pull request as already armed for auto-merge",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="with --decide: print the decision as JSON instead of a table",
+    )
     args = parser.parse_args(argv)
 
     if args.managed:
         print(LABEL)
+        return 0
+
+    if args.decide is not None:
+        if not args.repo:
+            print("--decide needs --repo or GITHUB_REPOSITORY", file=sys.stderr)
+            return 2
+        try:
+            decision = decide(args.decide, args.repo, armed=args.armed)
+        except (RuntimeError, json.JSONDecodeError) as error:
+            print(f"could not gather pull request facts: {error}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(decision, indent=2, sort_keys=True))
+            return 0
+        print(
+            f"PR #{decision['number']} ({decision['head'] or 'unknown head'}): {decision['state']}"
+        )
+        for reason in decision["reasons"]:
+            print(f"  blocked: {reason}")
+        for note in decision["notes"]:
+            print(f"  note: {note}")
+        if decision["ready"]:
+            print("  ready: branch protection would accept this pull request")
         return 0
 
     if args.facts:
