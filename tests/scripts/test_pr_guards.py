@@ -663,7 +663,7 @@ def test_the_default_config_documents_the_thresholds() -> None:
 
     config = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
 
-    assert config["max_deletions"] == 1500
+    assert config["max_deletions"] == 1000
     assert config["max_changed_files"] >= 1
     assert config["max_behind"] == 10
     assert config["tolerance"] == 0.20
