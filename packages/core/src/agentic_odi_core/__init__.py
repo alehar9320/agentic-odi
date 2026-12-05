@@ -15,6 +15,13 @@ from agentic_odi_core.alternatives import (
     render_alternative_lines,
     solution_label,
 )
+from agentic_odi_core.autocomplete import (
+    AutocompleteSuggestion,
+    JourneyStage,
+    JourneyState,
+    detect_journey_stage,
+    suggest_completion,
+)
 from agentic_odi_core.connection import MCPConnectionConfig
 from agentic_odi_core.contract import (
     RESOURCE_SPECS,
