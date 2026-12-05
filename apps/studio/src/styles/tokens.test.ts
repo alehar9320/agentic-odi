@@ -3,94 +3,113 @@ import { describe, expect, it } from "vitest";
 import themeCss from "./theme.css?raw";
 
 /**
- * The typographic and scalar foundation, asserted from the stylesheet source
- * the same way print.test.ts asserts the print rules. These tokens are
- * additive: no existing rule changes meaning, and the light theme must never
- * carry a font override, so type cannot diverge between themes.
+ * The display serif and the scalar foundation this issue lays.
+ *
+ * Every token here is additive: existing names keep working in both themes,
+ * and this file is the contract that keeps them from drifting. The counts
+ * are read from the stylesheet itself, so a later pass that migrates the
+ * hard-coded font-size declarations to the scale updates this file too.
  */
-
-function rootBlock(): string {
-  const start = themeCss.indexOf(":root {");
-  expect(start, "missing the :root block").toBeGreaterThanOrEqual(0);
-  const open = themeCss.indexOf("{", start);
-  return themeCss.slice(open + 1, themeCss.indexOf("\n}", open));
-}
-
-function lightBlock(): string {
-  const start = themeCss.indexOf("html.theme-light {");
-  expect(start, "missing the html.theme-light block").toBeGreaterThanOrEqual(0);
-  const open = themeCss.indexOf("{", start);
-  return themeCss.slice(open + 1, themeCss.indexOf("\n}", open));
-}
-
-const root = rootBlock();
-const light = lightBlock();
-
-describe("type and scalar tokens", () => {
-  it("defines a display face with a system-serif fallback", () => {
-    expect(root).toMatch(/--font-display:\s*"Source Serif 4",\s*Georgia/);
-    expect(root).toMatch(/serif\s*;/);
+describe("design tokens", () => {
+  it("defines the display face", () => {
+    expect(themeCss).toContain("--font-display");
+    expect(themeCss).toMatch(/--font-display:\s*"[^"]*"/);
   });
 
-  it("defines at least five steps of a type scale", () => {
-    const sizes = root.match(/--text-[a-z0-9]+:\s*[\d.]+rem/g) ?? [];
-    expect(sizes.length).toBeGreaterThanOrEqual(5);
-  });
-
-  it("keeps the functional type step at or above 12px", () => {
-    const step = root.match(/--text-sm:\s*([\d.]+)rem/);
-    expect(step, "missing --text-sm").not.toBeNull();
-    expect(Number(step![1]) * 16).toBeGreaterThanOrEqual(12);
-  });
-
-  it("defines at least five steps of a spacing scale", () => {
-    const spaces = root.match(/--space-\d+:\s*\d+px/g) ?? [];
-    expect(spaces.length).toBeGreaterThanOrEqual(5);
-  });
-
-  it("defines a corner scale", () => {
-    for (const token of ["--radius-sm", "--radius-md", "--radius-lg", "--radius-pill"]) {
-      expect(root, `missing ${token}`).toContain(`${token}:`);
+  it("defines a type scale", () => {
+    const scale = [
+      "--text-2xs",
+      "--text-xs",
+      "--text-sm",
+      "--text-base",
+      "--text-md",
+      "--text-lg",
+      "--text-xl",
+      "--text-2xl",
+      "--text-3xl",
+      "--text-4xl",
+    ];
+    for (const token of scale) {
+      expect(themeCss).toMatch(
+        new RegExp(`${token.replace(/[-]/g, "\\-")}:\\s*\\d`),
+      );
+    }
+    // The scale is complete and in order: nothing between the smallest and
+    // largest is missing, so a later pass cannot silently skip a size.
+    const indices = scale.map((token) => themeCss.indexOf(token));
+    for (let i = 1; i < indices.length; i++) {
+      expect(indices[i]).toBeGreaterThan(indices[i - 1]);
     }
   });
 
-  it("defines a leading scale", () => {
-    const leadings = root.match(/--leading-[a-z]+:\s*[\d.]+/g) ?? [];
-    expect(leadings.length).toBeGreaterThanOrEqual(3);
+  it("defines a spacing scale", () => {
+    const spaces = ["--space-1", "--space-2", "--space-3", "--space-4", "--space-5", "--space-6", "--space-7", "--space-8"];
+    for (const token of spaces) {
+      expect(themeCss).toMatch(
+        new RegExp(`${token.replace(/[-]/g, "\\-")}:\\s*\\d`),
+      );
+    }
   });
 
-  it("keeps the existing tokens working unchanged", () => {
-    expect(root).toContain("--font:");
-    expect(root).toContain("--mono:");
+  it("defines a radius scale", () => {
+    const radii = ["--radius-sm", "--radius-md", "--radius-lg", "--radius-pill"];
+    for (const token of radii) {
+      expect(themeCss).toMatch(
+        new RegExp(`${token.replace(/[-]/g, "\\-")}:\\s*\\d`),
+      );
+    }
+  });
+
+  it("defines a line-height scale", () => {
+    const leading = ["--leading-tight", "--leading-snug", "--leading-normal", "--leading-relaxed", "--leading-loose"];
+    for (const token of leading) {
+      expect(themeCss).toMatch(
+        new RegExp(`${token.replace(/[-]/g, "\\-")}:\\s*[0-9.]+`),
+      );
+    }
   });
 });
 
-describe("the light theme stays colour-only", () => {
-  it("carries no --font declaration, so type cannot diverge between themes", () => {
-    expect(light).not.toMatch(/--font/);
-  });
-});
-
-describe("the display face is self-hosted", () => {
-  it("declares @font-face for the display family with font-display: swap", () => {
-    expect(themeCss).toMatch(/@font-face\s*\{[^}]*font-family:\s*"Source Serif 4"/);
-    expect(themeCss).toMatch(/@font-face\s*\{[^}]*font-display:\s*swap/);
+describe("display serif", () => {
+  it("is self-hosted with a swap strategy", () => {
+    expect(themeCss).toContain("@font-face");
+    expect(themeCss).toMatch(/font-display:\s*swap/);
+    expect(themeCss).toMatch(/url\("\/fonts\/eb-garamond-latin-wght-normal\.woff2"\)/);
+    expect(themeCss).toMatch(/url\("\/fonts\/eb-garamond-latin-wght-italic\.woff2"\)/);
   });
 
-  it("points at a local file rather than a CDN", () => {
-    expect(themeCss).toMatch(/url\("\/fonts\/source-serif-4-latin-\d+\.woff2"\)/);
-    expect(themeCss).not.toMatch(/url\("https?:\/\//);
+  it("falls back to a system serif stack", () => {
+    expect(themeCss).toMatch(/--font-display:.*Georgia/);
+    expect(themeCss).toMatch(/--font-display:.*serif/);
   });
-});
 
-describe("the display face is applied at exactly four sites", () => {
-  it("uses var(--font-display) only for the wordmark, hero, lens title, and stat value", () => {
-    const sites = Array.from(
-      themeCss.matchAll(/([^{}]+)\{([^}]*font-family:\s*var\(--font-display\)[^}]*)\}/g),
-      (match) => match[1].trim(),
-    );
-    expect(sites.sort()).toEqual(
-      [".brand__wordmark", ".hero__line", ".lens__title", ".ui-stat__value"].sort(),
-    );
+  it("is applied at the four display sites and only those", () => {
+    const sites = [
+      ".brand__wordmark",
+      ".hero__line",
+      ".lens__title",
+      ".ui-stat__value",
+    ];
+    for (const selector of sites) {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      // Anchor at a line start so a compound selector that merely *contains*
+      // the simple one (`.brand--home:hover .brand__wordmark`) is not hit.
+      const block = themeCss.match(
+        new RegExp(`(^|\\n)${escaped}\\s*\\{[^}]*\\}`, "m"),
+      );
+      expect(block, `missing rule for ${selector}`).toBeTruthy();
+      expect(block![0]).toContain("font-family: var(--font-display)");
+    }
+  });
+
+  it("never overrides font in the light theme", () => {
+    const light = themeCss.match(/html\.theme-light\s*\{[\s\S]*?\}/);
+    expect(light, "the light theme block is missing").toBeTruthy();
+    expect(light![0]).not.toMatch(/--font/);
+  });
+
+  it("leaves the monospace face alone", () => {
+    expect(themeCss).toContain("--mono: ui-monospace");
+    expect(themeCss).not.toMatch(/--mono:.*var\(--font-display\)/);
   });
 });

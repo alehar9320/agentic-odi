@@ -340,7 +340,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/styles/motion.test.ts` | The motion budget, asserted against the stylesheet itself. |
 | `apps/studio/src/styles/print.test.ts` | The records lens is the surface a person takes to a meeting: its headings and tables |
 | `apps/studio/src/styles/theme.test.ts` | Colour and token guards for the theme. |
-| `apps/studio/src/styles/tokens.test.ts` | The typographic and scalar foundation, asserted from the stylesheet source |
+| `apps/studio/src/styles/tokens.test.ts` | The display serif and the scalar foundation this issue lays. |
 | `apps/studio/src/test/a11y.test.tsx` | The accessibility gate for every surface that ships. |
 | `apps/studio/src/test/buttonType.test.ts` | Every `<button>` states its `type`. |
 | `apps/studio/src/test/contrast.test.ts` | The walker's own tests (issue #543, parent #331). |
