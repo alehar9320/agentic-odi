@@ -155,7 +155,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/api/sse.test.ts` | — |
 | `apps/studio/src/api/studioApi.local.test.ts` | A static host that answered an `/api` call with the SPA shell, not JSON. */ |
 | `apps/studio/src/api/studioApi.test.ts` | A proxy that accepts the connection and never replies. Boot cannot wait on |
-| `apps/studio/src/assistant/attachments.test.ts` | Same keys, so a caller cannot tell which extractor ran. |
+| `apps/studio/src/assistant/attachments.test.ts` | Every format the studio does read is named, including PDF (#698 D31). |
 | `apps/studio/src/assistant/claims.test.ts` | — |
 | `apps/studio/src/assistant/consequence.test.ts` | — |
 | `apps/studio/src/assistant/conversationSearch.test.ts` | — |

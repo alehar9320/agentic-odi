@@ -11,6 +11,7 @@ vi.mock("../../state/StudioContext", () => ({
 }));
 
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import { LOCAL_MODE_LABEL } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
 import { useUpdateSnapshot } from "../../updater";
 import type { UpdateSnapshot } from "../../updater/types";
@@ -210,11 +211,15 @@ describe("LeftDrawer", () => {
     );
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
 
-    expect(
-      screen.getByRole("button", {
-        name: /model status: local\. answering from your device\. no model connected\./i,
-      }),
-    ).toBeInTheDocument();
+    // #698 D35: the not-yet-measured case reads the same canonical phrase as the
+    // measured one, so the bar cannot drift into a synonym of its own.
+    const control = screen.getByRole("button", {
+      name: /model status: local mode\. answering from your device\. no model connected\./i,
+    });
+    expect(control).toBeInTheDocument();
+    // The bar prints the canonical phrase and nothing else; textContent, not a
+    // substring matcher, so a second phrase beside it cannot pass.
+    expect(control.textContent).toBe(LOCAL_MODE_LABEL);
   });
 
   it("reads a live model through the sidecar as live", () => {

@@ -1,5 +1,7 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
+import { LOCAL_MODE_LABEL } from "../src/lib/brand";
+
 /**
  * Shared helpers for the Living Studio end-to-end suite.
  *
@@ -182,11 +184,12 @@ export function banners(page: Page) {
 }
 
 /**
- * The offline notice, which offers the by-hand routes when no model is
- * reachable.
+ * The local-mode notice, which offers the capture routes when no model is
+ * reachable. It is matched by the one phrase the bar, the hint, and the banner
+ * share, so a copy change moves every locator with it (#698 D35).
  */
 export function offlineNotice(page: Page) {
-  return banners(page).filter({ hasText: "Working by hand" });
+  return banners(page).filter({ hasText: LOCAL_MODE_LABEL });
 }
 
 /** Send a message through the composer and wait for the reply to land. */
