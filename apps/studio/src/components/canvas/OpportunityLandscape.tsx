@@ -266,14 +266,14 @@ export function OpportunityLandscape() {
           <p className="section-title" style={{ margin: 0, fontSize: "1.4rem", fontWeight: 700, letterSpacing: "-0.02em" }}>
             Opportunity Landscape
           </p>
-          <p className="caption" style={{ marginTop: 4, margin: 0, color: "var(--studio-muted)" }}>
+          <p className="caption" style={{ marginTop: 4, margin: 0, color: "var(--muted-foreground)" }}>
             Interactive 2D Opportunity Matrix mapping Importance vs. Satisfaction. Scores above 10 mark underserved market needs and pulse as primary innovation levers.
           </p>
         </div>
 
         {/* The view switcher, and the actions that leave the screen — for a document, or a read-only link. */}
         <div className="field__row">
-          <div style={{ display: "flex", background: "rgba(255, 255, 255, 0.05)", padding: 3, borderRadius: 8, border: "1px solid var(--studio-border)" }}>
+          <div style={{ display: "flex", background: "rgba(255, 255, 255, 0.05)", padding: 3, borderRadius: 8, border: "1px solid var(--border)" }}>
             <button
               type="button"
               className={`studio-button ${viewMode === "matrix" ? "studio-button--primary" : ""}`}
@@ -360,7 +360,7 @@ export function OpportunityLandscape() {
           </div>
           <div className="studio-metric">
             <div className="studio-metric__label">{`Underserved Targets (>${UNDERSERVED_THRESHOLD})`}</div>
-            <div className="studio-metric__value" style={{ color: "var(--studio-amber)" }}>{underservedCount}</div>
+            <div className="studio-metric__value" style={{ color: "var(--warning)" }}>{underservedCount}</div>
             <div className="studio-metric__delta">High Value Innovation</div>
           </div>
           <div className="studio-metric">
@@ -406,18 +406,18 @@ export function OpportunityLandscape() {
               style={{ width: "100%" }}
             />
           </div>
-          <label style={{ fontSize: "0.85rem", color: "var(--studio-text)", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", userSelect: "none" }}>
+          <label style={{ fontSize: "0.85rem", color: "var(--foreground)", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", userSelect: "none" }}>
             <input
               type="checkbox"
               checked={underservedOnly}
               disabled={isLoading && !hasRecords}
               onChange={(event) => setUnderservedOnly(event.target.checked)}
-              style={{ accentColor: "var(--studio-indigo)" }}
+              style={{ accentColor: "var(--primary)" }}
             />
             Show Underserved Only (&gt;10)
           </label>
           <label
-            style={{ fontSize: "0.85rem", color: "var(--studio-text)", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", userSelect: "none" }}
+            style={{ fontSize: "0.85rem", color: "var(--foreground)", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", userSelect: "none" }}
             title={
               alternativesReadFailed
                 ? "The alternatives inventory could not be read; the facet is unavailable rather than treating every outcome as not a workaround."
@@ -430,7 +430,7 @@ export function OpportunityLandscape() {
               checked={workaroundOnly}
               disabled={isLoading || alternativesReadFailed}
               onChange={(event) => setWorkaroundOnly(event.target.checked)}
-              style={{ accentColor: "var(--studio-indigo)" }}
+              style={{ accentColor: "var(--primary)" }}
             />
             Only Workaround
           </label>
@@ -478,7 +478,7 @@ export function OpportunityLandscape() {
           ))}
         </div>
       ) : (
-        <p className="caption" style={{ padding: 24, textAlign: "center", background: "var(--studio-surface)", borderRadius: 8 }}>
+        <p className="caption" style={{ padding: 24, textAlign: "center", background: "var(--muted)", borderRadius: 8 }}>
           No opportunities match the current filter criteria.
         </p>
       )}
@@ -503,12 +503,12 @@ export function OpportunityLandscape() {
                   justifyContent: "space-between",
                   gap: 12,
                   padding: "10px 14px",
-                  border: "1px solid var(--studio-border)",
+                  border: "1px solid var(--border)",
                   borderRadius: 8,
                 }}
               >
                 <span
-                  style={{ color: "var(--studio-text)" }}
+                  style={{ color: "var(--foreground)" }}
                   title={outcome.id || undefined}
                 >
                   {outcome.statement ?? "Untitled outcome"}
@@ -771,7 +771,7 @@ export function OpportunityPlot({
       <div
         style={{
           background: "rgba(11, 13, 19, 0.6)",
-          border: "1px solid var(--studio-border)",
+          border: "1px solid var(--border)",
           borderRadius: 12,
           padding: 16,
           position: "relative",
@@ -779,7 +779,7 @@ export function OpportunityPlot({
           flexDirection: "column",
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontSize: "0.78rem", color: "var(--studio-muted)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontSize: "0.78rem", color: "var(--muted-foreground)" }}>
           <span>Y-Axis: Importance (0 - 10)</span>
           <span>X-Axis: Satisfaction (0 - 10)</span>
         </div>
@@ -817,12 +817,12 @@ export function OpportunityPlot({
                 <g key={val}>
                   {/* Vertical grid line */}
                   <line x1={x} y1={PLOT_TOP} x2={x} y2={PLOT_DATA_BOTTOM} stroke="rgba(255, 255, 255, 0.05)" strokeDasharray="3,3" />
-                  <text x={x} y={338} fill="var(--studio-muted)" fontSize="10" textAnchor="middle">
+                  <text x={x} y={338} fill="var(--muted-foreground)" fontSize="10" textAnchor="middle">
                     {val}
                   </text>
                   {/* Horizontal grid line */}
                   <line x1={PLOT_LEFT} y1={y} x2={PLOT_RIGHT} y2={y} stroke="rgba(255, 255, 255, 0.05)" strokeDasharray="3,3" />
-                  <text x={30} y={y + 3} fill="var(--studio-muted)" fontSize="10" textAnchor="end">
+                  <text x={30} y={y + 3} fill="var(--muted-foreground)" fontSize="10" textAnchor="end">
                     {val}
                   </text>
                 </g>
@@ -849,7 +849,7 @@ export function OpportunityPlot({
               strokeWidth="1.5"
               strokeDasharray="6,3"
             />
-            <text x={60} y={45} fill="var(--studio-amber)" fontSize="11" fontWeight="600" opacity="0.8">
+            <text x={60} y={45} fill="var(--warning)" fontSize="11" fontWeight="600" opacity="0.8">
               ★ Underserved Innovation Zone (Opp Score &gt; 10)
             </text>
             <text x={470} y={310} fill="rgba(255,255,255,0.2)" fontSize="11" textAnchor="end">
@@ -863,7 +863,7 @@ export function OpportunityPlot({
               const isSelected = selectedOutcomeId === outcome.id;
               const isHovered = activeOutcome?.id === outcome.id;
 
-              let nodeColor = plot.underserved ? "#fbbf24" : "var(--studio-indigo)";
+              let nodeColor = plot.underserved ? "#fbbf24" : "var(--primary)";
               if (plot.score >= 15) nodeColor = "#f87171";
 
               return (
@@ -915,7 +915,7 @@ export function OpportunityPlot({
                   <text
                     x={cx}
                     y={cy - 12}
-                    fill={isSelected || isHovered ? "#ffffff" : "var(--studio-muted)"}
+                    fill={isSelected || isHovered ? "#ffffff" : "var(--muted-foreground)"}
                     fontSize={isSelected ? "12" : "10"}
                     fontWeight={isSelected || isHovered ? "700" : "500"}
                     textAnchor="middle"
@@ -1012,9 +1012,9 @@ export function OpportunityPlot({
             style={{
               padding: 24,
               borderRadius: 12,
-              border: "1px dashed var(--studio-border)",
+              border: "1px dashed var(--border)",
               textAlign: "center",
-              color: "var(--studio-muted)",
+              color: "var(--muted-foreground)",
               fontSize: "0.88rem",
             }}
           >
@@ -1038,10 +1038,10 @@ function OpportunityTableView({
   onSelectOutcome: (id: string) => void;
 }) {
   return (
-    <div style={{ overflowX: "auto", border: "1px solid var(--studio-border)", borderRadius: 12 }}>
+    <div style={{ overflowX: "auto", border: "1px solid var(--border)", borderRadius: 12 }}>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem", textAlign: "left" }}>
         <thead>
-          <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid var(--studio-border)", color: "var(--studio-muted)" }}>
+          <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid var(--border)", color: "var(--muted-foreground)" }}>
             <th style={{ padding: "10px 14px" }}>Desired Outcome Statement</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Importance</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Satisfaction</th>
@@ -1076,7 +1076,7 @@ function OpportunityTableView({
                   }
                 }}
                 style={{
-                  borderBottom: "1px solid var(--studio-border)",
+                  borderBottom: "1px solid var(--border)",
                   cursor: "pointer",
                   background: isSelected
                     ? "rgba(129, 140, 248, 0.12)"
@@ -1086,7 +1086,7 @@ function OpportunityTableView({
                   transition: "background 0.15s ease",
                 }}
               >
-                <td style={{ padding: "10px 14px", color: "var(--studio-text)" }}>
+                <td style={{ padding: "10px 14px", color: "var(--foreground)" }}>
                   {outcome.statement}
                 </td>
                 <td style={{ padding: "10px 14px", textAlign: "right", fontWeight: 600 }}>
@@ -1100,7 +1100,7 @@ function OpportunityTableView({
                     padding: "10px 14px",
                     textAlign: "right",
                     fontWeight: 800,
-                    color: underserved ? "var(--studio-amber)" : "inherit",
+                    color: underserved ? "var(--warning)" : "inherit",
                   }}
                 >
                   {scored ? formatOpportunityScore(outcome.opportunity_score) : "—"}
@@ -1108,7 +1108,7 @@ function OpportunityTableView({
                 <td
                   style={{
                     padding: "10px 14px",
-                    color: "var(--studio-muted)",
+                    color: "var(--muted-foreground)",
                     whiteSpace: "nowrap",
                   }}
                   title="The band around the score; an estimate has no band"
@@ -1118,7 +1118,7 @@ function OpportunityTableView({
                 <td
                   style={{
                     padding: "10px 14px",
-                    color: "var(--studio-muted)",
+                    color: "var(--muted-foreground)",
                     whiteSpace: "nowrap",
                   }}
                   title="How many people stand behind each score, and how it was obtained"
@@ -1136,7 +1136,7 @@ function OpportunityTableView({
                         style={{
                           marginLeft: 6,
                           background: "rgba(251, 191, 36, 0.15)",
-                          color: "var(--studio-amber)",
+                          color: "var(--warning)",
                           fontSize: "0.68rem",
                         }}
                       >
@@ -1150,7 +1150,7 @@ function OpportunityTableView({
                       className="studio-pill"
                       style={{
                         background: underserved ? "rgba(251, 191, 36, 0.15)" : "rgba(255,255,255,0.05)",
-                        color: underserved ? "var(--studio-amber)" : "var(--studio-muted)",
+                        color: underserved ? "var(--warning)" : "var(--muted-foreground)",
                       }}
                     >
                       {scored ? (underserved ? "UNDERSERVED" : "NORMAL") : UNSCORED_LABEL}
@@ -1165,10 +1165,10 @@ function OpportunityTableView({
                       {confidence.label}
                     </span>
                   ) : (
-                    <span style={{ color: "var(--studio-muted)" }}>—</span>
+                    <span style={{ color: "var(--muted-foreground)" }}>—</span>
                   )}
                 </td>
-                <td style={{ padding: "10px 14px", color: "var(--studio-muted)", fontSize: "0.82rem" }}>
+                <td style={{ padding: "10px 14px", color: "var(--muted-foreground)", fontSize: "0.82rem" }}>
                   {formatAdvances(outcome)}
                 </td>
               </tr>

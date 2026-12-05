@@ -28,7 +28,7 @@
   padding: 4px 0;
   border: 0;
   background: none;
-  color: var(--text);
+  color: var(--foreground);
   font-size: 0.8rem;
   font-weight: 600;
   text-align: left;
@@ -39,7 +39,7 @@
   content: "▸";
   display: inline-block;
   margin-right: 6px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .interview__summary[aria-expanded="true"]::before {
@@ -47,7 +47,7 @@
 }
 
 .interview__summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -57,7 +57,7 @@
   flex-direction: column;
   gap: 12px;
   padding-left: 16px;
-  border-left: 2px solid var(--line);
+  border-left: 2px solid var(--border);
 }
 
 .interview__record-list {
@@ -77,14 +77,14 @@
 
 .interview__record-prompt {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.72rem;
   font-weight: 600;
 }
 
 .interview__record-answer {
   margin: 0;
-  color: var(--text);
+  color: var(--foreground);
   font-size: 0.82rem;
 }
 
@@ -99,47 +99,47 @@
 
 .interview__record-link {
   padding: 3px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 999px;
   background: none;
-  color: var(--accent);
+  color: var(--primary);
   font-size: 0.74rem;
   cursor: pointer;
 }
 
 .interview__record-link:hover {
-  border-color: var(--accent);
+  border-color: var(--primary);
 }
 
 .interview__record-link:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
 .interview__record-note,
 .interview__failure {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.76rem;
 }
 
 .interview__submit {
   padding: 7px 14px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--primary);
   border-radius: 8px;
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--primary);
+  color: var(--background);
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
 }
 
 .interview__submit:hover {
-  background: color-mix(in srgb, var(--accent) 88%, var(--bg));
+  background: color-mix(in srgb, var(--primary) 88%, var(--background));
 }
 
 .interview__submit:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
@@ -160,14 +160,14 @@
 
 .questionnaire__legend {
   padding: 0;
-  color: var(--text);
+  color: var(--foreground);
   font-size: 0.82rem;
   font-weight: 600;
 }
 
 .questionnaire__help {
   margin: 0;
-  color: var(--faint);
+  color: var(--muted-foreground);
   font-size: 0.72rem;
 }
 
@@ -175,10 +175,10 @@
 .questionnaire__textarea {
   width: 100%;
   padding: 7px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
+  background: var(--muted);
+  color: var(--foreground);
   font: inherit;
   font-size: 0.8rem;
 }
@@ -191,13 +191,13 @@
 .questionnaire__input:focus-visible,
 .questionnaire__textarea:focus-visible,
 .questionnaire__range:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
 .questionnaire__input[aria-invalid="true"],
 .questionnaire__textarea[aria-invalid="true"] {
-  border-color: var(--red);
+  border-color: var(--destructive);
 }
 
 .questionnaire__scale {
@@ -213,14 +213,14 @@
 
 .questionnaire__scale-value {
   min-width: 3ch;
-  color: var(--text);
-  font-family: var(--mono);
+  color: var(--foreground);
+  font-family: var(--font-mono);
   font-size: 0.82rem;
   text-align: right;
 }
 
 .questionnaire__error {
   margin: 0;
-  color: var(--red);
+  color: var(--destructive);
   font-size: 0.72rem;
 }

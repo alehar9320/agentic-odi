@@ -22,20 +22,30 @@ import type { KnownPair } from "../../src/test/contrast";
  */
 export const KNOWN_PAIRS: KnownPair[] = [
   // The opportunity matrix draws its own fills; #335 owns those canvas colours.
+  // The chart panel is a fixed dark wash in both themes, so the light theme's
+  // ink sits on it unreadably — that is the debt, not the tokens themselves.
   {
     theme: "light",
-    foreground: "rgb(21, 23, 28)",
-    background: "rgb(109, 110, 113)",
+    foreground: "rgb(10, 10, 10)",
+    background: "rgb(106, 108, 111)",
     required: 4.5,
     issue: 335,
-    note: "The matrix's SVG axis labels read --text over the chart's own fill",
+    note: "The matrix's SVG axis labels read --foreground over the chart's own fill",
   },
   {
     theme: "light",
-    foreground: "rgb(86, 93, 107)",
-    background: "rgb(109, 110, 113)",
+    foreground: "rgb(92, 92, 92)",
+    background: "rgb(106, 108, 111)",
     required: 4.5,
     issue: 335,
-    note: "The matrix's axis captions read --muted over the chart's own fill",
+    note: "The matrix's axis captions read --muted-foreground over the chart's own fill",
+  },
+  {
+    theme: "light",
+    foreground: "rgb(154, 74, 6)",
+    background: "rgb(106, 108, 111)",
+    required: 4.5,
+    issue: 335,
+    note: "The matrix's underserved-zone annotation reads --warning over the chart's own fill",
   },
 ];
