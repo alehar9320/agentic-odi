@@ -14,7 +14,7 @@ import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 
 import { LOCAL_MODE_LABEL } from "../../lib/brand";
 import { isCommandDraft, STUDIO_COMMANDS } from "../../lib/commands";
-import type { PaletteItem } from "../../lib/palette";
+import { groupPaletteItems, type PaletteItem } from "../../lib/palette";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
@@ -130,7 +130,11 @@ function PaletteOption({
   const isRecents = item.group === "Recents";
   const label = item.title;
   const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
-  const description = isRecents ? "Recent destination" : command?.description ?? "";
+  const description = !item.enabled && item.disabledReason
+    ? item.disabledReason
+    : isRecents
+      ? "Recent destination"
+      : command?.description ?? "";
   const commandName = isRecents ? item.id : command?.name ?? item.id;
 
   return (
@@ -175,20 +179,8 @@ export function CommandPalette({
     return null;
   }
 
-  // Group items by group
-  const groups = new Map<string, PaletteItem[]>();
-  for (const item of items) {
-    const groupItems = groups.get(item.group) ?? [];
-    groupItems.push(item);
-    groups.set(item.group, groupItems);
-  }
-
-  // Sort groups by GROUP_ORDER
-  const sortedGroups = Array.from(groups.entries()).sort(([a], [b]) => {
-    const aRank = ["Recents", "Start", "Explore", "Act", "Studio"].indexOf(a);
-    const bRank = ["Recents", "Start", "Explore", "Act", "Studio"].indexOf(b);
-    return (aRank === -1 ? 99 : aRank) - (bRank === -1 ? 99 : bRank);
-  });
+  // Group items by group, in the shared order the active-option id also uses.
+  const sortedGroups = groupPaletteItems(items);
 
   return (
     <div className="palette" role="listbox" id={id} aria-label="Commands">

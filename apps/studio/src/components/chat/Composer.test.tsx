@@ -1,6 +1,6 @@
 import { createRef } from "react";
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { StudioContextValue } from "../../state/StudioContext";
@@ -303,6 +303,61 @@ describe("ThreadComposer attachments", () => {
     fireEvent.drop(root, { dataTransfer: { types: ["Files"], files: [file(6), file(7)] } });
     expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("notes-7.txt"));
     await screen.findByText("5 of 5 files");
+  });
+
+  it("tracks data-dragging across dragEnter, dragLeave, and drop (#859)", async () => {
+    const { container } = await renderThreadComposer();
+    const root = container.querySelector(".composer") as HTMLElement;
+    const file = new File(["hello"], "drag.md", { type: "text/markdown" });
+
+    expect(root.hasAttribute("data-dragging")).toBe(false);
+
+    fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"], files: [file] } });
+    expect(root.getAttribute("data-dragging")).toBe("true");
+    expect(screen.getByText("Drop to attach")).toBeInTheDocument();
+
+    fireEvent.dragLeave(root, { relatedTarget: document.body });
+    expect(root.hasAttribute("data-dragging")).toBe(false);
+    expect(screen.queryByText("Drop to attach")).toBeNull();
+
+    fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"], files: [file] } });
+    expect(root.getAttribute("data-dragging")).toBe("true");
+    fireEvent.drop(root, { dataTransfer: { types: ["Files"], files: [file] } });
+    await screen.findByText("drag.md");
+    expect(root.hasAttribute("data-dragging")).toBe(false);
+  });
+
+  it("enforces the 5-file cap through the AddAttachment file picker via useAuiEvent (#859)", async () => {
+    const pushToast = vi.fn();
+    const originalCreateElement = document.createElement.bind(document);
+    let pickedInput: HTMLInputElement | null = null;
+    const spy = vi.spyOn(document, "createElement").mockImplementation((tagName: string) => {
+      const el = originalCreateElement(tagName);
+      if (tagName.toLowerCase() === "input") {
+        pickedInput = el as HTMLInputElement;
+      }
+      return el;
+    });
+
+    try {
+      await renderThreadComposer({ pushToast });
+      fireEvent.click(screen.getByRole("button", { name: "Attach a file" }));
+      expect(pickedInput).not.toBeNull();
+
+      const files = [1, 2, 3, 4, 5, 6].map(
+        (n) => new File(["x"], `picked-${n}.txt`, { type: "text/plain" }),
+      );
+      fireEvent.change(pickedInput!, { target: { files } });
+
+      await screen.findByText("picked-5.txt");
+      await waitFor(() =>
+        expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("picked-6.txt")),
+      );
+      expect(screen.getByText(/picked-6\.txt exceeds the 5-file attachment limit/)).toBeInTheDocument();
+      expect(screen.queryByText("picked-6.txt")).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
