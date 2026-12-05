@@ -216,9 +216,10 @@ reported as unclustered, never inflated into a market.
 [![Download Windows](https://img.shields.io/badge/Windows-odi__latest__windows__x86__64.zip-blue?logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_latest_windows_x86_64.zip)
 
 Every [release](https://github.com/alehar9320/agentic-odi/releases/latest) also
-carries a per-platform SHA-256 table. See
-[Installation](docs/installation.md) for the archive list, the install layout,
-the updater, and how a release is cut.
+carries a per-platform SHA-256 table, and the `latest.json` manifest the desktop
+updater fetches is written and verified by `scripts/release_manifest.py` in the
+Tauri release workflow. See [Installation](docs/installation.md) for the archive
+list, the install layout, the updater, and how a release is cut.
 
 **Package managers.** The CLI is a `uv`-managed Python workspace, so you can run
 it from source with [uv](https://docs.astral.sh/uv/) instead of a binary:
