@@ -2,7 +2,7 @@
 
 from agentic_odi_mcp_server.mcp_server import (
     compute_opportunity,
-    configure,
+    create_server,
     get_repository,
     get_service,
     mcp,
@@ -10,7 +10,7 @@ from agentic_odi_mcp_server.mcp_server import (
 
 __all__ = [
     "compute_opportunity",
-    "configure",
+    "create_server",
     "get_repository",
     "get_service",
     "mcp",

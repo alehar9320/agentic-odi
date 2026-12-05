@@ -184,6 +184,7 @@ module belongs to no group, which is how the table above would rot.
   or set with `AGENTIC_ODI_DEVICE_ID`. Sync is deliberately not implemented; the
   data is only made durable and portable in format.
 - `build_repository()` chooses SQLite by default and `InMemoryRepository` when `AGENTIC_ODI_DB=:memory:`, which is what tests use.
+- Neither runnable server imports a store: the sidecar builds one in `create_app(repo=...)` and the MCP server in `create_server(repository=...)`, each at process start (ADR 0012).
 - The CLI selects its backend with `--backend local|mcp` or `AGENTIC_ODI_BACKEND`.
 - The Studio API selects `local` (direct service calls) or `mcp` (passthrough) with `AGENTIC_ODI_BACKEND` or `create_app(backend=...)`.
 - The Studio keeps the last focused subject in `localStorage` under
