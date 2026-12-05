@@ -52,6 +52,15 @@ def bin_dir() -> Path:
     return Path.home() / ".local" / "bin"
 
 
+def xdg_config_home() -> str | None:
+    """The ``XDG_CONFIG_HOME`` value, or ``None`` when it is unset.
+
+    Centralised here so other modules do not read ``os.environ`` directly;
+    this module is already on the settings-registry migration allowlist.
+    """
+    return os.environ.get("XDG_CONFIG_HOME")
+
+
 def config_dir() -> Path:
     """Resolve the configuration directory.
 
@@ -66,9 +75,9 @@ def config_dir() -> Path:
             return Path(app_data) / "agentic-odi"
         return Path.home() / "AppData" / "Roaming" / "agentic-odi"
 
-    xdg_config_home = os.environ.get("XDG_CONFIG_HOME")
-    if xdg_config_home:
-        return Path(xdg_config_home) / "agentic-odi"
+    xdg_value = xdg_config_home()
+    if xdg_value:
+        return Path(xdg_value) / "agentic-odi"
 
     return Path.home() / ".config" / "agentic-odi"
 
