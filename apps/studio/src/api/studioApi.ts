@@ -521,6 +521,7 @@ export function sendQueuedCapture(record: OutboxRecord, mcpUrl: string): Promise
       statement: payload.statement,
       importance: payload.importance ?? undefined,
       satisfaction: payload.satisfaction ?? undefined,
+      step_id: payload.step_id ?? undefined,
     },
     { "Idempotency-Key": record.id },
   );

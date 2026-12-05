@@ -1727,6 +1727,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           statement: payload.statement,
           importance: payload.importance,
           satisfaction: payload.satisfaction,
+          step_id: payload.step_id ?? null,
         });
         pushToast("info", "Saved on this device · will sync when the sidecar is back.");
         await captureQueue.refresh();

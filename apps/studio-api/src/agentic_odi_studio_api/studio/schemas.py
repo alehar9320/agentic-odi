@@ -87,6 +87,9 @@ class AddOutcomeRequest(BaseModel):
     statement: str
     importance: float | None = Field(default=None, ge=1.0, le=10.0)
     satisfaction: float | None = Field(default=None, ge=1.0, le=10.0)
+    #: The step the capture names, so a queued capture keeps that association
+    #: when it is replayed after the sidecar returns.
+    step_id: str | None = None
     #: The questions behind the score. Required when either score is set; a
     #: score without it is refused by the MCP tool, and the by-hand HTTP path
     #: records it as an unverified check rather than an interrogated one.

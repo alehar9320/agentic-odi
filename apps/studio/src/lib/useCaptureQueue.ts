@@ -100,7 +100,10 @@ export function useCaptureQueue(mcpUrl: string): CaptureQueue {
     const cameBack = online && !wasOnline.current;
     wasOnline.current = online;
     if (cameBack) {
-      void replay();
+      // A transport failure leaves the record pending for the next attempt; the
+      // rejection is caught here so the automatic replay cannot surface as an
+      // unhandled one.
+      void replay().catch(() => undefined);
     }
   }, [online, replay]);
 

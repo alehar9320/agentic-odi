@@ -969,6 +969,8 @@ async def post_outcome(body: AddOutcomeRequest, request: Request) -> dict:
         arguments["importance"] = body.importance
     if body.satisfaction is not None:
         arguments["satisfaction"] = body.satisfaction
+    if body.step_id is not None:
+        arguments["step_id"] = body.step_id
     if claim_check is not None:
         arguments["claim_check"] = claim_check.model_dump(mode="json")
     if body.importance_n is not None:
@@ -992,6 +994,7 @@ async def post_outcome(body: AddOutcomeRequest, request: Request) -> dict:
             statement=body.statement,
             importance=body.importance,
             satisfaction=body.satisfaction,
+            step_id=body.step_id,
             importance_n=body.importance_n,
             satisfaction_n=body.satisfaction_n,
             score_method=body.score_method,

@@ -60,6 +60,27 @@ def test_outcome_accepts_and_returns_sample_metadata() -> None:
     assert body["satisfaction_n"] == 40
 
 
+def test_outcome_keeps_the_step_a_capture_names() -> None:
+    client = _client()
+    job = client.post("/api/jobs", json={"name": "Ship a service"}).json()
+
+    # The step is forwarded rather than silently dropped: an unknown one is
+    # refused, so a replay cannot lose the association it was queued with.
+    refused = client.post(
+        "/api/outcomes",
+        json={
+            "mcp_url": "",
+            "job_id": job["id"],
+            "statement": "Minimize the time it takes to deploy when releasing",
+            "importance": 8.0,
+            "satisfaction": 4.0,
+            "step_id": "does-not-exist",
+        },
+    )
+
+    assert refused.status_code == 404
+
+
 def test_outcome_defaults_to_an_estimate() -> None:
     client = _client()
     job = client.post("/api/jobs", json={"name": "Ship a service"}).json()
