@@ -120,7 +120,7 @@ describe("LeftDrawer", () => {
     vi.useRealTimers();
   });
 
-  it("shows the Odi mark at 32 pixels so the pixel art stays crisp", () => {
+  it("shows the Odi mark at 32 pixels as a scalable vector mark", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext() as never);
     const { container } = render(
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
@@ -128,6 +128,9 @@ describe("LeftDrawer", () => {
     const svg = container.querySelector(".brand__mark svg");
     expect(svg?.getAttribute("width")).toBe("32");
     expect(svg?.getAttribute("height")).toBe("32");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 32 32");
+    expect(svg?.getAttribute("shape-rendering")).toBeNull();
+    expect(svg?.querySelectorAll("ellipse").length).toBeGreaterThan(0);
   });
 
   it("populates persistent Studio actions in the empty state and supports collapsing", async () => {
