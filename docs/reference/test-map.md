@@ -152,6 +152,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_traceability.py` | The traceability route and the alignment routes. |
 | `apps/studio-api/tests/test_studio_ui_spec.py` | Tests for the catalog-driven UI validator. |
 | `apps/studio/src/App.test.tsx` | The probe breaker (#536) asks this to tell a flaky network from a refusal. |
+| `apps/studio/src/api/dataPort.test.ts` | — |
 | `apps/studio/src/api/sse.test.ts` | — |
 | `apps/studio/src/api/studioApi.local.test.ts` | A static host that answered an `/api` call with the SPA shell, not JSON. */ |
 | `apps/studio/src/api/studioApi.test.ts` | A proxy that accepts the connection and never replies. Boot cannot wait on |

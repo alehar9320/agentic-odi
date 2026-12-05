@@ -75,6 +75,8 @@ import { textOf } from "../assistant/convert";
 import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
+import { currentDataPort, selectDataPort, setDataPort } from "../api/dataPort";
+import { runtimeFacts } from "../bridge/runtime";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
 import { isOnline } from "../lib/onlineStatus";
@@ -307,7 +309,10 @@ const PANEL_FOR_SUBJECT: Partial<Record<SignalSubjectKind, WorkspacePanelId>> = 
 
 export function writeReceipt(record: unknown, acknowledged: string): string {
   const pending = (record as { pending?: boolean } | null | undefined)?.pending === true;
-  return pending ? "Saved on this device · will sync" : acknowledged;
+  if (pending) {
+    return "Saved on this device · will sync";
+  }
+  return currentDataPort() === "local" ? `${acknowledged} · saved on this device` : acknowledged;
 }
 
 /**
@@ -1165,7 +1170,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const refreshCapabilities = useCallback(async () => {
     try {
-      setCapabilities(await capabilityRegistry.statuses(settings));
+      const next = await capabilityRegistry.statuses(settings);
+      // Choose the data path once per runtime, from the probe that just ran.
+      // Until this answers, the default keeps today's sidecar-first behaviour.
+      setDataPort(selectDataPort(runtimeFacts(), next));
+      setCapabilities(next);
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
       /* Capability probes are advisory; a probe failure leaves the list empty. */

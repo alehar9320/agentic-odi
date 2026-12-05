@@ -11,6 +11,7 @@ import { ChatOrchestrator } from "./chat/orchestrator";
 import { CapabilityRegistry, capabilityRegistry } from "./capabilities/registry";
 import { BffError } from "./errors";
 import { storageFacts } from "./storageFacts";
+import { hasSyncTarget } from "../api/dataPort";
 
 /** One queued write, as the caller describes it before the store assigns an id. */
 interface QueuedWriteInput {
@@ -64,7 +65,13 @@ export class StudioBff {
     return storageFacts(this.store);
   }
 
-  private async enqueue(input: QueuedWriteInput): Promise<OutboxRecord> {
+  private async enqueue(input: QueuedWriteInput): Promise<OutboxRecord | null> {
+    // A browser-only session has nowhere to sync, so an outbox row would only
+    // read as "pending" forever. Skip it and let the caller report the write as
+    // saved on this device.
+    if (!hasSyncTarget()) {
+      return null;
+    }
     const record: OutboxRecord = {
       id: newId(),
       kind: input.kind,
