@@ -321,7 +321,9 @@ describe("adapter-level attachment guards (#859)", () => {
     const adapter = createAttachmentAdapter();
     const oversized = fileOf("huge.png", "image/png", MAX_IMAGE_BYTES + 1);
 
-    await expect(addedStates(adapter, oversized)).rejects.toThrow(/larger than 5 MB/);
+    await expect(addedStates(adapter, oversized)).rejects.toThrow(
+      /larger than the 5 MB limit for PNG, JPEG, WebP, and GIF images/,
+    );
   });
 
   it("rejects additions past MAX_ATTACHMENTS including concurrent in-flight adds", async () => {
