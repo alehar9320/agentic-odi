@@ -333,6 +333,10 @@ agentic-odi candidates accept <candidate-id> --importance 9 --satisfaction 4 \
   --statement "Minimize the time it takes to onboard a customer when they sign up."
 agentic-odi candidates reject <candidate-id> --reason "names a solution, not an outcome"
 agentic-odi candidates merge <candidate-id> --merged-into <outcome-id>
+
+# Spot paraphrases, then absorb them in one pass.
+agentic-odi candidates duplicates --interview-id <interview-id>
+agentic-odi candidates absorb <outcome-id> <candidate-id> [<candidate-id> ...]
 ```
 
 `accept` creates **exactly one** Outcome and writes the candidate's verbatim
@@ -344,6 +348,17 @@ re-accepted, so a retry cannot double-write, and a candidate that lost its
 quote is refused rather than accepted without evidence. `reject` requires a
 reason and keeps it. `merge` folds a near-duplicate into an existing Outcome and
 creates no outcome.
+
+`duplicates` is the read-only way to spot that: it compares only `proposed`
+candidates' statements, groups paraphrases transitively, and prints candidate
+ids grouped — nothing is written, so a suggestion can never itself change the
+store. `absorb` is the batch form of the same decision: the target is an
+**accepted outcome**, each source candidate's verbatim quote is written as an
+`Evidence` row on it, and each source is marked `merged` with `merged_into` set.
+No second outcome is created and the sources and quotes are retained. A
+repeated `absorb` is a no-op, an accepted, rejected, or merged-elsewhere source
+is refused before anything moves, and a part-way write failure rolls back the
+evidence and candidate updates it made.
 
 Once an outcome exists, render its decision brief:
 
