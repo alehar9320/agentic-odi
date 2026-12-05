@@ -500,6 +500,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_pr_triage.py` | — |
 | `tests/scripts/test_release_assets.py` | Unit tests for scripts/release_assets.py. |
 | `tests/scripts/test_release_instructions.py` | Unit tests for scripts/release_instructions.py. |
+| `tests/scripts/test_release_manifest.py` | Unit tests for scripts/release_manifest.py. |
 | `tests/scripts/test_release_version_gate.py` | A release tag must match the version the CLI reports. |
 | `tests/scripts/test_release_workflow.py` | The release workflows must be wired so assets actually get attached. |
 | `tests/scripts/test_settings_registry.py` | Settings drift: declared variables, documented rows, and direct reads. |
