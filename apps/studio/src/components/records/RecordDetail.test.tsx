@@ -191,7 +191,7 @@ describe("RecordDetail stored fields", () => {
 describe("RecordDetail parents", () => {
   // A parent that exists in the lens is a way to narrow it; one that does not is just a
   // string the record happens to hold.
-  it("offers a parent that exists in the lens as a filter", () => {
+  it("offers a parent that exists in the lens as a filter, labelled and titled by id", () => {
     const { onFilter } = renderDetail(
       {
         jobs: [{ id: "J-1", name: "Activation" }],
@@ -199,17 +199,21 @@ describe("RecordDetail parents", () => {
       },
       "outcome",
     );
-    fireEvent.click(screen.getByRole("button", { name: /J-1/ }));
+    const parentButton = screen.getByRole("button", { name: /Jobs Activation/ });
+    expect(parentButton).toHaveAttribute("title", "J-1");
+    fireEvent.click(parentButton);
     expect(onFilter).toHaveBeenCalledWith("J-1");
   });
 
-  it("renders a parent that is not in the lens as text, not a button", () => {
+  it("renders a parent that is not in the lens as an em dash titled by id, not a button", () => {
     const { container, onFilter } = renderDetail(
       { outcomes: [{ id: "O-1", job_id: "J-9", statement: "Reach first value" }] },
       "outcome",
     );
     expect(screen.queryByRole("button", { name: /J-9/ })).toBeNull();
-    expect(container.textContent).toContain("J-9");
+    const absent = container.querySelector(".records__parent--absent");
+    expect(absent).toHaveAttribute("title", "J-9");
+    expect(absent?.textContent).toBe("—");
     expect(onFilter).not.toHaveBeenCalled();
   });
 
@@ -411,7 +415,7 @@ describe("opening a record in the lens", () => {
   it("narrowing to a parent hides the rows that are not its, and clearing brings them back", () => {
     render(<RecordsPanel />);
     fireEvent.click(screen.getByRole("button", { name: "Reach first value" }));
-    fireEvent.click(screen.getByRole("button", { name: /J-1/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Jobs Activation/ }));
 
     expect(screen.queryByRole("button", { name: "Keep them" })).toBeNull();
     expect(screen.getByRole("button", { name: "Activation" })).toBeInTheDocument();

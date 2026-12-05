@@ -1,10 +1,13 @@
 import { useEffect, useId, useMemo, useState, type RefObject } from "react";
 
-import { isCommandDraft, matchCommands, type StudioCommand } from "../../lib/commands";
+import { isCommandDraft, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
+import { buildPaletteItems, paletteOptionId } from "../../lib/palette";
+import { readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { useStudio } from "../../state/StudioContext";
 import { ArrowUpIcon, StopIcon } from "../icons";
 import { CommandPalette, ComposerHint, ConnectorChips } from "./composerParts";
+import type { PaletteItem } from "../../lib/palette";
 
 /**
  * A controlled composer for conversations the runtime does not own.
@@ -49,7 +52,14 @@ export function Composer({
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const matches = useMemo(() => (isCommandDraft(value) ? matchCommands(value) : []), [value]);
+  const recents = useMemo(() => readPaletteRecents(), []);
+  const paletteItems = useMemo(() => {
+    if (!isCommandDraft(value)) {
+      return [];
+    }
+    const query = value.trim().replace(/^\//, "").toLowerCase();
+    return buildPaletteItems(query, recents);
+  }, [value, recents]);
   const paletteOpen = isCommandDraft(value) && dismissedFor !== value;
 
   // Grow with the draft, then scroll once it gets tall.
@@ -85,16 +95,33 @@ export function Composer({
   );
 
   const canSend = value.trim().length > 0 && !streaming;
-  const activeIndex = Math.min(highlight, Math.max(matches.length - 1, 0));
-  const activeCommand = matches[activeIndex];
-  const activeOptionId =
-    paletteOpen && matches.length ? `${paletteId}-option-${activeIndex}` : undefined;
+  const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
+  const activeItem = paletteItems[activeIndex];
+  
+  // The id must match the option `CommandPalette` renders (lib/palette option ids).
+  const activeOptionId = paletteOpen && activeItem
+    ? paletteOptionId(paletteId, paletteItems, activeIndex)
+    : undefined;
 
-  function choose(command: StudioCommand) {
+  function choose(item: PaletteItem) {
     onChange("");
     setHighlight(0);
     setDismissedFor("");
-    onCommand(command);
+    // Convert PaletteItem to StudioCommand for onCommand callback
+    const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
+    if (command) {
+      onCommand(command);
+    } else {
+      // Panel destination not in STUDIO_COMMANDS - construct minimal command
+      const panelCommand = {
+        id: item.id as StudioCommand["id"],
+        name: `/${item.id}`,
+        label: item.title,
+        description: "Open panel",
+        category: "Explore",
+      } as StudioCommand;
+      onCommand(panelCommand);
+    }
     inputRef.current?.focus();
   }
 
@@ -102,16 +129,16 @@ export function Composer({
     if (paletteOpen) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        if (!matches.length) {
+        if (!paletteItems.length) {
           return;
         }
         const delta = event.key === "ArrowDown" ? 1 : -1;
-        setHighlight((index) => (index + delta + matches.length) % matches.length);
+        setHighlight((index) => (index + delta + paletteItems.length) % paletteItems.length);
         return;
       }
-      if ((event.key === "Enter" || event.key === "Tab") && activeCommand) {
+      if ((event.key === "Enter" || event.key === "Tab") && activeItem) {
         event.preventDefault();
-        choose(activeCommand);
+        choose(activeItem);
         return;
       }
       if (event.key === "Escape") {
@@ -134,7 +161,7 @@ export function Composer({
       <CommandPalette
         id={paletteId}
         open={paletteOpen}
-        matches={matches}
+        items={paletteItems}
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}

@@ -56,6 +56,12 @@
           "title": "MCP tool reference"
         },
         {
+          "blurb": "The canonical JSON schema for every ODI entity.",
+          "slug": "odi-schema",
+          "source": null,
+          "title": "The ODI schema"
+        },
+        {
           "blurb": "The workspace, the data flow, and the testing strategy.",
           "slug": "architecture",
           "source": "docs/architecture/README.md",

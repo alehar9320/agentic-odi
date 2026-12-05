@@ -1,0 +1,8 @@
+{
+  "capability": "`memoizeMarkdownComponents`",
+  "group": "markdown-rendering",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Markdown.tsx",
+  "delivered": "#1358",
+  "notes": "Memoizes `mdPrimitiveComponents` markdown component renderers (`CodeHeader`, block `MarkdownCode`) so streamed tokens do not remount code headers; verified in `Markdown.test.tsx`."
+}
