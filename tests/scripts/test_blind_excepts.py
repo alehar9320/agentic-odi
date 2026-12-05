@@ -50,7 +50,7 @@ ALLOWED: dict[str, str] = {
     "apps/cli/src/agentic_odi_cli/chat.py:290": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:397": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:434": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/chat.py:633": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/chat.py:652": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/cli.py:141": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/cli.py:458": "surfaced verbatim, it is the point",
     "apps/cli/src/agentic_odi_cli/cli.py:771": "reviewed 2026-11-16; optional context",

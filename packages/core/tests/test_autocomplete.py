@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from agentic_odi_core.autocomplete import (
     AutocompleteSuggestion,
     JourneyState,

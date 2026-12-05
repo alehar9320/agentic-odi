@@ -5,13 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from agentic_odi_cli.backend import Backend, BackendError
+from agentic_odi_cli.chat_autocomplete import build_prompt_reader, load_journey_state
 from agentic_odi_core.autocomplete import JourneyState
 
-from agentic_odi_cli.backend import BackendError
-from agentic_odi_cli.chat_autocomplete import build_prompt_reader, load_journey_state
 
-
-class _FakeBackend:
+class _FakeBackend(Backend):
     def __init__(
         self,
         *,

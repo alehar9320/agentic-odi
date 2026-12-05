@@ -49,9 +49,7 @@ async def load_journey_state(backend: Backend) -> JourneyState | None:
         for job in jobs[:_MAX_JOBS_FOR_OUTCOMES]:
             if not isinstance(job, dict) or not job.get("id"):
                 continue
-            batch = await asyncio.to_thread(
-                backend.call, "get_outcomes", {"job_id": job["id"]}
-            )
+            batch = await asyncio.to_thread(backend.call, "get_outcomes", {"job_id": job["id"]})
             if isinstance(batch, list):
                 outcomes.extend(o for o in batch if isinstance(o, dict))
 
@@ -60,9 +58,7 @@ async def load_journey_state(backend: Backend) -> JourneyState | None:
 
         scored = [o for o in outcomes if o.get("opportunity_score") is not None]
         underserved = [o for o in scored if float(o["opportunity_score"]) > 10.0]
-        outcome_statements = tuple(
-            str(o["statement"]) for o in outcomes if o.get("statement")
-        )
+        outcome_statements = tuple(str(o["statement"]) for o in outcomes if o.get("statement"))
 
         return JourneyState(
             job_count=len(jobs),
