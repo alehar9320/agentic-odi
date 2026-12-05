@@ -126,6 +126,7 @@ name = "agentic-odi-mcp-server"
 version = "0.15.0"
 source = { editable = "apps/mcp-server" }
 dependencies = [
+    { name = "agentic-odi-connectors" },
     { name = "agentic-odi-core" },
     { name = "fastmcp" },
     { name = "pydantic" },
@@ -133,6 +134,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agentic-odi-connectors", editable = "packages/connectors" },
     { name = "agentic-odi-core", editable = "packages/core" },
     { name = "fastmcp", specifier = ">=4.1,<5" },
     { name = "pydantic" },

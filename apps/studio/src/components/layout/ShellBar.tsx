@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 
 import { useStudio } from "../../state/StudioContext";
 import { PanelLeftIcon, PanelRightIcon } from "../icons";
+import { ViewsMenu } from "./ViewsMenu";
 
 /**
  * Minimal center-stage chrome: toggles for the Left Navigation Drawer (when
@@ -46,6 +47,7 @@ export function ShellBar({
       </div>
 
       <div className="bar__right">
+        <ViewsMenu />
         <button
           type="button"
           className={`icon-button${rightDrawerOpen ? " is-active" : ""}`}
