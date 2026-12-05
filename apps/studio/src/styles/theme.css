@@ -1213,16 +1213,14 @@ a {
   }
 }
 
-/* On a phone the starter pills stack in one full-width column so nothing
-   wraps or overflows past the screen edge. */
+/* On a phone each starter card fills one line. The row is a grid and already
+   collapses to a single column below 720px; these rules stop the card at the
+   column edge instead of its 260px desktop cap. Scoped to the starter row so
+   the setup wizard's reply pills, which share `.suggestion`, keep their own
+   size. */
 @media (max-width: 390px) {
-  .composer__pills {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .suggestion {
-    flex: 1 1 100%;
+  .composer__starters .suggestion--card {
+    min-width: 0;
     max-width: none;
     width: 100%;
   }

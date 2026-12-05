@@ -243,7 +243,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/SelectionToolbar.test.tsx` | jsdom has a Range but no layout; assistant-ui only needs a rectangle to |
 | `apps/studio/src/components/chat/Speech.test.tsx` | — |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |
-| `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter pills, pinned above the composer input. */ |
+| `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter cards, pinned above the composer input. */ |
 | `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call: the assistant-ui primitive appends the starter's own |
 | `apps/studio/src/components/chat/ThreadComposer.test.tsx` | `fireEvent`'s `key` and `isComposing` init both land on the native event, so |
 | `apps/studio/src/components/chat/WorkBlock.test.tsx` | The run row (issue #392). |

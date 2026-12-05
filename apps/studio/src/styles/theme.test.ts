@@ -18,6 +18,24 @@ function readBlock(selector: string): string {
   return themeCss.slice(open + 1, themeCss.indexOf("}", open));
 }
 
+/**
+ * The body of the `@media (max-width: 390px)` block that carries `selector`.
+ *
+ * The stylesheet holds more than one phone block — the bar's palette control
+ * has its own — so a bare `match` takes whichever comes first. Picking the
+ * block by a rule it has to hold keeps a guard pointed at the right one when
+ * another 390px block lands above it.
+ */
+function phoneBlock(selector: string): string {
+  const blocks = Array.from(
+    themeCss.matchAll(/@media \(max-width: 390px\)\s*\{([\s\S]*?)\n\}/g),
+    (match) => match[1],
+  );
+  const body = blocks.find((block) => block.includes(selector));
+  expect(body, `no 390px block carries ${selector}`).toBeDefined();
+  return body!;
+}
+
 function colorTokens(body: string): Record<string, string> {
   return Object.fromEntries(
     Array.from(body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;/g), (match) => [
@@ -153,6 +171,32 @@ describe("composer focus ring", () => {
     expect(themeCss).toMatch(
       /\.composer--edit \.composer__input:focus-visible\s*\{[^}]*outline-offset:\s*2px/,
     );
+  });
+});
+
+describe("starter cards", () => {
+  it("fills a starter card from the surface token in both themes", () => {
+    // A white alpha is invisible over the light page, so the card would read as
+    // an outline with no fill (#601). The surface token is defined per theme.
+    expect(readBlock(".suggestion {")).toMatch(/background:\s*var\(--surface\)/);
+    expect(themeCss).toMatch(
+      /\.suggestion:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--surface-hover\)/,
+    );
+  });
+
+  it("gives a phone one full-width starter per line", () => {
+    // The row is a grid: one column below 720px, three above it. The 390px block
+    // then lets the card fill that column rather than stopping at its 260px cap.
+    expect(themeCss).toMatch(/\.composer__starters\s*\{[^}]*grid-template-columns:\s*1fr/);
+    expect(themeCss).toMatch(
+      /@media \(min-width: 720px\)\s*\{\s*\.composer__starters\s*\{[^}]*grid-template-columns:\s*repeat\(3, 1fr\)/,
+    );
+
+    const phone = phoneBlock(".composer__starters .suggestion--card");
+    expect(phone).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*width:\s*100%/);
+    expect(phone).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*max-width:\s*none/);
+    // The row's class was renamed; a rule naming the old one is silently dead.
+    expect(themeCss).not.toContain(".composer__pills");
   });
 });
 
