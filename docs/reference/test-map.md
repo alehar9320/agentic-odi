@@ -185,6 +185,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/store.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
+| `apps/studio/src/bff/capture.test.ts` | A sidecar that stores each capture once, keyed by its idempotency key. */ |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
@@ -319,6 +320,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. */ |
 | `apps/studio/src/lib/theme.test.ts` | — |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
+| `apps/studio/src/lib/useCaptureQueue.test.tsx` | The mount read runs even while offline; the replay waits for the signal. |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |
