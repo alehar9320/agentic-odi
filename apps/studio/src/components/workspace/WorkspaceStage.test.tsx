@@ -8,6 +8,8 @@ const studio = vi.hoisted(() => ({
   closeStageView: vi.fn(),
   dockStageToRight: vi.fn(),
   sendMessage: vi.fn(async () => undefined),
+  conversationId: "c1" as string | null,
+  conversations: [{ id: "c1", title: "Pricing research", turn_count: 2 }],
   memory: [],
   segments: [],
   canvas: {
@@ -103,16 +105,37 @@ describe("WorkspaceStage", () => {
     expect(studio.dockStageToRight).toHaveBeenCalled();
   });
 
+  it("names the conversation and the view in the header (#324)", () => {
+    render(<WorkspaceStage panelId="landscape" />);
+
+    const crumb = screen.getByRole("navigation", { name: /where you are/i });
+    expect(within(crumb).getByText("Pricing research")).toBeInTheDocument();
+    expect(within(crumb).getByText("Where to focus")).toHaveAttribute("aria-current", "page");
+  });
+
   it("lists sibling views with counts and switches in center stage", () => {
     render(<WorkspaceStage panelId="landscape" />);
 
-    const siblingNav = screen.getByRole("navigation", { name: /other views/i });
+    const switcher = screen.getByRole("navigation", { name: /workspace views/i });
     expect(
-      within(siblingNav).getByRole("button", { name: /steps in the job.*1/i }),
+      within(switcher).getByRole("button", { name: /steps in the job.*1/i }),
     ).toBeInTheDocument();
+    expect(within(switcher).getByRole("button", { name: /^where to focus/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
 
-    fireEvent.click(within(siblingNav).getByRole("button", { name: /steps in the job/i }));
+    fireEvent.click(within(switcher).getByRole("button", { name: /steps in the job/i }));
     expect(studio.openStageView).toHaveBeenCalledWith("jobmap");
+  });
+
+  it("does not re-open the view that is already showing (#324)", () => {
+    render(<WorkspaceStage panelId="landscape" />);
+
+    const switcher = screen.getByRole("navigation", { name: /workspace views/i });
+    fireEvent.click(within(switcher).getByRole("button", { name: /^where to focus/i }));
+
+    expect(studio.openStageView).not.toHaveBeenCalled();
   });
 
   it("closes stage and sends the talk intent when footer CTA is clicked", () => {

@@ -7081,6 +7081,12 @@ details[open] summary {
   line-height: 1.5;
 }
 
+.workspace-stage__crumb {
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+}
+
 .workspace-stage__siblings {
   max-width: 1120px;
   width: 100%;
