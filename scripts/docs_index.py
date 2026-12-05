@@ -65,6 +65,16 @@ VIRTUAL_PAGES: list[dict[str, Any]] = [
         "nav_group": "Build",
         "nav_order": 3,
     },
+    {
+        # Shares nav_order 3 with the MCP reference so the two read as a pair:
+        # the tool list first, then the schema those tools read and write.
+        "source": None,
+        "slug": "odi-schema",
+        "title": "The ODI schema",
+        "blurb": "The canonical JSON schema for every ODI entity.",
+        "nav_group": "Build",
+        "nav_order": 3,
+    },
 ]
 
 
