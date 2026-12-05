@@ -103,6 +103,7 @@ from agentic_odi_core.models import (
     AlternativeKind,
     AlternativeLink,
     BetRecord,
+    Brief,
     BusinessImpactCategory,
     BusinessValue,
     CandidateSolution,
@@ -289,6 +290,7 @@ from agentic_odi_core.trust import (
 )
 
 __all__ = [
+    "Brief",
     "Bet",
     "BetRecord",
     "BetTracker",

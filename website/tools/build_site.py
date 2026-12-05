@@ -291,6 +291,10 @@ def _guide_body(
         body = _compact_markup(env.get_template("_mcp_reference.html").render(**context))
         return body, [], None
 
+    if slug == "odi-schema":
+        body = _compact_markup(env.get_template("_odi_schema.html").render(**context))
+        return body, [], None
+
     source = guide.get("source")
     if not source:
         return "", [], None
