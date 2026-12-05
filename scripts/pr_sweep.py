@@ -530,7 +530,7 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
         print(f"invalid --since: {error}", file=sys.stderr)
         return 2
 
-    now = _now()
+    now = now or _now()
     try:
         if args.live:
             payload = fetch_live(args.repo)
