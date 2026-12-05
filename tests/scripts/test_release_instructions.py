@@ -225,6 +225,17 @@ def test_manual_install_uses_real_archive_names_when_available():
     section = build_instructions_section("v0.12.0", "alehar9320/agentic-odi", CLI_ARTIFACTS, "")
     assert "tar -xzf odi_0.12.0_linux_x86_64.tar.gz" in section
     assert "Expand-Archive odi_0.12.0_windows_x86_64.zip" in section
+    # The tarball carries an `odi/` root, so the binary is one level down; a
+    # bare `./odi --version` would run a directory.
+    assert "./odi/odi --version" in section
+    assert "\n./odi --version" not in section
+
+
+def test_quarantine_note_targets_the_odi_directory():
+    """`odi` is the enclosing directory now, so the note must clear it recursively."""
+    section = build_instructions_section("v0.12.0", "alehar9320/agentic-odi", CLI_ARTIFACTS, "")
+    assert "xattr -dr com.apple.quarantine odi/`" in section
+    assert "xattr -d com.apple.quarantine odi`" not in section
 
 
 STUDIO_ARTIFACTS = [
