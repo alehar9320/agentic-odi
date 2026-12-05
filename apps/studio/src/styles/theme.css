@@ -8015,7 +8015,7 @@ textarea,
 }
 
 .memory-item__source {
-  color: var(--faint);
+  color: var(--muted-foreground);
   font-size: 0.76rem;
   font-style: italic;
   margin: 0 0 4px;
