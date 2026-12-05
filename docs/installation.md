@@ -1,3 +1,11 @@
+---
+title: Installation
+blurb: Binaries, the installer, and updates.
+nav_group: Get started
+nav_order: 1
+slug: installation
+---
+
 # Installation
 
 Prebuilt binaries are available for Linux, macOS, and Windows. Install the latest
@@ -28,6 +36,13 @@ uses `~\AppData\Local\agentic-odi\` and copies `.exe` files to
 Prefer a direct archive? Pick the build for your machine and expand it. Every
 release carries each of these with a SHA-256 checksum in `checksums.txt`:
 
+**Direct download buttons:**
+
+[![Download Linux](https://img.shields.io/badge/Linux-odi__latest__linux__x86__64.tar.gz-blue?logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_latest_linux_x86_64.tar.gz)
+[![Download macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-blue?logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_latest_macos_arm64.tar.gz)
+[![Download macOS Intel](https://img.shields.io/badge/macOS-Intel-blue?logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_latest_macos_x86_64.tar.gz)
+[![Download Windows](https://img.shields.io/badge/Windows-odi__latest__windows__x86__64.zip-blue?logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_latest_windows_x86_64.zip)
+
 | Platform | Archive |
 |---|---|
 | Linux (x86_64) | [`odi_0.14.0_linux_x86_64.tar.gz`](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_linux_x86_64.tar.gz) |
@@ -54,6 +69,11 @@ with:
 
 When running from a non-frozen source install, auto-update is suppressed
 automatically.
+
+The store records the schema version it was written with. A database newer than
+the installed build is refused on open — the message names the stored version,
+the version the build supports, and `odi update` as the way forward. Nothing is
+downgraded and no data is rewritten while a store is refused.
 
 ## Install layout
 
@@ -90,7 +110,8 @@ Releases are cut and published by CI with no approval step:
 1. Conventional commits land on `main`; `release-please` opens or updates the
    release PR.
 2. The `release-please` workflow arms auto-merge on that PR. `main` requires the
-   `CI green` check (ruleset `main-requires-ci-green`), so the PR merges itself
+   `CI green` and `PR guardrails` checks (rulesets `main-requires-ci-green` and
+   `protect-main`), so the PR merges itself
    as soon as CI passes — nobody clicks merge.
 3. The merge cuts tag `vX.Y.Z` and publishes the GitHub Release. The `release`
    and `Tauri Release` workflows attach the CLI archives, `checksums.txt`, the
@@ -145,15 +166,15 @@ gh workflow run release.yml -f tag=v0.12.0 -f force=true
 Omit `-f tag=` to target the latest release.
 
 **Version sync (no manual work).** release-please is the single writer of every
-version literal in the repo — the six `pyproject.toml` files, the CLI
-`_build_info.py`, and the Studio `package.json` / `Cargo.toml` /
-`tauri.conf.json` — via the `extra-files` entries in
-`release-please-config.json`. The `tests/scripts/test_version_sync.py` gate
-asserts they all match `.release-please-manifest.json`, so a release PR stays
-green and auto-merges; there is no longer a `chore: sync the declared version`
-step to do by hand. The same check is runnable directly:
-`uv run python scripts/check_version_parity.py` prints the one version, or
-lists every drifted file and exits non-zero.
+version literal in the repo — the six `pyproject.toml` files, the six workspace
+entries in `uv.lock`, the CLI `_build_info.py`, the Studio `package.json` /
+`Cargo.toml` / `tauri.conf.json`, and `wrangler.jsonc` (`vars.RELEASE_VERSION`) —
+via the `extra-files` entries in `release-please-config.json`. The
+`tests/scripts/test_version_sync.py` gate asserts they all match
+`.release-please-manifest.json`, so a release PR stays green and auto-merges;
+there is no longer a `chore: sync the declared version` step to do by hand. The
+same check is runnable directly: `uv run python scripts/check_version_parity.py`
+prints the one version, or lists every drifted file and exits non-zero.
 
 **Updater proof.** `scripts/verify-desktop-update.sh` builds signed 0.1.0 and
 0.2.0 AppImages against a local `latest.json` with a throwaway key, runs the
@@ -188,8 +209,8 @@ without a maintainer approval. GitHub holds workflow runs that start from
 maintainer"):
 
 1. Settings → Developer settings → GitHub Apps → New GitHub App, with
-   permissions: Contents `Read and write`, Issues `Read and write`, Pull
-   requests `Read and write` (no webhook).
+   repository permissions: Metadata `Read-only`, Contents `Read and write`,
+   Issues `Read and write`, Pull requests `Read and write` (no webhook).
 2. Install the App on this repository.
 3. Add repository secrets `RELEASE_PLEASE_APP_CLIENT_ID` (the App's client ID)
    and `RELEASE_PLEASE_APP_PRIVATE_KEY` (a generated private key).
@@ -199,12 +220,15 @@ maintainer"):
    branches from before that setting need a one-time sweep — delete only
    branches whose pull requests are closed, never ones still open.
 
-Until those secrets exist, the `release-please` workflow logs a warning and falls
-back to `GITHUB_TOKEN`: releases still happen and assets are still attached (the
-`workflow_run` trigger does not depend on the App), but the release PR needs a
-maintainer approval. After adding the secrets, re-run the workflow
-(`gh workflow run release-please.yml`) or push to `main` so the open release PR
-is re-driven by the App.
+If those secrets are missing — or if the App is not installed on the
+repository (which causes `actions/create-github-app-token` to fail with HTTP
+`404 Not Found`) — the `release-please` workflow logs a warning and falls back
+to `GITHUB_TOKEN` instead of aborting: releases still happen and assets are
+still attached (the `workflow_run` trigger does not depend on the App), but the
+release PR needs a maintainer approval. After adding the secrets and installing
+the App on this repository, re-run the workflow (`gh workflow run
+release-please.yml`, which triggers `workflow_dispatch`) or push to `main` so
+the open release PR is re-driven by the App.
 
 To check the installer without cutting a release, run
 `bash scripts/tests/install_e2e.sh` — it serves a simulated release over HTTP and

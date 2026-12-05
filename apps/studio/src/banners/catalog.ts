@@ -80,6 +80,23 @@ export const BANNER_CATALOG: Record<BannerKind, BannerDefaults> = {
     body: "The change was not saved. Nothing was written to your ODI repository.",
     dismissible: true,
   },
+  "storage-full": {
+    severity: "critical",
+    life: "persistent",
+    dock: "top",
+    title: "This browser is out of space for this site.",
+    body: "Your existing work is safe — export it, or free space and try again.",
+    dismissible: true,
+    actions: [{ label: "Export", action: "export-workspace", tone: "primary" }],
+  },
+  "model-key-unsaved": {
+    severity: "warning",
+    life: "persistent",
+    dock: "top",
+    title: "Your saved API key could not be moved to the sidecar.",
+    body: "The key is still on this device and nothing was lost. Retry once the sidecar is running.",
+    dismissible: true,
+  },
   info: {
     severity: "info",
     life: "transient",

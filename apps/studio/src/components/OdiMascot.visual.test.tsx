@@ -1,3 +1,4 @@
+// The home mark in its bar slot on both themes, as two Chromatic snapshots.
 import { configure } from "@chromatic-com/vitest";
 import { afterEach, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
@@ -14,9 +15,9 @@ configure({ title: "OdiMascot" });
  * `.bar` surface. The theme class mirrors the bootstrap in `index.html`, so the
  * two snapshots capture the mark on both chrome colours.
  */
-function Bar({ theme }: { theme: "dark" | "light" }) {
+function Bar() {
   return (
-    <div className={`theme-${theme}`} style={{ background: "var(--bg)", width: 320 }}>
+    <div style={{ background: "var(--bg)", width: 320 }}>
       <header className="bar">
         <div className="bar__left">
           <button type="button" className="brand brand--home">
@@ -39,7 +40,7 @@ afterEach(() => {
 // regression guard on the drawn mark and the single tile, not the DPR proof.
 it("draws the home mark on the dark bar", async () => {
   document.documentElement.className = "theme-dark";
-  const screen = await render(<Bar theme="dark" />);
+  const screen = await render(<Bar />);
 
   await expect.element(screen.getByText("Living Studio")).toBeVisible();
   expect(document.querySelector(".brand__mark svg ellipse")).not.toBeNull();
@@ -47,7 +48,7 @@ it("draws the home mark on the dark bar", async () => {
 
 it("draws the home mark on the light bar", async () => {
   document.documentElement.className = "theme-light";
-  const screen = await render(<Bar theme="light" />);
+  const screen = await render(<Bar />);
 
   await expect.element(screen.getByText("Living Studio")).toBeVisible();
   expect(document.querySelector(".brand__mark svg ellipse")).not.toBeNull();

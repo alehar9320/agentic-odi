@@ -1,3 +1,7 @@
+/**
+ * The home mark is one smooth vector drawing — shapes, not the 32-unit pixel
+ * grid — and it stays hidden from assistive technology.
+ */
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
