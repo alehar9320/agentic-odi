@@ -145,6 +145,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_schedule_retry.py` | The schedule route tells the truth about a failed run, not just its status. |
 | `apps/studio-api/tests/test_studio_secrets.py` | The model key leaves the browser for the sidecar's write-only store. |
 | `apps/studio-api/tests/test_studio_segments.py` | Stages 5 and 6 through the sidecar: the same records under both backends. |
+| `apps/studio-api/tests/test_studio_settings.py` | The settings surface owns no secret; the write-only store does. |
 | `apps/studio-api/tests/test_studio_sharing.py` | The scoped share token: one artifact, read-only, expiring, revocable. |
 | `apps/studio-api/tests/test_studio_signals.py` | The four signal routes answer under both the local and the mcp backend. |
 | `apps/studio-api/tests/test_studio_studies.py` | Studies through the sidecar: the same records under both backends. |
@@ -379,11 +380,13 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_alternatives.py` | What a customer uses today, recorded and asked about honestly (M2-07). |
 | `packages/core/tests/test_alternatives_presentation.py` | Presenting the alternatives inventory to a reader (M2-07.2, ALH-166). |
 | `packages/core/tests/test_candidate_decision.py` | Accepting a candidate keeps the sentence that produced it — ALH-191. |
+| `packages/core/tests/test_candidate_merge.py` | Duplicate candidates are suggested, then absorbed into one accepted outcome. |
 | `packages/core/tests/test_capability_manifest.py` | Drift tests for the generated capability manifest. |
 | `packages/core/tests/test_claim_check.py` | A score carries the questions that produced it. |
 | `packages/core/tests/test_claim_interview.py` | Ask first: an interview transcript is judged before its score is believed. |
 | `packages/core/tests/test_connection.py` | MCP connection settings, read and validated in one place (issue #1084). |
 | `packages/core/tests/test_consent_pause.py` | The agent must not act on the workspace before the PM agrees. |
+| `packages/core/tests/test_conversations.py` | A thread outlives the browser, the process, and the branch it was left on. |
 | `packages/core/tests/test_default_db_path.py` | Tests for the canonical ODI database path resolution. |
 | `packages/core/tests/test_demo.py` | The demo workspace loads on purpose, and never masquerades as real data. |
 | `packages/core/tests/test_errors.py` | Tests for the ODI error hierarchy. |
@@ -402,6 +405,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_migrations.py` | The migration ledger: numbered, recorded, and gapless. |
 | `packages/core/tests/test_models.py` | Tests for core domain models. |
 | `packages/core/tests/test_n_advisory.py` | The minimum-n advisory warns about a thin sample without overclaiming (M2-14). |
+| `packages/core/tests/test_observations.py` | What the agent believes is a proposal until the person says otherwise. |
 | `packages/core/tests/test_opportunity_ranking.py` | Pin the opportunity leaderboard and its served/underserved buckets. |
 | `packages/core/tests/test_opportunity_score.py` | Regression tests for the ODI opportunity score. |
 | `packages/core/tests/test_outcome_mapping.py` | Tests for the evidence-to-outcome proposal engine (issue #80). |
