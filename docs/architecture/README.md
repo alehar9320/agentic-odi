@@ -167,9 +167,22 @@ module belongs to no group, which is how the table above would rot.
 
 - `SQLiteRepository` is the production default for the CLI, MCP server, and Studio API.
 - The default database is `~/.agentic-odi/odi.db`, overridable with `AGENTIC_ODI_DB`.
-- Studio conversation history and PM memory use a separate SQLite database,
-  `~/.agentic-odi/studio.db`, overridable with `AGENTIC_ODI_STUDIO_DB`. They are
-  sidecar-local and never enter the ODI repository or the MCP contract.
+- The Studio's own thread and memory panel live in `~/.agentic-odi/studio.db`,
+  overridable with `AGENTIC_ODI_STUDIO_DB`. Pointing that variable at a fresh
+  file imports the default `studio.db` into it once and renames the old file
+  `studio.db.imported` rather than deleting it.
+- The brief and the observations written through `/api/observations` are events
+  on the ODI log (`BRIEF_SAVED`, `OBSERVATION_CREATED`), so they replay with the
+  rest of the domain instead of living beside it.
+- The provider key is the one thing the sidecar keeps out of the event log: it
+  lives in `studio-secrets.json` in the install's profile directory
+  (`config_dir()`, `0600`), beside the non-secret connection fields in
+  `studio.json` (also `0600`, moved by `AGENTIC_ODI_STUDIO_SETTINGS`), and the
+  SPA only ever receives a mask.
+- Every event carries a `workspace_id` (`AGENTIC_ODI_WORKSPACE`, default `local`)
+  and threads carry a real `device_id`, created once at `~/.agentic-odi/device_id`
+  or set with `AGENTIC_ODI_DEVICE_ID`. Sync is deliberately not implemented; the
+  data is only made durable and portable in format.
 - `build_repository()` chooses SQLite by default and `InMemoryRepository` when `AGENTIC_ODI_DB=:memory:`, which is what tests use.
 - Neither runnable server imports a store: the sidecar builds one in `create_app(repo=...)` and the MCP server in `create_server(repository=...)`, each at process start (ADR 0012).
 - The CLI selects its backend with `--backend local|mcp` or `AGENTIC_ODI_BACKEND`.
@@ -203,7 +216,12 @@ branch is still visible:
   branch unless it is listed in `.github/pr-guardrails/deletion-allowlist.yml`;
   refuses a diff that deletes more than `max_deletions` lines or changes more
   than `max_changed_files` files, excluding regenerated files. Thresholds live
-  in `.github/pr-guardrails/config.yml`.
+  in `.github/pr-guardrails/config.yml`. A replacement the issue itself calls
+  for - code that must go, rather than a revert - is approved by name in
+  `.github/pr-guardrails/diff-budget-exceptions.yml`: an entry binds one head
+  branch to a larger ceiling and names the issue and the reason, so the default
+  stays deny for every other pull request and the raised budget is visible in
+  the check annotations.
 - **body-truth** (warns; the fenced JSON diff summary blocks): compares
   natural-language file/test claims and the machine-readable block against the
   real diff.

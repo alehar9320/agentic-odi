@@ -23,10 +23,20 @@ from typing import Any
 
 import pytest
 from agentic_odi_core.contract import TOOL_SPECS
+from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.schema import odi_schema
+from agentic_odi_mcp_server import mcp_server
 from agentic_odi_mcp_server.mcp_server import mcp
 from fastmcp import Client
 from inline_snapshot import snapshot
+
+
+@pytest.fixture(autouse=True)
+def _configured() -> None:
+    """Name a store explicitly: importing the server builds none, and the
+    lifespan shutdown reads the configured one. Without this the module only
+    passes when an earlier test happened to leave a store configured."""
+    mcp_server.configure(InMemoryRepository())
 
 
 def _normalize(value: Any) -> Any:
