@@ -109,7 +109,26 @@ main() {
   rm -rf "$tmp_ver"
   mkdir -p "$tmp_ver"
 
-  tar -xzf "${tmpdir}/${archive_name}" -C "$tmp_ver"
+  # Archives from this layout change onward wrap the bundle in one `odi/`
+  # directory; older releases are flat. Unpack first and pick the root, so both
+  # layouts install identically and a pinned older version keeps working.
+  # (Blindly stripping one path component would silently drop the binary from a
+  # flat archive, leaving `current/odi` dangling.)
+  unpack="$(mktemp -d "${INSTALL_ROOT}/versions/.${version}.unpack.XXXXXX")"
+  tar -xzf "${tmpdir}/${archive_name}" -C "$unpack"
+  bundle="$unpack"
+  if [[ -d "${unpack}/odi" ]] && [[ "$(ls -A "${unpack}" | wc -l | tr -d ' ')" -eq 1 ]]; then
+    bundle="${unpack}/odi"
+  fi
+  cp -R "${bundle}/." "${tmp_ver}/"
+  rm -rf "$unpack"
+
+  if [[ ! -e "${tmp_ver}/odi" ]]; then
+    echo "Archive ${archive_name} does not contain the odi binary" >&2
+    rm -rf "$tmp_ver"
+    exit 1
+  fi
+
   rm -rf "$ver_dir"
   mv "$tmp_ver" "$ver_dir"
 
@@ -122,6 +141,10 @@ main() {
   for cmd in odi odipm odi-cli agentic-odi; do
     ln -sfn "${INSTALL_ROOT}/current/odi" "${BIN_DIR}/${cmd}"
   done
+
+  if [ "$(detect_os)" = "macos" ]; then
+    xattr -d com.apple.quarantine "${ver_dir}/odi" 2>/dev/null || true
+  fi
 
   if [[ ! ":$PATH:" == *":${BIN_DIR}:"* ]]; then
     echo "Add ${BIN_DIR} to your PATH (export PATH=\"${BIN_DIR}:\$PATH\")"
