@@ -62,6 +62,10 @@ Functional type never goes below `--text-sm` (0.78rem). Anything a person must r
 | **Rail** | Above the conversation, and only once the thread has produced something: `Records · N`, `Where to focus · N`, `Steps in the job · N`, `Who this is for · N`, `What customers said · N`, `What I know · N`. The names are the plain-language destinations from #637; the panel ids, the slash commands and the older search keywords stay as they were, so nothing a person already learned stops working. Every item is derived from the canvas and the memory, so the strip is a record of the work rather than a fixed menu. |
 | **Lens** | A view docks to the right of the thread on wide screens and becomes a full-height sheet on narrow ones. The transcript and the composer stay on screen and stay usable; `Esc`, **Close**, or the rail chip closes it. Its header says where you are — the conversation's name, then the lens (*Pricing research › Where to focus*) — and lists the lens's siblings as a chip row with the same counts the rail shows, the open one marked current, so switching lenses never means hunting the rail. The header also names the detail and, when a real step backs it, its place in the job above the title — *Step 2 of 4 • Locate* — with **Expand**/restore and **Close** beside it; the width the person last chose comes back on the next open. Closing puts focus back on the chip that opened the lens, so `Esc` never drops the caret into the composer behind it — that only happens when nothing else is open. Every lens ends in one sentence that re-enters the conversation — *Ask which to chase*, *Walk me through the job*, *Weigh the evidence* — so leaving a view is never a return to a menu. Settings and catch-up use the same lens. In the Records lens a row is a button: it opens that one record below the tables with every field the store holds, its id behind **Copy id**, and each parent that exists as a filter that narrows the tables without leaving the lens. Where the store knows nothing it says so — `—` for an absent value, `unscored` for an outcome with no score, and the plain line *This record stores only the fields above — no author and no timestamp.* |
 
+### Study waves
+
+The study inspector reads one wave at a time: the wave's stored fields, the outcomes whose `study_id` names it, and the evidence linked to those outcomes. Its activity timeline lists only what the store recorded — the wave's own opened and closed markers plus the signals whose subject is one of those outcomes or an item of that evidence, oldest first with equal timestamps broken by signal id. That list is read by subject, not from the newest page of the whole feed, so a wave whose signals are older than that page still shows its history. A step the system does not record is absent rather than guessed; when no signal names the wave's outcomes or evidence, the timeline says *No signal history recorded for this wave.* instead of inventing events, and a read that failed says *Signal history could not be read.* rather than claiming nothing was recorded.
+
 Replies render Markdown (headings, lists, emphasis, inline and fenced code;
 fenced code blocks carry a header with the language and a copy control).
 While a turn has produced no text yet, an activity line names the phase (*Waking
@@ -171,6 +175,36 @@ mounted for one release.
 | `apps/studio/src/lib/intro.ts` | Turns, parsing, proposed defaults, draft storage, migration, and brief mapping |
 | `apps/studio/src/components/setup/IntroConversation.tsx` | The conversation and the editable summary card |
 | `../features/flags.ts` | The `firstRunIntro` toggle |
+
+#### Starter references
+
+Six familiar problem spaces from Y Combinator's *Requests for Startups* are
+stored as a catalog: three are marked `featured` and three are not. The records
+hold the five introduction answers as data; nothing in the Studio browses or
+uses them yet — a picker and the pre-fill are follow-up work (#1391–#1394).
+Those five answers are illustrative starting copy, not recorded evidence: a
+surface that pre-fills them shows them as an example to edit, and the
+introduction stores an answer only once the person accepts one.
+The RFS text is a committed snapshot, not a runtime fetch:
+`apps/studio/src/data/yc-rfs.snapshot.json` holds the Winter 2027 page,
+`apps/studio/src/lib/starterReferences.ts` curates six of its entries into
+`StarterReference` records (`id` is `REF-<slug>`).
+
+A maintainer refreshes the snapshot on demand — never at Studio runtime:
+
+```bash
+python3 scripts/fetch_yc_rfs.py            # fetch and rewrite the snapshot
+python3 scripts/fetch_yc_rfs.py --check    # validate the committed snapshot
+python3 scripts/fetch_yc_rfs.py --from-file page.html --out /tmp/rfs.json
+```
+
+The script is standard library only and parses the page's `html.parser` markup;
+a page it cannot parse fails loudly, and an invalid parse never replaces the
+committed snapshot. It cannot tell that a single entry disappeared from
+otherwise-valid markup, so read the diff of a refreshed snapshot before
+committing it. The catalog test cross-references the six curated slugs against
+the snapshot, so a curated entry that the page no longer publishes fails before
+it ships; the other entries are not checked.
 
 ### Guidance, not gates
 

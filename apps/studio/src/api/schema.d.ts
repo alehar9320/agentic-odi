@@ -1280,6 +1280,10 @@ export interface paths {
         /**
          * Get Signals
          * @description The signal feed, newest first. Same facts under both backends.
+         *
+         *     ``subject_kind``/``subject_ids`` read one subject's history instead of the
+         *     whole feed: the filter applies before the page, so a subject whose signals
+         *     are older than the newest page still has its own complete read.
          */
         get: operations["get_signals_api_signals_get"];
         put?: never;
@@ -5782,6 +5786,8 @@ export interface operations {
             query?: {
                 unread_only?: boolean;
                 limit?: number;
+                subject_kind?: string | null;
+                subject_ids?: string[] | null;
                 mcp_url?: string | null;
             };
             header?: never;

@@ -549,8 +549,19 @@ class ODIService:
         )
         return self.repo.add_signal(signal)
 
-    def list_signals(self, unread_only: bool = False, limit: int = 50) -> list[Signal]:
-        return self.repo.list_signals(unread_only=unread_only, limit=limit)
+    def list_signals(
+        self,
+        unread_only: bool = False,
+        limit: int = 50,
+        subject_kind: str | None = None,
+        subject_ids: list[str] | None = None,
+    ) -> list[Signal]:
+        return self.repo.list_signals(
+            unread_only=unread_only,
+            limit=limit,
+            subject_kind=subject_kind,
+            subject_ids=subject_ids,
+        )
 
     def mark_signal_read(self, signal_id: str) -> Signal:
         signal = self.repo.mark_signal_read(signal_id)
