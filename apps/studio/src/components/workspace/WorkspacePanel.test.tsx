@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const brokenPanel = vi.hoisted(() => ({ renders: 0, fail: true }));
 
 const studio = vi.hoisted(() => ({
-  // The lens renders the right region's detail; the center stage is another
-  // region entirely, so it is driven through promote/close here.
   detail: { panel: "landscape" } as null | {
     panel: string;
     subject?: { kind: string; id: string };
