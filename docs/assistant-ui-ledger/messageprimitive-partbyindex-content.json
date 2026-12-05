@@ -1,0 +1,8 @@
+{
+  "capability": "`MessagePrimitive.PartByIndex` / `Content`",
+  "group": "message-and-parts",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "`Parts` is the one path; aliases would be a second."
+}

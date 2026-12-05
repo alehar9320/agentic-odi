@@ -1,10 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const toast = vi.hoisted(() => ({ pushToast: vi.fn() }));
+const toast = vi.hoisted(() => ({
+  pushToast: vi.fn(),
+  canvasState: { kind: "ready", data: null } as unknown,
+}));
 
 vi.mock("../state/StudioContext", () => ({
-  useStudio: () => ({ pushToast: toast.pushToast }),
+  useStudio: () => toast,
 }));
 
 import { UiActionContext } from "./actions";
@@ -126,6 +129,9 @@ describe("UiRenderer", () => {
         verdict: "underserved",
         confidence: 0.8,
         outcomeIds: ["O-14", "O-19", "O-27"],
+        members: [
+          { id: "O-14", statement: "Finance leads stall on the first invoice", opportunityScore: 12 },
+        ],
         rationale: "Three outcomes on Match each line; at least one scores above 10.",
         unclustered: ["O-31"],
       },
@@ -134,10 +140,17 @@ describe("UiRenderer", () => {
     expect(screen.getByLabelText("Segment: Finance leads, match each line")).toBeInTheDocument();
     // A verdict never appears without the confidence behind it.
     expect(screen.getByText("Underserved · 80% confidence")).toBeInTheDocument();
-    expect(screen.getByText("3 outcomes: O-14, O-19, O-27")).toBeInTheDocument();
-    expect(
-      screen.getByText("Unclustered — too few outcomes to be a market: O-31"),
-    ).toBeInTheDocument();
+    // The count is the visible text; the ids it stands for stay on hover.
+    const evidenceCount = screen.getByText("3 outcomes");
+    expect(evidenceCount).toHaveAttribute("title", "O-14, O-19, O-27");
+    expect(screen.queryByText(/O-14/)).toBeNull();
+    // A member row names the outcome by statement; its id is on hover only.
+    const memberButton = screen.getByRole("button", { name: /Open O-14/ });
+    expect(memberButton).toHaveAttribute("title", "O-14");
+    expect(memberButton).not.toHaveTextContent("O-14");
+    expect(screen.getByText("Finance leads stall on the first invoice")).toBeInTheDocument();
+    const unclusteredLine = screen.getByText(/^Unclustered — too few outcomes to be a market/);
+    expect(unclusteredLine).toHaveAttribute("title", "O-31");
   });
 
   it("ranks an opportunity board by opportunity score", () => {
@@ -154,6 +167,20 @@ describe("UiRenderer", () => {
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows[0]).toHaveTextContent("Urgent need");
     expect(rows[1]).toHaveTextContent("Low priority");
+  });
+
+  it("keeps a board outcome's id on hover, never in visible text", () => {
+    renderSpec({
+      type: "opportunity-board",
+      props: {
+        outcomes: [{ id: "O-7", statement: "Urgent need", importance: 9, satisfaction: 2 }],
+      },
+    });
+
+    const caption = screen.getByText("Outcome", { selector: "span.ui-card__id" });
+    expect(caption).toHaveTextContent("Outcome");
+    expect(caption).toHaveAttribute("title", "O-7");
+    expect(screen.queryByText("O-7")).toBeNull();
   });
 
   it("names an unsupported surface instead of rendering blank space", () => {
@@ -319,5 +346,234 @@ describe("impact simulation provenance", () => {
       );
       expect(result.ok).toBe(false);
     }
+  });
+
+  describe("card id visibility", () => {
+    it("hides the outcome id and exposes it via title", () => {
+      renderSpec({
+        type: "outcome-card",
+        props: { id: "O-1", statement: "Minimize propagation time", importance: 9, satisfaction: 3 },
+      });
+
+      expect(screen.queryByText("O-1")).toBeNull();
+      const card = screen.getByLabelText("Outcome O-1");
+      expect(card).toHaveAttribute("title", "O-1");
+      expect(screen.getByText("Outcome")).toBeInTheDocument();
+    });
+
+    it("hides the segment id and exposes it via title", () => {
+      renderSpec({
+        type: "segment-card",
+        props: {
+          id: "SEG-2",
+          name: "Finance leads",
+          people: "Finance leads",
+          peopleInferred: false,
+          jobStatement: "Reconcile invoices",
+          verdict: "underserved",
+          confidence: 0.8,
+          outcomeIds: [],
+          rationale: "",
+          unclustered: [],
+        },
+      });
+
+      expect(screen.queryByText("SEG-2")).toBeNull();
+      const card = screen.getByLabelText("Segment: Finance leads");
+      expect(card).toHaveAttribute("title", "SEG-2");
+      expect(screen.getByText("Segment")).toBeInTheDocument();
+    });
+
+    it("hides the impact simulation outcome id and exposes it via title", () => {
+      renderSpec({
+        type: "impact-simulation",
+        props: {
+          outcome: { id: "O-1", statement: "Minimize propagation time" },
+          bet: "Automate secret sync",
+          provenance: "simulated",
+          before: ["Copy-paste into CI"],
+          after: ["One command"],
+        },
+      });
+
+      expect(screen.queryByText("O-1")).toBeNull();
+      const card = screen.getByLabelText("Impact simulation for O-1");
+      expect(card).toHaveAttribute("title", "O-1");
+      expect(screen.getByText("Outcome")).toBeInTheDocument();
+    });
+
+    it("shows 'an outcome' instead of the id in decision record Serves", () => {
+      renderSpec({
+        type: "decision-record",
+        props: {
+          title: "Go with option A",
+          bet: "Build it",
+          rationale: "It's the best option",
+          outcomeId: "O-1",
+          status: "proposed",
+        },
+      });
+
+      expect(screen.queryByText("O-1")).toBeNull();
+      expect(screen.getByText("an outcome")).toBeInTheDocument();
+      const dd = screen.getByText("an outcome").closest("dd");
+      expect(dd).toHaveAttribute("title", "O-1");
+    });
+
+    it("shows 'a segment' instead of the id in strategy card", () => {
+      renderSpec({
+        type: "strategy-card",
+        props: {
+          kind: "differentiated",
+          thesis: "We differentiate on X",
+          segmentId: "SEG-1",
+          bets: ["Bet 1"],
+          rejected: [
+            { kind: "differentiated", why: "Too expensive" },
+            { kind: "disruptive", why: "Too risky" },
+          ],
+        },
+      });
+
+      expect(screen.queryByText("SEG-1")).toBeNull();
+      expect(screen.getByText("for a segment")).toBeInTheDocument();
+      const span = screen.getByText("for a segment");
+      expect(span).toHaveAttribute("title", "SEG-1");
+    });
+  });
+});
+
+describe("finding card", () => {
+  const canvas = {
+    jobs: [],
+    outcomes: [],
+    source: "mcp",
+    steps: [
+      { id: "S-2", name: "Match each line", order: 2 },
+      { id: "S-3", name: "Review the exceptions", order: 3 },
+    ],
+  };
+
+  function finding(overrides: Record<string, unknown> = {}) {
+    return {
+      type: "finding-card",
+      props: {
+        kind: "key_finding",
+        headline: "Waiting on IT approval",
+        impact: "high",
+        metric: { label: "Drop-off at Step 2", value: "34%" },
+        step: "Match each line",
+        detail: "The drop-off is internal waiting.",
+        actions: [
+          {
+            kind: "detail",
+            label: "View breakdown",
+            target: { panel: "jobmap", subject: { kind: "step", id: "S-2" } },
+            tone: "primary",
+          },
+        ],
+        ...overrides,
+      },
+    };
+  }
+
+  beforeEach(() => {
+    toast.canvasState = { kind: "ready", data: canvas };
+  });
+
+  afterEach(() => {
+    toast.canvasState = { kind: "ready", data: null };
+  });
+
+  it("renders the claim, the number, and the step the canvas holds", () => {
+    renderSpec(finding());
+
+    expect(
+      screen.getByRole("article", { name: "Finding: Waiting on IT approval" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Key finding")).toBeInTheDocument();
+    expect(screen.getByText("High impact")).toBeInTheDocument();
+    expect(screen.getByText("Drop-off at Step 2")).toBeInTheDocument();
+    expect(screen.getByText("34%")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 2 · Match each line")).toBeInTheDocument();
+    expect(screen.getByText("The drop-off is internal waiting.")).toBeInTheDocument();
+  });
+
+  it("opens the breakdown as a detail action instead of sending a message", () => {
+    const { onIntent, onDetail } = renderSpec(finding());
+    const button = screen.getByRole("button", { name: "View breakdown" });
+
+    // The arrow is decoration: the accessible name stays the label.
+    expect(button).toHaveTextContent("View breakdown →");
+    fireEvent.click(button);
+
+    expect(onDetail).toHaveBeenCalledWith({
+      panel: "jobmap",
+      subject: { kind: "step", id: "S-2" },
+    });
+    expect(onIntent).not.toHaveBeenCalled();
+  });
+
+  it("counts the step against its own job, not every step on the canvas", () => {
+    toast.canvasState = {
+      kind: "ready",
+      data: {
+        ...canvas,
+        steps: [
+          { id: "S-2", job_id: "J-1", name: "Match each line", order: 2 },
+          { id: "S-3", job_id: "J-1", name: "Review the exceptions", order: 3 },
+          { id: "S-9", job_id: "J-2", name: "File the invoice", order: 1 },
+          { id: "S-10", job_id: "J-2", name: "Chase the approval", order: 2 },
+        ],
+      },
+    };
+
+    renderSpec(finding());
+
+    expect(screen.getByText("Step 2 of 2 · Match each line")).toBeInTheDocument();
+  });
+
+  it("names no step when the canvas does not hold that step", () => {
+    renderSpec(finding({ step: "A step nobody captured" }));
+
+    expect(screen.queryByText("Step 2 of 2 · Match each line")).toBeNull();
+    expect(screen.getByText("Waiting on IT approval")).toBeInTheDocument();
+  });
+
+  it("drops a bad impact band and keeps the finding", () => {
+    renderSpec(finding({ impact: "severe" }));
+
+    expect(screen.queryByText("High impact")).toBeNull();
+    expect(screen.getByText("Waiting on IT approval")).toBeInTheDocument();
+  });
+
+  it("badges a finding drawn from a sample canvas", () => {
+    toast.canvasState = {
+      kind: "ready",
+      data: {
+        ...canvas,
+        provenance: {
+          kind: "seed",
+          reason: "demo",
+          generated_at: "2026-11-01T00:00:00Z",
+          record_counts: { jobs: 0, steps: 2, outcomes: 0, evidence: 0 },
+        },
+      },
+    };
+
+    renderSpec(finding());
+
+    expect(screen.getByText("Sample")).toHaveAttribute(
+      "title",
+      "This is bundled sample data, not yours.",
+    );
+  });
+
+  it("strips an undeclared prop instead of trusting it", () => {
+    renderSpec(finding({ dangerouslySetInnerHTML: "<script/>" }));
+
+    expect(
+      screen.getByRole("article", { name: "Finding: Waiting on IT approval" }),
+    ).toBeInTheDocument();
   });
 });

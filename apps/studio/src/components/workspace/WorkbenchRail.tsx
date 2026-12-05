@@ -1,10 +1,26 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { canvasStatus } from "../../lib/canvasProvenance";
 import { useStudio } from "../../state/StudioContext";
+import { useNavigationCounts } from "../../state/useNavigationCounts";
 import type { WorkspacePanelId } from "../../types";
+import {
+  ClusterIcon,
+  CompassIcon,
+  RouteIcon,
+  SignalIcon,
+  SparkIcon,
+  TableIcon,
+} from "../icons";
 import { findPanel } from "./panels";
-import { deriveViewItems, viewItemIcon } from "./viewItems";
+
+interface RailItem {
+  id: WorkspacePanelId;
+  label: string;
+  count: number;
+  noun: string;
+  icon: ReactNode;
+}
 
 /**
  * The artifacts the conversation has produced, sitting above the conversation.
@@ -13,13 +29,71 @@ import { deriveViewItems, viewItemIcon } from "./viewItems";
  * every chip from real state, and it renders nothing until the thread has made
  * something worth looking at. Clicking a chip is the "regular click" path for
  * people who prefer it; the conversation stays exactly where it was.
+ *
+ * The counts come from `useNavigationCounts`, the one place that derives them,
+ * so a chip cannot promise a number its lens does not show.
  */
-export function WorkbenchRail() {
-  const { canvas, memory, segments, activePanel, openPanel, closePanel } = useStudio();
+export function WorkbenchRail({
+  variant = "bar",
+  onSelect,
+}: {
+  variant?: "bar" | "drawer";
+  onSelect?: () => void;
+} = {}) {
+  const {
+    canvas,
+    activePanel,
+    openPanel,
+    closePanel,
+  } = useStudio();
+  const counts = useNavigationCounts();
   // One tooltip at a time: the chip under the pointer or the keyboard (#696).
   const [openTip, setOpenTip] = useState<WorkspacePanelId | null>(null);
 
-  const items = useMemo(() => deriveViewItems(canvas, memory, segments), [canvas, memory, segments]);
+  const items = useMemo<RailItem[]>(() => {
+    const rail: RailItem[] = [];
+    const add = (
+      id: WorkspacePanelId,
+      label: string,
+      count: number,
+      singular: string,
+      plural: string,
+      icon: ReactNode,
+    ) => {
+      if (count > 0) {
+        rail.push({ id, label, count, noun: count === 1 ? singular : plural, icon });
+      }
+    };
+
+    add("records", "Records", counts.records, "record", "records", <TableIcon size={14} />);
+    add(
+      "landscape",
+      "Where to focus",
+      counts.landscape,
+      "opportunity",
+      "opportunities",
+      <CompassIcon size={14} />,
+    );
+    add("jobmap", "Steps in the job", counts.jobmap, "step", "steps", <RouteIcon size={14} />);
+    add(
+      "segments",
+      "Who this is for",
+      counts.segments,
+      "segment",
+      "segments",
+      <ClusterIcon size={14} />,
+    );
+    add(
+      "evidence",
+      "What customers said",
+      counts.evidence,
+      "signal",
+      "signals",
+      <SignalIcon size={14} />,
+    );
+    add("memory", "What I know", counts.memory, "note", "notes", <SparkIcon size={14} />);
+    return rail;
+  }, [counts]);
 
   const status = canvasStatus(canvas);
 
@@ -28,7 +102,8 @@ export function WorkbenchRail() {
   }
 
   return (
-    <nav className="rail" aria-label="Your work">
+    <nav className={variant === "drawer" ? "rail rail--drawer" : "rail"} aria-label="Your work">
+      {variant === "drawer" && <p className="drawer__heading">Your work</p>}
       <ul className="rail__list">
         {status ? (
           <li>
@@ -48,6 +123,7 @@ export function WorkbenchRail() {
               <button
                 type="button"
                 className={`rail__chip${open ? " is-open" : ""}`}
+                data-panel={item.id}
                 aria-current={open ? "page" : undefined}
                 aria-label={`${item.label}, ${item.count} ${item.noun}`}
                 aria-describedby={showing ? `rail-tip-${item.id}` : undefined}
@@ -68,12 +144,13 @@ export function WorkbenchRail() {
                   } else {
                     openPanel(item.id);
                   }
+                  onSelect?.();
                 }}
               >
                 <span className="rail__icon" aria-hidden="true">
-                  {viewItemIcon(item.id, 14)}
+                  {item.icon}
                 </span>
-                {item.label}
+                {item.label}{" "}
                 <span className="rail__count">{item.count}</span>
                 {showing && (
                   <span id={`rail-tip-${item.id}`} className="rail__tip" role="tooltip">

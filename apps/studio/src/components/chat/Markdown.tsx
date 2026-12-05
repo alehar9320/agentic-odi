@@ -1,79 +1,123 @@
-import { Fragment } from "react";
+import { createElement } from "react";
+import type { ComponentPropsWithoutRef, ElementType, JSX, ReactNode } from "react";
+import {
+  memoizeMarkdownComponents,
+  useIsMarkdownCodeBlock,
+  type MarkdownTextPrimitiveProps,
+} from "@assistant-ui/react-markdown";
+import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
+import remarkGfm from "remark-gfm";
 
-import { parseMarkdown, type MdBlock, type MdInline } from "../../lib/markdown";
+import { hideMarkers } from "../../assistant/claims";
+import { CodeHeader } from "../../vendor/components/assistant/code-header";
 
-function renderSpans(spans: MdInline[]) {
-  return spans.map((span, index) => {
-    switch (span.type) {
-      case "strong":
-        return <strong key={index}>{span.text}</strong>;
-      case "em":
-        return <em key={index}>{span.text}</em>;
-      case "code":
-        return (
-          <code className="md-code" key={index}>
-            {span.text}
-          </code>
-        );
-      case "link": {
-        const safe =
-          /^(https?:\/\/|mailto:)/i.test(span.href) &&
-          !/^(javascript:|data:|vbscript:|file:)/i.test(span.href);
-        if (!safe) {
-          return <Fragment key={index}>{span.text}</Fragment>;
-        }
-        return (
-          <a key={index} href={span.href} target="_blank" rel="noreferrer noopener">
-            {span.text}
-          </a>
-        );
-      }
-      case "text":
-      default:
-        return <Fragment key={index}>{span.text}</Fragment>;
-    }
-  });
+/**
+ * Markdown rendering, owned by `react-markdown` + `remark-gfm`.
+ *
+ * This replaced a hand-written 169-line subset (#394). The product's class
+ * vocabulary lives in one shared map so prose, reasoning, brief, setup, and
+ * intro surfaces read the same. Raw HTML stays inert: `react-markdown` turns a
+ * raw node into text, and the link override refuses unsafe protocols.
+ */
+
+const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
+const UNSAFE_HREF = /^(javascript:|data:|vbscript:|file:)/i;
+
+type TagProps<Tag extends keyof JSX.IntrinsicElements> = ComponentPropsWithoutRef<Tag> &
+  ExtraProps;
+
+/**
+ * One element of the class vocabulary. `node` is react-markdown's hast node:
+ * it carries the source position, not an attribute, so it is dropped before
+ * the props reach the DOM.
+ */
+function mdElement<Tag extends keyof JSX.IntrinsicElements>(Tag: Tag, className: string) {
+  return function MdElement({ node, ...props }: TagProps<Tag>) {
+    void node;
+    return createElement(Tag as ElementType, { className, ...props });
+  };
 }
 
-function Block({ block }: { block: MdBlock }) {
-  switch (block.type) {
-    case "heading": {
-      const Tag = (`h${block.level}` as "h1" | "h2" | "h3");
-      return <Tag className="md-heading">{renderSpans(block.spans)}</Tag>;
-    }
-    case "code":
-      return (
-        <pre className="md-pre">
-          <code>{block.code}</code>
-        </pre>
-      );
-    case "list": {
-      const items = block.items.map((item, index) => <li key={index}>{renderSpans(item)}</li>);
-      return block.ordered ? (
-        <ol className="md-list" start={block.start}>
-          {items}
-        </ol>
-      ) : (
-        <ul className="md-list">{items}</ul>
-      );
-    }
-    case "quote":
-      return <blockquote className="md-quote">{renderSpans(block.spans)}</blockquote>;
-    case "rule":
-      return <hr className="md-rule" />;
-    case "paragraph":
-    default:
-      return <p className="md-paragraph">{renderSpans(block.spans)}</p>;
+function MarkdownLink({ node, href, children, ...rest }: TagProps<"a">) {
+  void node;
+  const safe = typeof href === "string" && SAFE_HREF.test(href) && !UNSAFE_HREF.test(href);
+  if (!safe) {
+    return <span>{children}</span>;
   }
+  return (
+    <a href={href} target="_blank" rel="noreferrer noopener" {...rest}>
+      {children}
+    </a>
+  );
 }
 
-export function Markdown({ source }: { source: string }) {
-  const blocks = parseMarkdown(source);
+/** GFM tables are wrapped so a wide table scrolls instead of widening a reply. */
+function MarkdownTable({ node, children, ...rest }: TagProps<"table">) {
+  void node;
+  return (
+    <div className="md-table-wrap">
+      <table className="md-table" {...rest}>
+        {children}
+      </table>
+    </div>
+  );
+}
+
+/** Distinguishes inline `code` from fenced code blocks inside `MarkdownTextPrimitive`. */
+function MarkdownCode({ node, className, ...props }: TagProps<"code">) {
+  void node;
+  const isCodeBlock = useIsMarkdownCodeBlock();
+  const variant = isCodeBlock ? "md-code md-code--block" : "md-code md-code--inline";
+  return <code className={className ? `${variant} ${className}` : variant} {...props} />;
+}
+
+const baseComponents = {
+  p: mdElement("p", "md-paragraph"),
+  h1: mdElement("h1", "md-heading"),
+  h2: mdElement("h2", "md-heading"),
+  h3: mdElement("h3", "md-heading"),
+  h4: mdElement("h4", "md-heading"),
+  h5: mdElement("h5", "md-heading"),
+  h6: mdElement("h6", "md-heading"),
+  ul: mdElement("ul", "md-list"),
+  ol: mdElement("ol", "md-list"),
+  pre: mdElement("pre", "md-pre"),
+  blockquote: mdElement("blockquote", "md-quote"),
+  hr: mdElement("hr", "md-rule"),
+  table: MarkdownTable,
+  a: MarkdownLink,
+};
+
+/** The one class vocabulary every markdown surface renders through. */
+export const mdComponents: Components = {
+  ...baseComponents,
+  code: mdElement("code", "md-code"),
+};
+
+/**
+ * Memoized component map for `MarkdownTextPrimitive`, adding `CodeHeader` and
+ * inline-vs-block code separation so streaming prose does not re-parse settled
+ * blocks.
+ */
+export const mdPrimitiveComponents: NonNullable<MarkdownTextPrimitiveProps["components"]> =
+  memoizeMarkdownComponents({
+    ...baseComponents,
+    code: MarkdownCode,
+    CodeHeader,
+  });
+
+export const mdRemarkPlugins = [remarkGfm];
+
+/**
+ * A standalone string of markdown. `hideMarkers` is applied here so no caller
+ * has to remember it: a claim marker is syntax, never prose.
+ */
+export function Markdown({ source }: { source: string }): ReactNode {
   return (
     <div className="md">
-      {blocks.map((block, index) => (
-        <Block block={block} key={index} />
-      ))}
+      <ReactMarkdown remarkPlugins={mdRemarkPlugins} components={mdComponents}>
+        {hideMarkers(source)}
+      </ReactMarkdown>
     </div>
   );
 }

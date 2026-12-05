@@ -6,14 +6,13 @@ import { BannerProvider, useBanner } from "./BannerProvider";
 import { BannerStack } from "./BannerStack";
 
 const studio = vi.hoisted(() => ({
-  sidecarReachable: true as boolean | null,
   llmHealth: { healthy: true as boolean | null, message: "" },
-  dismissedSidecarNotice: false,
   streaming: false,
-  dismissSidecarNotice: vi.fn(),
+  storageFull: false,
   recheckConnections: vi.fn(),
   openSetup: vi.fn(),
   openPanel: vi.fn(),
+  exportWorkspace: vi.fn(),
   ask: vi.fn(),
 }));
 
@@ -83,10 +82,9 @@ function renderShell() {
 
 describe("BannerBridge", () => {
   beforeEach(() => {
-    studio.sidecarReachable = true;
     studio.llmHealth = { healthy: true, message: "" };
-    studio.dismissedSidecarNotice = false;
     studio.streaming = false;
+    studio.storageFull = false;
     swUpdate.ready = false;
     swUpdate.dismissed = false;
     setOnLine(true);
@@ -99,112 +97,52 @@ describe("BannerBridge", () => {
     }
   });
 
-  it("raises nothing while the sidecar is reachable and the model is healthy", () => {
-    studio.sidecarReachable = true;
+  it("raises nothing while the model is healthy", () => {
     studio.llmHealth = { healthy: true, message: "" };
     renderShell();
-    expect(screen.queryByText(/sidecar isn't running/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Working by hand/i)).not.toBeInTheDocument();
   });
 
-  it("raises nothing while reachability is still unknown", () => {
-    studio.sidecarReachable = null;
-    studio.llmHealth = { healthy: null, message: "" };
+  it("raises a working-by-hand strip when no model is reachable", () => {
+    studio.llmHealth = { healthy: false, message: "no model" };
     renderShell();
-    expect(screen.queryByText(/sidecar isn't running/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Working by hand/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Working by hand/i)).toBeInTheDocument();
   });
 
-  it("raises a strip when the sidecar is down", () => {
-    studio.sidecarReachable = false;
-    studio.llmHealth = { healthy: true, message: "" };
+  it("raises the storage-full strip with Export as its one action", () => {
+    studio.storageFull = true;
     renderShell();
-    expect(screen.getByText(/sidecar isn't running/i)).toBeInTheDocument();
+
+    expect(screen.getByText(/out of space for this site/i)).toBeInTheDocument();
+    expect(screen.getByText(/existing work is safe/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
   });
 
-  it("clears the strip when the sidecar comes back", () => {
-    studio.sidecarReachable = false;
-    studio.llmHealth = { healthy: true, message: "" };
+  it("exports the workspace from the strip, and never clears anything", () => {
+    studio.storageFull = true;
+    studio.exportWorkspace.mockClear();
+    renderShell();
+
+    act(() => {
+      screen.getByRole("button", { name: "Export" }).click();
+    });
+
+    expect(studio.exportWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the storage-full strip once the pause lifts", () => {
+    studio.storageFull = true;
     const { rerender } = renderShell();
-    expect(screen.getByText(/sidecar isn't running/i)).toBeInTheDocument();
+    expect(screen.getByText(/out of space for this site/i)).toBeInTheDocument();
 
-    studio.sidecarReachable = true;
+    studio.storageFull = false;
     rerender(
       <BannerProvider>
         <BannerBridge />
         <Shell />
       </BannerProvider>,
     );
-    expect(screen.queryByText(/sidecar isn't running/i)).not.toBeInTheDocument();
-  });
-
-  it("does not raise the strip once the user dismissed it this session", () => {
-    studio.sidecarReachable = false;
-    studio.dismissedSidecarNotice = true;
-    studio.llmHealth = { healthy: true, message: "" };
-    renderShell();
-    expect(screen.queryByText(/sidecar isn't running/i)).not.toBeInTheDocument();
-  });
-
-  it("raises a working-by-hand strip when no model is reachable", () => {
-    studio.sidecarReachable = true;
-    studio.llmHealth = { healthy: false, message: "no model" };
-    renderShell();
-    expect(screen.getByText(/Working by hand/i)).toBeInTheDocument();
-  });
-
-  it("rechecks the sidecar through the real dispatcher", () => {
-    studio.sidecarReachable = false;
-    studio.llmHealth = { healthy: true, message: "" };
-    studio.recheckConnections.mockClear();
-    renderShell();
-
-    act(() => {
-      screen.getByRole("button", { name: "Recheck" }).click();
-    });
-
-    expect(studio.recheckConnections).toHaveBeenCalledTimes(1);
-  });
-
-  it("opens setup through the real dispatcher", () => {
-    studio.sidecarReachable = false;
-    studio.llmHealth = { healthy: true, message: "" };
-    studio.openSetup.mockClear();
-    renderShell();
-
-    act(() => {
-      screen.getByRole("button", { name: "Start the sidecar" }).click();
-    });
-
-    expect(studio.openSetup).toHaveBeenCalledTimes(1);
-  });
-
-  it("clears the strip from the store when the user dismisses it", () => {
-    studio.sidecarReachable = false;
-    studio.dismissedSidecarNotice = false;
-    studio.llmHealth = { healthy: true, message: "" };
-    renderShell();
-    expect(screen.getByText(/sidecar isn't running/i)).toBeInTheDocument();
-
-    act(() => {
-      screen.getByRole("button", { name: "Dismiss" }).click();
-    });
-
-    expect(screen.queryByText(/sidecar isn't running/i)).not.toBeInTheDocument();
-  });
-
-  it("persists the sidecar dismissal, so the strip does not come back", () => {
-    studio.sidecarReachable = false;
-    studio.dismissedSidecarNotice = false;
-    studio.llmHealth = { healthy: true, message: "" };
-    studio.dismissSidecarNotice.mockClear();
-    renderShell();
-
-    act(() => {
-      screen.getByRole("button", { name: "Dismiss" }).click();
-    });
-
-    expect(studio.dismissSidecarNotice).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/out of space for this site/i)).not.toBeInTheDocument();
   });
 
   it("says one line naming what still works when the browser goes offline", () => {
@@ -256,21 +194,6 @@ describe("BannerBridge", () => {
     goOnline();
 
     expect(screen.getByText(/Working by hand/i)).toBeInTheDocument();
-  });
-
-  it("keeps the offline line alone while the browser has no network", () => {
-    // The sidecar strip's Recheck and Start actions could not succeed offline,
-    // so it waits until the connection is back.
-    studio.sidecarReachable = false;
-    renderShell();
-    goOffline();
-
-    expect(screen.getByText(/you're offline/i)).toBeInTheDocument();
-    expect(screen.queryByText(/sidecar isn't running/i)).not.toBeInTheDocument();
-
-    goOnline();
-
-    expect(screen.getByText(/sidecar isn't running/i)).toBeInTheDocument();
   });
 
   it("offers a reload once, never a forced one, when a new build is staged", () => {

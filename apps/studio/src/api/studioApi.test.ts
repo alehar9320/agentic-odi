@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { StorageFullError } from "../bff/errors";
+
 import {
   addConnector,
   addObservation,
@@ -9,6 +11,7 @@ import {
   clearMemory,
   createConversation,
   deleteConnector,
+  deleteConversation,
   deleteObservation,
   dismissSignal,
   fetchLatestConversation,
@@ -418,6 +421,15 @@ describe("conversations", () => {
     );
   });
 
+  it("deleteConversation sends DELETE to the thread", async () => {
+    mockJson({ ok: true });
+    await expect(deleteConversation("c-1")).resolves.toEqual({ ok: true });
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/conversations/c-1",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
   it("streamChat forwards conversation_id", async () => {
     vi.stubGlobal(
       "fetch",
@@ -513,6 +525,15 @@ describe("typed failures", () => {
 
     expect(problem.code).toBe("internal");
     expect(problem.message).toBe("boom");
+  });
+
+  it("carries a local BFF storage_full error through asStudioError", () => {
+    const problem = asStudioError(new StorageFullError());
+
+    expect(problem.code).toBe("storage_full");
+    expect(problem.retryable).toBe(false);
+    expect(problem.message).toMatch(/out of space/i);
+    expect(problem.message).toMatch(/existing work is safe/i);
   });
 
   it("classifies a network failure (sidecar down) as mcp_unreachable with a suggestion", () => {

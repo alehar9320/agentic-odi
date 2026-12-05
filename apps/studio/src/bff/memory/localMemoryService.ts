@@ -8,6 +8,7 @@ import type {
   ObservationStatus,
   ObservationSubjectType,
 } from "../../types";
+import { LocalAnonymousSession, type AuthSession } from "../auth/session";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
 import type { LocalStore, StoredConversation, StoredTurn } from "../store/types";
@@ -102,7 +103,24 @@ function cleanSubject(
 }
 
 export class LocalMemoryService {
-  constructor(private readonly store: LocalStore) {}
+  constructor(
+    private readonly store: LocalStore,
+    private readonly session: AuthSession = new LocalAnonymousSession(),
+  ) {}
+
+  /** The owner a new memory record carries (#1294). */
+  private async owned(): Promise<{ workspace_id: string; created_by: string; updated_by: string }> {
+    const [workspace_id, actor] = await Promise.all([
+      this.session.workspaceId(),
+      this.session.actor(),
+    ]);
+    return { workspace_id, created_by: actor.id, updated_by: actor.id };
+  }
+
+  private async editor(): Promise<{ updated_by: string }> {
+    const actor = await this.session.actor();
+    return { updated_by: actor.id };
+  }
 
   async listObservations(
     includeDismissed = false,
@@ -150,6 +168,7 @@ export class LocalMemoryService {
       // confidence and the timestamp instead of duplicating it.
       const refreshed: Observation = {
         ...existing,
+        ...(await this.editor()),
         confidence: cleanConfidence(input.confidence ?? existing.confidence),
         updated_at: now,
       };
@@ -157,6 +176,7 @@ export class LocalMemoryService {
       return refreshed;
     }
     const observation: Observation = {
+      ...(await this.owned()),
       id: newId(),
       kind: cleanKind(input.kind),
       text,
@@ -190,6 +210,7 @@ export class LocalMemoryService {
     }
     const next: Observation = {
       ...existing,
+      ...(await this.editor()),
       text: input.text === undefined ? existing.text : cleanText(input.text),
       status:
         input.status === undefined ? existing.status : cleanStatus(input.status),
@@ -227,6 +248,7 @@ export class LocalMemoryService {
   async createConversation(title = ""): Promise<Conversation> {
     const now = nowIso();
     const conversation: StoredConversation = {
+      ...(await this.owned()),
       id: newId(),
       title: title.trim(),
       created_at: now,
@@ -258,6 +280,31 @@ export class LocalMemoryService {
     headId: string | null,
   ): Promise<Conversation> {
     return this.store.setConversationHead(id, headId);
+  }
+
+  /**
+   * Give a thread a new name. The title is trimmed and capped at 200 characters,
+   * matching the sidecar's `update_title`; an empty name is rejected rather than
+   * stored, and an unknown id is a not-found.
+   */
+  async renameConversation(id: string, title: string): Promise<Conversation> {
+    const cleaned = title.trim().slice(0, 200);
+    if (!cleaned) {
+      throw validation("A conversation name cannot be empty.");
+    }
+    if (!(await this.store.getConversation(id))) {
+      throw notFound("Conversation", id);
+    }
+    return this.store.renameConversation(id, cleaned);
+  }
+
+  /** Remove a thread and its turns; an unknown id is a not-found, not a no-op. */
+  async deleteConversation(id: string): Promise<{ ok: boolean }> {
+    if (!(await this.store.getConversation(id))) {
+      throw notFound("Conversation", id);
+    }
+    await this.store.deleteConversation(id);
+    return { ok: true };
   }
 
   async latestConversation(): Promise<LatestConversation> {

@@ -53,6 +53,7 @@ export function EvidenceStream() {
   const [satisfaction, setSatisfaction] = useState(3.5);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<StudioError | null>(null);
+  const [moveAnnouncement, setMoveAnnouncement] = useState("");
 
   const ordered = useMemo(() => {
     const byId = new Map(evidence.map((item) => [item.id, item]));
@@ -61,10 +62,18 @@ export function EvidenceStream() {
     return [...known, ...rest].map((id) => byId.get(id) as Evidence);
   }, [evidence, storedOrder]);
 
-  const jobNames = useMemo(
-    () => new Map(jobs.map((job) => [job.id, job.name || job.id])),
-    [jobs],
-  );
+  // Only jobs the store named can label a record: a job's id is not a name, and a
+  // raw id is never visible text here. An unnamed job is captioned instead.
+  const jobNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const job of jobs) {
+      const name = job.name?.trim();
+      if (name) {
+        names.set(job.id, name);
+      }
+    }
+    return names;
+  }, [jobs]);
 
   // Rows reached this far, so they are on the screen: during a reload or after a
   // failed one they are the previous copy, and the caption says so rather than
@@ -104,12 +113,23 @@ export function EvidenceStream() {
   const move = (id: string, delta: number) => {
     const index = ordered.findIndex((item) => item.id === id);
     const target = index + delta;
-    if (index < 0 || target < 0 || target >= ordered.length) {
+    if (index < 0) {
+      return;
+    }
+    const item = ordered[index];
+    const label = item.name || item.source_name || "Untitled evidence";
+    if (target < 0) {
+      setMoveAnnouncement("Already first.");
+      return;
+    }
+    if (target >= ordered.length) {
+      setMoveAnnouncement("Already last.");
       return;
     }
     const next = [...ordered];
     [next[index], next[target]] = [next[target], next[index]];
     commit(next);
+    setMoveAnnouncement(`${label} moved to position ${target + 1} of ${ordered.length}.`);
   };
 
   const dropOn = (targetId: string) => {
@@ -127,6 +147,8 @@ export function EvidenceStream() {
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
     commit(next);
+    const label = moved.name || moved.source_name || "Untitled evidence";
+    setMoveAnnouncement(`${label} moved to position ${to + 1} of ${ordered.length}.`);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLLIElement>, id: string) => {
@@ -246,6 +268,11 @@ export function EvidenceStream() {
           {keptCaption}
         </p>
       ) : null}
+      {moveAnnouncement ? (
+        <p className="sr-only" role="status" aria-live="polite">
+          {moveAnnouncement}
+        </p>
+      ) : null}
 
       <ol className="stack" style={{ listStyle: "none", padding: 0, margin: 0 }}>
         {ordered.map((item, index) => {
@@ -303,13 +330,22 @@ export function EvidenceStream() {
               </figcaption>
               <blockquote>{item.content || "No text captured."}</blockquote>
               <span className="evidence__meta">
-                {linkedJob ? `Linked to ${linkedJob}` : "Not linked to a job"}
+                {linkedJob ? (
+                  `Linked to ${linkedJob}`
+                ) : item.job_id ? (
+                  <span title={item.job_id}>Linked to a job</span>
+                ) : (
+                  "Not linked to a job"
+                )}
                 {item.source_name ? ` · ${item.source_name}` : ""}
                 {item.item_type ? ` · ${item.item_type}` : ""}
                 {item.outcome_id ? (
                   <>
                     {" · "}
-                    Supports <b>{item.outcome_id}</b>
+                    Supports{" "}
+                    <b title={item.outcome_id}>
+                      {outcomeMap.get(item.outcome_id)?.statement?.trim() || "an outcome"}
+                    </b>
                     {outcomeMap.has(item.outcome_id) ? (
                       <>
                         {" "}
@@ -344,7 +380,7 @@ export function EvidenceStream() {
                     >
                       {jobs.map((job) => (
                         <option key={job.id} value={job.id}>
-                          {job.id}: {job.name ?? ""}
+                          {job.name?.trim() || "Unnamed job"}
                         </option>
                       ))}
                     </select>
