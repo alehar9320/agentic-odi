@@ -406,7 +406,7 @@ jobs:
   # artifact that is attached to the Release with its .sig twin, and every
   # advertised URL must actually resolve.
   verify:
-    needs: [resolve, build, manifest]
+    needs: [build, manifest, resolve]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
