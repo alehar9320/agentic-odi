@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from agentic_odi_core import InMemoryRepository, SignalKind
@@ -10,6 +11,7 @@ from agentic_odi_studio_api.app import create_app
 from agentic_odi_studio_api.studio import router as router_module
 from agentic_odi_studio_api.studio.errors import StudioHTTPError
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 
 def _client(backend: str = "local") -> TestClient:
@@ -124,6 +126,43 @@ def test_mcp_backend_passes_the_subject_filter(monkeypatch) -> None:
             "subject_ids": ["o-1", "o-2"],
         }
     ]
+
+
+def test_mcp_backend_forwards_an_empty_subject_list_instead_of_dropping_it(monkeypatch) -> None:
+    """No subjects asks for nothing; dropping the filter would read the feed."""
+    calls: list[dict] = []
+
+    async def _call(mcp_url: str, tool: str, arguments: dict) -> str:
+        calls.append(arguments)
+        return json.dumps([])
+
+    monkeypatch.setattr(router_module, "call_mcp_tool", _call)
+    mcp_client = _client(backend="mcp")
+    # A query string cannot spell an empty list, so the route is called the way
+    # an in-process caller holding no subjects would call it.
+    mcp_rows = asyncio.run(
+        router_module.get_signals(
+            request=Request(
+                {
+                    "type": "http",
+                    "app": mcp_client.app,
+                    "method": "GET",
+                    "path": "/api/signals",
+                    "query_string": b"",
+                    "headers": [],
+                }
+            ),
+            unread_only=False,
+            limit=50,
+            subject_kind=None,
+            subject_ids=[],
+            mcp_url="http://mcp",
+        )
+    )
+
+    assert mcp_rows == []
+    # The empty list reaches the MCP tool; dropping it would read the feed.
+    assert calls == [{"unread_only": False, "limit": 50, "subject_ids": []}]
 
 
 def test_mcp_backend_calls_the_contract_tools(monkeypatch) -> None:
