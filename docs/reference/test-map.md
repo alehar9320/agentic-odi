@@ -336,6 +336,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/styles/bootShell.test.ts` | Guards for the pre-JavaScript shell in `index.html`. |
 | `apps/studio/src/styles/brief.test.ts` | Guards for the brief lens stylesheet. |
 | `apps/studio/src/styles/colors.test.ts` | The raw-colour gate (issue #543, parent #331). |
+| `apps/studio/src/styles/entry.test.ts` | The cascade order has exactly one home: `entry.css`. |
 | `apps/studio/src/styles/mainstage.test.ts` | Guards for the mainstage stylesheet (#737). |
 | `apps/studio/src/styles/motion.test.ts` | The motion budget, asserted against the stylesheet itself. |
 | `apps/studio/src/styles/print.test.ts` | The records lens is the surface a person takes to a meeting: its headings and tables |
@@ -357,6 +358,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/vendor/boundary.test.ts` | `src/vendor` is copied presentation. It takes props and renders; it does not |
 | `apps/studio/src/vendor/components/assistant/code-header.test.tsx` | Tests for the vendored CodeHeader component: language label, clipboard copy, copied state, and empty-code guard. |
 | `apps/studio/src/vendor/components/ui/dialog.test.tsx` | Focus enters the dialog, so Tab and Escape have somewhere to start. |
+| `apps/studio/src/vendor/layering.visual.test.tsx` | The whole cascade, in the order the app loads it. |
 | `apps/studio/src/vendor/ledger.test.ts` | Rule 3 of `docs/architecture/vendor.md`: every vendored file carries a |
 | `apps/studio/src/vendor/vendor.test.tsx` | Tailwind is installed for `src/vendor` alone. |
 | `brand/tests/test_brand_assets.py` | The contract for Odi's brand assets. |
