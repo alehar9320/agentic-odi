@@ -12,9 +12,10 @@ import {
   AuiIf,
   ComposerPrimitive,
   useAui,
+  useAuiEvent,
   useAuiState,
 } from "@assistant-ui/react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ComponentPropsWithRef, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import {
   ATTACHMENT_ACCEPT,
@@ -453,8 +454,19 @@ function ComposerBody({
   );
 }
 
-function hasFiles(event: React.DragEvent<HTMLElement>): boolean {
-  return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+function ComposerDropSurface({
+  "data-dragging": dragging,
+  children,
+  ...rest
+}: ComponentPropsWithRef<typeof ComposerPrimitive.Root> & {
+  "data-dragging"?: string;
+}) {
+  return (
+    <ComposerPrimitive.Root {...rest} className="composer" data-dragging={dragging}>
+      {dragging === "true" ? <p className="composer__drop-hint">Drop to attach</p> : null}
+      {children}
+    </ComposerPrimitive.Root>
+  );
 }
 
 export function ThreadComposer(props: {
@@ -465,78 +477,93 @@ export function ThreadComposer(props: {
 }) {
   const aui = useAui();
   const { pushToast } = useStudio();
-  const [dragging, setDragging] = useState(false);
-  // dragenter/dragleave fire for every child; count depth so moving over the
-  // textarea does not flicker the drop state off and on.
-  const dragDepth = useRef(0);
   const attachments = useAuiState((state) => state.composer.attachments);
   // A refusal names the refused file and the limit and stays on screen until the
   // person makes room, so a screen reader can reach it (a toast alone expires).
   const [refusal, setRefusal] = useState<string | null>(null);
+  // Synchronous pre-drop validation reports filename- and .doc-specific refusals
+  // immediately; suppress the matching async runtime error event so neither
+  // batch toasts twice.
+  const suppressedErrorsRef = useRef(0);
 
-  function attachFiles(files: File[]) {
-    let accepted = 0;
+  useAuiEvent("composer.attachmentAddError", (event) => {
+    if (event.attachmentId !== undefined) {
+      return;
+    }
+    if (suppressedErrorsRef.current > 0) {
+      suppressedErrorsRef.current -= 1;
+      return;
+    }
+    const message =
+      event.reason === "not-accepted"
+        ? "Unsupported file type. Attach text, Markdown, CSV, JSON, PDF, Word (.docx), or an image (PNG, JPEG, WebP, GIF)."
+        : event.message;
+    pushToast("error", message);
+    if (message.includes("attachment limit")) {
+      setRefusal(message);
+    }
+  });
+
+  function validateAttachmentBatch(
+    files: File[],
+    { suppressErrors }: { suppressErrors: boolean },
+  ): File[] {
+    const accepted: File[] = [];
+    let limitHit = false;
     for (const file of files) {
       const rejection = attachmentRejection(file);
       if (rejection) {
         pushToast("error", rejection);
+        if (suppressErrors) {
+          suppressedErrorsRef.current += 1;
+        }
         continue;
       }
-      if (attachments.length + accepted >= MAX_ATTACHMENTS) {
+      if (attachments.length + accepted.length >= MAX_ATTACHMENTS) {
         const message = `${file.name} exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`;
         pushToast("error", message);
         setRefusal(message);
+        if (suppressErrors) {
+          suppressedErrorsRef.current += 1;
+        }
+        limitHit = true;
         continue;
       }
-      void aui.composer.addAttachment(file);
-      accepted += 1;
+      accepted.push(file);
+    }
+    if (accepted.length > 0 && !limitHit) {
       setRefusal(null);
+    }
+    return accepted;
+  }
+
+  function attachFiles(files: File[]) {
+    for (const file of validateAttachmentBatch(files, { suppressErrors: false })) {
+      void aui.composer.addAttachment(file).catch(() => {});
     }
   }
 
+  function handlePreDrop(event: React.DragEvent<HTMLElement>) {
+    if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) {
+      return;
+    }
+    const thread = aui.thread.getState();
+    if (thread.isDisabled || !thread.capabilities.attachments) {
+      return;
+    }
+    validateAttachmentBatch(Array.from(event.dataTransfer?.files ?? []), { suppressErrors: true });
+  }
+
   return (
-    <ComposerPrimitive.Root
-      className={`composer${dragging ? " is-dragging" : ""}`}
-      onDragEnter={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        event.preventDefault();
-        dragDepth.current += 1;
-        setDragging(true);
-      }}
-      onDragOver={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        // Without this the browser opens the dropped file instead.
-        event.preventDefault();
-      }}
-      onDragLeave={() => {
-        // Leave events often carry no types, so this only ever removes depth we
-        // added on a file drag.
-        dragDepth.current = Math.max(dragDepth.current - 1, 0);
-        if (dragDepth.current === 0) {
-          setDragging(false);
-        }
-      }}
-      onDrop={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        event.preventDefault();
-        dragDepth.current = 0;
-        setDragging(false);
-        attachFiles(Array.from(event.dataTransfer.files));
-      }}
-    >
-      {dragging ? <p className="composer__drop-hint">Drop to attach</p> : null}
-      <ComposerBody
-        {...props}
-        onFiles={attachFiles}
-        attachmentRefusal={refusal}
-        onClearAttachmentRefusal={() => setRefusal(null)}
-      />
-    </ComposerPrimitive.Root>
+    <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
+      <ComposerDropSurface>
+        <ComposerBody
+          {...props}
+          onFiles={attachFiles}
+          attachmentRefusal={refusal}
+          onClearAttachmentRefusal={() => setRefusal(null)}
+        />
+      </ComposerDropSurface>
+    </ComposerPrimitive.AttachmentDropzone>
   );
 }

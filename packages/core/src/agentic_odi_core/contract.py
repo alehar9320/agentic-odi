@@ -79,6 +79,8 @@ class ToolName(str, Enum):
     ACCEPT_CANDIDATE = "accept_candidate"
     REJECT_CANDIDATE = "reject_candidate"
     MERGE_CANDIDATE = "merge_candidate"
+    SUGGEST_DUPLICATE_CANDIDATES = "suggest_duplicate_candidates"
+    MERGE_CANDIDATES = "merge_candidates"
     SCORE_OUTCOME = "get_outcome_score"
     RENDER_BRIEF = "get_brief"
     RECORD_DECISION = "record_decision"
@@ -111,6 +113,7 @@ class ToolName(str, Enum):
     LINKS_LIST = "links_list"
     LINKS_REMOVE = "links_remove"
     LINKS_TRAVERSE = "links_traverse"
+    LINKS_SUGGEST = "links_suggest"
 
 
 class ToolEffect(str, Enum):
@@ -137,9 +140,9 @@ class ToolSpec:
 def _derive_effect(name: str) -> ToolEffect:
     """Derive a tool's effect from its name.
 
-    get_*/list_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    get_*/list_*/suggest_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
     """
-    if name.startswith(("get_", "list_")):
+    if name.startswith(("get_", "list_", "suggest_")):
         return ToolEffect.READ
     if name.startswith("delete_"):
         return ToolEffect.DESTRUCTIVE
@@ -788,6 +791,23 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         returns="The merged candidate.",
         stage="2",
     ),
+    ToolName.SUGGEST_DUPLICATE_CANDIDATES.value: ToolSpec(
+        name="suggest_duplicate_candidates",
+        summary="Suggest groups of proposed candidates that look like the same need. Read-only.",
+        effect=_derive_effect("suggest_duplicate_candidates"),
+        arguments=("interview_id", "threshold"),
+        returns="A JSON object with duplicate candidate id groups.",
+        stage="2",
+    ),
+    ToolName.MERGE_CANDIDATES.value: ToolSpec(
+        name="merge_candidates",
+        summary="Absorb proposed candidates' quotes as evidence on one accepted outcome.",
+        effect=_derive_effect("merge_candidates"),
+        arguments=("target_id", "merged_ids"),
+        required=("target_id", "merged_ids"),
+        returns="The outcome, the new Evidence rows, and the merged candidates.",
+        stage="2",
+    ),
     ToolName.SCORE_OUTCOME.value: ToolSpec(
         name="get_outcome_score",
         summary="Read an outcome's scores as a sample, with its sample size.",
@@ -1081,6 +1101,27 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "A list of rows naming the other endpoint: entity_type, entity_id, "
             "relationship_type, direction (outgoing | incoming), and preview when "
             "the stored link carries one. Newest first, then id."
+        ),
+    ),
+    ToolName.LINKS_SUGGEST.value: ToolSpec(
+        name="links_suggest",
+        summary=(
+            "Propose the most likely typed links for one entity, ranked by a "
+            "deterministic lexical score with a human-readable reason. Read-only: "
+            "it proposes, it never writes a link."
+        ),
+        effect=ToolEffect.READ,
+        arguments=(
+            "source_type",
+            "source_id",
+            "relationship_type",
+            "max_suggestions",
+        ),
+        required=("source_type", "source_id"),
+        returns=(
+            "A JSON array of {target_type, target_id, relationship_type, "
+            "confidence, reason}. Pairs already linked in either direction are "
+            "excluded, and nothing below confidence 0.35 is returned."
         ),
     ),
 }

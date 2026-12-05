@@ -104,6 +104,7 @@ export function WorkbenchRail({
 
   return (
     <nav className={variant === "drawer" ? "rail rail--drawer" : "rail"} aria-label="Your work">
+      {variant === "drawer" && <p className="drawer__heading">Your work</p>}
       <ul className="rail__list">
         {status ? (
           <li>

@@ -4,19 +4,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const brokenPanel = vi.hoisted(() => ({ renders: 0, fail: true }));
 
 const studio = vi.hoisted(() => ({
-  activePanel: null as string | null,
-  openPanel: vi.fn(),
-  closePanel: vi.fn(),
+  // The lens renders the right region's detail; the center stage is another
+  // region entirely, so it is driven through promote/close here.
+  detail: { panel: "landscape" } as null | {
+    panel: string;
+    subject?: { kind: string; id: string };
+  },
   openDetail: vi.fn(),
   closeDetail: vi.fn(),
   promoteDetailToStage: vi.fn(),
   closeStageView: vi.fn(),
   sendMessage: vi.fn(async () => undefined),
-  conversationId: "c1",
+  conversationId: "c1" as string | null,
   conversations: [{ id: "c1", title: "Pricing research", turn_count: 2 }],
   memory: [],
   segments: [],
-  detail: { panel: "landscape" } as null | { panel: string; subject?: { kind: string; id: string } },
   canvas: {
     jobs: [{ id: "J-1", name: "Ship" }],
     steps: [{ id: "S-1", job_id: "J-1", name: "Plan", order: 1 }],
@@ -31,9 +33,11 @@ const studio = vi.hoisted(() => ({
         evidence: "quote",
       },
     ],
+    evidence: [{ id: "E-1", source_kind: "interview", name: "Quote" }],
     source: "seed" as const,
   },
   canvasLoading: false,
+  theses: [],
   canvasState: { kind: "ready", data: null } as unknown,
   canvasError: null,
   refreshCanvas: vi.fn(),
@@ -90,10 +94,7 @@ function Stage({ open = false, onClose }: { open?: boolean; onClose?: () => void
 describe("WorkspacePanel", () => {
   beforeEach(() => {
     brokenPanel.renders = 0;
-    studio.activePanel = null;
-    studio.openPanel.mockClear();
     studio.detail = { panel: "landscape" };
-    studio.closePanel.mockClear();
     studio.openDetail.mockClear();
     studio.closeDetail.mockClear();
     studio.promoteDetailToStage.mockClear();
@@ -139,9 +140,18 @@ describe("WorkspacePanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /ask which to chase/i }));
 
     expect(studio.closeDetail).toHaveBeenCalled();
+    expect(studio.closeStageView).toHaveBeenCalled();
     expect(studio.sendMessage).toHaveBeenCalledWith(
       expect.stringContaining("which opportunity should I chase first"),
     );
+  });
+
+  it("promotes the right-hand detail to center stage on request", () => {
+    render(<Stage />);
+
+    fireEvent.click(screen.getByRole("button", { name: /open in center stage/i }));
+
+    expect(studio.promoteDetailToStage).toHaveBeenCalled();
   });
 
   it("closes from the header without sending anything", () => {
@@ -153,37 +163,50 @@ describe("WorkspacePanel", () => {
     expect(studio.sendMessage).not.toHaveBeenCalled();
   });
 
-  it("promotes the right-hand detail to center stage when Open in center stage is clicked", () => {
-    render(<Stage />);
-
-    fireEvent.click(screen.getByRole("button", { name: /open in center stage/i }));
-
-    expect(studio.promoteDetailToStage).toHaveBeenCalled();
-  });
-
   it("names the conversation and artifact in the header (#324)", () => {
     render(<Stage />);
 
-    expect(screen.getByText("Pricing research")).toBeInTheDocument();
+    const crumb = screen.getByRole("navigation", { name: /where you are/i });
+    expect(within(crumb).getByText("Pricing research")).toBeInTheDocument();
+    expect(within(crumb).getByText("Where to focus")).toHaveAttribute("aria-current", "page");
     expect(
       screen.getByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
   });
 
+  it("says New conversation for a thread that is not saved yet (#324)", () => {
+    studio.conversationId = null;
+
+    render(<Stage />);
+
+    const crumb = screen.getByRole("navigation", { name: /where you are/i });
+    expect(within(crumb).getByText("New conversation")).toBeInTheDocument();
+  });
+
   it("lists sibling artifacts with counts and switches without closing (#324)", () => {
     const { rerender } = render(<Stage />);
 
-    const siblingNav = screen.getByRole("navigation", { name: /other views|siblings/i });
+    const switcher = screen.getByRole("navigation", { name: /workspace views/i });
+    // The count is the number the destination's own lens renders — here one step
+    // and one stored evidence record — not a second tally of its own.
     expect(
-      within(siblingNav).getByRole("button", { name: /steps in the job.*1/i }),
+      within(switcher).getByRole("button", { name: /steps in the job.*1/i }),
     ).toBeInTheDocument();
     expect(
-      within(siblingNav).getByRole("button", { name: /what customers said.*1/i }),
+      within(switcher).getByRole("button", { name: /what customers said.*1/i }),
     ).toBeInTheDocument();
+    expect(within(switcher).getByRole("button", { name: /^where to focus/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(switcher).getByRole("button", { name: /steps in the job/i })).not.toHaveAttribute(
+      "aria-current",
+    );
 
-    fireEvent.click(within(siblingNav).getByRole("button", { name: /steps in the job/i }));
+    fireEvent.click(within(switcher).getByRole("button", { name: /steps in the job/i }));
 
     expect(studio.openDetail).toHaveBeenCalledWith("jobmap");
+    expect(studio.openDetail).toHaveBeenCalledTimes(1);
     expect(studio.closeDetail).not.toHaveBeenCalled();
 
     studio.detail = { panel: "jobmap" };
@@ -195,6 +218,15 @@ describe("WorkspacePanel", () => {
     expect(
       screen.getByRole("heading", { name: /steps in the job/i }),
     ).toBeInTheDocument();
+  });
+
+  it("does not re-open the view that is already showing (#324)", () => {
+    render(<Stage />);
+
+    const switcher = screen.getByRole("navigation", { name: /workspace views/i });
+    fireEvent.click(within(switcher).getByRole("button", { name: /^where to focus/i }));
+
+    expect(studio.openDetail).not.toHaveBeenCalled();
   });
 
   it("returns focus to the opener on Escape (#324)", () => {

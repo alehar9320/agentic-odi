@@ -101,6 +101,12 @@ const stubSnapshot = (overrides: Partial<UpdateSnapshot> = {}): UpdateSnapshot =
   ...overrides,
 });
 
+async function openStudioMenu() {
+  const trigger = screen.getByRole("button", { name: /studio menu/i });
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+  return screen.findByRole("menu");
+}
+
 describe("LeftDrawer", () => {
   let restoreMocks: (() => void) | null = null;
 
@@ -124,7 +130,7 @@ describe("LeftDrawer", () => {
     expect(svg?.getAttribute("height")).toBe("32");
   });
 
-  it("populates persistent Studio actions in the empty state and supports collapsing", () => {
+  it("populates persistent Studio actions in the empty state and supports collapsing", async () => {
     const onClose = vi.fn();
     const openPanel = vi.fn();
     const openCustomize = vi.fn();
@@ -137,22 +143,42 @@ describe("LeftDrawer", () => {
 
     expect(screen.getByText("No conversations yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start a new thread" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /export.*markdown/i })).toBeDisabled();
+    // Secondary actions stay tucked inside the Studio menu until requested.
+    expect(screen.queryByRole("menuitem", { name: /customize connectors/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /export.*markdown/i })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "What changed: no unread signals" }));
     expect(openPanel).toHaveBeenCalledWith("catchup");
 
-    fireEvent.click(screen.getByRole("button", { name: "Customize connectors" }));
-    expect(openCustomize).toHaveBeenCalledOnce();
-
-    fireEvent.click(screen.getByRole("button", { name: "Open What's New changelog" }));
-    expect(onChangelog).toHaveBeenCalledOnce();
-
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
     expect(openPanel).toHaveBeenCalledWith("settings");
 
+    const menu = await openStudioMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /customize connectors/i }));
+    expect(openCustomize).toHaveBeenCalledOnce();
+
+    const menuAgain = await openStudioMenu();
+    fireEvent.click(within(menuAgain).getByRole("menuitem", { name: /what's new/i }));
+    expect(onChangelog).toHaveBeenCalledOnce();
+
     fireEvent.click(screen.getByRole("button", { name: "Hide navigation" }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("orders top actions before Conversations and anchors Settings at the bottom dock", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    renderDrawer();
+
+    const newThread = screen.getByRole("button", { name: "Start a new thread" });
+    const whatChanged = screen.getByRole("button", { name: "What changed: no unread signals" });
+    const conversations = screen.getByRole("region", { name: "Conversations" });
+    const settings = screen.getByRole("button", { name: "Open settings" });
+    const studioMenu = screen.getByRole("button", { name: "Studio menu" });
+
+    expect(newThread.compareDocumentPosition(whatChanged) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(whatChanged.compareDocumentPosition(conversations) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(conversations.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(conversations.compareDocumentPosition(studioMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("labels the model health control with its state and message", () => {
@@ -298,20 +324,20 @@ describe("LeftDrawer", () => {
     expect(container.querySelector(".brand--home")?.getAttribute("aria-label")).toBe("Living Studio, go to home");
   });
 
-  it("switches to the light theme from the bar", () => {
+  it("switches to the light theme from the Studio menu", async () => {
     const saveSettings = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext({ saveSettings }) as never);
-    const { getByRole } = render(
+    render(
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
 
-    fireEvent.click(getByRole("button", { name: "Switch to light theme" }));
+    const menu = await openStudioMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Switch to light theme" }));
 
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ theme: "light" }));
   });
 
-  it("exports the conversation as Markdown from the drawer navigation", () => {
-    vi.useFakeTimers();
+  it("exports the conversation as Markdown from the Studio menu", async () => {
     const origCreate = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
     const origRevoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
     const createObjectURL = vi.fn(() => "blob:conversation");
@@ -349,7 +375,9 @@ describe("LeftDrawer", () => {
     );
 
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: /export.*markdown/i }));
+    const menu = await openStudioMenu();
+    vi.useFakeTimers();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /export.*markdown/i }));
 
     expect(createObjectURL).toHaveBeenCalledOnce();
     expect(click).toHaveBeenCalledOnce();
@@ -389,24 +417,27 @@ describe("LeftDrawer", () => {
     expect(screen.getByRole("button", { name: "What changed: 3 unread" })).toBeInTheDocument();
   });
 
-  it("shows the running version and opens update settings", () => {
-    const openPanel = vi.fn();
-    vi.mocked(useStudio).mockReturnValue(stubContext({ openPanel }) as never);
-    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+  it("shows the running version in the Studio menu and opens What's New", async () => {
+    const onChangelog = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={onChangelog} />);
 
-    const version = screen.getByRole("button", { name: "v0.12.0" });
-    fireEvent.click(version);
+    const menu = await openStudioMenu();
+    const item = within(menu).getByRole("menuitem", { name: /what's new.*v0\.12\.0/i });
+    fireEvent.click(item);
 
-    expect(openPanel).toHaveBeenCalledWith("settings");
+    expect(onChangelog).toHaveBeenCalledOnce();
   });
 
-  it("says update ready when a restart will finish the job", () => {
+  it("says update ready when a restart will finish the job", async () => {
     vi.mocked(useStudio).mockReturnValue(stubContext() as never);
     vi.mocked(useUpdateSnapshot).mockReturnValue(stubSnapshot({ phase: "ready" }) as never);
 
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
 
-    expect(screen.getByRole("button", { name: "Update ready" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Studio menu, update ready" })).toBeInTheDocument();
+    const menu = await openStudioMenu();
+    expect(within(menu).getByRole("menuitem", { name: /what's new.*update ready/i })).toBeInTheDocument();
   });
 
   it("lists recent conversations and refreshes when opening after being closed", () => {
@@ -1121,18 +1152,18 @@ describe("StudioBar export (#695 D20)", () => {
     return createObjectURL;
   }
 
-  it("is one labelled button, not a menu", () => {
+  it("progressively discloses Export → Markdown inside the Studio menu", async () => {
     vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
 
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
 
-    expect(screen.getByRole("button", { name: "Export → Markdown" })).toBeEnabled();
-    // The one-item overflow menu is gone, with the role that made it a menu.
-    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
-    expect(screen.queryByRole("menu", { name: "More actions" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /export.*markdown/i })).toBeNull();
+    const menu = await openStudioMenu();
+    const item = within(menu).getByRole("menuitem", { name: /export.*markdown/i });
+    expect(item).not.toHaveAttribute("aria-disabled", "true");
   });
 
-  it("exports on Meta/Ctrl+Shift+E when a thread exists", () => {
+  it("exports on Meta/Ctrl+Shift+E when a thread exists even while the menu is closed", () => {
     const createObjectURL = stubDownload();
     vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
 
@@ -1142,13 +1173,17 @@ describe("StudioBar export (#695 D20)", () => {
     expect(createObjectURL).toHaveBeenCalledOnce();
   });
 
-  it("is inert with nothing to export", () => {
+  it("is inert with nothing to export", async () => {
     const createObjectURL = stubDownload();
     vi.mocked(useStudio).mockReturnValue(stubContext({ messages: [] }) as never);
 
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
 
-    expect(screen.getByRole("button", { name: "Export → Markdown" })).toBeDisabled();
+    const menu = await openStudioMenu();
+    expect(within(menu).getByRole("menuitem", { name: /export.*markdown/i })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     fireEvent.keyDown(window, { key: "e", ctrlKey: true, shiftKey: true });
     expect(createObjectURL).not.toHaveBeenCalled();
   });

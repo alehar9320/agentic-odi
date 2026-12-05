@@ -792,6 +792,20 @@ describe("boot failure", () => {
   });
 });
 
+async function openStudioMenu() {
+  const trigger = await screen.findByRole("button", { name: /studio menu/i });
+  trigger.focus();
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+  const menu = await screen.findByRole("menu");
+  return { trigger, menu };
+}
+
+async function openChangelogFromMenu() {
+  const { trigger, menu } = await openStudioMenu();
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /what's new/i }));
+  return trigger;
+}
+
 describe("global command palette (#1181)", () => {
   it("opens the one palette with Meta+K from the home stage", async () => {
     render(<App />);
@@ -812,7 +826,7 @@ describe("global command palette (#1181)", () => {
     render(<App />);
 
     await screen.findByRole("textbox", { name: /message the studio/i });
-    fireEvent.click(screen.getByRole("button", { name: /open what's new changelog/i }));
+    await openChangelogFromMenu();
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "k", metaKey: true });
@@ -850,9 +864,8 @@ describe("global command palette (#1181)", () => {
   it("shows command destinations disabled when the stage is not mounted", async () => {
     render(<App />);
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Customize connectors" }),
-    );
+    const { menu } = await openStudioMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /customize connectors/i }));
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
     const input = await screen.findByRole("combobox", {
@@ -895,7 +908,7 @@ describe("composer shortcuts (#692)", () => {
   it("takes the shell out of reach while the changelog is open, and gives it back", async () => {
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /open what's new changelog/i }));
+    await openChangelogFromMenu();
     const dialog = await screen.findByRole("dialog");
 
     // The shared Dialog is modal: it announces itself as such, which is what
@@ -910,12 +923,10 @@ describe("composer shortcuts (#692)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("returns focus to the What's New control after the changelog closes", async () => {
+  it("returns focus to the Studio menu trigger after the changelog closes", async () => {
     render(<App />);
 
-    const opener = await screen.findByRole("button", { name: /open what's new changelog/i });
-    opener.focus();
-    fireEvent.click(opener);
+    const opener = await openChangelogFromMenu();
     await screen.findByRole("dialog");
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -942,7 +953,7 @@ describe("composer shortcuts (#692)", () => {
     fireEvent.click(screen.getByRole("button", { name: /send message/i }));
     await screen.findByRole("button", { name: /stop generating/i });
 
-    fireEvent.click(screen.getByRole("button", { name: /open what's new changelog/i }));
+    await openChangelogFromMenu();
     await screen.findByRole("dialog");
 
     // One Escape closes the changelog; the reply keeps streaming. The Escape is
