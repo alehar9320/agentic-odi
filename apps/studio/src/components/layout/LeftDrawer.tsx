@@ -42,6 +42,7 @@ import {
   TrashIcon,
 } from "../icons";
 import { OdiMascot } from "../OdiMascot";
+import { CapabilityPopover } from "../capabilities/CapabilityPopover";
 import { StatusDot } from "../status/StatusDot";
 import { WorkbenchRail } from "../workspace/WorkbenchRail";
 
@@ -647,6 +648,8 @@ export function LeftDrawer({
       </div>
 
       <footer className="drawer__foot">
+        <CapabilityPopover />
+
         <button
           type="button"
           className="bar__health"

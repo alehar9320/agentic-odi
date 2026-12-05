@@ -227,6 +227,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The id is the row's hover title and its accessible name, never visible text. |
 | `apps/studio/src/components/canvas/ThesisAction.test.tsx` | The card lists the records captured against its outcome; give it an |
 | `apps/studio/src/components/canvas/opportunityLandscape.perf.test.tsx` | The third cold-open segment: the SPA's first interactive render on the |
+| `apps/studio/src/components/capabilities/CapabilityPopover.test.tsx` | A new capability with no wording fails here rather than rendering blank. |
 | `apps/studio/src/components/chat/ChatStage.test.tsx` | The stage is rendered without the shell here, so the tour stays off; the |
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | — |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |

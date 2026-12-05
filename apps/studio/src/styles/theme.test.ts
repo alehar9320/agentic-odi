@@ -203,6 +203,10 @@ describe("functional type floor", () => {
     ".attach__remove {",
     ".message__time {",
     ".quiet-action {",
+    ".capability-popover__label {",
+    ".capability-popover__word {",
+    ".capability-popover__reason {",
+    ".capability-popover__action {",
   ];
 
   it("keeps every functional label on the smallest readable step", () => {

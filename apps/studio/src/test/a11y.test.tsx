@@ -460,4 +460,37 @@ describe("axe sweep", () => {
 
     await expectAccessible(container);
   });
+
+  it("passes the left drawer with the capability popover open", async () => {
+    const { container } = renderWithUpdates(
+      <StudioRuntimeProvider>
+        <div className="shell">
+          <LeftDrawer
+            open
+            isMobile={false}
+            onClose={noop}
+            onHome={noop}
+            onNew={noop}
+            onChangelog={noop}
+          />
+          <div className="shell__center">
+            <ShellBar
+              leftDrawerOpen
+              rightDrawerOpen={false}
+              onToggleLeftDrawer={noop}
+              onToggleRightDrawer={noop}
+            />
+            <Surface>
+              <p>Conversation</p>
+            </Surface>
+          </div>
+        </div>
+      </StudioRuntimeProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "What works here" }));
+    expect(screen.getByRole("dialog", { name: "What works here" })).toBeInTheDocument();
+
+    await expectAccessible(container);
+  });
 });
