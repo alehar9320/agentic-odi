@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -186,7 +186,7 @@ describe("the map counts what the lens shows", () => {
   ];
 
   for (const testCase of CASES) {
-    it(`${testCase.id}: one number, that many rows`, () => {
+    it(`${testCase.id}: one number, that many rows`, async () => {
       testCase.given();
       studio.canvasState = { kind: "ready", data: studio.canvas };
 
@@ -197,8 +197,13 @@ describe("the map counts what the lens shows", () => {
         </>,
       );
 
+      await waitFor(
+        () => {
+          expect(panelRows(container, testCase.rows)).toBeGreaterThan(0);
+        },
+        { timeout: 5000 },
+      );
       const rows = panelRows(container, testCase.rows);
-      expect(rows).toBeGreaterThan(0);
       expect({ destination: testCase.id, shown: mapCount(testCase.id), rows }).toEqual({
         destination: testCase.id,
         shown: rows,

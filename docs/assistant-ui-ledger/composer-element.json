@@ -1,0 +1,8 @@
+{
+  "capability": "`composer` Element",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The composer Element. Our composer is `ThreadComposer.tsx`, built on the primitives because the quote, the attachment adapter, and the queue lane are ours. Vendor question: does the Element's defaults match the attachment accept rules?"
+}
