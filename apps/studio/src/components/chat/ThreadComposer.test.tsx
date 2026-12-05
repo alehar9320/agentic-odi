@@ -544,3 +544,106 @@ describe("ThreadComposer oversized attachments", () => {
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
   });
 });
+
+describe("ThreadComposer @ mentions (#426)", () => {
+  const sampleCanvas = {
+    jobs: [{ id: "JOB-1", name: "Provision API credentials" }],
+    steps: [{ id: "STEP-1", job_id: "JOB-1", name: "Locate token drawer" }],
+    outcomes: [
+      {
+        id: "OUT-1",
+        job_id: "JOB-1",
+        statement: "Minimize time to rotate expired secrets",
+        opportunity_score: 14.5,
+      },
+    ],
+    evidence: [],
+    source: "mcp" as const,
+  };
+
+  it("opens on word-boundary @ and stays closed mid-word", () => {
+    const input = renderComposer({ canvas: sampleCanvas });
+
+    fireEvent.change(input, { target: { value: "alice@example" } });
+    expect(screen.queryByRole("listbox", { name: "Mention a studio record" })).toBeNull();
+
+    fireEvent.change(input, { target: { value: "Check @" } });
+    const listbox = screen.getByRole("listbox", { name: "Mention a studio record" });
+    expect(listbox).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /JOB-1/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /OUT-1/ })).toBeInTheDocument();
+  });
+
+  it("moves highlight with ArrowDown and inserts @<id> with trailing space on Enter without sending", () => {
+    const sendMessage = vi.fn(async () => {});
+    const input = renderComposer({ canvas: sampleCanvas, sendMessage });
+
+    fireEvent.change(input, { target: { value: "Review @" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(input.value).toBe("Review @STEP-1 ");
+    expect(screen.queryByRole("listbox", { name: "Mention a studio record" })).toBeNull();
+  });
+
+  it("inserts @<id> on Tab and keeps focus inside the composer", () => {
+    const input = renderComposer({ canvas: sampleCanvas });
+    input.focus();
+
+    fireEvent.change(input, { target: { value: "@" } });
+    fireEvent.keyDown(input, { key: "Tab" });
+
+    expect(input.value).toBe("@JOB-1 ");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("closes on Escape without sending", () => {
+    const sendMessage = vi.fn(async () => {});
+    const input = renderComposer({ canvas: sampleCanvas, sendMessage });
+
+    fireEvent.change(input, { target: { value: "Check @" } });
+    expect(screen.getByRole("listbox", { name: "Mention a studio record" })).toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox", { name: "Mention a studio record" })).toBeNull();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("ignores composing Enter and keyCode 229 when mention popover is open", () => {
+    const sendMessage = vi.fn(async () => {});
+    const input = renderComposer({ canvas: sampleCanvas, sendMessage });
+
+    fireEvent.change(input, { target: { value: "Check @" } });
+    composingKeyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+
+    expect(input.value).toBe("Check @");
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole("listbox", { name: "Mention a studio record" })).toBeInTheDocument();
+  });
+
+  it("sends unknown @id verbatim when Enter is pressed without fabrication", () => {
+    const sendMessage = vi.fn(async () => {});
+    const input = renderComposer({ canvas: sampleCanvas, sendMessage });
+
+    fireEvent.change(input, { target: { value: "Check @MISSING-99" } });
+    expect(screen.getByText("No matching records")).toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(sendMessage).toHaveBeenCalledWith("Check @MISSING-99", expect.anything());
+  });
+
+  it("opens mid-string on @ at caret and inserts @<id> without clobbering trailing text", () => {
+    const input = renderComposer({ canvas: sampleCanvas });
+
+    fireEvent.change(input, { target: { value: "Review  now" } });
+    fireEvent.change(input, { target: { value: "Review @ now", selectionStart: 8 } });
+
+    expect(screen.getByRole("listbox", { name: "Mention a studio record" })).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(input.value).toBe("Review @JOB-1 now");
+    expect(screen.queryByRole("listbox", { name: "Mention a studio record" })).toBeNull();
+  });
+});

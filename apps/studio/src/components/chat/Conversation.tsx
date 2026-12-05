@@ -7,7 +7,16 @@
  * added in exactly two files.
  */
 
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   ActionBarMorePrimitive,
@@ -36,6 +45,7 @@ import {
   TypingPart,
 } from "../../assistant/parts";
 import { downloadMarkdown, messageFilename, messageToMarkdown } from "../../lib/export";
+import { MENTION_DIRECTIVE_FORMATTER } from "../../assistant/mentions";
 import { formatDayHeading, formatTurnTime, startsNewDay } from "../../lib/relativeTime";
 import { useStudio } from "../../state/StudioContext";
 import type { ChatMessage, StudioError } from "../../types";
@@ -332,6 +342,25 @@ function AssistantMessage() {
   );
 }
 
+const UserMentionText = lazy(async () => {
+  const { createDirectiveText } = await import(
+    "../../vendor/components/assistant/directive-text"
+  );
+  return { default: createDirectiveText(MENTION_DIRECTIVE_FORMATTER) };
+});
+
+function UserTextPart() {
+  const text = useAuiState((state) => (state.part.type === "text" ? state.part.text : ""));
+  const hasMention = MENTION_DIRECTIVE_FORMATTER.parse(text).some((seg) => seg.kind === "mention");
+  return hasMention ? (
+    <Suspense fallback={<TextPart />}>
+      <UserMentionText text={text} />
+    </Suspense>
+  ) : (
+    <TextPart />
+  );
+}
+
 function UserMessage() {
   const { displayName } = useStudio();
   const messageId = useAuiState((state) => state.message.id);
@@ -372,7 +401,7 @@ function UserMessage() {
         ref={bubbleRef}
         className={`message__bubble${clamped && !expanded ? " is-clamped" : ""}`}
       >
-        <MessagePrimitive.Parts components={{ Text: TextPart }} />
+        <MessagePrimitive.Parts components={{ Text: UserTextPart }} />
       </div>
       {clamped && (
         <button

@@ -912,6 +912,28 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     }
   });
 
+  it("renders word-boundary @id mentions as directive chips while leaving emails as text (#426)", async () => {
+    const { container } = renderTurn([
+      {
+        id: "u-mention-1",
+        parentId: null,
+        role: "user",
+        content: "Review @OUT-1 with alice@example.com",
+      },
+    ]);
+
+    const chip = await waitFor(() => {
+      const node = container.querySelector('[data-slot="directive-text-chip"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    expect(chip).toHaveAttribute("data-directive-id", "OUT-1");
+    expect(chip).toHaveTextContent("@OUT-1");
+    expect(container.querySelector(".message--user .message__bubble")?.textContent).toBe(
+      "Review @OUT-1 with alice@example.com",
+    );
+  });
+
   it("renders sent user attachments and prepared thumbnails through AttachmentPrimitive (#859)", async () => {
     const adapter = createAttachmentAdapter();
     const image = new File(["png"], "wireframe.png", { type: "image/png" });
