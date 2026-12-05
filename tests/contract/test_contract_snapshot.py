@@ -863,6 +863,15 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["candidate_id", "merged_into"],
                 "type": "object",
             },
+            "merge_candidates": {
+                "additionalProperties": False,
+                "properties": {
+                    "merged_ids": {"items": {"type": "string"}, "type": "array"},
+                    "target_id": {"type": "string"},
+                },
+                "required": ["merged_ids", "target_id"],
+                "type": "object",
+            },
             "open_study": {
                 "additionalProperties": False,
                 "properties": {
@@ -963,6 +972,17 @@ async def test_live_registry_snapshot() -> None:
                 "properties": {
                     "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
                     "people": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                },
+                "type": "object",
+            },
+            "suggest_duplicate_candidates": {
+                "additionalProperties": False,
+                "properties": {
+                    "interview_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "threshold": {"anyOf": [{"type": "null"}, {"type": "number"}], "default": None},
                 },
                 "type": "object",
             },
@@ -1877,6 +1897,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "2",
                 "summary": "Fold a proposed outcome into an existing Outcome; creates none.",
             },
+            "merge_candidates": {
+                "arguments": ["merged_ids", "target_id"],
+                "effect": "write",
+                "required": ["merged_ids", "target_id"],
+                "returns": "The outcome, the new Evidence rows, and the merged candidates.",
+                "stage": "2",
+                "summary": "Absorb proposed candidates' quotes as evidence on one accepted outcome.",
+            },
             "open_study": {
                 "arguments": ["job_id", "method_notes", "name", "wave"],
                 "effect": "write",
@@ -1972,6 +2000,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The segments the outcomes clustered into, with verdict and confidence.",
                 "stage": "5",
                 "summary": "Cluster the scored outcomes into outcome-based segments.",
+            },
+            "suggest_duplicate_candidates": {
+                "arguments": ["interview_id", "threshold"],
+                "effect": "read",
+                "required": [],
+                "returns": "A JSON object with duplicate candidate id groups.",
+                "stage": "2",
+                "summary": "Suggest groups of proposed candidates that look like the same need. Read-only.",
             },
             "track_bet": {
                 "arguments": ["decision_id", "metric", "statement"],
