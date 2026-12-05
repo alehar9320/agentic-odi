@@ -1,8 +1,8 @@
 {
   "capability": "`useAuiEvent`",
   "group": "state-hooks-and-utilities",
-  "status": "Decision",
-  "file": null,
-  "delivered": null,
-  "notes": "Events are for cross-surface coordination; one surface has nothing to coordinate yet."
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/ThreadComposer.tsx",
+  "delivered": "#859",
+  "notes": "Subscribes to `composer.attachmentAddError` so the file picker, dropzone, and clipboard paste enforce the shared 5-file cap and surface runtime attachment refusals through one path."
 }
