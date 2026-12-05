@@ -141,8 +141,16 @@ jobs:
                 > "$checks_file" 2>/dev/null; then
                 echo '{"check_runs": []}' > "$checks_file"
               fi
-              jq -n --slurpfile checks "$checks_file" \
-                '{checks: ($checks[0].check_runs // [])}' \
+              main_checks_file="$RUNNER_TEMP/main-checks.json"
+              main_checks_error="false"
+              if ! gh api "repos/$REPO/commits/main/check-runs?check_name=CI%20green&per_page=5&filter=latest" \
+                > "$main_checks_file" 2>/dev/null; then
+                echo '{"check_runs": []}' > "$main_checks_file"
+                main_checks_error="true"
+              fi
+              jq -n --slurpfile checks "$checks_file" --slurpfile main_checks "$main_checks_file" \
+                --argjson main_checks_error "$main_checks_error" \
+                '{checks: ($checks[0].check_runs // []), main_checks: ($main_checks[0].check_runs // []), main_checks_error: $main_checks_error}' \
                 > "$RUNNER_TEMP/ci-$PR_NUMBER.json"
 
               ci="$(AGENTIC_ODI_E2E_BLOCKING="$E2E_BLOCKING" \

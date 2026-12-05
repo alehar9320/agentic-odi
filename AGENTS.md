@@ -252,8 +252,10 @@ For the full Kiro tool reference including subagent dispatch patterns and git wo
 - **Keep the PR body true.** `scripts/pr_guards.py body-truth` (advisory) reads
   file/test counts and named files out of the description; run it locally with
   `uv run python scripts/pr_guards.py body-truth --base-ref origin/main
-  --body-file <file>` before editing the PR. A description that says the spine
-  "does not exist yet" while the branch ships it is the failure this catches.
+  --body-file <file>` before editing the PR, and generate the fenced JSON diff
+  summary with `uv run python scripts/pr_guards.py diff-summary --base-ref
+  origin/main` instead of hand-counting. A description that says the spine "does
+  not exist yet" while the branch ships it is the failure this catches.
 - **The guides' commands are checked against the CLI and run.** `docs/interviews.md`,
   `docs/scoring.md`, `docs/decision.md` are parsed by `tests/test_guide_commands.py`,
   which fails on an unknown command or flag and executes the sequences against a
