@@ -1000,6 +1000,7 @@ describe("OpportunityLandscape underserved boundary", () => {
 
   it("offers no brief or share on an empty canvas", () => {
     harness.state.canvasState = { kind: "empty", data: null } as unknown as CanvasState;
+    harness.state.openPanel = vi.fn();
 
     render(<OpportunityLandscape />);
 
