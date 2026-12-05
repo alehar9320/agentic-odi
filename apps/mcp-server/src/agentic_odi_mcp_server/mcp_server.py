@@ -17,6 +17,7 @@ from typing import Any
 
 import uvicorn
 from agentic_odi_core import (
+    LINK_PAIR_RULES,
     ODI_ASSISTANT_PROMPT,
     ODI_FRAMEWORK_GUIDELINES,
     TOOL_SPECS,
@@ -27,6 +28,7 @@ from agentic_odi_core import (
     ClaimCheckError,
     ConflictError,
     CustomerOutcomeNotFoundError,
+    EntityType,
     EvidenceItemType,
     EvidenceNotFoundError,
     InterviewNotFoundError,
@@ -42,6 +44,7 @@ from agentic_odi_core import (
     OutcomeStatementError,
     ProposalStatus,
     QuoteNotFoundError,
+    RelationshipType,
     Repository,
     ScheduledWorkNotFoundError,
     ScoreMethod,
@@ -77,6 +80,7 @@ from agentic_odi_core import (
     reject_candidate as reject_candidate_impl,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
+from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ResourceError
@@ -1949,6 +1953,59 @@ def merge_candidate(candidate_id: str, merged_into: str) -> str:
 
 
 @mcp.tool
+def suggest_duplicate_candidates(
+    interview_id: str | None = None,
+    threshold: float | None = None,
+) -> str:
+    """Suggest groups of proposed candidates that look like the same need.
+
+    Read-only: nothing is written. Each group is a list of candidate ids whose
+    statements score at or above ``threshold`` (default 0.82). A match is only
+    a suggestion -- a person chooses which candidate becomes the outcome target.
+    """
+    if threshold is not None and not 0.0 <= threshold <= 1.0:
+        return _fail(ValueError("threshold must be between 0 and 1"))
+    from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
+
+    groups = get_service().suggest_duplicate_groups(
+        interview_id,
+        DUPLICATE_THRESHOLD if threshold is None else threshold,
+    )
+    return json.dumps({"groups": groups})
+
+
+@mcp.tool
+def merge_candidates(target_id: str, merged_ids: list[str]) -> str:
+    """Merge proposed candidates' evidence into one accepted outcome.
+
+    ``target_id`` is an **outcome** id. Each id in ``merged_ids`` is a proposed
+    candidate whose verbatim quote is added as evidence on that outcome and then
+    marked ``merged`` with ``merged_into=target_id``. No second outcome is
+    created and the source candidates and quotes are retained. Repeating the
+    same merge changes nothing.
+    """
+    try:
+        outcome, evidence, merged = get_service().merge_candidates(target_id, merged_ids)
+    except CandidateNotFoundError as exc:
+        return _candidate_not_found(exc.resource_id)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(target_id)
+    except QuoteNotFoundError as exc:
+        return _quote_not_found(exc.resource_id)
+    except InterviewNotFoundError as exc:
+        return _interview_not_found(exc.interview_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps(
+        {
+            "outcome": outcome.model_dump(mode="json"),
+            "evidence": [item.model_dump(mode="json") for item in evidence],
+            "merged": [item.model_dump(mode="json") for item in merged],
+        }
+    )
+
+
+@mcp.tool
 def list_signals(unread_only: bool = False, limit: int = 50) -> str:
     """List recorded signals, newest first; ``unread_only`` trims to the badge."""
     signals = get_service().list_signals(unread_only=unread_only, limit=limit)
@@ -2158,19 +2215,13 @@ def unlink_outcome(outcome_id: str, field: str, key: str) -> str:
     return json.dumps(outcome.model_dump(mode="json"))
 
 
-#: Upper bound on a best-effort preview fetch, so a slow connector never blocks
-#: link creation. A timeout leaves ``preview`` null and the link is still written.
+#: Upper bound on how long ``links_add`` waits for an external preview.
 LINK_PREVIEW_TIMEOUT_SECONDS = 2.0
 
 
 async def _resolve_link_preview(external_system: str, external_id: str) -> dict[str, Any] | None:
-    """Best-effort preview for a link target, or ``None`` when unavailable.
-
-    Resolves the connector named by ``external_system`` through the shared
-    registry and asks it to describe ``external_id``. Every failure path — an
-    unknown name, a disabled config, a build error, a timeout, or a connector
-    that returns ``None`` — leaves ``preview`` null and never fails the write.
-    """
+    if not external_system or not external_id:
+        return None
     from agentic_odi_connectors.factory import build_connector
     from agentic_odi_connectors.paths import config_path
     from agentic_odi_connectors.registry import (
@@ -2339,6 +2390,144 @@ def links_traverse(
         if limit is not None and len(rows) >= limit:
             break
     return json.dumps(rows)
+
+
+#: Text fields read to score a suggested link, per entity type. An entity type
+#: with no useful text is left out of the mapping and out of candidacy: the
+#: source must carry text to compare against, and the target must carry text to
+#: score. Every closed entity type carries at least one text field here.
+ENTITY_TEXT_FIELDS: dict[EntityType, tuple[str, ...]] = {
+    EntityType.JOB: ("name", "description"),
+    EntityType.STEP: ("name",),
+    EntityType.OUTCOME: ("statement",),
+    EntityType.EVIDENCE: ("name", "content"),
+    EntityType.SEGMENT: ("name", "rationale"),
+    EntityType.STRATEGY: ("thesis",),
+}
+
+#: A suggestion below this confidence is never returned.
+_SUGGEST_MIN_CONFIDENCE = 0.35
+
+#: Hard cap on how many suggestions a caller may request.
+_SUGGEST_MAX = 20
+
+
+def _entity_text(entity_type: EntityType, entity: Any) -> str:
+    """Join the text fields an entity exposes, for scoring suggestions."""
+    fields = ENTITY_TEXT_FIELDS.get(entity_type, ())
+    parts = [str(getattr(entity, field, "") or "") for field in fields]
+    return " ".join(parts)
+
+
+@mcp.tool
+def links_suggest(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    max_suggestions: int = 5,
+) -> str:
+    """Propose the most likely typed links for one entity.
+
+    Candidates are the entities the source's link rules allow, scored by Jaccard
+    overlap of their normalised text and ordered by descending confidence then
+    target id, so the same store always returns the same list. Read-only: no
+    link is written and nothing is persisted.
+    """
+    try:
+        source_entity_type = EntityType(source_type)
+    except ValueError:
+        return _fail(
+            ValueError(f"unknown source_type {source_type!r}"),
+            f"Error: unknown source_type {source_type!r}.",
+        )
+
+    try:
+        max_suggestions = min(max(int(max_suggestions), 1), _SUGGEST_MAX)
+    except (TypeError, ValueError):
+        max_suggestions = _SUGGEST_MAX
+
+    resolved_relationship: RelationshipType | None = None
+    if relationship_type is not None:
+        try:
+            resolved_relationship = RelationshipType(relationship_type)
+        except ValueError:
+            return _fail(
+                ValueError(f"unknown relationship_type {relationship_type!r}"),
+                f"Error: unknown relationship_type {relationship_type!r}.",
+            )
+
+    repository = get_repository()
+    getters = {
+        EntityType.JOB: repository.get_job,
+        EntityType.STEP: repository.get_step,
+        EntityType.OUTCOME: repository.get_outcome,
+        EntityType.EVIDENCE: repository.get_evidence,
+        EntityType.SEGMENT: repository.get_segment,
+        EntityType.STRATEGY: repository.get_strategy,
+    }
+    source = getters[source_entity_type](source_id)
+    if source is None:
+        return _fail(
+            ValueError(f"{source_type} {source_id} not found"),
+            f"Error: {source_type} {source_id} not found.",
+        )
+
+    source_text = _entity_text(source_entity_type, source)
+
+    rules: list[tuple[RelationshipType, frozenset[EntityType]]] = []
+    if resolved_relationship is not None:
+        allowed_sources, allowed_targets = LINK_PAIR_RULES[resolved_relationship]
+        if source_entity_type not in allowed_sources:
+            return json.dumps([])
+        rules.append((resolved_relationship, allowed_targets))
+    else:
+        rules = [
+            (kind, targets)
+            for kind, (allowed_sources, targets) in LINK_PAIR_RULES.items()
+            if source_entity_type in allowed_sources
+        ]
+
+    listers: dict[EntityType, Any] = {
+        EntityType.JOB: repository.list_jobs,
+        EntityType.STEP: repository.list_steps,
+        EntityType.OUTCOME: lambda: list(repository.outcomes.values()),
+        EntityType.EVIDENCE: repository.list_evidence,
+        EntityType.SEGMENT: repository.list_segments,
+        EntityType.STRATEGY: repository.list_strategies,
+    }
+
+    linked: set[tuple[EntityType, str]] = set()
+    for link in repository.list_links(source_type=source_type, source_id=source_id):
+        linked.add((link.target_type, link.target_id))
+    for link in repository.list_links(target_type=source_type, target_id=source_id):
+        linked.add((link.source_type, link.source_id))
+
+    seen: set[tuple[EntityType, str]] = set()
+    suggestions: list[dict[str, Any]] = []
+    for kind, allowed_targets in rules:
+        for target_type in allowed_targets:
+            for entity in listers[target_type]():
+                key = (target_type, entity.id)
+                if key == (source_entity_type, source_id) or key in seen or key in linked:
+                    #: An entity is never suggested as a link to itself, and a
+                    #: pair already linked in either direction is not suggested.
+                    continue
+                seen.add(key)
+                score, shared = token_overlap(source_text, _entity_text(target_type, entity))
+                if score < _SUGGEST_MIN_CONFIDENCE:
+                    continue
+                suggestions.append(
+                    {
+                        "target_type": target_type.value,
+                        "target_id": entity.id,
+                        "relationship_type": kind.value,
+                        "confidence": round(score, 2),
+                        "reason": "shared terms: " + ", ".join(shared[:3]),
+                    }
+                )
+
+    suggestions.sort(key=lambda item: (-item["confidence"], item["target_id"]))
+    return json.dumps(suggestions[:max_suggestions])
 
 
 @mcp.tool

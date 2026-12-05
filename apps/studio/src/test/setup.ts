@@ -83,3 +83,33 @@ Object.defineProperty(globalThis.URL, "revokeObjectURL", {
   configurable: true,
   writable: true,
 });
+
+// jsdom lacks the Popover API, Web Animations, and layout geometry that
+// @ui-sdk/core popups and menus call when opening.
+if (typeof HTMLElement.prototype.showPopover !== "function") {
+  HTMLElement.prototype.showPopover = function () {};
+}
+if (typeof HTMLElement.prototype.hidePopover !== "function") {
+  HTMLElement.prototype.hidePopover = function () {};
+}
+if (typeof Element.prototype.getAnimations !== "function") {
+  Element.prototype.getAnimations = () => [];
+}
+if (typeof Element.prototype.scrollIntoView !== "function") {
+  Element.prototype.scrollIntoView = function () {};
+}
+if (typeof Element.prototype.checkVisibility !== "function") {
+  Element.prototype.checkVisibility = () => true;
+}
+if (typeof document.elementFromPoint !== "function") {
+  document.elementFromPoint = () => null;
+}
+if (typeof document.elementsFromPoint !== "function") {
+  document.elementsFromPoint = () => [];
+}
+document.head.append(
+  Object.assign(document.createElement("style"), {
+    textContent: "[popover]:not([hidden]) { display: block !important }",
+  }),
+);
+
