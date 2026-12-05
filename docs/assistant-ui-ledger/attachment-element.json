@@ -1,0 +1,8 @@
+{
+  "capability": "`attachment` Element",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The attachment chip Element. Declined: our chip shows extraction state and the reason a file was refused, which the Element does not. Vendor question: can the Element render a refusal?"
+}

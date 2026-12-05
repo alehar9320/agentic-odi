@@ -44,16 +44,16 @@ ALLOWED_CAP = 77
 #: that moves leaves the old key stale and the new site unlisted, so both fail
 #: and the next person re-reviews rather than inheriting a silent gap.
 ALLOWED: dict[str, str] = {
-    "apps/cli/src/agentic_odi_cli/backend.py:1636": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/backend.py:1703": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:87": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:224": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:290": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:397": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:434": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py:633": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/cli.py:135": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/cli.py:452": "surfaced verbatim, it is the point",
-    "apps/cli/src/agentic_odi_cli/cli.py:765": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/cli.py:141": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/cli.py:458": "surfaced verbatim, it is the point",
+    "apps/cli/src/agentic_odi_cli/cli.py:771": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/connectors.py:412": "one broken connector must not hide the rest",
     "apps/cli/src/agentic_odi_cli/update.py:137": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/update.py:192": "reviewed 2026-11-16; optional context",
@@ -117,8 +117,8 @@ ALLOWED: dict[str, str] = {
     "packages/connectors/src/agentic_odi_connectors/rest/connector.py:213": "request failure returns None",
     "packages/connectors/src/agentic_odi_connectors/rest/connector.py:259": "health check records failure and continues",
     "packages/connectors/src/agentic_odi_connectors/rest/connector.py:278": "pagination batch records errors and returns",
-    "packages/core/src/agentic_odi_core/intent_store.py:64": "reviewed 2026-11-20; inherited from main",
-    "packages/core/src/agentic_odi_core/intent_store.py:199": "reviewed 2026-11-20; inherited from main",
+    "packages/core/src/agentic_odi_core/intent_store.py:69": "reviewed 2026-11-20; inherited from main",
+    "packages/core/src/agentic_odi_core/intent_store.py:210": "reviewed 2026-11-20; inherited from main",
     "packages/core/src/agentic_odi_core/migrations.py:161": "migration failure rolls back the transaction",
     "packages/core/tests/test_sqlite_repository.py:482": "the assertion reports it",
 }

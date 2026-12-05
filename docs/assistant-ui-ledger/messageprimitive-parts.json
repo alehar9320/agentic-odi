@@ -1,0 +1,8 @@
+{
+  "capability": "`MessagePrimitive.Parts`",
+  "group": "message-and-parts",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Conversation.tsx",
+  "delivered": "#238",
+  "notes": "With the `components` map."
+}
