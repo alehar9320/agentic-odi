@@ -76,6 +76,56 @@ def test_local_backend_excludes_budget_suppressed_signals(monkeypatch) -> None:
     assert client.get("/api/signals/unread-count").json() == {"count": 20}
 
 
+def test_local_backend_reads_one_subject_history(monkeypatch) -> None:
+    monkeypatch.delenv("AGENTIC_ODI_SIGNAL_BUDGET", raising=False)
+    client = _client()
+    service = client.app.state.service  # type: ignore[attr-defined]
+    wanted = service.record_signal(
+        SignalKind.OUTCOME_SCORED,
+        "Wanted",
+        subject_kind="outcome",
+        subject_id="o-1",
+        discriminator="o-1",
+    )
+    service.record_signal(
+        SignalKind.OUTCOME_SCORED,
+        "Other",
+        subject_kind="outcome",
+        subject_id="o-2",
+        discriminator="o-2",
+    )
+
+    filtered = client.get("/api/signals?subject_kind=outcome&subject_ids=o-1")
+    assert filtered.status_code == 200
+    assert [signal["id"] for signal in filtered.json()] == [wanted.id]
+    # The route without a subject still reads the whole feed.
+    assert len(client.get("/api/signals").json()) == 2
+
+
+def test_mcp_backend_passes_the_subject_filter(monkeypatch) -> None:
+    calls: list[dict] = []
+
+    async def _call(mcp_url: str, tool: str, arguments: dict) -> str:
+        calls.append(arguments)
+        return json.dumps([])
+
+    monkeypatch.setattr(router_module, "call_mcp_tool", _call)
+    client = _client(backend="mcp")
+
+    listed = client.get(
+        "/api/signals?subject_kind=outcome&subject_ids=o-1&subject_ids=o-2&mcp_url=http://mcp"
+    )
+    assert listed.status_code == 200
+    assert calls == [
+        {
+            "unread_only": False,
+            "limit": 50,
+            "subject_kind": "outcome",
+            "subject_ids": ["o-1", "o-2"],
+        }
+    ]
+
+
 def test_mcp_backend_calls_the_contract_tools(monkeypatch) -> None:
     calls: list[tuple[str, str, dict]] = []
 
