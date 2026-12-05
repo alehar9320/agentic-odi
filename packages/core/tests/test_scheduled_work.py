@@ -189,3 +189,40 @@ def test_scheduled_work_fields_round_trip_through_sqlite(tmp_path):
     assert untouched.last_status is None
     assert untouched.attempts == 0
     assert untouched.last_error is None
+
+
+def test_a_dispatch_writes_an_honest_empty_briefing():
+    service = ODIService(InMemoryRepository())
+    work = service.schedule_work(name="Nightly audit", schedule_expression="0 2 * * *")
+
+    service.trigger_scheduled_work(work.id)
+
+    # No executor ran, so nothing changed: the briefing says nothing rather
+    # than inventing a line, and it still exists as a record of the run.
+    briefing = service.latest_briefing()
+    assert briefing is not None
+    assert briefing.items == ()
+
+
+def test_complete_run_stores_one_briefing_per_run_and_keeps_the_latest():
+    service = ODIService(InMemoryRepository())
+
+    first = service.complete_run(
+        {
+            "run_id": "run-1",
+            "created_at": "2026-11-04T02:00:00+00:00",
+            "changes": [
+                {
+                    "kind": "changed",
+                    "text": "O-12 rose to 14.2",
+                    "record_id": "O-12",
+                    "record_kind": "outcome",
+                }
+            ],
+        }
+    )
+    second = service.complete_run({"run_id": "run-2", "created_at": "2026-11-05T02:00:00+00:00"})
+
+    assert first.items[0].record_id == "O-12"
+    assert service.get_briefing("run-1") is not None
+    assert service.latest_briefing().run_id == second.run_id

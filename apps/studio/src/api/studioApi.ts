@@ -7,6 +7,7 @@ import type {
   AddStepPayload,
   Alternative,
   AlternativeLink,
+  Briefing,
   CanvasData,
   ChangelogData,
   ChatStreamRequest,
@@ -875,6 +876,28 @@ export async function fetchUnreadSignalCount(mcpUrl: string): Promise<number> {
     `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
   );
   return body.count;
+}
+
+/**
+ * The last finished run's briefing, or null when no run has ever finished.
+ *
+ * 204 is the honest "no run yet", distinct from a stored briefing with zero
+ * items ("nothing changed overnight"): only a run that really finished earns
+ * the empty-night sentence.
+ */
+export async function fetchLatestBriefing(): Promise<Briefing | null> {
+  const response = await fetch(apiUrl("/api/briefings/latest"), {
+    headers: { Accept: "application/json", ...authHeaders() },
+  });
+  if (response.status === 204) {
+    return null;
+  }
+  if (!response.ok) {
+    const error = await studioError(response);
+    recordStudioError(error.error, "/api/briefings/latest");
+    throw error;
+  }
+  return (await response.json()) as Briefing;
 }
 
 export async function markSignalRead(signalId: string, mcpUrl: string): Promise<Signal> {

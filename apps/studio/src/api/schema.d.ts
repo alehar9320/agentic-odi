@@ -121,6 +121,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/briefings/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Briefing
+         * @description The last run's briefing, or 204 when no run has ever finished.
+         *
+         *     No run is not an empty briefing: the absence of a record is not a record, so
+         *     the client renders nothing rather than "nothing changed overnight" it never
+         *     earned. A stored briefing with zero items is the honest empty night.
+         */
+        get: operations["get_latest_briefing_api_briefings_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/canvas": {
         parameters: {
             query?: never;
@@ -1752,6 +1776,35 @@ export interface components {
             } | null;
         };
         /**
+         * BriefingItemOut
+         * @description One briefing line, always naming the record it points at.
+         */
+        BriefingItemOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "added" | "changed" | "failed";
+            /** Record Id */
+            record_id: string;
+            /** Record Kind */
+            record_kind: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * BriefingOut
+         * @description The latest run's briefing: what changed, each line a record to open.
+         */
+        BriefingOut: {
+            /** Created At */
+            created_at: string;
+            /** Items */
+            items?: components["schemas"]["BriefingItemOut"][];
+            /** Run Id */
+            run_id: string;
+        };
+        /**
          * BusinessImpactCategory
          * @enum {string}
          */
@@ -3185,6 +3238,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_latest_briefing_api_briefings_latest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefingOut"];
+                };
+            };
+            /** @description No run has finished yet; there is no briefing to show. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

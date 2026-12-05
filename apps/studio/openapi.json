@@ -522,6 +522,66 @@
         "title": "BriefResponse",
         "type": "object"
       },
+      "BriefingItemOut": {
+        "description": "One briefing line, always naming the record it points at.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "added",
+              "changed",
+              "failed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "record_kind": {
+            "title": "Record Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "record_id",
+          "record_kind"
+        ],
+        "title": "BriefingItemOut",
+        "type": "object"
+      },
+      "BriefingOut": {
+        "description": "The latest run's briefing: what changed, each line a record to open.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "created_at"
+        ],
+        "title": "BriefingOut",
+        "type": "object"
+      },
       "BusinessImpactCategory": {
         "enum": [
           "revenue_growth",
@@ -3608,6 +3668,28 @@
           }
         },
         "summary": "Put Brief"
+      }
+    },
+    "/api/briefings/latest": {
+      "get": {
+        "description": "The last run's briefing, or 204 when no run has ever finished.\n\nNo run is not an empty briefing: the absence of a record is not a record, so\nthe client renders nothing rather than \"nothing changed overnight\" it never\nearned. A stored briefing with zero items is the honest empty night.",
+        "operationId": "get_latest_briefing_api_briefings_latest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "204": {
+            "description": "No run has finished yet; there is no briefing to show."
+          }
+        },
+        "summary": "Get Latest Briefing"
       }
     },
     "/api/canvas": {

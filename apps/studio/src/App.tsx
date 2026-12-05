@@ -10,6 +10,7 @@ import { BannerToasts } from "./banners/BannerToasts";
 import { BootFailurePage } from "./components/BootFailurePage";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ChatStage } from "./components/chat/ChatStage";
+import { BriefingBanner } from "./components/notifications/BriefingBanner";
 import { ConnectorSuggestionModal } from "./components/customize/ConnectorSuggestionModal";
 const CustomizePage = lazy(() =>
   import("./components/customize/CustomizePage").then((m) => ({ default: m.CustomizePage })),
@@ -371,7 +372,10 @@ function StudioShell() {
                       <CustomizePage />
                     </Suspense>
                   ) : (
-                    <ChatStage onClearWorkspace={closeRightDrawer} />
+                    <>
+                      <BriefingBanner />
+                      <ChatStage onClearWorkspace={closeRightDrawer} />
+                    </>
                   )}
                 </ResizablePanel>
                 <WorkspacePanel

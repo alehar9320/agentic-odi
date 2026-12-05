@@ -89,6 +89,7 @@ vi.mock("./api/studioApi", () => ({
     };
   },
   fetchChangelog: vi.fn(async () => ({ releases: [] })),
+  fetchLatestBriefing: vi.fn(async () => null),
   fetchLatestConversation: vi.fn(async () => ({ conversation: null, turns: [] })),
   fetchConversationTree: vi.fn(async () => ({ conversation: null, messages: [], head_id: null })),
   listConversations: vi.fn(async () => []),

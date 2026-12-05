@@ -615,6 +615,23 @@ class SharedArtifactResponse(BaseModel):
     evidence: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class BriefingItemOut(BaseModel):
+    """One briefing line, always naming the record it points at."""
+
+    kind: Literal["added", "changed", "failed"]
+    text: str
+    record_id: str
+    record_kind: str
+
+
+class BriefingOut(BaseModel):
+    """The latest run's briefing: what changed, each line a record to open."""
+
+    run_id: str
+    created_at: str
+    items: list[BriefingItemOut] = Field(default_factory=list)
+
+
 class SettingsUpdateRequest(BaseModel):
     """A partial edit of the sidecar's own settings; an omitted key is kept."""
 

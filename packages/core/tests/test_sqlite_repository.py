@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
+from agentic_odi_core.briefing import Briefing, BriefingItem
 from agentic_odi_core.errors import ConflictError
 from agentic_odi_core.models import (
     BusinessImpactCategory,
@@ -106,6 +107,38 @@ def test_snapshot_reloads_every_event_type_from_disk(tmp_path) -> None:
     reloaded_outcome = reloaded.get_customer_outcome("co-1")
     assert reloaded_outcome is not None
     assert reloaded_outcome.customer_value.importance == 9.0
+
+
+def test_snapshot_reloads_briefings_and_keeps_the_latest(tmp_path) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.add_briefing(
+        Briefing(
+            run_id="run-1",
+            created_at="2026-11-04T02:00:00+00:00",
+            items=(
+                BriefingItem(
+                    kind="added",
+                    text="Two new quotes mention onboarding",
+                    record_id="EV-1",
+                    record_kind="evidence",
+                ),
+            ),
+        )
+    )
+    repo.add_briefing(Briefing(run_id="run-2", created_at="2026-11-05T02:00:00+00:00", items=()))
+
+    reloaded = SQLiteRepository(db_path)
+
+    stored = reloaded.get_briefing("run-1")
+    assert stored is not None
+    assert stored.items[0].record_id == "EV-1"
+    assert stored.items[0].record_kind == "evidence"
+    # The empty night is a briefing too, and it is the latest one.
+    assert reloaded.get_briefing("run-2") is not None
+    latest = reloaded.latest_briefing()
+    assert latest is not None
+    assert latest.run_id == "run-2"
 
 
 def test_snapshot_drops_customer_outcomes_after_delete_event(tmp_path) -> None:

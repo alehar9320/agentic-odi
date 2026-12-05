@@ -15,6 +15,7 @@ const here = (relative: string): string =>
 
 const sources = [
   here("./CatchUpFeed.tsx"),
+  here("./BriefingBanner.tsx"),
   here("../../state/StudioContext.tsx"),
   here("../../types.ts"),
 ];
