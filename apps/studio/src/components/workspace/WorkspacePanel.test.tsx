@@ -27,8 +27,6 @@ const studio = vi.hoisted(() => ({
         evidence: "quote",
       },
     ],
-    // The evidence lens lists stored evidence records, so that is what its
-    // count has to measure — the same number the rail prints.
     evidence: [{ id: "E-1", source_kind: "interview", name: "Quote" }],
     source: "seed" as const,
   },
