@@ -608,6 +608,8 @@ export interface Signal {
   /** Past the daily attention budget: recorded, but never surfaced or counted. */
   suppressed: boolean;
   fingerprint: string;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
 
 export interface ChatStreamRequest {

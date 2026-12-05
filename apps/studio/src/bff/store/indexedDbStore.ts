@@ -22,6 +22,7 @@ import {
   type StoredEvidence,
   type StoredJob,
   type StoredOutcome,
+  type StoredSignal,
   type StoredStep,
   type StoredTurn,
   type WorkspaceSnapshot,
@@ -203,6 +204,24 @@ export class IndexedDbLocalStore implements LocalStore {
       await Promise.all(keys.map((key) => tx.store.delete(key)));
       await tx.done;
     });
+  }
+
+  async putSignal(signal: StoredSignal): Promise<void> {
+    await this.db.put("signals", signal);
+  }
+
+  async listSignals(
+    options: { unreadOnly?: boolean; limit?: number } = {},
+  ): Promise<StoredSignal[]> {
+    const rows = (await this.db.getAll("signals")).sort(bySeq);
+    const filtered = options.unreadOnly
+      ? rows.filter((signal) => signal.read_at == null)
+      : rows;
+    return options.limit === undefined ? filtered : filtered.slice(0, options.limit);
+  }
+
+  async getSignal(id: string): Promise<StoredSignal | undefined> {
+    return this.db.get("signals", id);
   }
 
   async listEvidence(jobId?: string): Promise<StoredEvidence[]> {
@@ -491,8 +510,16 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async snapshot(): Promise<WorkspaceSnapshot> {
-    const [jobs, steps, outcomes, evidence, observations, conversations, scoreSnapshots] =
-      await Promise.all([
+    const [
+      jobs,
+      steps,
+      outcomes,
+      evidence,
+      observations,
+      conversations,
+      scoreSnapshots,
+      signals,
+    ] = await Promise.all([
         this.listJobs(),
         this.listSteps(),
         this.listOutcomes(),
@@ -500,6 +527,7 @@ export class IndexedDbLocalStore implements LocalStore {
         this.listObservations(),
         this.listConversations(),
         this.db.getAll("score_snapshots"),
+        this.db.getAll("signals"),
       ]);
     const turnLists = await Promise.all(
       conversations.map((conversation) => this.listTurns(conversation.id)),
@@ -515,6 +543,7 @@ export class IndexedDbLocalStore implements LocalStore {
       conversations,
       turns,
       score_snapshots: scoreSnapshots.sort((left, right) => left.seq - right.seq),
+      signals: signals.sort(bySeq),
     };
   }
 
@@ -531,6 +560,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "conversations",
           "turns",
           "score_snapshots",
+          "signals",
         ],
         "readwrite",
       );
@@ -551,6 +581,7 @@ export class IndexedDbLocalStore implements LocalStore {
         ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
           tx.objectStore("score_snapshots").put(scoreSnapshot),
         ),
+        ...(snapshot.signals ?? []).map((signal) => tx.objectStore("signals").put(signal)),
       ]);
       await tx.done;
     });
@@ -571,6 +602,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "signals",
         ],
         "readwrite",
       );
@@ -586,6 +618,7 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
+        tx.objectStore("signals").clear(),
       ]);
       await tx.done;
     });

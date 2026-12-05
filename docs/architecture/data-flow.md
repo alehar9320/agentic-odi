@@ -373,6 +373,20 @@ moved and the reason recorded with it without a server. `fetchOutcomeInterval`
 returns the no-band value locally: a browser records no survey band, and
 inventing one would be a lie.
 
+The catch-up inbox reads the same way. `fetchSignals`, `fetchUnreadSignalCount`,
+`markSignalRead` and `dismissSignal` go through the same `withLocal`/`queuedWrite`
+seam: the sidecar answers when it is reachable, and a browser-only Studio falls
+back to the local BFF. `LocalSignalService` writes one row per fact into the
+`signals` IndexedDB store at the moments `ODIService.record_signal` and
+`_opportunity_crossing` do — a job added, an outcome re-scored, a score crossing
+the underserved line, evidence ingested — reusing the sidecar's titles and
+`isUnderserved`, so the same change reads the same in both modes. Dedupe is by
+the same fact fingerprint, kept as a plain string because the local index cannot
+hash asynchronously. Two sidecar policies do not travel: the daily attention
+budget is a server setting, so `suppressed` is always false locally, and
+`job_map_completed` stays sidecar-only because `StoredStep` carries no stage to
+name.
+
 The sidecar's HTTP surface is described by one generated contract.
 `apps/studio/openapi.json` is produced from the running FastAPI app by
 `uv run python -m agentic_odi_studio_api.openapi --write`, and the SPA's

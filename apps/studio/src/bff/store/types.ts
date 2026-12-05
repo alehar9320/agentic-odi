@@ -6,6 +6,7 @@ import type {
   Observation,
   Outcome,
   ScoreSnapshot,
+  Signal,
   Step,
 } from "../../types";
 
@@ -67,6 +68,15 @@ export interface StoredEvidence extends Evidence, OwnedRecord {
  * is the domain shape; `seq` is storage ordering only.
  */
 export interface StoredScoreSnapshot extends ScoreSnapshot {
+  seq: number;
+}
+
+/**
+ * One recorded fact in the local inbox. `seq` is storage ordering only, so two
+ * signals written in the same millisecond keep the order they were recorded in;
+ * the domain `created_at` stays what the feed shows.
+ */
+export interface StoredSignal extends Signal {
   seq: number;
 }
 
@@ -147,6 +157,8 @@ export interface WorkspaceSnapshot {
   turns: StoredTurn[];
   /** Accepted score snapshots, oldest first. Optional so older exports import. */
   score_snapshots?: StoredScoreSnapshot[];
+  /** The catch-up inbox, oldest first. Optional so older exports import. */
+  signals?: StoredSignal[];
 }
 
 /**
@@ -196,6 +208,11 @@ export interface LocalStore {
   listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]>;
   /** Drop every snapshot for an outcome, matching the outcome delete cascade. */
   deleteScoreSnapshots(outcomeId: string): Promise<void>;
+  /** Record one signal by id; fingerprint dedupe happens in the service. */
+  putSignal(signal: StoredSignal): Promise<void>;
+  /** The inbox, oldest first, optionally only unread and capped at `limit`. */
+  listSignals(options?: { unreadOnly?: boolean; limit?: number }): Promise<StoredSignal[]>;
+  getSignal(id: string): Promise<StoredSignal | undefined>;
   listEvidence(jobId?: string): Promise<StoredEvidence[]>;
   getEvidence(id: string): Promise<StoredEvidence | undefined>;
   putEvidence(evidence: StoredEvidence): Promise<void>;
