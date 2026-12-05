@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import urlparse
 
 import httpx
@@ -2373,6 +2373,24 @@ async def promote_evidence(
     return {"ok": True, "result": artifact.model_dump(mode="json")}
 
 
+def _refuse_write_without_sidecar(feature: str) -> NoReturn:
+    """Refuse a write the MCP backend has no tool for, naming the reason.
+
+    A quiet ``None`` here would be a save the caller could read as done; #312
+    asks the panel to stay honestly read-only instead.
+    """
+    raise StudioHTTPError(
+        StudioError(
+            code=StudioErrorCode.VALIDATION,
+            message=(
+                f"Saving a {feature} needs the local Studio sidecar; "
+                "the MCP backend has no tool for it."
+            ),
+            suggestion="Point the Studio at its local sidecar to save this.",
+        )
+    )
+
+
 @router.get("/vision", response_model=VisionEnvelope)
 def get_vision(request: Request) -> dict:
     if _uses_mcp(request):
@@ -2396,7 +2414,7 @@ def get_vision(request: Request) -> dict:
 @router.put("/vision", response_model=VisionEnvelope)
 def put_vision(body: V2MOMRequest, request: Request) -> dict:
     if _uses_mcp(request):
-        return {"ok": True, "result": None}
+        _refuse_write_without_sidecar("vision")
     service = _service(request)
     v2mom = service.save_v2mom(
         V2MOM(
@@ -2433,7 +2451,7 @@ def list_theses(request: Request) -> dict:
 @router.post("/theses", response_model=ThesisEnvelope)
 def create_thesis(body: ThesisRequest, request: Request) -> dict:
     if _uses_mcp(request):
-        return {"ok": True, "result": None}
+        _refuse_write_without_sidecar("bet")
     outcome = _service(request).get_outcome(body.outcome_id)
     if outcome is None:
         raise StudioHTTPError(
@@ -2470,7 +2488,7 @@ def create_thesis(body: ThesisRequest, request: Request) -> dict:
 @router.delete("/theses/{thesis_id}", response_model=OkResponse)
 def delete_thesis(thesis_id: str, request: Request) -> dict:
     if _uses_mcp(request):
-        return {"ok": True}
+        _refuse_write_without_sidecar("bet")
     try:
         _memory(request).delete_thesis(thesis_id)
     except StudioMemoryError as exc:

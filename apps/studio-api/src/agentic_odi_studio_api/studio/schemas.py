@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from agentic_odi_core import BusinessValue, ClaimCheck, CustomerValue
 from agentic_odi_core.models import JobStage
@@ -545,11 +545,17 @@ class PromoteEvidenceRequest(BaseModel):
 
 
 class V2MOMRequest(BaseModel):
-    vision: str = ""
-    values: list[str] = []
-    methods: list[str] = []
-    obstacles: list[str] = []
-    measures: list[str] = []
+    """The four lists and the statement, bounded like every other stored text.
+
+    ``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to
+    free text; an unbounded body is a body-size bug, so the contract names it.
+    """
+
+    vision: str = Field(default="", max_length=2_000)
+    values: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    methods: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    obstacles: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    measures: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
 
 
 class ThesisRequest(BaseModel):
@@ -562,8 +568,8 @@ class ThesisRequest(BaseModel):
     """
 
     outcome_id: str
-    statement: str
-    rationale: str = ""
+    statement: str = Field(min_length=1, max_length=2_000)
+    rationale: str = Field(default="", max_length=2_000)
     created_at: str | None = None
 
 

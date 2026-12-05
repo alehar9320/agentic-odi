@@ -2982,28 +2982,22 @@ export interface components {
              */
             vision: string;
         };
-        /** V2MOMRequest */
+        /**
+         * V2MOMRequest
+         * @description The four lists and the statement, bounded like every other stored text.
+         *
+         *     ``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to
+         *     free text; an unbounded body is a body-size bug, so the contract names it.
+         */
         V2MOMRequest: {
-            /**
-             * Measures
-             * @default []
-             */
-            measures: string[];
-            /**
-             * Methods
-             * @default []
-             */
-            methods: string[];
-            /**
-             * Obstacles
-             * @default []
-             */
-            obstacles: string[];
-            /**
-             * Values
-             * @default []
-             */
-            values: string[];
+            /** Measures */
+            measures?: string[];
+            /** Methods */
+            methods?: string[];
+            /** Obstacles */
+            obstacles?: string[];
+            /** Values */
+            values?: string[];
             /**
              * Vision
              * @default

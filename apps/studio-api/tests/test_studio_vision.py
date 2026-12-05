@@ -164,13 +164,28 @@ def test_a_removed_thesis_leaves_the_list_and_a_second_remove_is_not_found() -> 
     assert again.status_code == 404
 
 
-def test_the_mcp_backend_reads_read_only_and_writes_nothing() -> None:
+def test_the_mcp_backend_reads_read_only_and_refuses_writes_with_a_reason() -> None:
     client = _client(backend="mcp")
 
     assert client.get("/api/vision").json()["result"] is None
     assert client.get("/api/theses").json()["result"] == []
-    assert client.put("/api/vision", json={"vision": "Anything"}).json()["result"] is None
-    assert (
-        client.post("/api/theses", json={"outcome_id": "x", "statement": "y"}).json()["result"]
-        is None
-    )
+
+    writes = [
+        client.put("/api/vision", json={"vision": "Anything"}),
+        client.post("/api/theses", json={"outcome_id": "x", "statement": "y"}),
+        client.delete("/api/theses/abc"),
+    ]
+
+    for response in writes:
+        assert response.status_code == 422
+        assert "local Studio sidecar" in response.json()["error"]["message"]
+    assert client.get("/api/theses").json()["result"] == []
+
+
+def test_the_vision_text_is_bounded_like_every_other_stored_text() -> None:
+    client = _client()
+
+    response = client.put("/api/vision", json={"vision": "x" * 2_001})
+
+    assert response.status_code == 422
+    assert client.get("/api/vision").json()["result"] is None

@@ -2681,10 +2681,13 @@
           },
           "rationale": {
             "default": "",
+            "maxLength": 2000,
             "title": "Rationale",
             "type": "string"
           },
           "statement": {
+            "maxLength": 2000,
+            "minLength": 1,
             "title": "Statement",
             "type": "string"
           }
@@ -3217,34 +3220,35 @@
         "type": "object"
       },
       "V2MOMRequest": {
+        "description": "The four lists and the statement, bounded like every other stored text.\n\n``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to\nfree text; an unbounded body is a body-size bug, so the contract names it.",
         "properties": {
           "measures": {
-            "default": [],
             "items": {
+              "maxLength": 2000,
               "type": "string"
             },
             "title": "Measures",
             "type": "array"
           },
           "methods": {
-            "default": [],
             "items": {
+              "maxLength": 2000,
               "type": "string"
             },
             "title": "Methods",
             "type": "array"
           },
           "obstacles": {
-            "default": [],
             "items": {
+              "maxLength": 2000,
               "type": "string"
             },
             "title": "Obstacles",
             "type": "array"
           },
           "values": {
-            "default": [],
             "items": {
+              "maxLength": 2000,
               "type": "string"
             },
             "title": "Values",
@@ -3252,6 +3256,7 @@
           },
           "vision": {
             "default": "",
+            "maxLength": 2000,
             "title": "Vision",
             "type": "string"
           }
