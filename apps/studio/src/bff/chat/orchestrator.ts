@@ -224,7 +224,14 @@ export class ChatOrchestrator {
     onEvent: (event: RawSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const provider: Provider = isEndpointConfigured(request)
+    // The key is resolved before the provider is chosen: a web-only user's key
+    // lives in this browser (#1285), and a turn that still carries the shipped
+    // placeholder must not be mistaken for a keyless one until that is checked.
+    const turn: ChatStreamRequest = {
+      ...request,
+      api_key: await this.apiKey(request),
+    };
+    const provider: Provider = isEndpointConfigured(turn)
       ? "endpoint"
       : "deterministic";
     // "offline" is the sidecar's own word for an answer no model produced, so a
@@ -254,9 +261,22 @@ export class ChatOrchestrator {
     }
 
     if (provider === "endpoint") {
-      await this.streamEndpoint(request, conversation, onEvent, signal);
+      await this.streamEndpoint(turn, conversation, onEvent, signal);
     } else {
       await this.streamDeterministic(userMessage, onEvent);
+    }
+  }
+
+  /** The key this turn sends: the browser's own when the request carries none. */
+  private async apiKey(request: ChatStreamRequest): Promise<string> {
+    try {
+      // Loaded only when a turn asks for one, so the store and `idb` stay off
+      // the cold-start path the way the settings field already keeps them.
+      const { modelKeyFor } = await import("../secrets");
+      return await modelKeyFor(request);
+    } catch {
+      // No usable browser storage: answer locally rather than fail the turn.
+      return request.api_key;
     }
   }
 
