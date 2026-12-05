@@ -352,6 +352,17 @@ def test_main_buckets_a_superseded_pull_request_from_the_offline_fixtures(
     assert payload["buckets"]["green-superseded"][0]["number"] == 1102
 
 
+def test_main_uses_an_injected_now_over_the_clock(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``now`` is a documented seam; a caller's clock must beat the wall clock."""
+    monkeypatch.setattr(pr_sweep, "_now", lambda: datetime(2027, 1, 1, tzinfo=timezone.utc))
+    assert main(["--since", "10000d", "--json"], now=NOW) == 0
+    payload = json.loads(capsys.readouterr().out)
+
+    assert payload["buckets"]["green-superseded"][0]["number"] == 1102
+
+
 def test_main_rejects_a_bad_window(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--since", "30"]) == 2
     assert "invalid --since" in capsys.readouterr().err
