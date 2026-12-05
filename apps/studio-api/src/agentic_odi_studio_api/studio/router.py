@@ -1215,7 +1215,7 @@ async def get_signals(
         arguments: dict[str, Any] = {"unread_only": unread_only, "limit": limit}
         if subject_kind is not None:
             arguments["subject_kind"] = subject_kind
-        if subject_ids:
+        if subject_ids is not None:  # [] matches nothing, so never drop it
             arguments["subject_ids"] = subject_ids
         result = await call_mcp_tool(
             _require_mcp_url(mcp_url or ""),
