@@ -116,6 +116,8 @@ function serveFeed(feed: Signal[], unread?: number): void {
 
 beforeEach(() => {
   localStorage.clear();
+  localStorage.setItem("studio.layout.leftDrawerOpen", "true");
+  localStorage.setItem("studio.flags.guidedTour", "off");
   serveFeed([]);
 });
 

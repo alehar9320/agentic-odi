@@ -95,4 +95,25 @@ describe("ShellBar", () => {
 
     expect(screen.queryByRole("button", { name: /update/i })).toBeNull();
   });
+
+  it("exposes data-tour targets and quiet home wordmark when left drawer is collapsed", () => {
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
+    const onHome = vi.fn();
+
+    const { container } = render(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen={false}
+        onHome={onHome}
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Show navigation" })).toHaveAttribute("data-tour", "nav-toggle");
+    expect(container.querySelector('[data-tour="views-menu"]')).not.toBeNull();
+    const brand = screen.getByRole("button", { name: /go to home/i });
+    fireEvent.click(brand);
+    expect(onHome).toHaveBeenCalledOnce();
+  });
 });

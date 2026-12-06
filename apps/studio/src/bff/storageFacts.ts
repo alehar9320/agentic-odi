@@ -39,6 +39,7 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "studio.composerDrafts.v1",
   "studio.displayName",
   "studio.guidance",
+  "studio.guidedTour.v1",
   "studio.intro",
   "studio.layout.leftDrawerOpen",
   "studio.lensWidth",

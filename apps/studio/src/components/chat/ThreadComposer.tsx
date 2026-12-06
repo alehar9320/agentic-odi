@@ -156,7 +156,7 @@ function ComposerBody({
   onClearAttachmentRefusal: () => void;
 }) {
   const aui = useAui();
-  const { llmHealth, canvas } = useStudio();
+  const { llmHealth, canvas, messages } = useStudio();
   const history = useComposerHistory();
   const [recall, setRecall] = useState("");
   // A page can mount more than one composer, so every id and description needs
@@ -352,7 +352,6 @@ function ComposerBody({
       <p className="sr-only" role="status">
         {recall}
       </p>
-      <SuggestionPills />
       <CommandPalette
         id={paletteId}
         open={open}
@@ -390,7 +389,7 @@ function ComposerBody({
           ✕
         </ComposerPrimitive.QuoteDismiss>
       </ComposerPrimitive.Quote>
-      <div className="composer__shell">
+      <div className="composer__shell" data-tour="composer">
         <label className="sr-only" htmlFor={inputId}>
           Message the studio
         </label>
@@ -499,7 +498,11 @@ function ComposerBody({
           )}
         </div>
       </div>
-      <ComposerHint trailing={<ModelPicker />} />
+      <ComposerHint
+        minimal={messages.length === 0 && text.trim() === ""}
+        trailing={<ModelPicker />}
+      />
+      <SuggestionPills />
     </>
   );
 }
