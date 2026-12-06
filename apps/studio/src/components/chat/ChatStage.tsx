@@ -14,7 +14,7 @@ import {
 } from "../../lib/commands";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import type { WorkspacePanelId } from "../../types";
+import type { StudioBrief, WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
 import { BlockedReasonNote } from "../BlockedReasonNote";
@@ -28,6 +28,11 @@ import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
 import { registerCommandRunner } from "../../lib/composerFocus";
+import {
+  planSampleRemoval,
+  removeSampleRecords,
+  starterRecordsIn,
+} from "../../onboarding/sampleCleanup";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
@@ -110,6 +115,11 @@ export function ChatStage({
     mcpReachable,
     llmHealth,
     hostPolicyReason,
+    deleteEvidence,
+    deleteOutcome,
+    deleteStep,
+    deleteJob,
+    saveBrief,
   } = useStudio();
 
   const empty = messages.length === 0;
@@ -118,6 +128,48 @@ export function ChatStage({
   const provenance = canvasStatus(canvas);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // Reference mode: brief?.starter_reference is set when exploring a starter reference.
+  const starterReference = (brief as StudioBrief & { starter_reference?: StarterReference })?.starter_reference;
+
+  interface StarterReference {
+    slug: string;
+    title: string;
+    source_url: string;
+    source_label: string;
+  }
+
+  async function handleStartOwnContext() {
+    // Remove starter reference records (REF-*) and sample records (SAMPLE-*)
+    const records = planSampleRemoval(starterRecordsIn(canvas));
+    if (records.length) {
+      try {
+        await removeSampleRecords(records, {
+          deleteEvidence,
+          deleteOutcome,
+          deleteStep,
+          deleteJob,
+        });
+      } catch {
+        // Cleanup failed but we still transition; a failed cleanup must not trap the person.
+      }
+    }
+    // Clear starter_reference from brief and save
+    if (brief && starterReference) {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { starter_reference: _starterReference, ...briefWithoutStarter } = brief as StudioBrief & { starter_reference?: StarterReference };
+      saveBrief(briefWithoutStarter);
+    }
+    // Open IntroConversation directly on question 1 (own-context mode)
+    closePanel();
+    openSetup();
+  }
+
+  function handleTryAnotherReference() {
+    // Reopen IntroConversation at the StarterReferencePicker
+    closePanel();
+    openSetup();
+  }
 
   function runCommand(command: StudioCommand) {
     if (VIEW_COMMANDS.has(command.id)) {
@@ -281,6 +333,43 @@ export function ChatStage({
           {/* Outside the viewport, so the toolbar is never clipped by the scroll
               frame; absent on the empty stage because there is nothing to quote. */}
           <SelectionToolbar />
+          {starterReference ? (
+            <div
+              className="mainstage__reference-strip"
+              role="status"
+              aria-live="polite"
+              aria-label="Reference mode"
+            >
+              <div className="mainstage__reference-info">
+                <span className="mainstage__reference-badge">Reference</span>
+                <span className="mainstage__reference-title">{starterReference.title}</span>
+                <a
+                  className="mainstage__reference-source"
+                  href={starterReference.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {starterReference.source_label}
+                </a>
+              </div>
+              <div className="mainstage__reference-actions">
+                <button
+                  type="button"
+                  className="quiet-action"
+                  onClick={handleTryAnotherReference}
+                >
+                  Try another reference
+                </button>
+                <button
+                  type="button"
+                  className="quiet-action"
+                  onClick={handleStartOwnContext}
+                >
+                  Start with my own context
+                </button>
+              </div>
+            </div>
+          ) : null}
           <header className="mainstage__bar">
             <h2 className="mainstage__title">
               {brief?.product_name || brief?.job_statement || "This conversation"}

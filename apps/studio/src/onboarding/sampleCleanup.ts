@@ -7,9 +7,9 @@ import {
 } from "../lib/sampleLoop";
 
 /**
- * Removing the sample brief.
+ * Removing the sample brief and starter references.
  *
- * The plan is built from the fixed sample ids only, so a record a person made
+ * The plan is built from the fixed sample/starter ids only, so a record a person made
  * can never be matched. Children are removed before parents.
  */
 
@@ -39,6 +39,42 @@ const KIND_ORDER: SampleRecordKind[] = ["evidence", "outcome", "step", "job"];
 /** True when an id belongs to the tour's sample brief, never to a person's. */
 export function isSampleId(kind: SampleRecordKind, id: string): boolean {
   return SAMPLE_IDS[kind].has(id);
+}
+
+/**
+ * True when an id matches the deterministic starter reference pattern.
+ * Starter reference IDs are prefixed with `REF-<slug>-` where slug identifies
+ * the reference (e.g., "YC-RFS-WINTER-2027"). This ensures no user-created
+ * record (e.g., JOB-1, O-1, E-MINE) can ever match.
+ */
+export function isStarterRecordId(id: string): boolean {
+  return /^REF-[A-Z0-9-]+-/.test(id);
+}
+
+/**
+ * The starter reference records a canvas holds. Anything else is left alone.
+ * Matches both SAMPLE-* and REF-* IDs across all record kinds.
+ */
+export function starterRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
+  if (!canvas) {
+    return [];
+  }
+  const records: SampleRecord[] = [];
+  const collect = (
+    kind: SampleRecordKind,
+    items: Array<{ id?: string }> | undefined,
+  ) => {
+    for (const item of items ?? []) {
+      if (item.id && (isSampleId(kind, item.id) || isStarterRecordId(item.id))) {
+        records.push({ kind, id: item.id });
+      }
+    }
+  };
+  collect("evidence", canvas.evidence);
+  collect("outcome", canvas.outcomes);
+  collect("step", canvas.steps);
+  collect("job", canvas.jobs);
+  return records;
 }
 
 /** The sample records a canvas holds. Anything else is left alone. */

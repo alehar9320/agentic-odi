@@ -41,6 +41,11 @@ const harness = vi.hoisted(() => ({
     dismissConnectorSuggestion: vi.fn(),
     refreshConnectors: vi.fn(),
     pushToast: vi.fn(),
+    deleteJob: vi.fn<(jobId: string) => Promise<void>>(),
+    deleteOutcome: vi.fn<(outcomeId: string) => Promise<void>>(),
+    deleteEvidence: vi.fn<(evidenceId: string) => Promise<void>>(),
+    deleteStep: vi.fn<(stepId: string) => Promise<void>>(),
+    saveBrief: vi.fn<(brief: unknown) => void>(),
   },
 }));
 
@@ -667,6 +672,215 @@ describe("ChatStage", () => {
       expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
       expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
       expect(container.querySelector(".chat__dock")).not.toBeNull();
+    });
+  });
+
+  describe("reference mode strip (#1394)", () => {
+    function renderWithTurn() {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      return render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+    }
+
+    it("shows reference strip when brief has starter_reference", () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+        starter_reference: {
+          slug: "YC-RFS-WINTER-2027",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
+        },
+      };
+      harness.state.canvas = {
+        source: "local",
+        jobs: [{ id: "REF-YC-RFS-WINTER-2027-JOB" }],
+        outcomes: [{ id: "REF-YC-RFS-WINTER-2027-O1" }],
+        evidence: [{ id: "REF-YC-RFS-WINTER-2027-E1" }],
+        steps: [],
+      };
+
+      const { container } = renderWithTurn();
+
+      const strip = container.querySelector(".mainstage__reference-strip");
+      expect(strip).not.toBeNull();
+      expect(strip?.textContent).toContain("Reference");
+      expect(strip?.textContent).toContain("YC RFS Winter 2027");
+      expect(strip?.textContent).toContain("YC RFS · Winter 2027");
+      expect(strip?.textContent).toContain("Try another reference");
+      expect(strip?.textContent).toContain("Start with my own context");
+
+      const sourceLink = strip?.querySelector(".mainstage__reference-source");
+      expect(sourceLink).toHaveAttribute("href", "https://example.com/rfs");
+      expect(sourceLink).toHaveAttribute("target", "_blank");
+      expect(sourceLink).toHaveAttribute("rel", "noopener noreferrer");
+    });
+
+    it("hides reference strip when brief has no starter_reference", () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+      };
+      harness.state.canvas = null;
+
+      const { container } = renderWithTurn();
+
+      expect(container.querySelector(".mainstage__reference-strip")).toBeNull();
+    });
+
+    it("hides reference strip when brief is null", () => {
+      harness.state.brief = null;
+      harness.state.canvas = null;
+
+      const { container } = renderWithTurn();
+
+      expect(container.querySelector(".mainstage__reference-strip")).toBeNull();
+    });
+
+    it("Start with my own context removes REF-* records and clears starter_reference", async () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+        starter_reference: {
+          slug: "YC-RFS-WINTER-2027",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
+        },
+      };
+      harness.state.canvas = {
+        source: "local",
+        jobs: [
+          { id: "REF-YC-RFS-WINTER-2027-JOB" },
+          { id: "JOB-MINE" },
+        ],
+        outcomes: [
+          { id: "REF-YC-RFS-WINTER-2027-O1" },
+          { id: "O-MINE" },
+        ],
+        evidence: [
+          { id: "REF-YC-RFS-WINTER-2027-E1" },
+          { id: "E-MINE" },
+        ],
+        steps: [],
+      };
+      harness.state.deleteJob.mockResolvedValue(undefined);
+      harness.state.deleteOutcome.mockResolvedValue(undefined);
+      harness.state.deleteEvidence.mockResolvedValue(undefined);
+      harness.state.deleteStep.mockResolvedValue(undefined);
+      harness.state.saveBrief.mockImplementation(() => {});
+
+      renderWithTurn();
+
+      const startOwnButton = screen.getByRole("button", { name: "Start with my own context" });
+      fireEvent.click(startOwnButton);
+
+      // Wait for async cleanup
+      await waitFor(() => {
+        expect(harness.state.deleteJob).toHaveBeenCalledWith("REF-YC-RFS-WINTER-2027-JOB");
+        expect(harness.state.deleteOutcome).toHaveBeenCalledWith("REF-YC-RFS-WINTER-2027-O1");
+        expect(harness.state.deleteEvidence).toHaveBeenCalledWith("REF-YC-RFS-WINTER-2027-E1");
+      });
+
+      // User records should never be deleted
+      expect(harness.state.deleteJob).not.toHaveBeenCalledWith("JOB-MINE");
+      expect(harness.state.deleteOutcome).not.toHaveBeenCalledWith("O-MINE");
+      expect(harness.state.deleteEvidence).not.toHaveBeenCalledWith("E-MINE");
+
+      // Brief should be saved without starter_reference
+      expect(harness.state.saveBrief).toHaveBeenCalled();
+      const savedBrief = harness.state.saveBrief.mock.calls[0][0] as Record<string, unknown>;
+      expect(savedBrief).not.toHaveProperty("starter_reference");
+      expect(savedBrief.product_name).toBe("Invoice sweep");
+
+      // Setup should open (own-context mode)
+      expect(harness.state.openSetup).toHaveBeenCalled();
+    });
+
+    it("Try another reference opens IntroConversation at StarterReferencePicker", () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+        starter_reference: {
+          slug: "YC-RFS-WINTER-2027",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
+        },
+      };
+      harness.state.canvas = null;
+
+      renderWithTurn();
+
+      const tryAnotherButton = screen.getByRole("button", { name: "Try another reference" });
+      fireEvent.click(tryAnotherButton);
+
+      // Should close panel and open setup
+      expect(harness.state.closePanel).toHaveBeenCalled();
+      expect(harness.state.openSetup).toHaveBeenCalled();
+    });
+
+    it("reference strip is accessible with proper ARIA attributes", () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+        starter_reference: {
+          slug: "YC-RFS-WINTER-2027",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
+        },
+      };
+      harness.state.canvas = null;
+
+      const { container } = renderWithTurn();
+
+      const strip = container.querySelector(".mainstage__reference-strip");
+      expect(strip).toHaveAttribute("role", "status");
+      expect(strip).toHaveAttribute("aria-live", "polite");
+      expect(strip).toHaveAttribute("aria-label", "Reference mode");
+    });
+
+    it("Escape key does not close reference strip (not a dialog)", () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+        starter_reference: {
+          slug: "YC-RFS-WINTER-2027",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
+        },
+      };
+      harness.state.canvas = null;
+
+      const { container } = renderWithTurn();
+
+      const strip = container.querySelector(".mainstage__reference-strip");
+      expect(strip).not.toBeNull();
+
+      // Pressing Escape should not affect the strip (it's not a dialog)
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(container.querySelector(".mainstage__reference-strip")).not.toBeNull();
     });
   });
 });

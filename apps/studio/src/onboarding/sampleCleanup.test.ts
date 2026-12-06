@@ -6,6 +6,8 @@ import {
   planSampleRemoval,
   removeSampleRecords,
   sampleRecordsIn,
+  starterRecordsIn,
+  isStarterRecordId,
   type SampleCleanupActions,
 } from "./sampleCleanup";
 
@@ -92,5 +94,106 @@ describe("sample cleanup", () => {
 
     expect(removed).toEqual([]);
     expect(ops.deleteJob).not.toHaveBeenCalled();
+  });
+
+  describe("starter reference cleanup", () => {
+    it("detects REF-* starter reference IDs", () => {
+      expect(isStarterRecordId("REF-YC-RFS-WINTER-2027-JOB")).toBe(true);
+      expect(isStarterRecordId("REF-YC-RFS-WINTER-2027-O1")).toBe(true);
+      expect(isStarterRecordId("REF-ACME-CORP-O2")).toBe(true);
+      expect(isStarterRecordId("REF-SLUG-E1")).toBe(true);
+      expect(isStarterRecordId("JOB-1")).toBe(false);
+      expect(isStarterRecordId("O-MINE")).toBe(false);
+      expect(isStarterRecordId("E-MINE")).toBe(false);
+      expect(isStarterRecordId("SAMPLE-JOB")).toBe(false);
+      expect(isStarterRecordId("REF")).toBe(false);
+      expect(isStarterRecordId("REF-")).toBe(false);
+      expect(isStarterRecordId("REF-JOB")).toBe(false);
+    });
+
+    it("finds starter records in canvas alongside sample records", () => {
+      const canvas = {
+        jobs: [{ id: SAMPLE_JOB_ID }, { id: "REF-YC-RFS-WINTER-2027-JOB" }, { id: "JOB-MINE" }],
+        steps: [{ id: "REF-YC-RFS-WINTER-2027-STEP" }],
+        outcomes: [{ id: SAMPLE_OUTCOME_ID }, { id: "REF-YC-RFS-WINTER-2027-O1" }, { id: "O-MINE" }],
+        evidence: [{ id: "REF-YC-RFS-WINTER-2027-E1" }, { id: "E-MINE" }],
+        source: "local" as const,
+      } as unknown as CanvasData;
+
+      const found = starterRecordsIn(canvas).map((record) => record.id).sort();
+      expect(found).toContain(SAMPLE_JOB_ID);
+      expect(found).toContain(SAMPLE_OUTCOME_ID);
+      expect(found).toContain("REF-YC-RFS-WINTER-2027-JOB");
+      expect(found).toContain("REF-YC-RFS-WINTER-2027-STEP");
+      expect(found).toContain("REF-YC-RFS-WINTER-2027-O1");
+      expect(found).toContain("REF-YC-RFS-WINTER-2027-E1");
+      expect(found).not.toContain("JOB-MINE");
+      expect(found).not.toContain("O-MINE");
+      expect(found).not.toContain("E-MINE");
+    });
+
+    it("removes every starter reference record and reports the ids", async () => {
+      const ops = actions();
+      const starterRefRecords = [
+        { kind: "job" as const, id: "REF-YC-RFS-WINTER-2027-JOB" },
+        { kind: "outcome" as const, id: "REF-YC-RFS-WINTER-2027-O1" },
+        { kind: "outcome" as const, id: "REF-YC-RFS-WINTER-2027-O2" },
+        { kind: "step" as const, id: "REF-YC-RFS-WINTER-2027-STEP" },
+        { kind: "evidence" as const, id: "REF-YC-RFS-WINTER-2027-E1" },
+      ];
+
+      const removed = await removeSampleRecords(starterRefRecords, ops);
+
+      expect(removed.sort()).toEqual(
+        starterRefRecords.map((record) => record.id).sort(),
+      );
+      expect(ops.removed).toHaveLength(starterRefRecords.length);
+    });
+
+    it("never includes user-created records in starter cleanup", async () => {
+      const ops = actions();
+      const canvas = {
+        jobs: [{ id: "JOB-1" }, { id: "JOB-2" }],
+        steps: [{ id: "STEP-1" }],
+        outcomes: [{ id: "O-1" }, { id: "O-2" }],
+        evidence: [{ id: "E-1" }, { id: "E-2" }],
+        source: "local" as const,
+      } as unknown as CanvasData;
+
+      const found = starterRecordsIn(canvas);
+      expect(found).toHaveLength(0);
+
+      const removed = await removeSampleRecords(found, ops);
+      expect(removed).toEqual([]);
+      expect(ops.deleteJob).not.toHaveBeenCalled();
+      expect(ops.deleteOutcome).not.toHaveBeenCalled();
+      expect(ops.deleteStep).not.toHaveBeenCalled();
+      expect(ops.deleteEvidence).not.toHaveBeenCalled();
+    });
+
+    it("removes both sample and starter records together, children first", async () => {
+      const ops = actions();
+      const mixedRecords = [
+        ...sampleRecordsForTour(),
+        { kind: "job" as const, id: "REF-YC-RFS-WINTER-2027-JOB" },
+        { kind: "outcome" as const, id: "REF-YC-RFS-WINTER-2027-O1" },
+        { kind: "outcome" as const, id: "REF-YC-RFS-WINTER-2027-O2" },
+        { kind: "step" as const, id: "REF-YC-RFS-WINTER-2027-STEP" },
+        { kind: "evidence" as const, id: "REF-YC-RFS-WINTER-2027-E1" },
+      ];
+
+      const plan = planSampleRemoval(mixedRecords);
+      const kinds = plan.map((record) => record.kind);
+
+      // Evidence before step before outcome before job
+      expect(kinds.indexOf("evidence")).toBeLessThan(kinds.indexOf("job"));
+      expect(kinds.indexOf("outcome")).toBeLessThan(kinds.indexOf("job"));
+      expect(kinds.indexOf("step")).toBeLessThan(kinds.indexOf("job"));
+
+      const removed = await removeSampleRecords(plan, ops);
+      expect(removed.sort()).toEqual(
+        mixedRecords.map((record) => record.id).sort(),
+      );
+    });
   });
 });
