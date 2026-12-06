@@ -468,38 +468,44 @@ function browserOriginClass(): "device" | "hosted" {
     : "hosted";
 }
 
-export function healthLlm(config: {
+function isMissingSidecarError(error: unknown): boolean {
+  if (error instanceof StudioApiError) {
+    // A Cloudflare Worker with no SIDECAR_URL returns 502 with origin: "proxy"
+    // and retryable: false; a dead/unreachable proxy (502/503/504 or
+    // retryable: true) is a transport failure that must surface to the probe
+    // circuit breaker instead of falling through.
+    return error.error.origin === "proxy" && error.error.retryable === false;
+  }
+  return isTransportFailure(error);
+}
+
+export async function healthLlm(config: {
   base_url: string;
   api_key: string;
   model: string;
 }): Promise<LlmHealth> {
-  return withLocal(
-    () => postJson<LlmHealth>("/api/health/llm", config),
-    async () => {
-      const reachability = endpointReachability(config, { originClass: browserOriginClass() });
-      if (reachability === "device-only") {
-        return {
-          healthy: false,
-          message: "This endpoint is on your machine and cannot be reached from a hosted page.",
-        };
-      }
-      if (!config.base_url.trim()) {
-        return { healthy: false, message: "No model endpoint configured." };
-      }
-      try {
-        const res = await directModelsRequest(config);
-        if (res.ok) {
-          return { healthy: true, message: "Reachable directly from this browser." };
-        }
-        return { healthy: false, message: `Model endpoint returned ${res.status}.` };
-      } catch (err) {
-        return {
-          healthy: false,
-          message: err instanceof Error ? err.message : "Could not reach model endpoint.",
-        };
-      }
-    },
-  );
+  try {
+    return await postJson<LlmHealth>("/api/health/llm", config);
+  } catch (error) {
+    if (!isMissingSidecarError(error)) {
+      throw error;
+    }
+    const reachability = endpointReachability(config, { originClass: browserOriginClass() });
+    if (reachability === "device-only") {
+      return {
+        healthy: false,
+        message: "This endpoint is on your machine and cannot be reached from a hosted page.",
+      };
+    }
+    if (!config.base_url.trim()) {
+      return { healthy: false, message: "No model endpoint configured." };
+    }
+    const res = await directModelsRequest(config);
+    if (res.ok) {
+      return { healthy: true, message: "Reachable directly from this browser." };
+    }
+    return { healthy: false, message: `Model endpoint returned ${res.status}.` };
+  }
 }
 
 /**

@@ -735,4 +735,70 @@ describe("local brief and direct model probes", () => {
     });
     expect(list.models).toEqual(["gpt-4o-mini", "gpt-4o"]);
   });
+
+  it("surfaces HTTP 502 proxy transport failures from healthLlm instead of falling back", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/health/llm") {
+        return jsonResponse({ detail: "bad gateway" }, 502);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      healthLlm({
+        base_url: "https://api.openai.com/v1",
+        api_key: "sk-test",
+        model: "gpt-4o-mini",
+      }),
+    ).rejects.toMatchObject({ status: 502 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to direct browser probe when Worker reports SIDECAR_URL unconfigured", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/health/llm") {
+        return jsonResponse(
+          {
+            error: {
+              code: "mcp_unreachable",
+              message: "The studio sidecar isn't configured.",
+              retryable: false,
+              origin: "proxy",
+            },
+          },
+          502,
+        );
+      }
+      if (url === "https://api.openai.com/v1/models") {
+        return jsonResponse({ data: [{ id: "gpt-4o-mini" }] });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const health = await healthLlm({
+      base_url: "https://api.openai.com/v1",
+      api_key: "sk-test",
+      model: "gpt-4o-mini",
+    });
+    expect(health.healthy).toBe(true);
+  });
+
+  it("surfaces direct-probe network failures so the probe breaker sees transport errors", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
+    );
+
+    await expect(
+      healthLlm({
+        base_url: "https://api.openai.com/v1",
+        api_key: "sk-test",
+        model: "gpt-4o-mini",
+      }),
+    ).rejects.toThrow(TypeError);
+  });
 });
