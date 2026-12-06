@@ -81,4 +81,18 @@ describe("ShellBar", () => {
     expect(onToggleRightDrawer).toHaveBeenCalledOnce();
     expect(screen.getByRole("status")).toHaveTextContent("2 new notifications");
   });
+
+  it("renders no update button by default when no update is ready", () => {
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
+    render(
+      <ShellBar
+        leftDrawerOpen
+        rightDrawerOpen={false}
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /update/i })).toBeNull();
+  });
 });

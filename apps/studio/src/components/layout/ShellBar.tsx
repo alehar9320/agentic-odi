@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 
 import { useStudio } from "../../state/StudioContext";
 import { PanelLeftIcon, PanelRightIcon } from "../icons";
+import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
 
 /**
@@ -47,6 +48,7 @@ export function ShellBar({
       </div>
 
       <div className="bar__right">
+        <UpdateIndicator />
         <ViewsMenu />
         <button
           type="button"
