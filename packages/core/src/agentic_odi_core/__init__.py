@@ -182,6 +182,15 @@ from agentic_odi_core.router import (
     ModelTier,
     RoutingMode,
 )
+from agentic_odi_core.providers import (
+    BUILTIN_PROVIDERS,
+    DEFAULT_PROVIDER_PRIORITY,
+    CuratedModel,
+    ModelResolution,
+    ProviderSpec,
+    get_provider_spec,
+    rank_local_models,
+)
 from agentic_odi_core.schema import odi_schema
 from agentic_odi_core.segmentation import (
     MIN_OUTCOMES_PER_SEGMENT,
