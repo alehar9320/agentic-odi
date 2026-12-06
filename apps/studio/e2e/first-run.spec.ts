@@ -19,7 +19,7 @@ test.describe("the first-run introduction", () => {
   test("asks five questions and saves the brief in the person's words", { tag: "@smoke" }, async ({
     page,
   }) => {
-    await page.goto("/?flags=firstRunWizard:off");
+    await page.goto("/?flags=firstRunWizard:off,guidedTour:off");
 
     // A fresh studio with no connectors offers one in a modal. That is real
     // product behavior, so it is dismissed the way a person would.
@@ -50,7 +50,6 @@ test.describe("the first-run introduction", () => {
     await page.getByRole("button", { name: "Looks like me" }).click();
 
     // The introduction is gone and the brief is already in the conversation.
-    await page.getByRole("button", { name: "Show navigation" }).click();
     await expect(page.getByRole("button", { name: "Edit context" })).toBeVisible();
     await expect(page.getByText(/on-call platform engineer/)).toBeVisible();
 

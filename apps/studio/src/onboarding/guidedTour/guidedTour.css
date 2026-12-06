@@ -79,7 +79,7 @@
 
 .studio-tour-popover .driver-popover-next-btn:hover {
   background: var(--accent-strong);
-  color: #ffffff;
+  color: var(--accent-contrast);
 }
 
 .studio-tour-popover .driver-popover-close-btn {
