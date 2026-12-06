@@ -48,6 +48,7 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 def _ts(value: object) -> datetime:
     return _parse_time(value) or _EPOCH
 
+
 _SIZE_SCORES: dict[str, int] = {
     "size/XS": 20,
     "size/S": 20,
@@ -85,11 +86,19 @@ def _ci_status_from_rollup(rollup: Any) -> str:
         conclusion = str(check.get("conclusion") or "").upper()
         state = str(check.get("state") or "").upper()
         status = str(check.get("status") or "").upper()
-        if conclusion in {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}:
+        if conclusion in {
+            "FAILURE",
+            "TIMED_OUT",
+            "CANCELLED",
+            "ACTION_REQUIRED",
+            "STARTUP_FAILURE",
+        }:
             return "failing"
         if state in {"FAILURE", "ERROR"}:
             return "failing"
-        if status in {"IN_PROGRESS", "QUEUED", "PENDING", "WAITING"} or (not conclusion and state == "PENDING"):
+        if status in {"IN_PROGRESS", "QUEUED", "PENDING", "WAITING"} or (
+            not conclusion and state == "PENDING"
+        ):
             has_pending = True
     return "pending" if has_pending else "green"
 
@@ -123,7 +132,10 @@ def parse_candidates(raw: object, repo: str | None = None) -> list[PRCandidate]:
                 number=number,
                 title=str(item.get("title") or ""),
                 url=f"https://github.com/{repo_slug}/pull/{number}",
-                created_at=(_parse_time(str(item.get("createdAt") or "")) or datetime(1970, 1, 1, tzinfo=timezone.utc)),
+                created_at=(
+                    _parse_time(str(item.get("createdAt") or ""))
+                    or datetime(1970, 1, 1, tzinfo=timezone.utc)
+                ),
                 updated_at=_ts(str(item.get("updatedAt") or "1970-01-01T00:00:00Z")),
                 is_draft=bool(item.get("isDraft", False)),
                 merge_state=merge_state,
@@ -201,7 +213,9 @@ def rank_pr_actions(candidates: list[PRCandidate], now: datetime) -> list[dict[s
         age_score = min(15, age_days)
 
         behind_penalty = -5 if pr.merge_state == "BEHIND" else 0
-        total_score = overlap_score + size_score + priority_bonus + risk_score + age_score + behind_penalty
+        total_score = (
+            overlap_score + size_score + priority_bonus + risk_score + age_score + behind_penalty
+        )
 
         vendor = classify_provenance(
             pr_user_login=pr.author_login,
@@ -289,6 +303,7 @@ def find_stale_claims(
 
 def compute_velocity(merged_prs: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
     """Compute 7d and 30d velocity & honest per-vendor cost telemetry."""
+
     def _window(days: int) -> dict[str, Any]:
         cutoff = now - timedelta(days=days)
         rows = []
@@ -305,7 +320,11 @@ def compute_velocity(merged_prs: list[dict[str, Any]], now: datetime) -> dict[st
         for pr, merged_at in rows:
             created_at = _ts(str(pr.get("createdAt") or pr["mergedAt"]))
             durations.append(max(0.0, (merged_at - created_at).total_seconds() / 3600.0))
-            author = (pr.get("author") or {}).get("login", "") if isinstance(pr.get("author"), dict) else ""
+            author = (
+                (pr.get("author") or {}).get("login", "")
+                if isinstance(pr.get("author"), dict)
+                else ""
+            )
             vendor = classify_provenance(
                 pr_user_login=str(author),
                 pr_user_type="User",
@@ -363,7 +382,9 @@ def build_factory_queue(
     bucket_counts: Counter[str] = Counter()
     for p in sweep_prs:
         bucket_counts[sweep_bucket(p, ctx)] += 1
-    bucket_counts["needs-rebase"] = sum(1 for c in candidates if c.merge_state in {"DIRTY", "BEHIND"})
+    bucket_counts["needs-rebase"] = sum(
+        1 for c in candidates if c.merge_state in {"DIRTY", "BEHIND"}
+    )
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -378,7 +399,19 @@ def build_factory_queue(
 
 
 def _fetch_live_issues(repo: str | None) -> list[dict[str, Any]]:
-    cmd = ["gh", "issue", "list", "--state", "open", "--label", "status/in-progress", "--limit", "200", "--json", "number,title,updatedAt"]
+    cmd = [
+        "gh",
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--label",
+        "status/in-progress",
+        "--limit",
+        "200",
+        "--json",
+        "number,title,updatedAt",
+    ]
     if repo:
         cmd += ["--repo", repo]
     res = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -389,7 +422,17 @@ def _fetch_live_issues(repo: str | None) -> list[dict[str, Any]]:
 
 
 def _fetch_live_merged(repo: str | None) -> list[dict[str, Any]]:
-    cmd = ["gh", "pr", "list", "--state", "merged", "--limit", "200", "--json", "number,createdAt,mergedAt,headRefName,author,body"]
+    cmd = [
+        "gh",
+        "pr",
+        "list",
+        "--state",
+        "merged",
+        "--limit",
+        "200",
+        "--json",
+        "number,createdAt,mergedAt,headRefName,author,body",
+    ]
     if repo:
         cmd += ["--repo", repo]
     res = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -399,7 +442,9 @@ def _fetch_live_merged(repo: str | None) -> list[dict[str, Any]]:
     return data if isinstance(data, list) else []
 
 
-def _fetch_live_open_prs(repo: str | None, limit: int = 200, enrich_limit: int = 20) -> list[dict[str, Any]]:
+def _fetch_live_open_prs(
+    repo: str | None, limit: int = 200, enrich_limit: int = 20
+) -> list[dict[str, Any]]:
     """Two-stage live fetch: lightweight bulk list, then bounded enrichment for eligible PRs."""
     bulk_fields = "number,title,createdAt,updatedAt,isDraft,mergeable,mergeStateStatus,baseRefName,headRefName,body,labels,reviewDecision,author"
     cmd = ["gh", "pr", "list", "--state", "open", "--limit", str(limit), "--json", bulk_fields]
@@ -418,8 +463,22 @@ def _fetch_live_open_prs(repo: str | None, limit: int = 200, enrich_limit: int =
             continue
         if str(item.get("mergeStateStatus") or "").upper() not in {"CLEAN", "BEHIND"}:
             continue
-        labels = {str(lbl["name"]) for lbl in (item.get("labels") or []) if isinstance(lbl, dict) and lbl.get("name")}
-        if not (labels & {GATE_LABEL, HUMAN_LABEL, MEDIUM_TIER, HIGH_TIER, DEEP_DIVE_LABEL, "needs human review"}):
+        labels = {
+            str(lbl["name"])
+            for lbl in (item.get("labels") or [])
+            if isinstance(lbl, dict) and lbl.get("name")
+        }
+        if not (
+            labels
+            & {
+                GATE_LABEL,
+                HUMAN_LABEL,
+                MEDIUM_TIER,
+                HIGH_TIER,
+                DEEP_DIVE_LABEL,
+                "needs human review",
+            }
+        ):
             continue
         view_cmd = ["gh", "pr", "view", str(item["number"]), "--json", "files,statusCheckRollup"]
         if repo:
@@ -439,7 +498,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live", action="store_true", help="fetch live data via gh")
     parser.add_argument("--repo", help="owner/repo override")
     parser.add_argument("--limit", type=int, default=200, help="max open PRs to fetch under --live")
-    parser.add_argument("--enrich-limit", type=int, default=20, help="max eligible PRs to enrich with files/CI")
+    parser.add_argument(
+        "--enrich-limit", type=int, default=20, help="max eligible PRs to enrich with files/CI"
+    )
     parser.add_argument("--fixtures", type=Path, default=DEFAULT_FIXTURES)
     parser.add_argument("--out", type=Path, help="write JSON to path instead of stdout")
     args = parser.parse_args(argv)

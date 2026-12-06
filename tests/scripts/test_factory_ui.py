@@ -1,3 +1,5 @@
+"""Tests for the static factory Next 3 Actions HTML queue UI."""
+
 from __future__ import annotations
 
 import json

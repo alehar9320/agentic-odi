@@ -1,3 +1,5 @@
+"""Tests for the decoupled factory Next 3 Actions queue generator."""
+
 from __future__ import annotations
 
 import sys
@@ -35,7 +37,10 @@ def _pr(
         "headRefName": f"openhands/{number}-fix",
         "body": body,
         "files": [{"path": p} for p in (files or [f"src/f{number}.py"])],
-        "labels": [{"name": name} for name in (labels or ["ready for human review", "size/S", "safe to merge"])],
+        "labels": [
+            {"name": name}
+            for name in (labels or ["ready for human review", "size/S", "safe to merge"])
+        ],
         "statusCheckRollup": [{"conclusion": ci_conclusion, "status": "COMPLETED"}],
         "author": {"login": "openhands-ai"},
     }
@@ -81,8 +86,16 @@ def test_medium_and_high_risk_prs_surface_with_deep_dive_flag() -> None:
 
 def test_stale_claim_surfaces_when_over_24h_with_no_open_pr() -> None:
     issues = [
-        {"number": 900, "title": "Stale issue", "updatedAt": (NOW - timedelta(hours=30)).isoformat()},
-        {"number": 901, "title": "Fresh issue", "updatedAt": (NOW - timedelta(hours=2)).isoformat()},
+        {
+            "number": 900,
+            "title": "Stale issue",
+            "updatedAt": (NOW - timedelta(hours=30)).isoformat(),
+        },
+        {
+            "number": 901,
+            "title": "Fresh issue",
+            "updatedAt": (NOW - timedelta(hours=2)).isoformat(),
+        },
     ]
     result = build_factory_queue(
         raw_open_prs=[],
@@ -128,13 +141,31 @@ def test_fetch_live_open_prs_two_stage_enrichment(monkeypatch) -> None:
         calls.append(cmd)
         if cmd[1:3] == ["pr", "list"]:
             payload = [
-                {"number": 1, "isDraft": True, "mergeStateStatus": "CLEAN", "labels": [{"name": "ready for human review"}]},
-                {"number": 2, "isDraft": False, "mergeStateStatus": "CLEAN", "labels": [{"name": "ready for human review"}]},
-                {"number": 3, "isDraft": False, "mergeStateStatus": "DIRTY", "labels": [{"name": "ready for human review"}]},
+                {
+                    "number": 1,
+                    "isDraft": True,
+                    "mergeStateStatus": "CLEAN",
+                    "labels": [{"name": "ready for human review"}],
+                },
+                {
+                    "number": 2,
+                    "isDraft": False,
+                    "mergeStateStatus": "CLEAN",
+                    "labels": [{"name": "ready for human review"}],
+                },
+                {
+                    "number": 3,
+                    "isDraft": False,
+                    "mergeStateStatus": "DIRTY",
+                    "labels": [{"name": "ready for human review"}],
+                },
             ]
             return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload), stderr="")
         return subprocess.CompletedProcess(
-            cmd, 0, stdout='{"files": [{"path": "a.py"}], "statusCheckRollup": [{"conclusion": "SUCCESS"}]}', stderr=""
+            cmd,
+            0,
+            stdout='{"files": [{"path": "a.py"}], "statusCheckRollup": [{"conclusion": "SUCCESS"}]}',
+            stderr="",
         )
 
     import json
