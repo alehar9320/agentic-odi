@@ -187,6 +187,7 @@ export function IntroConversation() {
     pushToast,
     sendMessage,
     llmHealth,
+    pendingStarterReferenceId,
   } = useStudio();
 
   const editing = Boolean(brief);
@@ -197,6 +198,16 @@ export function IntroConversation() {
     migrateLegacyDraft();
     return loadIntroDraft();
   });
+
+  // If a starter reference was pre-selected (from Hero), consume it.
+  // The StarterReferencePicker step (#1391) will read this to pre-load the reference.
+  useEffect(() => {
+    if (pendingStarterReferenceId && !editing) {
+      // For now, just log it. When #1391 lands, this will pre-select the reference.
+      console.debug("[IntroConversation] pendingStarterReferenceId:", pendingStarterReferenceId);
+      // The actual pre-loading will be implemented in #1391
+    }
+  }, [pendingStarterReferenceId, editing]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);

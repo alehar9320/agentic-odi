@@ -9,7 +9,8 @@ export type GoalId =
   | "have-opportunity"
   | "boss-priority"
   | "find-opportunity"
-  | "pressure-test";
+  | "pressure-test"
+  | "try-reference";
 
 export type GoalDestination =
   | { kind: "setup" }
@@ -112,6 +113,15 @@ export const GOALS: OnboardingGoal[] = [
         "I have a bet I'm about to make. Pressure-test it with me: ask what it is, then tell me what would have to be true and what evidence I'm missing.",
     },
     icon: "signal",
+  },
+  {
+    id: "try-reference",
+    title: "Explore a starter problem",
+    blurb: "Pick a familiar problem from YC's Requests for Startups to see how ODI works.",
+    destination: {
+      kind: "setup",
+    },
+    icon: "compass",
   },
 ];
 
