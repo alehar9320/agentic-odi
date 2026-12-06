@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 
+import { PRODUCT_NAME } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
 import { PanelLeftIcon, PanelRightIcon } from "../icons";
 import { UpdateIndicator } from "./UpdateIndicator";
@@ -15,6 +16,7 @@ export function ShellBar({
   rightDrawerOpen,
   isMobile = false,
   leftToggleRef,
+  onHome,
   onToggleLeftDrawer,
   onToggleRightDrawer,
 }: {
@@ -22,6 +24,7 @@ export function ShellBar({
   rightDrawerOpen: boolean;
   isMobile?: boolean;
   leftToggleRef?: RefObject<HTMLButtonElement | null>;
+  onHome?: () => void;
   onToggleLeftDrawer: () => void;
   onToggleRightDrawer: () => void;
 }) {
@@ -32,24 +35,37 @@ export function ShellBar({
     <header className="bar bar--minimal">
       <div className="bar__left">
         {showLeftToggle && (
-          <button
-            ref={leftToggleRef}
-            type="button"
-            className="icon-button"
-            aria-label="Show navigation"
-            aria-expanded={leftDrawerOpen}
-            aria-controls={leftDrawerOpen ? "studio-left-drawer" : undefined}
-            title="Show navigation"
-            onClick={onToggleLeftDrawer}
-          >
-            <PanelLeftIcon size={17} />
-          </button>
+          <>
+            <button
+              ref={leftToggleRef}
+              type="button"
+              className="icon-button"
+              data-tour="nav-toggle"
+              aria-label="Show navigation"
+              aria-expanded={leftDrawerOpen}
+              aria-controls={leftDrawerOpen ? "studio-left-drawer" : undefined}
+              title="Show navigation"
+              onClick={onToggleLeftDrawer}
+            >
+              <PanelLeftIcon size={17} />
+            </button>
+            <button
+              type="button"
+              className="bar__brand"
+              onClick={onHome}
+              aria-label={`${PRODUCT_NAME}, go to home`}
+            >
+              {PRODUCT_NAME}
+            </button>
+          </>
         )}
       </div>
 
       <div className="bar__right">
         <UpdateIndicator />
-        <ViewsMenu />
+        <div data-tour="views-menu">
+          <ViewsMenu />
+        </div>
         <button
           type="button"
           className={`icon-button${rightDrawerOpen ? " is-active" : ""}`}

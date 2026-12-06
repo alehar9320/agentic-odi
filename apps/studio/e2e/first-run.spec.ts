@@ -25,6 +25,7 @@ test.describe("the first-run introduction", () => {
     // product behavior, so it is dismissed the way a person would.
     await dismissConnectorSuggestion(page);
 
+    await page.getByRole("button", { name: "Show navigation" }).click();
     await page.getByRole("button", { name: "Start with you and your team" }).click();
 
     const composer = page.getByRole("textbox", { name: COMPOSER });
@@ -49,6 +50,7 @@ test.describe("the first-run introduction", () => {
     await page.getByRole("button", { name: "Looks like me" }).click();
 
     // The introduction is gone and the brief is already in the conversation.
+    await page.getByRole("button", { name: "Show navigation" }).click();
     await expect(page.getByRole("button", { name: "Edit context" })).toBeVisible();
     await expect(page.getByText(/on-call platform engineer/)).toBeVisible();
 
