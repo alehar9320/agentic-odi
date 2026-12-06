@@ -79,6 +79,8 @@ class ToolName(str, Enum):
     ACCEPT_CANDIDATE = "accept_candidate"
     REJECT_CANDIDATE = "reject_candidate"
     MERGE_CANDIDATE = "merge_candidate"
+    SUGGEST_DUPLICATE_CANDIDATES = "suggest_duplicate_candidates"
+    MERGE_CANDIDATES = "merge_candidates"
     SCORE_OUTCOME = "get_outcome_score"
     RENDER_BRIEF = "get_brief"
     RECORD_DECISION = "record_decision"
@@ -138,9 +140,9 @@ class ToolSpec:
 def _derive_effect(name: str) -> ToolEffect:
     """Derive a tool's effect from its name.
 
-    get_*/list_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    get_*/list_*/suggest_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
     """
-    if name.startswith(("get_", "list_")):
+    if name.startswith(("get_", "list_", "suggest_")):
         return ToolEffect.READ
     if name.startswith("delete_"):
         return ToolEffect.DESTRUCTIVE
@@ -787,6 +789,23 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("candidate_id", "merged_into"),
         required=("candidate_id", "merged_into"),
         returns="The merged candidate.",
+        stage="2",
+    ),
+    ToolName.SUGGEST_DUPLICATE_CANDIDATES.value: ToolSpec(
+        name="suggest_duplicate_candidates",
+        summary="Suggest groups of proposed candidates that look like the same need. Read-only.",
+        effect=_derive_effect("suggest_duplicate_candidates"),
+        arguments=("interview_id", "threshold"),
+        returns="A JSON object with duplicate candidate id groups.",
+        stage="2",
+    ),
+    ToolName.MERGE_CANDIDATES.value: ToolSpec(
+        name="merge_candidates",
+        summary="Absorb proposed candidates' quotes as evidence on one accepted outcome.",
+        effect=_derive_effect("merge_candidates"),
+        arguments=("target_id", "merged_ids"),
+        required=("target_id", "merged_ids"),
+        returns="The outcome, the new Evidence rows, and the merged candidates.",
         stage="2",
     ),
     ToolName.SCORE_OUTCOME.value: ToolSpec(

@@ -47,7 +47,7 @@ def test_effect_derivation_matches_naming_rule() -> None:
     read_exceptions = {"links_list", "links_traverse", "links_suggest"}
     for name, spec in TOOL_SPECS.items():
         if (
-            name.startswith(("get_", "list_"))
+            name.startswith(("get_", "list_", "suggest_"))
             or name in pure_calculations
             or name in read_exceptions
         ):

@@ -322,6 +322,59 @@ merge-state labels (`ready-for-merge`, `merge-conflict`) are owned by other
 workflows and are deliberately left alone. The workflow is silent: it updates
 labels only and never posts PR comments.
 
+### CI Label
+
+The [CI Label](../.github/workflows/ci-label.yml) workflow owns one label, and
+only one:
+
+| Label | Meaning |
+|---|---|
+| `ci-pending` | A check is still running and nothing else blocks the pull request, so CI is the only thing between it and a human review. |
+
+It is the complement of the merge-state pair below, not a second writer of it.
+`ready-for-merge` has exactly one owner — the
+[merge-conflict workflow](.github/workflows/label-merge-conflicts.yml), which
+derives it from `mergeStateStatus` when `CI` completes — because the AI-merge
+path reads that label (ADR 0009). Two workflows computing it from different
+facts would flap a gate a merge depends on.
+
+The label therefore moves one way:
+
+1. A pull request gets no label while it has no checks yet, is a draft, has
+   merge conflicts, has a failing, cancelled, or timed-out check, or has a
+   `CHANGES_REQUESTED` review.
+2. Once a check is unfinished and none of those block it, `ci-pending` is
+   applied.
+3. When no check is unfinished any more, `ci-pending` is removed. It is never
+   replaced by `ready-for-merge` here; the merge-conflict workflow owns that.
+
+It is driven by the events that change those facts: the pull-request events
+(`opened`, `synchronize`, `reopened`, `ready_for_review`,
+`converted_to_draft`), and `CI` and `PR guardrails` starting and finishing
+through `workflow_run`. `check_run` and `check_suite` cannot be that trigger:
+GitHub does not fire them for suites Actions created itself, so the label would
+be applied on a push and never removed. A six-hourly sweep re-derives the label
+on every open pull request, so a workflow outside that list finishing last
+cannot leave it behind. A fork pull request is skipped on its read-only
+`pull_request` event and labeled by its `workflow_run`, which carries the base
+repository's token.
+
+The workflow checks out `main`, not the pull request's head, and runs only this
+repository's `scripts/ci_label.py`: a job holding a write token never executes
+the code it is labelling. Event values reach the shell through `env:`, never
+through `${{ }}` interpolation inside a `run:` block, so a branch name cannot
+become a command. The logic is deterministic and pure:
+
+```bash
+python3 scripts/ci_label.py --managed          # list every managed label
+echo '{"is_draft":false,"mergeable":"MERGEABLE","base_ref_name":"main","reviews":[],"check_runs":[{"name":"lint","status":"IN_PROGRESS","conclusion":null}]}' | python3 scripts/ci_label.py
+```
+
+Both `CheckRun` entries (`status`/`conclusion`) and legacy `StatusContext`
+entries (`state`) are understood, so an old commit status cannot pin the label
+forever. Labels are managed idempotently: each run removes every managed label,
+then adds the ones the current state implies.
+
 ### Merge-state labels
 
 The [merge-conflict workflow](.github/workflows/label-merge-conflicts.yml) owns
@@ -455,7 +508,8 @@ idempotent `## AI merge act` comment that names the head commit it judged.
 ### Branch protection (enforced on `main`)
 
 A label is advisory; a status check is not. The `main-requires-ci-green`
-ruleset on `main` requires these checks, and nothing can bypass them:
+ruleset on `main` requires these checks with `strict_required_status_checks_policy: true`
+and the merge queue enabled, and nothing can bypass them:
 
 | Check / requirement | Purpose |
 |---------------------|---------|
@@ -473,11 +527,12 @@ request can therefore satisfy both checks and still not be auto-merged; what sto
 it is the missing label and the `do-not-merge` / `needs human review` labels, not
 GitHub settings.
 
+The guardrail threshold is `max_behind: 10` in `.github/pr-guardrails/config.yml`.
 Rulesets are repository settings, not files, so this cannot be enforced from the
 checkout. `tests/test_adr_index.py` checks the names the documents claim against
 the job names in `.github/workflows/ci.yml` and
 `.github/workflows/pr-guardrails.yml`, so a renamed job fails on the pull request
-that renamed it. See [ADR 0007](architecture/adr/0007-branch-protection-enforces-checks-not-labels.md)
+that renamed it. See [ADR 0012](architecture/adr/0012-require-current-branches-and-queue-merges.md)
 for the decision and the deferred `label gate` check.
 
 ## Testing

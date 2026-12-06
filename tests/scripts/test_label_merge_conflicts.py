@@ -79,8 +79,8 @@ def test_the_undecided_state_leaves_labels_alone():
 
 def test_a_conflict_adds_the_label_and_a_clean_state_clears_it():
     text = CONFLICTS.read_text(encoding="utf-8")
-    dirty_branch = text.split("dirty)", 1)[1].split(";;", 1)[0]
-    clean_branch = text.split("clean)", 1)[1].split(";;", 1)[0]
+    dirty_branch = text.split("DIRTY)", 1)[1].split(";;", 1)[0]
+    clean_branch = text.split("CLEAN)", 1)[1].split(";;", 1)[0]
     assert "--add-label merge-conflict" in dirty_branch
     assert "--add-label ready-for-merge" in clean_branch
     assert "--remove-label merge-conflict" in clean_branch

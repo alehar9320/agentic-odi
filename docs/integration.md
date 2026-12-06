@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-99 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+101 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -219,6 +219,8 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `accept_candidate` | `write` | 2 | `candidate_id`, `importance`, `satisfaction` | Accept a proposed outcome, creating exactly one Outcome. |
 | `reject_candidate` | `write` | 2 | `candidate_id`, `reason` | Reject a proposed outcome; the reason is required and kept. |
 | `merge_candidate` | `write` | 2 | `candidate_id`, `merged_into` | Fold a proposed outcome into an existing Outcome; creates none. |
+| `suggest_duplicate_candidates` | `read` | 2 | — | Suggest groups of proposed candidates that look like the same need. Read-only. |
+| `merge_candidates` | `write` | 2 | `target_id`, `merged_ids` | Absorb proposed candidates' quotes as evidence on one accepted outcome. |
 | `get_outcome_score` | `read` | 4 | `outcome_id` | Read an outcome's scores as a sample; an unscored outcome reports nothing yet. |
 | `get_brief` | `read` | — | `subject_id` | Render the brief for a subject; every figure carries its basis. |
 | `record_decision` | `write` | — | `subject_id`, `choice`, `rationale` | Record a decision about a subject, with its rationale. |
