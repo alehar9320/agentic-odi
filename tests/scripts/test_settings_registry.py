@@ -40,6 +40,7 @@ DIRECT_READ_ALLOWLIST = {
     "apps/studio-api/src/agentic_odi_studio_api/app.py",
     "apps/studio-api/src/agentic_odi_studio_api/studio/paths.py",
     "apps/studio-api/src/agentic_odi_studio_api/studio/probes.py",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/settings.py",
     "apps/studio-api/src/agentic_odi_studio_api/studio/sharing.py",
     "packages/core/src/agentic_odi_core/events.py",
     "packages/core/src/agentic_odi_core/logging.py",
