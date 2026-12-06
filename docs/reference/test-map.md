@@ -186,6 +186,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/store.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
+| `apps/studio/src/bff/chat/browserModel.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
@@ -350,6 +351,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/test/e2eQuarantine.test.ts` | The ratchet on `apps/studio/e2e/quarantine.ts` (#1118, from #1092). |
 | `apps/studio/src/test/keyboard.test.tsx` | The shell's document-title effect reads where you are (#695 D18). |
 | `apps/studio/src/test/renderCounts.test.tsx` | The case the budget depends on: a surface that re-renders because it reads |
+| `apps/studio/src/test/standaloneBrowserLlm.test.tsx` | — |
 | `apps/studio/src/ui/UiRenderer.test.tsx` | A verdict never appears without the confidence behind it. |
 | `apps/studio/src/ui/protocol.test.ts` | A recommendation without its alternatives is a conclusion. The catalog |
 | `apps/studio/src/updater/UpdateBanner.test.tsx` | The bar keeps changing; if it lived inside the live region a screen |

@@ -14,8 +14,9 @@ import type { LocalStore } from "../store/types";
 import { LocalDataService } from "../data/localDataService";
 import { LocalMemoryService } from "../memory/localMemoryService";
 import { createSseParser, type RawSseEvent } from "../../api/sse";
+import { detectBrowserModel, streamBrowserModelPrompt } from "./browserModel";
 
-type Provider = "endpoint" | "deterministic";
+type Provider = "endpoint" | "browser" | "deterministic";
 
 const TOOLS = [
   {
@@ -229,13 +230,15 @@ export class ChatOrchestrator {
   ): Promise<void> {
     const provider: Provider = isEndpointConfigured(request)
       ? "endpoint"
-      : "deterministic";
+      : (await detectBrowserModel()) === "available"
+        ? "browser"
+        : "deterministic";
     // "offline" is the sidecar's own word for an answer no model produced, so a
     // browser-only turn and a local turn are labeled the same way in the transcript.
     emit(
       {
         event: "status",
-        data: { phase: provider === "endpoint" ? "streaming" : "offline" },
+        data: { phase: provider === "deterministic" ? "offline" : "streaming" },
       },
       onEvent,
     );
@@ -258,6 +261,8 @@ export class ChatOrchestrator {
 
     if (provider === "endpoint") {
       await this.streamEndpoint(request, conversation, onEvent, signal);
+    } else if (provider === "browser") {
+      await this.streamBrowserModel(userMessage, conversation.id, onEvent, signal);
     } else {
       await this.streamDeterministic(userMessage, onEvent);
     }
@@ -277,6 +282,49 @@ export class ChatOrchestrator {
       return latest.conversation;
     }
     return this.memory.createConversation();
+  }
+
+  private async streamBrowserModel(
+    userMessage: ChatMessage | undefined,
+    conversationId: string,
+    onEvent: (event: RawSseEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const prompt = userMessage?.content ?? "";
+    const canvas = await this.data.fetchCanvas();
+    const systemPrompt = [
+      "You are the Agentic ODI assistant running locally in the user's browser.",
+      "Follow Outcome-Driven Innovation (ODI): anchor on Jobs-to-be-Done, measurable Desired Outcomes, and Opportunity Scores (Importance + max(Importance - Satisfaction, 0)).",
+      "Never fabricate customer quotes, scores, or outcomes. Only cite records present in the workspace:",
+      `Jobs (${canvas.jobs.length}): ${canvas.jobs.map((j) => j.name).join(", ") || "none"}.`,
+      `Outcomes (${canvas.outcomes.length}): ${canvas.outcomes.slice(0, 10).map((o) => `${o.statement} (score=${o.opportunity_score ?? "unscored"})`).join("; ") || "none"}.`,
+    ].join("\n");
+
+    let emittedAny = false;
+    try {
+      const reply = await streamBrowserModelPrompt({
+        systemPrompt,
+        prompt,
+        signal,
+        onToken: (delta) => {
+          emittedAny = true;
+          emit({ event: "token", data: { text: delta } }, onEvent);
+        },
+      });
+      if (reply) {
+        await this.memory.appendTurn(conversationId, "assistant", reply);
+      }
+      emit({ event: "done", data: {} }, onEvent);
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw error;
+      }
+      if (!emittedAny) {
+        await this.streamDeterministic(userMessage, onEvent);
+        return;
+      }
+      throw error;
+    }
   }
 
   private async streamDeterministic(

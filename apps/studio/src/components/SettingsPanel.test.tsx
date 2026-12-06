@@ -362,7 +362,7 @@ describe("SettingsPanel capabilities", () => {
 
     const llmRow = screen.getByText(/sidecar model proxy/i).closest("li");
     expect(llmRow).toBeInTheDocument();
-    expect(llmRow?.textContent).toMatch(/unavailable/);
+    expect(llmRow?.textContent).toMatch(/optional \(local service\)/i);
   });
 
   it("says a configured endpoint is not checked instead of unavailable (#515)", () => {
@@ -503,7 +503,7 @@ describe("SettingsPanel connection survey", () => {
     renderPanel();
     openSection("Connections");
 
-    expect(await screen.findByText("unavailable")).toBeInTheDocument();
+    expect(await screen.findByText("optional — not connected")).toBeInTheDocument();
     expect(surveyConnections).toHaveBeenCalledOnce();
     expect(recheckConnections).not.toHaveBeenCalled();
   });
