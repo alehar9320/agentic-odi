@@ -124,6 +124,8 @@ def migrate_legacy_config_files() -> list[Path]:
 
     The move runs wherever :func:`config_dir` resolves to — including under an
     explicit ``XDG_CONFIG_HOME`` — so an older profile is never left behind.
+    A move that fails (permissions, a full disk, a cross-device copy) is logged
+    and skipped: an unreadable legacy profile must not crash a read.
     """
     legacy = _legacy_config_dir()
     current = config_dir()
@@ -135,8 +137,12 @@ def migrate_legacy_config_files() -> list[Path]:
         target = current / name
         if not source.is_file() or target.exists():
             continue
-        current.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(source), str(target))
+        try:
+            current.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(source), str(target))
+        except OSError as exc:
+            log.warning("could not move %s to %s: %s", source, target, exc)
+            continue
         log.info("moved %s to %s", source, target)
         moved.append(target)
     return moved

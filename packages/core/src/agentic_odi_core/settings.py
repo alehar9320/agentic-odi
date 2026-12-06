@@ -14,6 +14,7 @@ elsewhere is drift this module exists to prevent.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,6 +28,7 @@ TIMEOUT_ENV = "AGENTIC_ODI_MCP_TIMEOUT"
 KEEPALIVE_ENV = "AGENTIC_ODI_MCP_KEEPALIVE"
 API_KEY_ENV = "AGENTIC_ODI_API_KEY"
 XDG_CONFIG_HOME_ENV = "XDG_CONFIG_HOME"
+APPDATA_ENV = "APPDATA"
 
 
 def _raw(name: str) -> str | None:
@@ -80,10 +82,21 @@ def non_negative_float_or_none(name: str, default: float) -> float | None:
 def config_dir() -> Path:
     """Resolve the per-user config directory for ODI and Studio.
 
-    ``XDG_CONFIG_HOME`` wins when it is set, so a person can relocate the
-    directory the way every other XDG-aware tool expects; otherwise the
-    conventional ``~/.config/agentic-odi`` is used.
+    One directory, resolved once, so a file one writer saves is the file every
+    reader opens: the CLI profile, the core settings, and the Studio profile
+    fallback all resolve through here.
+
+    On Windows ``%APPDATA%\\agentic-odi`` is used, falling back to
+    ``~/AppData/Roaming/agentic-odi``. On POSIX ``XDG_CONFIG_HOME`` wins when it
+    is set, so a person can relocate the directory the way every other
+    XDG-aware tool expects; otherwise the conventional
+    ``~/.config/agentic-odi`` is used.
     """
+    if sys.platform == "win32":
+        app_data = _raw(APPDATA_ENV)
+        if app_data:
+            return Path(app_data) / "agentic-odi"
+        return Path.home() / "AppData" / "Roaming" / "agentic-odi"
     xdg = _raw(XDG_CONFIG_HOME_ENV)
     if xdg:
         return Path(xdg) / "agentic-odi"

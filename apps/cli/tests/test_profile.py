@@ -568,3 +568,43 @@ def test_a_legacy_baseline_moves_into_an_explicit_xdg_root(monkeypatch, tmp_path
     assert moved == [target]
     assert target.exists()
     assert not (legacy / "baseline.json").exists()
+
+
+def test_the_cli_and_core_agree_on_the_windows_config_directory(monkeypatch, tmp_path):
+    from agentic_odi_core import settings
+
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+
+    expected = tmp_path / "roaming" / "agentic-odi"
+    assert profile.config_dir() == paths.config_dir() == settings.config_dir() == expected
+
+
+def test_the_cli_and_core_agree_on_the_windows_fallback_directory(monkeypatch, tmp_path):
+    from agentic_odi_core import settings
+
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.delenv("APPDATA", raising=False)
+    monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
+
+    expected = tmp_path / "AppData" / "Roaming" / "agentic-odi"
+    assert profile.config_dir() == settings.config_dir() == expected
+
+
+def test_a_failed_migration_does_not_crash_a_profile_read(monkeypatch, tmp_path, caplog):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    legacy = tmp_path / "agentic-odi"
+    legacy.mkdir()
+    (legacy / "baseline.json").write_text('{"product_name": "Legacy"}', encoding="utf-8")
+
+    def _refuse(source: str, target: str) -> None:
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(profile.shutil, "move", _refuse)
+
+    with caplog.at_level("WARNING"):
+        assert profile.baseline_exists() is False
+
+    assert "could not move" in caplog.text
+    assert (legacy / "baseline.json").exists()
