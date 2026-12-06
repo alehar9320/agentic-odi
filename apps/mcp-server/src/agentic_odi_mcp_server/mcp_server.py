@@ -2217,8 +2217,45 @@ def unlink_outcome(outcome_id: str, field: str, key: str) -> str:
     return json.dumps(outcome.model_dump(mode="json"))
 
 
+#: Upper bound on how long ``links_add`` waits for an external preview.
+LINK_PREVIEW_TIMEOUT_SECONDS = 2.0
+
+
+async def _resolve_link_preview(external_system: str, external_id: str) -> dict[str, Any] | None:
+    if not external_system or not external_id:
+        return None
+    from agentic_odi_connectors.factory import build_connector
+    from agentic_odi_connectors.paths import config_path
+    from agentic_odi_connectors.registry import (
+        ConnectorNotFoundError,
+        ConnectorRegistry,
+    )
+
+    try:
+        config = ConnectorRegistry(config_path()).get(external_system)
+    except ConnectorNotFoundError:
+        return None
+    if config.enabled is False:
+        return None
+    try:
+        connector = build_connector(config)
+    except Exception:  # noqa: BLE001 - a bad config must not fail the write
+        log.warning("mcp.link_preview name=%s outcome=build_error", external_system)
+        return None
+    try:
+        data = await asyncio.wait_for(
+            connector.preview(external_id), timeout=LINK_PREVIEW_TIMEOUT_SECONDS
+        )
+    except Exception:  # noqa: BLE001 - timeouts and connector errors are non-fatal
+        log.warning("mcp.link_preview name=%s outcome=fetch_error", external_system)
+        return None
+    if data is None:
+        return None
+    return data.model_dump(mode="json")
+
+
 @mcp.tool
-def links_add(
+async def links_add(
     source_type: str,
     source_id: str,
     target_type: str,
@@ -2228,7 +2265,16 @@ def links_add(
     external_id: str | None = None,
     preview: dict | None = None,
 ) -> str:
-    """Create a typed link between two entities."""
+    """Create a typed link between two entities.
+
+    When ``external_system`` and ``external_id`` are set and no ``preview`` is
+    supplied, the named connector is asked for a best-effort preview that is
+    cached on the link. A slow, missing, or failing connector leaves
+    ``preview`` null and never fails the write; a caller-supplied ``preview``
+    is kept as-is and triggers no fetch.
+    """
+    if preview is None and external_system and external_id:
+        preview = await _resolve_link_preview(external_system, external_id)
     try:
         link = Link(
             source_type=source_type,
