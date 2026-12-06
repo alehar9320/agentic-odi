@@ -101,9 +101,7 @@ CI_ONLY_REASONS: dict[str, str] = {
 }
 
 TIER_NOTES = {
-    "changed": (
-        "Not run: mypy, studio unit tests/build, website build, e2e, tauri, dependency audit."
-    ),
+    "changed": ("Not run: mypy, studio unit tests, website build, e2e, tauri, dependency audit."),
     "default": "Not run: e2e (owned by the e2e lane), tauri, dependency audit.",
     "full": (
         "Not run: e2e and e2e-smoke (owned by the e2e lane), tauri-check, tauri-build, "
@@ -280,7 +278,7 @@ def _paths_under(files: list[str], prefix: str) -> bool:
     return any(f.replace("\\", "/").startswith(prefix) for f in files)
 
 
-def plan_changed(files: list[str]) -> list[Step]:
+def plan_changed(files: list[str], base: str = "origin/main", head: str = "HEAD") -> list[Step]:
     """The fast tier: every required check that is a function of the diff.
 
     The invariant checks are deliberately path-independent. Version parity and
@@ -328,6 +326,22 @@ def plan_changed(files: list[str]) -> list[Step]:
             ("uv", "run", "python", "-m", "agentic_odi_studio_api.openapi", "--check"),
         )
     )
+    steps.append(
+        Step(
+            "pr-guardrails diff-shape",
+            (
+                "uv",
+                "run",
+                "python",
+                "scripts/pr_guards.py",
+                "diff-shape",
+                "--base-ref",
+                base,
+                "--head-ref",
+                head,
+            ),
+        )
+    )
 
     # `security`: bandit only understands Python, so it is selected by path.
     if _paths_under(python_files, "apps/") or _paths_under(python_files, "packages/"):
@@ -366,11 +380,18 @@ def plan_changed(files: list[str]) -> list[Step]:
     if pkg_args:
         steps.append(Step("pytest (selected packages)", ("uv", "run", "pytest", "-q", *pkg_args)))
 
-    # `studio`: lint and typecheck are the two halves of the studio job that do
-    # not need a build; the old gate ran neither for a studio-only diff.
+    # `studio`: lint, typecheck, build, and bundle budget so a studio diff
+    # cannot cross the cold-start ceiling or break the build before pushing.
     if targets["studio"]:
         steps.append(Step("studio lint", ("npm", "--prefix", STUDIO_DIR, "run", "lint")))
         steps.append(Step("studio typecheck", ("npm", "--prefix", STUDIO_DIR, "run", "typecheck")))
+        steps.append(Step("studio build", ("npm", "--prefix", STUDIO_DIR, "run", "build")))
+        steps.append(
+            Step(
+                "studio bundle budget",
+                ("node", "scripts/check_bundle_budget.mjs"),
+            )
+        )
 
     # `website`: the site suite is a real gate in CI, so it is a real gate here.
     if targets["website"]:
@@ -384,10 +405,10 @@ def plan_changed(files: list[str]) -> list[Step]:
     return steps
 
 
-def plan_default(files: list[str]) -> list[Step]:
+def plan_default(files: list[str], base: str = "origin/main", head: str = "HEAD") -> list[Step]:
     """The merge-review tier: the fast tier plus type checking and the builds."""
     targets = map_files_to_targets(files)
-    steps = plan_changed(files)
+    steps = plan_changed(files, base=base, head=head)
 
     # `typecheck`: CI runs the whole workspace, not only the touched packages, so
     # a cross-package type change cannot hide behind a narrow mypy invocation.
@@ -403,13 +424,6 @@ def plan_default(files: list[str]) -> list[Step]:
     if targets["studio"]:
         steps.append(
             Step("studio unit tests", ("npm", "--prefix", STUDIO_DIR, "test", "--", "--run"))
-        )
-        steps.append(Step("studio build", ("npm", "--prefix", STUDIO_DIR, "run", "build")))
-        steps.append(
-            Step(
-                "studio bundle budget",
-                ("node", "scripts/check_bundle_budget.mjs"),
-            )
         )
 
     if targets["website"]:
@@ -540,7 +554,7 @@ def verify_changed(base: str = "origin/main", head: str = "HEAD") -> int:
             "\nSelection must never make a failing test invisible. Map these paths or add mapping."
         )
         return 1
-    return _run_steps("changed", plan_changed(files), files)
+    return _run_steps("changed", plan_changed(files, base=base, head=head), files)
 
 
 def verify_default(base: str = "origin/main", head: str = "HEAD") -> int:
@@ -561,7 +575,7 @@ def verify_default(base: str = "origin/main", head: str = "HEAD") -> int:
         for f in sorted(targets["unmapped"]):  # type: ignore[arg-type]
             print(f"  - {f}")
         return 1
-    return _run_steps("default", plan_default(files), files)
+    return _run_steps("default", plan_default(files, base=base, head=head), files)
 
 
 def verify_full() -> int:
