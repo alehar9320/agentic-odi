@@ -30,7 +30,7 @@ import { FirstRunWizard, OnboardingProvider } from "./onboarding";
 import { StudioRuntimeProvider } from "./assistant/StudioRuntime";
 import { StudioProvider, useStudio } from "./state/StudioContext";
 import type { WorkspacePanelId } from "./types";
-import { UpdateBanner, UpdateProvider } from "./updater";
+import { UpdateProvider } from "./updater";
 import { initInstall } from "./install";
 
 const LEFT_DRAWER_STORAGE_KEY = "studio.layout.leftDrawerOpen";
@@ -342,7 +342,6 @@ function StudioShell() {
         onAction={onAction}
         onIntent={onIntent}
       />
-      <UpdateBanner />
       <div className="shell">
         <LeftDrawer
           open={leftDrawerOpen}

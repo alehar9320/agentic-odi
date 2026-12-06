@@ -698,6 +698,10 @@ def test_the_allowlist_only_approves_reviewed_deletions() -> None:
         },
         497: {"tests/scripts/test_roadmap_check.py"},
         1101: {".qoder/worktrees/*"},
+        1410: {
+            "apps/studio/src/updater/UpdateBanner.test.tsx",
+            "apps/studio/src/updater/UpdateBanner.tsx",
+        },
     }
     assert all(entry["reason"] for entry in allowlist)
 

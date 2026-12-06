@@ -257,6 +257,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/layout/LeftDrawer.test.tsx` | Secondary actions stay tucked inside the Studio menu until requested. |
 | `apps/studio/src/components/layout/ShellBar.test.tsx` | — |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
+| `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |
 | `apps/studio/src/components/layout/ViewsMenu.test.tsx` | — |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | Point the mocked store at a feed; `unread` defaults to what the feed shows. */ |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | The signal inbox is evidence-first: every card is a change the store |
@@ -358,7 +359,6 @@ isolation, and coverage rules stay in
 | `apps/studio/src/test/standaloneBrowserLlm.test.tsx` | — |
 | `apps/studio/src/ui/UiRenderer.test.tsx` | A verdict never appears without the confidence behind it. |
 | `apps/studio/src/ui/protocol.test.ts` | A recommendation without its alternatives is a conclusion. The catalog |
-| `apps/studio/src/updater/UpdateBanner.test.tsx` | The bar keeps changing; if it lived inside the live region a screen |
 | `apps/studio/src/updater/UpdateSettings.test.tsx` | The updater's detail (the running version, the last check, the release |
 | `apps/studio/src/updater/machine.test.ts` | — |
 | `apps/studio/src/updater/service.test.ts` | — |
