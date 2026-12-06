@@ -3313,7 +3313,7 @@ describe("StudioContext when the browser is out of space", () => {
 
     try {
       await act(async () => {
-        await result.current.addObservation({ kind: "career", text: "Owns activation." });
+        await result.current.addObservation({ category: "career", text: "Owns activation." });
       });
 
       expect(result.current.storageFull).toBe(true);
@@ -3327,7 +3327,7 @@ describe("StudioContext when the browser is out of space", () => {
       // The pause holds: a second write is rejected without touching the store.
       expect(put).toHaveBeenCalledTimes(1);
       await act(async () => {
-        await result.current.addObservation({ kind: "career", text: "Another." });
+        await result.current.addObservation({ category: "career", text: "Another." });
       });
       expect(put).toHaveBeenCalledTimes(1);
     } finally {

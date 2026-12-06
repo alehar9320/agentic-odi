@@ -298,7 +298,7 @@ def read_tools(mcp_server_py: Path, contract_py: Path) -> list[dict[str, Any]]:
             continue
         found[node.name] = {
             "name": node.name,
-            "purpose": TOOL_PURPOSES.get(node.name, "See the MCP server source for details."),
+            "purpose": TOOL_PURPOSES.get(node.name, ""),
             "params": _read_params(node),
         }
 
@@ -497,6 +497,8 @@ TOOL_PURPOSES: dict[str, str] = {
     "accept_candidate": "Accept a proposed outcome, creating exactly one Outcome.",
     "reject_candidate": "Reject a proposed outcome; the reason is required and kept.",
     "merge_candidate": "Fold a proposed outcome into an existing Outcome; creates none.",
+    "suggest_duplicate_candidates": "Suggest groups of proposed candidates that look like the same need. Read-only.",
+    "merge_candidates": "Absorb proposed candidates' quotes as evidence on one accepted outcome.",
     "get_outcome_score": "Read an outcome's scores as a sample; an unscored outcome reports nothing yet.",
     "get_brief": "Render the brief for a subject; every figure carries its basis.",
     "record_decision": "Record a decision about a subject, with its rationale.",
