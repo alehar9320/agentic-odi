@@ -29,8 +29,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import doc_check
-
 ROOT = Path(__file__).resolve().parents[1]
 DOCS_DIR = ROOT / "docs"
 NAV_JSON = ROOT / "website" / "content" / "nav.json"
@@ -64,6 +62,16 @@ VIRTUAL_PAGES: list[dict[str, Any]] = [
         "slug": "mcp",
         "title": "MCP tool reference",
         "blurb": "Every tool the server exposes.",
+        "nav_group": "Build",
+        "nav_order": 3,
+    },
+    {
+        # Shares nav_order 3 with the MCP reference so the two read as a pair:
+        # the tool list first, then the schema those tools read and write.
+        "source": None,
+        "slug": "odi-schema",
+        "title": "The ODI schema",
+        "blurb": "The canonical JSON schema for every ODI entity.",
         "nav_group": "Build",
         "nav_order": 3,
     },
@@ -287,79 +295,33 @@ def render_packages(root: Path = ROOT) -> str:
     return "\n".join(lines)
 
 
-# --- assistant-ui ledger: the count table and the Living Studio projection ---
+# --- README CLI download badges (cli-downloads block, #1044) ---
 
-LEDGER_REL = "docs/assistant-ui-ledger.md"
-PROJECTION_REL = "docs/living-studio.md"
-
-
-def _ledger_source(root: Path) -> str:
-    return (root / LEDGER_REL).read_text(encoding="utf-8")
+RELEASE_MANIFEST = ROOT / ".release-please-manifest.json"
 
 
-def _ledger_tallies(source: str) -> dict[str, int]:
-    tallies: dict[str, int] = {}
-    for cells in doc_check.ledger_rows(source):
-        tallies[cells[1]] = tallies.get(cells[1], 0) + 1
-    return tallies
+def _manifest_version(root: Path = ROOT) -> str:
+    """Read the release version from .release-please-manifest.json."""
+    manifest_path = root / ".release-please-manifest.json"
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    return data["."]
 
 
-def render_assistant_ui_count(root: Path) -> str:
-    """The ``## The count`` section, derived from the ledger rows.
+def render_cli_downloads(root: Path = ROOT) -> str:
+    """The four Developer CLI download badges, versioned from the release manifest.
 
-    The capability table is the row source of truth; this renders the tally and
-    the sentence that reads it, so promoting or demoting a capability touches
-    one row instead of three places.
+    The badge text, colour, logo, and style=for-the-badge query string are
+    preserved exactly; only the version inside the release asset URL changes.
     """
-    tallies = _ledger_tallies(_ledger_source(root))
-    total = sum(tallies.values())
-    usable = tallies.get("Adopted", 0) + tallies.get("Partial", 0)
-    planned = tallies.get("Planned", 0)
-    decision = tallies.get("Decision", 0)
-    rejected = tallies.get("Rejected", 0)
-    return (
-        "## The count\n"
-        "\n"
-        "| Status | Rows |\n"
-        "|---|---|\n"
-        f"| Adopted | {tallies.get('Adopted', 0)} |\n"
-        f"| Partial | {tallies.get('Partial', 0)} |\n"
-        f"| Planned | {planned} |\n"
-        f"| Decision | {decision} |\n"
-        f"| Rejected | {rejected} |\n"
-        f"| Total | {total} |\n"
-        "\n"
-        f"Read it as: **{usable}** of the library's {total} relevant capabilities already deliver\n"
-        "something a person can use, "
-        f"**{planned}** more are carried by open issues, **{decision}** rows\n"
-        "wait on a named decision, and "
-        f"**{rejected}** are rejected with a reason. Every row is\n"
-        "accounted for — that is the whole point of the page."
-    )
-
-
-def render_living_studio_projection(root: Path) -> str:
-    """The Living Studio projection table, from the Adopted and Partial rows.
-
-    The ledger's *Where / why* prose is the row source, so the projection and
-    the ledger can no longer disagree about what a capability means here.
-    """
+    version = _manifest_version(root)
+    base = "https://github.com/alehar9320/agentic-odi/releases/latest/download"
     lines = [
-        "| Capability | Status | What it means here | Delivered |",
-        "|---|---|---|---|",
+        f"[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)]({base}/odi_{version}_linux_x86_64.tar.gz)",
+        f"[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)]({base}/odi_{version}_macos_arm64.tar.gz)",
+        f"[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)]({base}/odi_{version}_macos_x86_64.tar.gz)",
+        f"[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)]({base}/odi_{version}_windows_x86_64.zip)",
     ]
-    for capability, status, _file_cell, delivered_cell, where_why in doc_check.ledger_rows(
-        _ledger_source(root)
-    ):
-        if status in {"Adopted", "Partial"}:
-            lines.append(f"| {capability} | {status} | {where_why} | {delivered_cell} |")
-    return "\n".join(lines)
-
-
-LEDGER_BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
-    ("assistant-ui-count", LEDGER_REL, render_assistant_ui_count),
-    ("living-studio-projection", PROJECTION_REL, render_living_studio_projection),
-)
+    return "\n".join(lines) + "\n"
 
 
 # The generated blocks, in the order they appear in their file. A block is one
@@ -367,6 +329,9 @@ LEDGER_BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
 BLOCKS: tuple[tuple[str, str, Callable[[Path], str]], ...] = (
     ("packages", "README.md", render_packages),
 )
+
+CLI_DOWNLOADS_BEGIN = "<!-- BEGIN GENERATED: cli-downloads -->"
+CLI_DOWNLOADS_END = "<!-- END GENERATED: cli-downloads -->"
 
 
 def replace_block(text: str, name: str, body: str) -> str:
@@ -493,7 +458,7 @@ def _standalone_content(
 def expected(root: Path = ROOT) -> dict[str, str]:
     """``relative path -> generated content`` for every generated block."""
     rendered: dict[str, str] = {}
-    for name, relative, render in BLOCKS + LEDGER_BLOCKS:
+    for name, relative, render in BLOCKS:
         path = root / relative
         if not path.is_file():
             continue
@@ -548,6 +513,23 @@ def write(root: Path = ROOT) -> list[str]:
                 nav_json_path.write_text(new_nav, encoding="utf-8")
                 changed.append(nav_json_path.relative_to(root).as_posix())
 
+    # CLI downloads block: README badge lines. Only active when the README
+    # carries the cli-downloads GENERATED markers *and* a release manifest is
+    # available to version the badges; a fixture that writes a partial README
+    # needs neither a manifest nor the markers.
+    readme = readme_path.read_text(encoding="utf-8")
+    manifest_path = root / ".release-please-manifest.json"
+    if CLI_DOWNLOADS_BEGIN in readme and CLI_DOWNLOADS_END in readme and manifest_path.is_file():
+        before, rest = readme.split(CLI_DOWNLOADS_BEGIN, 1)
+        _, after = rest.split(CLI_DOWNLOADS_END, 1)
+        new_readme = (
+            f"{before}{CLI_DOWNLOADS_BEGIN}\n{render_cli_downloads(root)}{CLI_DOWNLOADS_END}{after}"
+        )
+        if readme != new_readme:
+            readme_path.write_text(new_readme, encoding="utf-8")
+            if "README.md" not in changed:
+                changed.append("README.md")
+
     return changed
 
 
@@ -588,6 +570,19 @@ def check(root: Path = ROOT) -> list[str]:
             current = json.loads(nav_json_path.read_text(encoding="utf-8"))
             if current != build_nav(guides):
                 issues.append(f"{nav_json_path.relative_to(root)} is stale")
+
+    # CLI downloads block (only when the README carries the cli-downloads
+    # markers and a release manifest is available to version the badges; a
+    # partial-README fixture needs neither).
+    readme = readme_path.read_text(encoding="utf-8")
+    manifest_path = root / ".release-please-manifest.json"
+    if CLI_DOWNLOADS_BEGIN in readme and CLI_DOWNLOADS_END in readme and manifest_path.is_file():
+        _, rest = readme.split(CLI_DOWNLOADS_BEGIN, 1)
+        current_badges, _ = rest.split(CLI_DOWNLOADS_END, 1)
+        if current_badges.strip() != render_cli_downloads(root).strip():
+            issues.append(
+                "README.md cli-downloads block is stale; run scripts/docs_index.py --write"
+            )
 
     return issues
 

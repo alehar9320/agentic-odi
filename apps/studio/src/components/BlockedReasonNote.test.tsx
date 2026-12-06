@@ -7,9 +7,16 @@ const openSetup = vi.fn();
 const openPanel = vi.fn();
 const closeCustomize = vi.fn();
 const recheckConnections = vi.fn().mockResolvedValue(undefined);
+const studio = vi.hoisted(() => ({ hostPolicyReason: null as unknown }));
 
 vi.mock("../state/StudioContext", () => ({
-  useStudio: () => ({ closeCustomize, openSetup, openPanel, recheckConnections }),
+  useStudio: () => ({
+    closeCustomize,
+    openSetup,
+    openPanel,
+    recheckConnections,
+    hostPolicyReason: studio.hostPolicyReason,
+  }),
 }));
 
 describe("BlockedReasonNote", () => {
@@ -35,5 +42,22 @@ describe("BlockedReasonNote", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add a model" }));
     expect(openPanel).toHaveBeenCalledWith("settings");
+  });
+
+  it("names the origin the hosted page's policy refused (#1295)", () => {
+    studio.hostPolicyReason = {
+      sentence:
+        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+      action: { label: "Use a supported provider", kind: "add-model" },
+    };
+    openPanel.mockClear();
+
+    render(<BlockedReasonNote capability="endpoint-model" />);
+
+    expect(screen.getByText(/https:\/\/example-llm\.invalid isn't one of them/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use a supported provider" }));
+    expect(openPanel).toHaveBeenCalledWith("settings");
+
+    studio.hostPolicyReason = null;
   });
 });

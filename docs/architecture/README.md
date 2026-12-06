@@ -92,6 +92,7 @@ graph BT
     agentic_odi_cli["apps/cli — Typer CLI, local or MCP backend"]
 
     agentic_odi_mcp_server --> agentic_odi_core
+    agentic_odi_mcp_server --> agentic_odi_connectors
     agentic_odi_studio_api --> agentic_odi_core
     agentic_odi_studio_api --> agentic_odi_connectors
     agentic_odi_cli --> agentic_odi_core
@@ -166,9 +167,22 @@ module belongs to no group, which is how the table above would rot.
 
 - `SQLiteRepository` is the production default for the CLI, MCP server, and Studio API.
 - The default database is `~/.agentic-odi/odi.db`, overridable with `AGENTIC_ODI_DB`.
-- Studio conversation history and PM memory use a separate SQLite database,
-  `~/.agentic-odi/studio.db`, overridable with `AGENTIC_ODI_STUDIO_DB`. They are
-  sidecar-local and never enter the ODI repository or the MCP contract.
+- The Studio's own thread and memory panel live in `~/.agentic-odi/studio.db`,
+  overridable with `AGENTIC_ODI_STUDIO_DB`. Pointing that variable at a fresh
+  file imports the default `studio.db` into it once and renames the old file
+  `studio.db.imported` rather than deleting it.
+- The brief and the observations written through `/api/observations` are events
+  on the ODI log (`BRIEF_SAVED`, `OBSERVATION_CREATED`), so they replay with the
+  rest of the domain instead of living beside it.
+- The provider key is the one thing the sidecar keeps out of the event log: it
+  lives in `studio-secrets.json` in the install's profile directory
+  (`config_dir()`, `0600`), beside the non-secret connection fields in
+  `studio.json` (also `0600`, moved by `AGENTIC_ODI_STUDIO_SETTINGS`), and the
+  SPA only ever receives a mask.
+- Every event carries a `workspace_id` (`AGENTIC_ODI_WORKSPACE`, default `local`)
+  and threads carry a real `device_id`, created once at `~/.agentic-odi/device_id`
+  or set with `AGENTIC_ODI_DEVICE_ID`. Sync is deliberately not implemented; the
+  data is only made durable and portable in format.
 - `build_repository()` chooses SQLite by default and `InMemoryRepository` when `AGENTIC_ODI_DB=:memory:`, which is what tests use.
 - `profile.py` reuses `paths.config_dir()`; `~/.config/agentic-odi` is the only config
   directory, and a `baseline.json` or `llm_profile.json` left in the older
@@ -204,7 +218,12 @@ branch is still visible:
   branch unless it is listed in `.github/pr-guardrails/deletion-allowlist.yml`;
   refuses a diff that deletes more than `max_deletions` lines or changes more
   than `max_changed_files` files, excluding regenerated files. Thresholds live
-  in `.github/pr-guardrails/config.yml`.
+  in `.github/pr-guardrails/config.yml`. A replacement the issue itself calls
+  for - code that must go, rather than a revert - is approved by name in
+  `.github/pr-guardrails/diff-budget-exceptions.yml`: an entry binds one head
+  branch to a larger ceiling and names the issue and the reason, so the default
+  stays deny for every other pull request and the raised budget is visible in
+  the check annotations.
 - **body-truth** (warns; the fenced JSON diff summary blocks): compares
   natural-language file/test claims and the machine-readable block against the
   real diff.
@@ -247,6 +266,7 @@ Start here, then take the one that answers your question.
 | [Studio banners](banners.md) | The Studio's unified notice system. |
 | [Reuse first](reuse.md) | The ladder an agent walks before writing new code, its bounds, and the ledger a copy-in must appear in. |
 | [Vendor alley](vendor.md) | What may be copied into `src/vendor`, and how the boundary is enforced. |
+| [assistant-ui guidelines](assistant-ui-guidelines.md) | How assistant-ui primitives, external-store adapters, and registry Elements are adapted into the Studio. |
 | [Testing](testing.md) | Test layout, commands, and what each suite is responsible for. |
 | [Agent assignment](../agents.md) | Which agents can take an issue, how a claim is recorded, and what expires. |
 | [Decisions (ADRs)](adr/README.md) | Why the architecture looks the way it does. |

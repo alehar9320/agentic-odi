@@ -49,6 +49,9 @@ class ToolName(str, Enum):
     UNLINK_ALTERNATIVE = "unlink_alternative"
     GET_OUTCOME_ALTERNATIVES = "get_outcome_alternatives"
     GET_HAS_EXISTING_SOLUTION = "get_has_existing_solution"
+    ADD_SOLUTION = "add_solution"
+    LIST_SOLUTIONS = "list_solutions"
+    UPDATE_SOLUTION = "update_solution"
     LIST_ALTERNATIVE_LINKS = "list_alternative_links"
     ADD_EVIDENCE = "add_evidence"
     GET_EVIDENCE = "get_evidence"
@@ -76,6 +79,8 @@ class ToolName(str, Enum):
     ACCEPT_CANDIDATE = "accept_candidate"
     REJECT_CANDIDATE = "reject_candidate"
     MERGE_CANDIDATE = "merge_candidate"
+    SUGGEST_DUPLICATE_CANDIDATES = "suggest_duplicate_candidates"
+    MERGE_CANDIDATES = "merge_candidates"
     SCORE_OUTCOME = "get_outcome_score"
     RENDER_BRIEF = "get_brief"
     RECORD_DECISION = "record_decision"
@@ -107,6 +112,8 @@ class ToolName(str, Enum):
     LINKS_ADD = "links_add"
     LINKS_LIST = "links_list"
     LINKS_REMOVE = "links_remove"
+    LINKS_TRAVERSE = "links_traverse"
+    LINKS_SUGGEST = "links_suggest"
 
 
 class ToolEffect(str, Enum):
@@ -133,9 +140,9 @@ class ToolSpec:
 def _derive_effect(name: str) -> ToolEffect:
     """Derive a tool's effect from its name.
 
-    get_*/list_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    get_*/list_*/suggest_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
     """
-    if name.startswith(("get_", "list_")):
+    if name.startswith(("get_", "list_", "suggest_")):
         return ToolEffect.READ
     if name.startswith("delete_"):
         return ToolEffect.DESTRUCTIVE
@@ -506,6 +513,15 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         returns="One of yes, no_linked_nothing, no_link_at_all.",
         stage="2",
     ),
+    ToolName.ADD_SOLUTION.value: ToolSpec(
+        name="add_solution",
+        summary="Propose a solution for one or more underserved outcomes (Stage 6).",
+        effect=_derive_effect("add_solution"),
+        arguments=("title", "hypothesis", "outcome_ids", "evidence_ids", "strategy_path"),
+        required=("title", "hypothesis", "outcome_ids"),
+        returns="The created CandidateSolution.",
+        stage="2",
+    ),
     ToolName.LIST_ALTERNATIVE_LINKS.value: ToolSpec(
         name="list_alternative_links",
         summary="Every recorded alternative for one Job, each with its outcome and adequacy.",
@@ -670,6 +686,21 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         required=("candidate_id",),
         returns="The deleted candidate ID.",
     ),
+    ToolName.LIST_SOLUTIONS.value: ToolSpec(
+        name="list_solutions",
+        summary="List proposed solutions, filtered by job or status.",
+        effect=_derive_effect("list_solutions"),
+        arguments=("job_id", "status", "limit", "offset"),
+        returns="A list of CandidateSolutions, newest first.",
+    ),
+    ToolName.UPDATE_SOLUTION.value: ToolSpec(
+        name="update_solution",
+        summary="Move a proposed solution through its life (proposed, accepted, rejected, parked).",
+        effect=_derive_effect("update_solution"),
+        arguments=("solution_id", "status"),
+        required=("solution_id",),
+        returns="The updated CandidateSolution.",
+    ),
     ToolName.PROMOTE_EVIDENCE.value: ToolSpec(
         name="promote_evidence",
         summary="Promote evidence to a Job or an Outcome.",
@@ -758,6 +789,23 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("candidate_id", "merged_into"),
         required=("candidate_id", "merged_into"),
         returns="The merged candidate.",
+        stage="2",
+    ),
+    ToolName.SUGGEST_DUPLICATE_CANDIDATES.value: ToolSpec(
+        name="suggest_duplicate_candidates",
+        summary="Suggest groups of proposed candidates that look like the same need. Read-only.",
+        effect=_derive_effect("suggest_duplicate_candidates"),
+        arguments=("interview_id", "threshold"),
+        returns="A JSON object with duplicate candidate id groups.",
+        stage="2",
+    ),
+    ToolName.MERGE_CANDIDATES.value: ToolSpec(
+        name="merge_candidates",
+        summary="Absorb proposed candidates' quotes as evidence on one accepted outcome.",
+        effect=_derive_effect("merge_candidates"),
+        arguments=("target_id", "merged_ids"),
+        required=("target_id", "merged_ids"),
+        returns="The outcome, the new Evidence rows, and the merged candidates.",
         stage="2",
     ),
     ToolName.SCORE_OUTCOME.value: ToolSpec(
@@ -1032,6 +1080,50 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         required=("link_id",),
         returns="True if the link was removed, False if not found.",
     ),
+    ToolName.LINKS_TRAVERSE.value: ToolSpec(
+        name="links_traverse",
+        summary=(
+            "List the links touching one entity, naming the other endpoint on every row. "
+            "One hop, no traversal beyond it."
+        ),
+        # A ``links_*`` name derives WRITE from the prefix rule, but traversal
+        # only reads the graph, so it passes the consent gate like ``links_list``.
+        effect=ToolEffect.READ,
+        arguments=(
+            "source_type",
+            "source_id",
+            "relationship_type",
+            "direction",
+            "limit",
+        ),
+        required=("source_type", "source_id"),
+        returns=(
+            "A list of rows naming the other endpoint: entity_type, entity_id, "
+            "relationship_type, direction (outgoing | incoming), and preview when "
+            "the stored link carries one. Newest first, then id."
+        ),
+    ),
+    ToolName.LINKS_SUGGEST.value: ToolSpec(
+        name="links_suggest",
+        summary=(
+            "Propose the most likely typed links for one entity, ranked by a "
+            "deterministic lexical score with a human-readable reason. Read-only: "
+            "it proposes, it never writes a link."
+        ),
+        effect=ToolEffect.READ,
+        arguments=(
+            "source_type",
+            "source_id",
+            "relationship_type",
+            "max_suggestions",
+        ),
+        required=("source_type", "source_id"),
+        returns=(
+            "A JSON array of {target_type, target_id, relationship_type, "
+            "confidence, reason}. Pairs already linked in either direction are "
+            "excluded, and nothing below confidence 0.35 is returned."
+        ),
+    ),
 }
 
 TOOL_NAMES: tuple[str, ...] = tuple(TOOL_SPECS)
@@ -1045,6 +1137,110 @@ _STAGE_NAMES: dict[str | None, str] = {
     "6": "Stage 6: Formulate the Innovation Strategy",
     None: "Supporting Tools",
 }
+
+
+class ResourceName(str, Enum):
+    """Identifiers for the read-only ``odi://`` resource surface."""
+
+    SCHEMA = "schema"
+    CAPABILITIES = "capabilities"
+    FRAMEWORK = "framework"
+    LANDSCAPE = "landscape"
+    VISION = "vision"
+    JOB = "job"
+    JOB_LANDSCAPE = "job_landscape"
+    OUTCOME = "outcome"
+    EVIDENCE = "evidence"
+    EVIDENCE_LIST = "evidence_list"
+
+
+@dataclass(frozen=True)
+class ResourceSpec:
+    """Metadata for one MCP resource: its URI template, summary, MIME type,
+    arguments, required subset, and whether the body is paged."""
+
+    name: str
+    uri: str
+    summary: str
+    mime_type: str
+    arguments: tuple[str, ...] = field(default_factory=tuple)
+    required: tuple[str, ...] = field(default_factory=tuple)
+    paginated: bool = False
+
+
+RESOURCE_SPECS: dict[str, ResourceSpec] = {
+    ResourceName.SCHEMA.value: ResourceSpec(
+        name="schema",
+        uri="odi://schema",
+        summary="The canonical JSON schema for every ODI entity.",
+        mime_type="application/schema+json",
+    ),
+    ResourceName.CAPABILITIES.value: ResourceSpec(
+        name="capabilities",
+        uri="odi://capabilities",
+        summary="The generated manifest of the MCP tool surface.",
+        mime_type="application/json",
+    ),
+    ResourceName.FRAMEWORK.value: ResourceSpec(
+        name="framework",
+        uri="odi://framework",
+        summary="The ODI framework guidelines as Markdown.",
+        mime_type="text/markdown",
+    ),
+    ResourceName.LANDSCAPE.value: ResourceSpec(
+        name="landscape",
+        uri="odi://landscape",
+        summary="Every job and its ranked outcomes, capped at 100 per job, with whole-store counts.",
+        mime_type="application/json",
+    ),
+    ResourceName.VISION.value: ResourceSpec(
+        name="vision",
+        uri="odi://vision",
+        summary="The Studio brief. Not stored on the MCP server yet, so it raises.",
+        mime_type="application/json",
+    ),
+    ResourceName.JOB.value: ResourceSpec(
+        name="job",
+        uri="odi://jobs/{job_id}",
+        summary="One Job-to-be-Done by id.",
+        mime_type="application/json",
+        arguments=("job_id",),
+        required=("job_id",),
+    ),
+    ResourceName.JOB_LANDSCAPE.value: ResourceSpec(
+        name="job_landscape",
+        uri="odi://jobs/{job_id}/landscape",
+        summary="One job's outcomes, ranked, capped at 100, with whole-store counts.",
+        mime_type="application/json",
+        arguments=("job_id",),
+        required=("job_id",),
+    ),
+    ResourceName.OUTCOME.value: ResourceSpec(
+        name="outcome",
+        uri="odi://outcomes/{outcome_id}",
+        summary="One desired outcome by id.",
+        mime_type="application/json",
+        arguments=("outcome_id",),
+        required=("outcome_id",),
+    ),
+    ResourceName.EVIDENCE.value: ResourceSpec(
+        name="evidence",
+        uri="odi://evidence/{evidence_id}",
+        summary="One captured evidence record by id.",
+        mime_type="application/json",
+        arguments=("evidence_id",),
+        required=("evidence_id",),
+    ),
+    ResourceName.EVIDENCE_LIST.value: ResourceSpec(
+        name="evidence_list",
+        uri="odi://evidence{?job_id,outcome_id,limit,offset}",
+        summary="Evidence records, filtered and paged.",
+        mime_type="application/json",
+        arguments=("job_id", "outcome_id", "limit", "offset"),
+        paginated=True,
+    ),
+}
+
 
 _EFFECT_ORDER: tuple[ToolEffect, ...] = (
     ToolEffect.READ,

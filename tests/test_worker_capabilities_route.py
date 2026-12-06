@@ -49,3 +49,29 @@ def test_head_is_rejected_like_post() -> None:
     # A single method test rejects every non-GET verb, HEAD and POST alike.
     branch = _capabilities_branch()
     assert branch.index('request.method !== "GET"') < branch.index("localCapabilitiesResponse(env)")
+
+
+def _function(source: str, name: str, end: str) -> str:
+    """The body of `name` up to the next marker `end`."""
+    start = source.index(f"function {name}")
+    return source[start : source.index(end, start)]
+
+
+def test_the_manifest_states_the_origins_the_header_allows() -> None:
+    # #1295: the page can only explain a refusal before the first call if the
+    # manifest carries the same list the header enforces.
+    response = _function(_source(), "localCapabilitiesResponse", "export default")
+    assert "llm_origins" in response
+    assert "connectSrcSources(env)" in response
+
+
+def test_the_manifest_and_the_header_read_one_source_list() -> None:
+    # Two builders would drift, and the page's pre-flight would then disagree
+    # with the policy the browser actually enforces.
+    source = _source()
+    helper = _function(source, "connectSrcSources", "function buildConnectSrc")
+    assert "DEFAULT_LLM_ORIGINS" in helper
+    assert "LLM_ORIGINS" in helper
+    assert "connectSrcSources(env)" in _function(
+        source, "buildConnectSrc", "function securityHeaders"
+    )

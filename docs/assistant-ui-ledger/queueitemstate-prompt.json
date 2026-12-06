@@ -1,0 +1,8 @@
+{
+  "capability": "`QueueItemState.prompt`",
+  "group": "queue",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Deprecated in the installed types; derive text from `parts`."
+}

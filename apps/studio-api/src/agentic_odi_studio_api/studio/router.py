@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
+import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
@@ -38,11 +41,16 @@ from agentic_odi_core import (
     invalid_strategy_request,
     manual_claim_check,
 )
+from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
+from agentic_odi_core.models import V2MOM as CoreV2MOM
+from agentic_odi_core.recovery import snapshot_database
 from agentic_odi_core.remote import StudioError, StudioErrorCode
+from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
+from starlette.background import BackgroundTask
 
 from agentic_odi_studio_api.studio.approvals import (
     ApprovalDecision,
@@ -83,6 +91,7 @@ from agentic_odi_studio_api.studio.schemas import (
     ApprovalDecisionRequest,
     ApprovalDecisionResponse,
     ApproveProposalRequest,
+    BriefResponse,
     CapabilitiesResponse,
     CapabilityItem,
     ChatRequest,
@@ -109,6 +118,7 @@ from agentic_odi_studio_api.studio.schemas import (
     ObservationListResponse,
     ObservationResponse,
     ObservationUpdateRequest,
+    OkResponse,
     PromoteEvidenceRequest,
     ProposalOut,
     ProposeOutcomeRequest,
@@ -116,9 +126,16 @@ from agentic_odi_studio_api.studio.schemas import (
     RejectProposalRequest,
     SaveConfigRequest,
     ScheduleWorkRequest,
+    SettingsResponse,
+    SettingsUpdateRequest,
     SharedArtifactResponse,
     ShareMintResponse,
     SignalActionRequest,
+    StoreObservationCreateRequest,
+    StoreObservationListResponse,
+    StoreObservationResponse,
+    StoreObservationUpdateRequest,
+    StudioBrief,
     TraceabilityReportResponse,
     TurnNode,
     UpdateConversationRequest,
@@ -133,6 +150,7 @@ from agentic_odi_studio_api.studio.secrets import (
     model_key_status,
     set_model_key,
 )
+from agentic_odi_studio_api.studio.settings import StudioSettings
 from agentic_odi_studio_api.studio.sharing import (
     ShareError,
     ShareNotFoundError,
@@ -260,6 +278,10 @@ def _connectors(request: Request) -> ConnectorService:
 
 def _memory(request: Request) -> StudioMemory:
     return request.app.state.memory
+
+
+def _settings(request: Request) -> StudioSettings:
+    return request.app.state.settings
 
 
 def _approvals(request: Request) -> ApprovalRegistry:
@@ -427,6 +449,76 @@ def get_data_status(request: Request) -> dict[str, Any]:
             {"id": "studio", **store_status(memory.db_path)},
         ]
     }
+
+
+#: The media type an exported store is served under. SQLite's snapshot is a
+#: database file, not JSON, so the browser downloads it rather than rendering it.
+SQLITE_MEDIA_TYPE = "application/vnd.sqlite3"
+
+
+@router.get(
+    "/data/export",
+    response_class=FileResponse,
+    responses={
+        200: {
+            "content": {
+                SQLITE_MEDIA_TYPE: {
+                    "schema": {"type": "string", "format": "binary"},
+                }
+            },
+            "description": "Consistent SQLite snapshot download.",
+        }
+    },
+)
+def export_data(
+    request: Request,
+    store: str = Query(..., description="Which sidecar store to snapshot: odi or studio."),
+) -> FileResponse:
+    """Stream a consistent SQLite snapshot of one sidecar store.
+
+    The copy is taken through SQLite's online backup API, so the live database
+    stays usable while it is written. The download is a real SQLite file named
+    ``<store>.db``. An unknown store or a missing database is a concise error
+    and leaves no partial file behind.
+    """
+    if store not in ("odi", "studio"):
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message=f"unknown store: {store}",
+                suggestion="Use 'odi' or 'studio'.",
+            ),
+            status_code=400,
+        )
+    if store == "odi":
+        db_path = getattr(_service(request).repo, "db_path", None)
+    else:
+        db_path = _memory(request).db_path
+    if not db_path:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message="no database to export"),
+            status_code=404,
+        )
+    tmp_dir = Path(tempfile.mkdtemp(prefix=f"odi-{store}-export-"))
+    destination = tmp_dir / f"{store}.db"
+    try:
+        snapshot_database(db_path, destination)
+    except FileNotFoundError as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message=str(exc)),
+            status_code=404,
+        ) from exc
+    except Exception:
+        logging.exception("export snapshot failed for store %r", store)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+    return FileResponse(
+        destination,
+        media_type=SQLITE_MEDIA_TYPE,
+        filename=f"{store}.db",
+        background=BackgroundTask(shutil.rmtree, tmp_dir, ignore_errors=True),
+    )
 
 
 @router.get("/stats")
@@ -1620,7 +1712,7 @@ def list_observations(
 def create_observation(body: ObservationCreateRequest, request: Request) -> ObservationResponse:
     try:
         observation = _memory(request).add_observation(
-            kind=body.kind,
+            kind=body.kind or body.category or "other",
             text=body.text,
             data=body.data,
             status="confirmed" if body.confirmed else "suggested",
@@ -1681,6 +1773,133 @@ def delete_observation(observation_id: str, request: Request) -> dict:
 def clear_memory(request: Request) -> dict:
     _memory(request).clear_memory()
     return {"ok": True}
+
+
+@router.get("/settings", response_model=SettingsResponse)
+def get_settings(request: Request) -> SettingsResponse:
+    """The redacted settings: whether a key is set, never the key itself."""
+    redacted = _settings(request).redacted()
+    try:
+        status = model_key_status()
+    except SecretStoreError:
+        status = {"configured": False, "set_at": None}
+    redacted["has_api_key"] = bool(status.get("configured"))
+    redacted["model_key"] = status
+    return SettingsResponse(**redacted)
+
+
+@router.post("/settings", response_model=SettingsResponse)
+def post_settings(body: SettingsUpdateRequest, request: Request) -> SettingsResponse:
+    """Save the connection settings; a supplied key goes to the secret store.
+
+    The key is never written to ``studio.json``: it belongs to the write-only
+    store, so a settings form and the ``/settings/model-key`` route rotate the
+    same credential instead of two copies that can disagree.
+    """
+    values = body.model_dump(exclude_unset=True)
+    supplied_key = values.pop("api_key", None)
+    _settings(request).update(values)
+    if supplied_key is not None:
+        cleaned = str(supplied_key).strip()
+        if not cleaned:
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.VALIDATION,
+                    message="A model key cannot be empty.",
+                    suggestion="Type a key, or leave the field out to keep the stored one.",
+                )
+            )
+        try:
+            set_model_key(cleaned)
+        except SecretStoreError:
+            # Fail closed: the key was not stored, so do not pretend it was.
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.INTERNAL,
+                    message="The secret store is not writable, so the key was not saved.",
+                    suggestion="Check permissions on your profile directory, then try again.",
+                )
+            ) from None
+    return get_settings(request)
+
+
+@router.get("/brief", response_model=BriefResponse)
+def get_brief(request: Request) -> BriefResponse:
+    brief = _service(request).get_brief()
+    return BriefResponse(brief=brief.model_dump(mode="json") if brief is not None else None)
+
+
+@router.put("/brief", response_model=BriefResponse)
+def put_brief(body: StudioBrief, request: Request) -> BriefResponse:
+    brief = _service(request).save_brief(
+        product_name=body.product_name,
+        product_url=body.product_url,
+        target_user=body.target_user,
+        job_statement=body.job_statement,
+        core_problem=body.core_problem,
+        v2mom=CoreV2MOM.model_validate(body.v2mom.model_dump()) if body.v2mom is not None else None,
+    )
+    return BriefResponse(brief=brief.model_dump(mode="json"))
+
+
+@router.get("/observations", response_model=StoreObservationListResponse)
+def list_store_observations(request: Request) -> StoreObservationListResponse:
+    observations = _service(request).list_observations()
+    return StoreObservationListResponse(
+        observations=[item.model_dump(mode="json") for item in observations]
+    )
+
+
+@router.post("/observations", response_model=StoreObservationResponse)
+def create_store_observation(
+    body: StoreObservationCreateRequest, request: Request
+) -> StoreObservationResponse:
+    service = _service(request)
+    try:
+        observation = service.remember(
+            body.text,
+            category=body.category,
+            conversation_id=body.conversation_id,
+            source_message_id=body.source_message_id,
+            data=body.data,
+            confidence=body.confidence,
+        )
+        if body.confirmed:
+            observation = service.set_observation_status(observation.id, "confirmed")
+    except CoreValidationError as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.VALIDATION, message=str(exc))
+        ) from exc
+    return StoreObservationResponse(observation=observation.model_dump(mode="json"))
+
+
+@router.patch("/observations/{observation_id}", response_model=StoreObservationResponse)
+def update_store_observation(
+    observation_id: str, body: StoreObservationUpdateRequest, request: Request
+) -> StoreObservationResponse:
+    service = _service(request)
+    updates = body.model_dump(exclude_unset=True, exclude_none=True)
+    try:
+        if "status" in updates and len(updates) == 1:
+            observation = service.set_observation_status(observation_id, updates["status"])
+        else:
+            observation = service.update_observation(observation_id, updates)
+    except (CoreValidationError, ObservationNotFoundError, CoreObservationNotFound) as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.VALIDATION, message=str(exc))
+        ) from exc
+    return StoreObservationResponse(observation=observation.model_dump(mode="json"))
+
+
+@router.delete("/observations/{observation_id}", response_model=OkResponse)
+def delete_store_observation(observation_id: str, request: Request) -> OkResponse:
+    try:
+        _service(request).delete_observation(observation_id)
+    except (ObservationNotFoundError, CoreObservationNotFound) as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message=str(exc))
+        ) from exc
+    return OkResponse()
 
 
 @router.get("/conversations/latest", response_model=LatestConversationResponse)

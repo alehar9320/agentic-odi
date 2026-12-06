@@ -100,6 +100,13 @@ jobs:
       - name: Check the generated documentation blocks are current
         run: uv run python scripts/docs_index.py --check
 
+      # The SPA's TypeScript types come from apps/studio/openapi.json, which is
+      # generated from the running FastAPI app. A stale copy is a contract the
+      # client compiles against and the server does not honour, so the drift
+      # fails here, naming the routes that moved.
+      - name: Check the Studio OpenAPI contract matches the app
+        run: uv run python -m agentic_odi_studio_api.openapi --check
+
   security:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -158,11 +165,54 @@ jobs:
         # with "unsupported CVSS version: 4.0".
         run: cargo install cargo-audit --version 0.22.2 --locked
 
+      # cargo audit clones the live RustSec database on every run, so an
+      # advisory published upstream turns every open pull request red for a
+      # change it did not make, and an upstream correction turns the same tree
+      # green again (#1325). Pin the database to the last commit before today's
+      # UTC midnight: every run on the same day audits the same data, the data
+      # still refreshes daily, and the audited commit is in the log.
+      - name: Check out the RustSec advisory database at a per-day snapshot
+        run: |
+          db="$RUNNER_TEMP/rustsec-advisory-db"
+          git clone --quiet --filter=blob:none https://github.com/RustSec/advisory-db.git "$db"
+          ref="$(git -C "$db" rev-list -1 --before="$(date -u +%Y-%m-%dT00:00:00Z)" origin/main)"
+          if [ -z "$ref" ]; then
+            echo "::error::no RustSec advisory database commit before today's UTC midnight"
+            exit 1
+          fi
+          git -C "$db" checkout --quiet "$ref"
+          echo "RustSec advisory DB snapshot: $ref"
+
       - name: Audit the Tauri Cargo dependencies
         run: |
           ignore="$(uv run python scripts/audit_ignore.py --cargo-args)"
           # shellcheck disable=SC2086
-          cargo audit --file apps/studio/src-tauri/Cargo.lock $ignore
+          cargo audit --file apps/studio/src-tauri/Cargo.lock \
+            --db "$RUNNER_TEMP/rustsec-advisory-db" --no-fetch $ignore
+
+  workflow-analysis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v5
+      - name: Install actionlint
+        run: |
+          VERSION="1.7.7"
+          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz" | tar xz -C /tmp
+          echo "/tmp" >> "$GITHUB_PATH"
+      - name: Run actionlint
+        run: |
+          actionlint -color
+      # zizmor's `known-vulnerable-actions` audit queries the GitHub advisories
+      # API, so a transient 5xx or a newly published advisory can flip an
+      # unchanged tree red. Run it for its SARIF output but keep it advisory
+      # (`|| true`) so the deterministic actionlint gate is what blocks a merge.
+      - name: Run zizmor
+        run: |
+          uvx zizmor==1.33.1 --format sarif .github/workflows/ 2>/dev/null | head -c 1000000 || true
 
   test:
     runs-on: ubuntu-24.04
@@ -184,6 +234,7 @@ jobs:
       - name: Pytest
         run: |
           uv run pytest \
+            -n auto \
             --cov=agentic_odi_cli \
             --cov=agentic_odi_connectors \
             --cov=agentic_odi_core \
@@ -901,15 +952,17 @@ jobs:
   ci-green:
     name: CI green
     runs-on: ubuntu-latest
-    needs: [lint, typecheck, security, dependencies, test, smoke, website, studio, contrast, tauri-check, tauri-build, e2e, e2e-smoke]
+    needs: [lint, typecheck, security, dependencies, docs, workflow-analysis, test, smoke, website, studio, contrast, tauri-check, tauri-build, e2e, e2e-smoke]
     if: always()
     steps:
       - name: Verify the required jobs and report what was verified
         env:
           LINT: ${{ needs.lint.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
+          DOCS: ${{ needs.docs.result }}
           SECURITY: ${{ needs.security.result }}
           DEPENDENCIES: ${{ needs.dependencies.result }}
+          WORKFLOW_ANALYSIS: ${{ needs.workflow-analysis.result }}
           TEST: ${{ needs.test.result }}
           SMOKE: ${{ needs.smoke.result }}
           WEBSITE: ${{ needs.website.result }}
@@ -929,7 +982,7 @@ jobs:
           E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
         run: |
           failed=0
-          for job in LINT TYPECHECK SECURITY DEPENDENCIES TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE; do
+          for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE; do
             result="${!job}"
             if [ "$result" != "success" ]; then
               echo "::error::$job did not succeed ($result)"
@@ -967,7 +1020,9 @@ jobs:
             echo "| --- | --- | --- |"
             printf '| %s | %s | %s |\n' lint "$LINT" required
             printf '| %s | %s | %s |\n' typecheck "$TYPECHECK" required
+            printf '| %s | %s | %s |\n' docs "$DOCS" required
             printf '| %s | %s | %s |\n' security "$SECURITY" required
+            printf '| %s | %s | %s |\n' "workflow analysis" "$WORKFLOW_ANALYSIS" required
             printf '| %s | %s | %s |\n' "test (3.10-3.12)" "$TEST" required
             printf '| %s | %s | %s |\n' smoke "$SMOKE" required
             printf '| %s | %s | %s |\n' website "$WEBSITE" required
