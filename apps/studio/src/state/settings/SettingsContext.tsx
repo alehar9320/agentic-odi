@@ -20,6 +20,7 @@ export const EMPTY_CONFIG: StudioConfig = {
   api_key: "local",
   model_name: "local-tools-model",
   mcp_url: "http://localhost:8000/mcp",
+  model_selection: "auto",
 };
 
 /** The settings fields the browser may keep. The model key is deliberately not
@@ -29,6 +30,7 @@ interface PersistedSettings {
   model_name: string;
   mcp_url: string;
   theme?: StudioTheme;
+  model_selection?: string;
 }
 
 /** Project a config onto the fields a browser store may hold. */
@@ -45,6 +47,9 @@ function persisted(config: Partial<StudioConfig>): Partial<PersistedSettings> {
   }
   if (config.theme) {
     kept.theme = config.theme;
+  }
+  if (typeof config.model_selection === "string") {
+    kept.model_selection = config.model_selection;
   }
   return kept;
 }

@@ -360,6 +360,54 @@ export interface StudioConfig {
   model_name: string;
   mcp_url: string;
   theme?: StudioTheme;
+  model_selection?: string;
+}
+
+export interface ModelResolution {
+  mode: "auto" | "manual";
+  tier: "deterministic" | "local" | "remote";
+  provider_id: string;
+  provider_label: string;
+  model: string;
+  base_url: string;
+  is_local: boolean;
+  reason: string;
+  task_type?: string | null;
+  priority_order: string[];
+  candidates_considered: string[];
+}
+
+export interface CatalogModelItem {
+  id: string;
+  full_id: string;
+  name: string;
+  description: string;
+  is_default: boolean;
+}
+
+export interface CatalogProviderItem {
+  id: string;
+  label: string;
+  configured: boolean;
+  set_at: string | null;
+  is_local: boolean;
+  is_custom: boolean;
+  base_url: string;
+  models: CatalogModelItem[];
+  error?: string | null;
+}
+
+export interface CustomProviderConfig {
+  base_url: string;
+  model: string;
+  label?: string;
+}
+
+export interface ModelCatalog {
+  selection: string;
+  priority_order: string[];
+  active: ModelResolution;
+  providers: CatalogProviderItem[];
 }
 
 export interface LlmHealth {
