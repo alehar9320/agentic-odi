@@ -43,21 +43,17 @@ export function ModelSelector() {
   // Load catalog on mount (non-blocking) and whenever the popover opens.
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     void fetchModelCatalog()
       .then((data) => {
         if (!cancelled) {
           setCatalog(data);
           setError(null);
+          setLoading(false);
         }
       })
       .catch((caught: unknown) => {
         if (!cancelled) {
           setError(caught instanceof Error ? caught.message : "Could not load model catalog.");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
           setLoading(false);
         }
       });
@@ -104,18 +100,7 @@ export function ModelSelector() {
       }
     }
     return list;
-  }, [catalog?.active, configuredCloudProviders, localProvider, showRoutingDetails]);
-
-  useEffect(() => {
-    if (!open || flatOptions.length === 0) {
-      return;
-    }
-    const idx = Math.max(
-      flatOptions.findIndex((opt) => opt.id === currentSelection),
-      0,
-    );
-    setActiveIndex(idx);
-  }, [open, flatOptions, currentSelection]);
+  }, [catalog, configuredCloudProviders, localProvider, showRoutingDetails]);
 
   useEffect(() => {
     if (!open || flatOptions.length === 0) {
