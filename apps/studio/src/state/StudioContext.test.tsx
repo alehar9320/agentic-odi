@@ -3101,7 +3101,10 @@ describe("Studio render budget (#502)", () => {
   // twice; one health flip reaches every surface, and turns a single boolean
   // into five renders of the banner area.
   const STREAM_BUDGET = { banners: 2, composer: 5, landscape: 2, rail: 2 };
-  const TYPING_BUDGET = { banners: 0, composer: 40, landscape: 0, rail: 0 };
+  // 41, not 40: the composer hosts the lazily loaded `@` mention popover (#426),
+  // whose chunk arrives once during the twenty keystrokes and commits the
+  // boundary it suspends. Steady state is still two renders per keystroke.
+  const TYPING_BUDGET = { banners: 0, composer: 41, landscape: 0, rail: 0 };
   const HEALTH_BUDGET = { banners: 5, composer: 1, landscape: 1, rail: 1 };
 
   it("streams forty deltas within its budget", async () => {

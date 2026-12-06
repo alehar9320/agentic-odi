@@ -10,6 +10,15 @@
       "integrity": "sha256-6a39a4bf858a78a952c9122a93bc5fd0891efd566fa7b517d43b33efdc128b07",
       "localEdits": "extracted only the CodeHeader component because Markdown.tsx owns the remaining markdown elements; replaced TooltipIconButton with a plain button using lucide-react icons and @/hooks/use-copy-to-clipboard; replaced shadcn/tw-animate-css classes with Studio md-code-header classes so it styles via theme.css; scoped the copied confirmation to the code value that was copied so a streaming block can still be copied again once more tokens arrive"
     },
+    "components/assistant/composer-trigger-popover.tsx": {
+      "source": "https://r.assistant-ui.com/composer-trigger-popover.json",
+      "retrievedBy": "fetched the assistant-ui `composer-trigger-popover` registry item",
+      "retrieved": "2026-11-27",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item composer-trigger-popover",
+      "integrity": "sha256-5fb14a2b4873f0e908921285b1c376f2bc20ad8be05464cb52bf419d259ea505",
+      "localEdits": "replaced shadcn/Tailwind popover utility classes and lucide-react icons with Studio .aui-composer-trigger-popover classes and inline glyphs, and removed render-time ref warning so React Compiler ESLint stays clean"
+    },
     "components/assistant/conversation-search.tsx": {
       "source": "https://r.assistant-ui.com/elements-conversation-search.json",
       "retrievedBy": "fetched the assistant-ui `elements-conversation-search` registry item",
@@ -18,6 +27,15 @@
       "upstreamIssue": "assistant-ui, registry item elements-conversation-search",
       "integrity": "sha256-37c00290304b9ad73b3273dfefb717884cc4d2e07d278687459bbd5c59e605f1",
       "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-conversation-search classes and added optional messageId/onClose plus Enter/Escape keyboard navigation while preserving SearchHit and ConversationSearch props"
+    },
+    "components/assistant/directive-text.tsx": {
+      "source": "https://r.assistant-ui.com/elements-directive-text.json",
+      "retrievedBy": "fetched the assistant-ui `elements-directive-text` and `directive-text` registry items",
+      "retrieved": "2026-11-27",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-directive-text",
+      "integrity": "sha256-d519c538ca5319749fad7af84831dcd5f5b00c4640ae3a8d848888ae88086b14",
+      "localEdits": "inlined directive-text component export alongside createDirectiveText factory and adapted chip Tailwind classes to .aui-directive-chip"
     },
     "components/assistant/draft-restore.tsx": {
       "source": "https://r.assistant-ui.com/elements-draft-restore.json",
@@ -36,6 +54,15 @@
       "upstreamIssue": "assistant-ui, registry item thread",
       "integrity": "sha256-5730679ac3e85e5fdf1f89647ec6ce689f4e1f490dbfc3b1382ced8bfcea4fd2",
       "localEdits": "only the frame is kept (root, viewport, viewport footer); the message, composer, attachment, markdown, reasoning, and tool-group sections are dropped because Conversation/parts.tsx and ThreadComposer render them, the frame keeps the Studio's classes, the viewport keeps auto-scroll, a float slot carries the jump-to-latest control, and the empty state is a prop rather than derived from the runtime"
+    },
+    "components/ui/badge.tsx": {
+      "source": "https://r.assistant-ui.com/badge.json",
+      "retrievedBy": "fetched the assistant-ui `badge` registry item",
+      "retrieved": "2026-11-27",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item badge",
+      "integrity": "sha256-1391fa746525405e94f873f4f4da59316e98d15abf180da21aee3935c071ac2a",
+      "localEdits": "adapted Tailwind color classes to Studio .aui-badge classes using existing theme tokens"
     },
     "components/ui/button.tsx": {
       "source": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",

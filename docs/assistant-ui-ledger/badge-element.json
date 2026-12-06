@@ -1,8 +1,8 @@
 {
   "capability": "`badge` Element",
   "group": "copy-in-elements",
-  "status": "Decision",
-  "file": null,
-  "delivered": null,
-  "notes": "Pill badge registry Element uses Tailwind/`cva` classes; vendor only with Studio `.aui-badge` classes and a `vendor.lock.json` entry."
+  "status": "Adopted",
+  "file": "apps/studio/src/vendor/components/ui/badge.tsx",
+  "delivered": "#426",
+  "notes": "Copied UI badge pill styled with Studio `.aui-badge` tokens; backs inline `@<id>` mention chips."
 }

@@ -11,11 +11,21 @@ import {
   AttachmentPrimitive,
   AuiIf,
   ComposerPrimitive,
+  unstable_useTriggerPopoverAriaProps,
   useAui,
   useAuiEvent,
   useAuiState,
 } from "@assistant-ui/react";
-import { type ComponentPropsWithRef, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  type ComponentPropsWithRef,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   ATTACHMENT_ACCEPT,
@@ -137,6 +147,10 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
   );
 }
 
+const MentionPopover = lazy(() =>
+  import("./MentionPopover").then((module) => ({ default: module.MentionPopover })),
+);
+
 function ComposerBody({
   onCommand,
   onSlashCommand,
@@ -156,6 +170,9 @@ function ComposerBody({
 }) {
   const aui = useAui();
   const { llmHealth } = useStudio();
+  const triggerAria = unstable_useTriggerPopoverAriaProps();
+  const mentionOpen = Boolean(triggerAria["aria-controls"]);
+  const mentionHasMatch = Boolean(triggerAria["aria-activedescendant"]);
   const history = useComposerHistory();
   const [recall, setRecall] = useState("");
   // A page can mount more than one composer, so every id and description needs
@@ -235,6 +252,10 @@ function ComposerBody({
     // recall history, or send. `keyCode === 229` covers WebKit shells that leave
     // `isComposing` unset on the keydown that commits the candidate.
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      return;
+    }
+
+    if (mentionOpen && (mentionHasMatch || event.key === "Escape")) {
       return;
     }
 
@@ -322,6 +343,11 @@ function ComposerBody({
         onHover={setHighlight}
         onChoose={choose}
       />
+      {text !== "" ? (
+        <Suspense fallback={null}>
+          <MentionPopover />
+        </Suspense>
+      ) : null}
       <ConnectorChips />
       <ContextChip />
       <DraftRestoreBanner />
@@ -555,15 +581,17 @@ export function ThreadComposer(props: {
   }
 
   return (
-    <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
-      <ComposerDropSurface>
-        <ComposerBody
-          {...props}
-          onFiles={attachFiles}
-          attachmentRefusal={refusal}
-          onClearAttachmentRefusal={() => setRefusal(null)}
-        />
-      </ComposerDropSurface>
-    </ComposerPrimitive.AttachmentDropzone>
+    <ComposerPrimitive.TriggerPopoverRoot>
+      <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
+        <ComposerDropSurface>
+          <ComposerBody
+            {...props}
+            onFiles={attachFiles}
+            attachmentRefusal={refusal}
+            onClearAttachmentRefusal={() => setRefusal(null)}
+          />
+        </ComposerDropSurface>
+      </ComposerPrimitive.AttachmentDropzone>
+    </ComposerPrimitive.TriggerPopoverRoot>
   );
 }

@@ -1,8 +1,8 @@
 {
-  "capability": "`composer-trigger-popover` Element (and `elements-directive-text`)",
+  "capability": "`composer-trigger-popover` Element",
   "group": "copy-in-elements",
-  "status": "Decision",
-  "file": null,
-  "delivered": null,
-  "notes": "Trigger popover and inline directive chip Elements paired with `TriggerPopover`; vendor only after mapping styles to Studio tokens without unrequested radix/shadcn popover wrappers."
+  "status": "Adopted",
+  "file": "apps/studio/src/vendor/components/assistant/composer-trigger-popover.tsx",
+  "delivered": "#426",
+  "notes": "Vendored `@` mention popover surface wired inside `ThreadComposer.tsx` over `ComposerPrimitive.TriggerPopover`."
 }
