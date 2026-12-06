@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getStudioBff } from "../bff/index";
 import { asStudioError, isTransportFailure, sendQueuedCapture } from "../api/studioApi";
 import type { Outcome } from "../types";
-import { useOnlineStatus } from "./onlineStatus";
+import { isOnline, useOnlineStatus } from "./onlineStatus";
 
 export interface CaptureQueue {
   /** The captures still waiting to sync, oldest first. */
@@ -88,9 +88,17 @@ export function useCaptureQueue(mcpUrl: string): CaptureQueue {
     const load = async () => {
       await Promise.resolve();
       await refresh();
+      // A capture queued before a reload is still waiting. Try it now instead
+      // of waiting for an `online` event that may never come: the sidecar can
+      // return while the browser's own connection never changed. A sidecar
+      // that is still gone fails the send as a transport failure, which the
+      // drain keeps pending for the next attempt.
+      if (isOnline()) {
+        await replay().catch(() => undefined);
+      }
     };
     void load();
-  }, [refresh]);
+  }, [refresh, replay]);
 
   // Replay once each time the browser comes back online. Watching the count
   // too would re-enter whenever a failed record kept it up, so the trigger is

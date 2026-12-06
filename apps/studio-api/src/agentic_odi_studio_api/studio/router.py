@@ -201,6 +201,11 @@ def _first_validation_error(exc: ValidationError) -> str:
     return f"{location}: {message}" if location else message
 
 
+#: A capture key is the queued record's id (a UUID), never user text; the cap
+#: is only there so a stray header cannot grow the store without bound.
+MAX_IDEMPOTENCY_KEY_LENGTH = 200
+
+
 def _outcome_field(message: str) -> str | None:
     """Return ``importance`` or ``satisfaction`` when a rating error names one."""
     first = message.split(maxsplit=1)[0] if message.strip() else ""
@@ -958,6 +963,24 @@ async def post_outcome(body: AddOutcomeRequest, request: Request) -> dict:
     #: not an interview, so a score with no supplied check is recorded as an
     #: unverified one that says so — never as an interrogated score. The agent's
     #: own writes go through the MCP tool directly and are gated there.
+    #:
+    #: A capture queued offline is replayed with the key it was minted under.
+    #: When that key already stored an outcome, this request is that outcome: a
+    #: lost response becomes a read, never a second capture.
+    idempotency_key = (request.headers.get("Idempotency-Key") or "").strip()
+    if len(idempotency_key) > MAX_IDEMPOTENCY_KEY_LENGTH:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message=(
+                    f"Idempotency-Key must be at most {MAX_IDEMPOTENCY_KEY_LENGTH} characters."
+                ),
+            )
+        )
+    if idempotency_key:
+        already_stored = _memory(request).get_idempotent_outcome(idempotency_key)
+        if already_stored is not None:
+            return already_stored
     claim_check = body.claim_check
     if claim_check is None and (body.importance is not None or body.satisfaction is not None):
         claim_check = manual_claim_check()
@@ -987,23 +1010,33 @@ async def post_outcome(body: AddOutcomeRequest, request: Request) -> dict:
             ToolName.ADD_OUTCOME.value,
             arguments,
         )
-        return _payload_from_text(result)
-    try:
-        outcome = _service(request).add_outcome(
-            job_id=body.job_id,
-            statement=body.statement,
-            importance=body.importance,
-            satisfaction=body.satisfaction,
-            step_id=body.step_id,
-            importance_n=body.importance_n,
-            satisfaction_n=body.satisfaction_n,
-            score_method=body.score_method,
-            note=body.note,
-            claim_check=claim_check,
-        )
-    except Exception as exc:  # noqa: BLE001
-        raise _as_http_error(exc) from exc
-    return outcome.model_dump(mode="json")
+        created = _payload_from_text(result)
+    else:
+        try:
+            outcome = _service(request).add_outcome(
+                job_id=body.job_id,
+                statement=body.statement,
+                importance=body.importance,
+                satisfaction=body.satisfaction,
+                step_id=body.step_id,
+                importance_n=body.importance_n,
+                satisfaction_n=body.satisfaction_n,
+                score_method=body.score_method,
+                note=body.note,
+                claim_check=claim_check,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise _as_http_error(exc) from exc
+        created = outcome.model_dump(mode="json")
+    if idempotency_key:
+        memory = _memory(request)
+        memory.remember_idempotent_outcome(idempotency_key, created)
+        #: Two requests can race the same key; the first stored outcome is the
+        #: one every replay reads back, so both callers agree.
+        first = memory.get_idempotent_outcome(idempotency_key)
+        if first is not None:
+            return first
+    return created
 
 
 @router.patch("/outcomes/{outcome_id}")

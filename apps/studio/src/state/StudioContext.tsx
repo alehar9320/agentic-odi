@@ -814,6 +814,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [mcpReachable, setMcpReachable] = useState(false);
   const [sidecarReachable, setSidecarReachable] = useState<boolean | null>(null);
   const captureQueue = useCaptureQueue(settings.mcp_url);
+  /**
+   * A queued capture waits for the sidecar to answer, not for the browser's
+   * online flag: a phone can be online with the sidecar gone. Replay whenever a
+   * probe reports the sidecar reachable again — including the boot probe — so
+   * the queue drains as soon as it is back.
+   */
+  const sidecarWasReachable = useRef<boolean | null>(null);
+  const replayCaptureQueue = captureQueue.replay;
+  useEffect(() => {
+    const cameBack = sidecarReachable === true && sidecarWasReachable.current !== true;
+    sidecarWasReachable.current = sidecarReachable;
+    if (cameBack) {
+      void replayCaptureQueue().catch(() => undefined);
+    }
+  }, [sidecarReachable, replayCaptureQueue]);
   const [bootError, setBootError] = useState<StudioError | null>(null);
   const [storageFull, setStorageFull] = useState(false);
   /** The legacy key captured at startup, held in memory for retry until the

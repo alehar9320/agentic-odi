@@ -89,6 +89,17 @@ describe("useCaptureQueue", () => {
     expect(result.current.queued).toHaveLength(1);
   });
 
+  it("replays what is still waiting when the app loads", async () => {
+    // A capture queued before a reload is replayed on load, not only when the
+    // browser's own `online` flag changes.
+    bff.listQueuedCaptures.mockResolvedValue([outcome()]);
+    bff.replayCaptures.mockResolvedValue(1);
+
+    renderHook(() => useCaptureQueue("http://mcp/mcp"));
+
+    await waitFor(() => expect(bff.replayCaptures).toHaveBeenCalledTimes(1));
+  });
+
   it("surfaces refused captures so they are not silently dropped", async () => {
     bff.listFailedCaptures.mockResolvedValue([outcome({ id: "cap-refused" })]);
     const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
