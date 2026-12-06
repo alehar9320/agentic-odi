@@ -42,6 +42,7 @@ import {
   TrashIcon,
 } from "../icons";
 import { OdiMascot } from "../OdiMascot";
+import { ProfileMenu } from "../profile/ProfileMenu";
 import { StatusDot } from "../status/StatusDot";
 import { WorkbenchRail } from "../workspace/WorkbenchRail";
 
@@ -645,6 +646,8 @@ export function LeftDrawer({
           </div>
         </section>
       </div>
+
+      <ProfileMenu onNavigate={isMobile ? onClose : undefined} />
 
       <footer className="drawer__foot">
         <button
