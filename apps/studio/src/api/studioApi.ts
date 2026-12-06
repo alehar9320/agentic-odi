@@ -1,6 +1,7 @@
 import { apiUrl } from "../bridge/desktopBridge";
 import { LocalAnonymousSession, STUDIO_TOKEN_KEY } from "../bff/auth/session";
 import { getStudioBff } from "../bff/index";
+import { endpointReachability, isPrivateHost } from "../lib/modelEndpoint";
 import type {
   AddConnectorPayload,
   AddOutcomePayload,
@@ -445,25 +446,93 @@ export function healthMcp(mcpUrl: string): Promise<McpHealth> {
   return postJson<McpHealth>("/api/health/mcp", { mcp_url: mcpUrl });
 }
 
+async function directModelsRequest(config: {
+  base_url: string;
+  api_key: string;
+}): Promise<Response> {
+  const base = config.base_url.trim().replace(/\/+$/, "");
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (config.api_key.trim()) {
+    headers.Authorization = `Bearer ${config.api_key.trim()}`;
+  }
+  return fetch(`${base}/models`, {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(5000),
+  });
+}
+
+function browserOriginClass(): "device" | "hosted" {
+  return typeof window !== "undefined" && isPrivateHost(window.location.hostname)
+    ? "device"
+    : "hosted";
+}
+
 export function healthLlm(config: {
   base_url: string;
   api_key: string;
   model: string;
 }): Promise<LlmHealth> {
-  return postJson<LlmHealth>("/api/health/llm", config);
+  return withLocal(
+    () => postJson<LlmHealth>("/api/health/llm", config),
+    async () => {
+      const reachability = endpointReachability(config, { originClass: browserOriginClass() });
+      if (reachability === "device-only") {
+        return {
+          healthy: false,
+          message: "This endpoint is on your machine and cannot be reached from a hosted page.",
+        };
+      }
+      if (!config.base_url.trim()) {
+        return { healthy: false, message: "No model endpoint configured." };
+      }
+      try {
+        const res = await directModelsRequest(config);
+        if (res.ok) {
+          return { healthy: true, message: "Reachable directly from this browser." };
+        }
+        return { healthy: false, message: `Model endpoint returned ${res.status}.` };
+      } catch (err) {
+        return {
+          healthy: false,
+          message: err instanceof Error ? err.message : "Could not reach model endpoint.",
+        };
+      }
+    },
+  );
 }
 
 /**
  * The model ids the configured backend serves.
  *
- * The sidecar asks, not the browser: the model server may be reachable only
- * from the host machine and is not necessarily CORS-open.
+ * Uses the sidecar when available, and falls back to querying a
+ * browser-reachable OpenAI-compatible `/models` endpoint directly.
  */
 export function fetchModels(config: {
   base_url: string;
   api_key: string;
 }): Promise<ModelList> {
-  return postJson<ModelList>("/api/models", config);
+  return withLocal(
+    () => postJson<ModelList>("/api/models", config),
+    async () => {
+      const reachability = endpointReachability(
+        { ...config, model: "probe" },
+        { originClass: browserOriginClass() },
+      );
+      if (reachability === "device-only" || !config.base_url.trim()) {
+        return { models: [], error: null };
+      }
+      const res = await directModelsRequest(config);
+      if (!res.ok) {
+        return { models: [], error: `Model endpoint returned ${res.status}.` };
+      }
+      const body = (await res.json()) as { data?: Array<{ id?: unknown }> };
+      const models = Array.isArray(body.data)
+        ? body.data.map((item) => item?.id).filter((id): id is string => typeof id === "string")
+        : [];
+      return { models, error: null };
+    },
+  );
 }
 
 export function addStep(payload: AddStepPayload): Promise<Step> {
@@ -1040,15 +1109,40 @@ export function saveSettings(payload: {
   );
 }
 
-/** The brief the CLI and MCP server also read; `localStorage` is only its cache. */
+const LOCAL_BRIEF_KEY = "agentic_odi_studio_brief_v1";
+
+/** The brief the CLI and MCP server also read; `localStorage` holds it in standalone web mode. */
 export async function fetchBrief(): Promise<StudioBrief | null> {
-  const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
-  return body.brief ? toBrief(body.brief) : null;
+  return withLocal(
+    async () => {
+      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
+      return body.brief ? toBrief(body.brief) : null;
+    },
+    async () => {
+      try {
+        const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
+        return raw ? (JSON.parse(raw) as StudioBrief) : null;
+      } catch {
+        return null;
+      }
+    },
+  );
 }
 
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
-  return putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) =>
-    body.brief ? toBrief(body.brief) : null
+  return withLocal(
+    () =>
+      putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) =>
+        body.brief ? toBrief(body.brief) : null,
+      ),
+    async () => {
+      try {
+        globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
+      } catch {
+        /* ignore quota/private-mode errors */
+      }
+      return brief;
+    },
   );
 }
 

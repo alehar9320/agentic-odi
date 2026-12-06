@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchCanvas, fetchMemory, fetchOutcomeHistory, fetchOutcomeInterval, isTransportFailure, listConversations, renameConversation, streamChat } from "./studioApi";
+import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, renameConversation, saveBrief, streamChat } from "./studioApi";
 import type { OutboxRecord } from "../bff/store/types";
 
 const outbox: OutboxRecord[] = [];
@@ -688,5 +688,51 @@ describe("canvas reads keep a queued write visible", () => {
     const canvas = await fetchCanvas("http://mcp");
 
     expect(canvas.evidence ?? []).toHaveLength(0);
+  });
+});
+
+describe("local brief and direct model probes", () => {
+  it("persists and reads the workspace brief locally when the sidecar is unreachable", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const brief = {
+      product_name: "Acme Studio",
+      target_user: "Product managers",
+      job_statement: "Prioritize underserved customer outcomes",
+      core_problem: "Decisions rely on scattered notes",
+    };
+    const saved = await saveBrief(brief);
+    expect(saved).toEqual(brief);
+    const loaded = await fetchBrief();
+    expect(loaded).toEqual(brief);
+  });
+
+  it("probes a public model endpoint directly when the sidecar is unreachable", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/")) {
+        throw new TypeError("Failed to fetch");
+      }
+      if (url === "https://api.openai.com/v1/models") {
+        return new Response(
+          JSON.stringify({ data: [{ id: "gpt-4o-mini" }, { id: "gpt-4o" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const health = await healthLlm({
+      base_url: "https://api.openai.com/v1",
+      api_key: "sk-test",
+      model: "gpt-4o-mini",
+    });
+    expect(health.healthy).toBe(true);
+
+    const list = await fetchModels({
+      base_url: "https://api.openai.com/v1",
+      api_key: "sk-test",
+    });
+    expect(list.models).toEqual(["gpt-4o-mini", "gpt-4o"]);
   });
 });
