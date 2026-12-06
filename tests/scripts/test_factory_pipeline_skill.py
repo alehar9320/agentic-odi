@@ -1,3 +1,5 @@
+"""Contract tests for the quota-aware factory-pipeline Antigravity skill."""
+
 from __future__ import annotations
 
 from pathlib import Path
