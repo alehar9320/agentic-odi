@@ -1,149 +1,148 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { axe } from "vitest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ModelPicker } from "./ModelPicker";
+import type { ModelCatalog } from "../../types";
 
-const harness = vi.hoisted(() => ({
-  state: {
-    settings: {
-      base_url: "http://llm/v1",
-      api_key: "k",
-      model_name: "alpha",
-      mcp_url: "http://mcp",
-    },
-    saveSettings: vi.fn(),
-    llmHealth: { healthy: true, message: "ok" },
-    openPanel: vi.fn(),
-  },
+const api = vi.hoisted(() => ({
+  fetchModelCatalog: vi.fn(),
+  updateModelPreferences: vi.fn(),
+  saveProviderKey: vi.fn(),
+  deleteProviderKey: vi.fn(),
 }));
+
+const studioState = vi.hoisted(() => ({
+  settings: {
+    base_url: "http://localhost:8001/v1",
+    api_key: "local",
+    model_name: "local-tools-model",
+    mcp_url: "http://localhost:8000/mcp",
+    model_selection: "auto",
+  },
+  saveSettings: vi.fn(),
+}));
+
+vi.mock("../../api/studioApi", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/studioApi")>();
+  return {
+    ...actual,
+    fetchModelCatalog: api.fetchModelCatalog,
+    updateModelPreferences: api.updateModelPreferences,
+    saveProviderKey: api.saveProviderKey,
+    deleteProviderKey: api.deleteProviderKey,
+  };
+});
 
 vi.mock("../../state/StudioContext", () => ({
-  useStudio: () => harness.state,
+  useStudio: () => studioState,
 }));
 
-const api = vi.hoisted(() => ({ fetchModels: vi.fn() }));
+import { ModelSelector } from "./ModelPicker";
 
-vi.mock("../../api/studioApi", () => ({
-  fetchModels: api.fetchModels,
-}));
+const SAMPLE_CATALOG: ModelCatalog = {
+  selection: "auto",
+  priority_order: ["anthropic", "openai", "google", "openrouter", "mistral", "custom", "local"],
+  active: {
+    mode: "auto",
+    tier: "local",
+    provider_id: "local",
+    provider_label: "Local",
+    model: "qwen2.5:14b",
+    base_url: "http://localhost:8001/v1",
+    is_local: true,
+    reason: "No cloud API key is configured; using qwen2.5:14b locally.",
+    priority_order: ["anthropic", "openai", "local"],
+    candidates_considered: ["local"],
+  },
+  providers: [
+    {
+      id: "anthropic",
+      label: "Anthropic",
+      configured: true,
+      set_at: "2026-12-06T00:00:00Z",
+      is_local: false,
+      is_custom: false,
+      base_url: "https://api.anthropic.com/v1/",
+      models: [
+        {
+          id: "claude-sonnet-4-5",
+          full_id: "anthropic:claude-sonnet-4-5",
+          name: "Claude Sonnet 4.5",
+          description: "Balanced reasoning",
+          is_default: true,
+        },
+      ],
+    },
+    {
+      id: "local",
+      label: "Local",
+      configured: true,
+      set_at: null,
+      is_local: true,
+      is_custom: false,
+      base_url: "http://localhost:8001/v1",
+      models: [
+        {
+          id: "qwen2.5:14b",
+          full_id: "local:qwen2.5:14b",
+          name: "qwen2.5:14b",
+          description: "Local OpenAI-compatible model",
+          is_default: true,
+        },
+      ],
+    },
+  ],
+};
 
-function trigger() {
-  return screen.getByRole("button", { name: /Model alpha/ });
-}
-
-describe("ModelPicker", () => {
+describe("ModelSelector", () => {
   beforeEach(() => {
-    api.fetchModels.mockReset();
-    harness.state.saveSettings.mockReset();
-    harness.state.openPanel.mockReset();
-    harness.state.llmHealth = { healthy: true, message: "ok" };
-  });
-
-  it("lists what the backend serves and marks the current model", async () => {
-    api.fetchModels.mockResolvedValue({ models: ["alpha", "beta"], error: null });
-    render(<ModelPicker />);
-
-    fireEvent.click(trigger());
-
-    const alpha = await screen.findByRole("option", { name: /alpha/ });
-    expect(alpha.getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("option", { name: /beta/ }).getAttribute("aria-selected")).toBe(
-      "false",
-    );
-  });
-
-  it("shows the selection as a check, not the word Current (D44)", async () => {
-    api.fetchModels.mockResolvedValue({ models: ["alpha", "beta"], error: null });
-    render(<ModelPicker />);
-
-    fireEvent.click(trigger());
-
-    const alpha = await screen.findByRole("option", { name: /alpha/ });
-    // The state rides aria-selected; the visible mark is a glyph so the menu
-    // does not reflow when the selection moves.
-    expect(alpha.querySelector(".model-picker__check")).not.toBeNull();
-    expect(alpha).not.toHaveTextContent("Current");
-    expect(screen.getByRole("option", { name: /beta/ }).querySelector(".model-picker__check")).toBeNull();
-  });
-
-  it("saves the chosen model and closes the menu", async () => {
-    api.fetchModels.mockResolvedValue({ models: ["alpha", "beta"], error: null });
-    render(<ModelPicker />);
-
-    fireEvent.click(trigger());
-    fireEvent.click(await screen.findByRole("option", { name: /beta/ }));
-
-    expect(harness.state.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ model_name: "beta" }),
-    );
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-  });
-
-  it("moves with the arrow keys and selects with Enter", async () => {
-    api.fetchModels.mockResolvedValue({ models: ["alpha", "beta"], error: null });
-    render(<ModelPicker />);
-
-    fireEvent.click(trigger());
-    const current = await screen.findByRole("option", { name: /alpha/ });
-    // Focus lands on the option in an effect after the list renders; key on it
-    // directly so a slow render cannot send the keystroke to the trigger.
-    await waitFor(() => expect(current).toHaveFocus());
-
-    fireEvent.keyDown(current, { key: "ArrowDown" });
-    fireEvent.keyDown(current, { key: "Enter" });
-
-    expect(harness.state.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ model_name: "beta" }),
-    );
-  });
-
-  it("closes on Escape and returns focus to the trigger", async () => {
-    api.fetchModels.mockResolvedValue({ models: ["alpha"], error: null });
-    render(<ModelPicker />);
-
-    fireEvent.click(trigger());
-    const option = await screen.findByRole("option", { name: /alpha/ });
-
-    fireEvent.keyDown(option, { key: "Escape" });
-
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-    expect(document.activeElement).toBe(trigger());
-  });
-
-  it("keeps the configured model selectable when the backend omits it", async () => {
-    api.fetchModels.mockResolvedValue({ models: ["beta"], error: null });
-    render(<ModelPicker />);
-
-    fireEvent.click(trigger());
-
-    const alpha = await screen.findByRole("option", { name: /alpha/ });
-    expect(alpha.getAttribute("aria-selected")).toBe("true");
-  });
-
-  it("explains an unreachable model server and offers Settings", async () => {
-    api.fetchModels.mockResolvedValue({
-      models: [],
-      error: "connection_error: connection refused",
+    api.fetchModelCatalog.mockReset().mockResolvedValue(SAMPLE_CATALOG);
+    api.updateModelPreferences.mockReset().mockResolvedValue({
+      ...SAMPLE_CATALOG,
+      selection: "anthropic:claude-sonnet-4-5",
     });
-    render(<ModelPicker />);
-
-    fireEvent.click(trigger());
-
-    expect(await screen.findByText(/connection refused/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Model settings" }));
-    expect(harness.state.openPanel).toHaveBeenCalledWith("settings");
+    studioState.saveSettings.mockReset();
   });
 
-  it("probes once per backend, not once per open", async () => {
-    api.fetchModels.mockResolvedValue({ models: ["alpha", "beta"], error: null });
-    render(<ModelPicker />);
+  it("defaults to Auto on the trigger and passes axe accessibility", async () => {
+    const { container } = render(<ModelSelector />);
+    const trigger = screen.getByRole("combobox", { name: /Model Auto/i });
+    expect(trigger).toBeInTheDocument();
+    expect(trigger.textContent).not.toContain("local-tools-model");
 
-    fireEvent.click(trigger());
-    await screen.findByRole("option", { name: /beta/ });
-    fireEvent.click(trigger());
-    fireEvent.click(trigger());
+    const results = await axe(container);
+    expect(results.violations).toEqual([]);
+  });
 
-    await waitFor(() => expect(screen.getByRole("listbox")).toBeTruthy());
-    expect(api.fetchModels).toHaveBeenCalledTimes(1);
+  it("opens with ArrowDown, shows Auto + configured providers + Routing details, and selects a model", async () => {
+    render(<ModelSelector />);
+    const trigger = screen.getByRole("combobox", { name: /Model Auto/i });
+
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+
+    await waitFor(() => expect(screen.getByRole("listbox")).toBeInTheDocument());
+    expect(screen.getByRole("option", { name: /Auto/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("option", { name: /Claude Sonnet 4\.5/i })).toBeInTheDocument();
+
+    // Maintainer explainability is tucked behind Routing details
+    fireEvent.click(screen.getByRole("button", { name: /Routing details/i }));
+    expect(screen.getByText(/No cloud API key is configured/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("option", { name: /Claude Sonnet 4\.5/i }));
+    await waitFor(() =>
+      expect(api.updateModelPreferences).toHaveBeenCalledWith({
+        selection: "anthropic:claude-sonnet-4-5",
+      }),
+    );
+    expect(studioState.saveSettings).toHaveBeenCalled();
+  });
+
+  it("opens ProviderKeysDialog from Manage API keys & providers", async () => {
+    render(<ModelSelector />);
+    fireEvent.click(screen.getByRole("combobox", { name: /Model Auto/i }));
+    await waitFor(() => expect(screen.getByRole("listbox")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /Manage API keys & providers/i }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
   });
 });
