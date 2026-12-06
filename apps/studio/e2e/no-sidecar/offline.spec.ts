@@ -157,12 +157,12 @@ test.describe("a new build waits for a person", () => {
       await registration?.update();
     });
 
-    const offer = banners(page).filter({ hasText: /a new version of the studio is ready/i });
+    const offer = banners(page).filter({ hasText: /update ready/i });
     await expect(offer).toBeVisible();
     // One offer, never a loop.
     await expect(offer).toHaveCount(1);
 
     // The page did not reload on its own: the offer is still the old document.
-    await expect(page.getByRole("button", { name: "Reload for the new version" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
   });
 });
