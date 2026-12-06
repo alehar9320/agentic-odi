@@ -823,6 +823,7 @@ async def _turn_frames(
     approvals: ApprovalRegistry | None = None,
     local_service: ODIService | None = None,
     usage: dict[str, Any] | None = None,
+    resolution: Any | None = None,
 ) -> AsyncIterator[str]:
     """Yield the frames of one turn, raising ``_TurnFailure`` on a fatal error."""
 
@@ -874,10 +875,21 @@ async def _turn_frames(
     target_tier = router.resolve_tier(remote_available=healthy, local_available=local_available)
 
     # Report which tier answered so the UI can show an honest indicator.
-    yield frame(
-        "status",
-        {"phase": "tier", "tier": target_tier.value, "local_available": local_available},
-    )
+    tier_payload: dict[str, Any] = {
+        "phase": "tier",
+        "tier": target_tier.value,
+        "local_available": local_available,
+    }
+    if resolution is not None:
+        tier_payload.update(
+            {
+                "provider": resolution.provider_id,
+                "model": resolution.model,
+                "is_local": resolution.is_local,
+                "reason": resolution.reason,
+            }
+        )
+    yield frame("status", tier_payload)
 
     if target_tier == ModelTier.REMOTE_LLM and not healthy:
         # A forced remote tier still has to answer when the backend is down:
@@ -1257,6 +1269,7 @@ async def stream_chat(
     request_id: str | None = None,
     approvals: ApprovalRegistry | None = None,
     local_service: ODIService | None = None,
+    resolution: Any | None = None,
 ) -> AsyncIterator[str]:
     """Yield SSE frames: status, conversation, reasoning, delta, tool, approval,
     source, ui, memory, connector, message, error.
@@ -1283,7 +1296,7 @@ async def stream_chat(
     }
     try:
         async for chunk in _turn_frames(
-            request, service, memory, rid, counters, approvals, local_service, usage
+            request, service, memory, rid, counters, approvals, local_service, usage, resolution
         ):
             yield chunk
         outcome = "completed"
