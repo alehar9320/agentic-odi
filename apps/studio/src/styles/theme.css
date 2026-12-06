@@ -1206,9 +1206,53 @@ a {
   color: #6f7480;
 }
 
+.composer__input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.composer__ghost {
+  position: absolute;
+  inset: 0;
+  padding: 8px 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.composer__ghost-prefix {
+  color: transparent;
+}
+
+.composer__ghost-suffix {
+  color: var(--faint);
+}
+
+.composer__ghost-tab {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  font-size: 0.72rem;
+  color: var(--faint);
+  vertical-align: baseline;
+}
+
+@media (pointer: coarse) {
+  .composer__ghost-tab {
+    display: none;
+  }
+}
+
 /* iOS zooms into a field under 16px; the composer should never lurch. */
 @media (max-width: 640px) {
-  .composer__input {
+  .composer__input,
+  .composer__ghost {
     font-size: 16px;
   }
 }

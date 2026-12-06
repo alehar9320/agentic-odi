@@ -229,6 +229,14 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
             targets["tests_root"] = True
             mapped = True
             continue
+        if path.startswith("packaging/"):
+            # The PyInstaller spec decides what the frozen binary carries. No
+            # local test runner executes it, so an edit selects the root suite
+            # instead of failing the gate as unmapped (the release workflow is
+            # where a bad spec actually shows up).
+            targets["tests_root"] = True
+            mapped = True
+            continue
         if path.startswith("brand/"):
             targets["brand"] = True
             mapped = True
