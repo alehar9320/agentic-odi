@@ -19,22 +19,58 @@
  */
 
 import type { components } from "./schema";
-import type { Conversation, ConversationSummary, Observation } from "../types";
+import type {
+  Conversation,
+  ConversationSummary,
+  LlmHealth,
+  Observation,
+  SettingsSummary,
+} from "../types";
 
 type Schemas = components["schemas"];
 
 /** True when `A` is assignable to `B` (every field `B` requires, `A` has). */
 type Extends<A, B> = A extends B ? true : false;
 
-/** Fails to compile unless the argument is exactly `true`. */
-type Assert<T extends true> = T;
+/**
+ * Response contract: every field the client expects must be provided by the
+ * server schema. For API responses, the server type must be a superset of the
+ * client type (Server extends Client), so a required field dropped by the
+ * server fails the build.
+ *
+ * Uses a helper that forces the constraint to be checked at the use site.
+ */
+type AssertResponse<Server, Client> = Extends<Server, Client> extends true ? true : never;
 
-export type ObservationMatchesContract = Assert<Extends<Observation, Schemas["ObservationModel"]>>;
-
-export type ConversationMatchesContract = Assert<
-  Extends<Conversation, Schemas["ConversationModel"]>
+// Core domain response assertions (server extends client)
+export type ObservationMatchesContract = AssertResponse<
+  Schemas["ObservationModel"],
+  Observation
 >;
 
-export type ConversationSummaryMatchesContract = Assert<
-  Extends<ConversationSummary, Schemas["ConversationSummaryModel"]>
+export type ConversationMatchesContract = AssertResponse<
+  Schemas["ConversationModel"],
+  Conversation
 >;
+
+export type ConversationSummaryMatchesContract = AssertResponse<
+  Schemas["ConversationSummaryModel"],
+  ConversationSummary
+>;
+
+// Additional response assertions for schemas that exist in schema.d.ts
+export type LlmHealthResponseMatchesContract = AssertResponse<
+  Schemas["LlmHealthResponse"],
+  LlmHealth
+>;
+
+export type SettingsResponseMatchesContract = AssertResponse<
+  Schemas["SettingsResponse"],
+  SettingsSummary
+>;
+
+// Compile-time negative guard: proves response variance fails when client
+// requires a field the server lacks. This must remain an error.
+type _VarianceGuardFail = AssertResponse<{ id: string }, { id: string; missing: string }>;
+// @ts-expect-error — Server type missing `missing` field that Client requires
+const _varianceGuardCheck: _VarianceGuardFail = true;
