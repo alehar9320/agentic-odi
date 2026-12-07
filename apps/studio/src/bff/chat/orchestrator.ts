@@ -3,18 +3,20 @@ import type {
   ChatMessage,
   ChatStreamRequest,
   Observation,
-  ObservationKind,
+  ObservationCategory,
   Outcome,
 } from "../../types";
 import { asStudioError } from "../../api/studioApi";
 import { isEndpointConfigured } from "../../lib/modelEndpoint";
+import { opportunityScore } from "../../lib/odi";
 import { BffError, notFound } from "../errors";
 import type { LocalStore } from "../store/types";
 import { LocalDataService } from "../data/localDataService";
 import { LocalMemoryService } from "../memory/localMemoryService";
 import { createSseParser, type RawSseEvent } from "../../api/sse";
+import { detectBrowserModel, streamBrowserModelPrompt } from "./browserModel";
 
-type Provider = "endpoint" | "deterministic";
+type Provider = "endpoint" | "browser" | "deterministic";
 
 const TOOLS = [
   {
@@ -152,20 +154,23 @@ const TOOLS = [
   },
   {
     name: "remember",
-    description: "Save an observation to local memory.",
+    description: "Propose an observation for the person to confirm.",
     parameters: {
       type: "object",
       properties: {
-        kind: {
+        category: {
           type: "string",
           enum: [
             "career",
             "opportunity",
             "business",
-            "stakeholder",
+            "customer",
             "constraint",
+            "decision",
+            "stakeholder",
             "evidence",
             "preference",
+            "other",
           ],
         },
         text: { type: "string" },
@@ -225,13 +230,15 @@ export class ChatOrchestrator {
   ): Promise<void> {
     const provider: Provider = isEndpointConfigured(request)
       ? "endpoint"
-      : "deterministic";
+      : (await detectBrowserModel()) === "available"
+        ? "browser"
+        : "deterministic";
     // "offline" is the sidecar's own word for an answer no model produced, so a
     // browser-only turn and a local turn are labeled the same way in the transcript.
     emit(
       {
         event: "status",
-        data: { phase: provider === "endpoint" ? "streaming" : "offline" },
+        data: { phase: provider === "deterministic" ? "offline" : "streaming" },
       },
       onEvent,
     );
@@ -254,6 +261,8 @@ export class ChatOrchestrator {
 
     if (provider === "endpoint") {
       await this.streamEndpoint(request, conversation, onEvent, signal);
+    } else if (provider === "browser") {
+      await this.streamBrowserModel(userMessage, conversation.id, onEvent, signal);
     } else {
       await this.streamDeterministic(userMessage, onEvent);
     }
@@ -272,7 +281,50 @@ export class ChatOrchestrator {
     if (latest.conversation) {
       return latest.conversation;
     }
-    return this.memory.createConversation("New conversation");
+    return this.memory.createConversation();
+  }
+
+  private async streamBrowserModel(
+    userMessage: ChatMessage | undefined,
+    conversationId: string,
+    onEvent: (event: RawSseEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const prompt = userMessage?.content ?? "";
+    const canvas = await this.data.fetchCanvas();
+    const systemPrompt = [
+      "You are the Agentic ODI assistant running locally in the user's browser.",
+      "Follow Outcome-Driven Innovation (ODI): anchor on Jobs-to-be-Done, measurable Desired Outcomes, and Opportunity Scores (Importance + max(Importance - Satisfaction, 0)).",
+      "Never fabricate customer quotes, scores, or outcomes. Only cite records present in the workspace:",
+      `Jobs (${canvas.jobs.length}): ${canvas.jobs.map((j) => j.name).join(", ") || "none"}.`,
+      `Outcomes (${canvas.outcomes.length}): ${canvas.outcomes.slice(0, 10).map((o) => `${o.statement} (score=${o.opportunity_score ?? "unscored"})`).join("; ") || "none"}.`,
+    ].join("\n");
+
+    let emittedAny = false;
+    try {
+      const reply = await streamBrowserModelPrompt({
+        systemPrompt,
+        prompt,
+        signal,
+        onToken: (delta) => {
+          emittedAny = true;
+          emit({ event: "token", data: { text: delta } }, onEvent);
+        },
+      });
+      if (reply) {
+        await this.memory.appendTurn(conversationId, "assistant", reply);
+      }
+      emit({ event: "done", data: {} }, onEvent);
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw error;
+      }
+      if (!emittedAny) {
+        await this.streamDeterministic(userMessage, onEvent);
+        return;
+      }
+      throw error;
+    }
   }
 
   private async streamDeterministic(
@@ -397,15 +449,17 @@ export class ChatOrchestrator {
         return;
       }
       const observation = await this.memory.addObservation({
-        kind: "evidence",
+        kind: "other",
         text,
-        confirmed: true,
       });
       emit(toolEvent("remember", "running", text.slice(0, 60)), onEvent);
       emit(toolEvent("remember", "ok", JSON.stringify(observation)), onEvent);
       emit({ event: "memory", data: { observation } }, onEvent);
-      emit({ event: "delta", data: { text: "Saved to memory." } }, onEvent);
-      emit({ event: "message", data: { content: "Saved to memory." } }, onEvent);
+      emit({ event: "delta", data: { text: "Noted. Confirm it if I got it right." } }, onEvent);
+      emit(
+        { event: "message", data: { content: "Noted. Confirm it if I got it right." } },
+        onEvent,
+      );
       return;
     }
 
@@ -847,7 +901,7 @@ export class ChatOrchestrator {
             const importance = Number(call.argumentsObj.importance);
             const satisfaction = Number(call.argumentsObj.satisfaction);
             output = {
-              score: importance + Math.max(importance - satisfaction, 0),
+              score: opportunityScore(importance, satisfaction),
             };
             break;
           }
@@ -863,9 +917,9 @@ export class ChatOrchestrator {
           }
           case "remember": {
             observation = await this.memory.addObservation({
-              kind: (call.argumentsObj.kind as ObservationKind) ?? "evidence",
+              kind:
+                (call.argumentsObj.category as ObservationCategory) ?? "other",
               text: String(call.argumentsObj.text ?? ""),
-              confirmed: true,
             });
             output = observation;
             break;
@@ -924,7 +978,7 @@ export class ChatOrchestrator {
 
 interface StoredConversationLike {
   id: string;
-  title: string;
+  title: string | null;
   created_at: string;
   updated_at: string;
 }

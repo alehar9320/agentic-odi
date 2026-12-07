@@ -22,10 +22,10 @@ desired outcomes, and opportunity scores that rank them.
 [![Open the Living Studio](https://img.shields.io/badge/Open%20the%20Living%20Studio-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://agentic-odi.alehar.workers.dev/)
 [![Run it locally](https://img.shields.io/badge/Run%20it%20locally-1e293b?style=for-the-badge&logo=gnubash&logoColor=white)](#install)
 
-[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_linux_x86_64.tar.gz)
-[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_arm64.tar.gz)
-[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_x86_64.tar.gz)
-[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_windows_x86_64.zip)
+[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_linux_x86_64.tar.gz)
+[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_macos_arm64.tar.gz)
+[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_macos_x86_64.tar.gz)
+[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_windows_x86_64.zip)
 
 </div>
 
@@ -71,10 +71,10 @@ iex (Invoke-WebRequest -Uri https://github.com/alehar9320/agentic-odi/releases/l
 
 ### Direct download
 
-[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_linux_x86_64.tar.gz)
-[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_arm64.tar.gz)
-[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_x86_64.tar.gz)
-[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_windows_x86_64.zip)
+[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_linux_x86_64.tar.gz)
+[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_macos_arm64.tar.gz)
+[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_macos_x86_64.tar.gz)
+[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_windows_x86_64.zip)
 
 Both installers verify the download against `checksums.txt`; every
 [release](https://github.com/alehar9320/agentic-odi/releases/latest) also carries
@@ -111,6 +111,94 @@ map, and how every pull request is automatically risk-classified.
 The browser-level Studio suite runs in its own non-blocking CI job; set the
 repository variable `AGENTIC_ODI_E2E` to `false` to skip it.
 
+## How it works
+
+Outcome-Driven Innovation asks customers two numbers per outcome — how much it
+**matters** and how **satisfied** they are today. The gap is where products win
+or die:
+
+```text
+Opportunity Score = Importance + max(Importance − Satisfaction, 0)
+```
+
+Score **> 10** → underserved, innovate. **= 10** → served, maintain.
+**< 10** → overserved, disrupt. ODI reports an **86% innovation success rate**
+(as reported in the [Strategyn](https://strategyn.com/outcome-driven-innovation/) literature).
+
+When an outcome comes from a single evidence record, that record's confidence
+weights the two inputs **before** the formula runs — `verified` counts in full,
+`claimed` counts at half — so a score built on a claimed quote cannot outrank one
+built on verified interviews. The formula above is unchanged; the stored inputs
+are the weighted ones, so the score always matches them.
+
+A score says *which outcome* to chase; the job map says *who* is underserved.
+Stage 5 clusters a job's scored outcomes by the step they attach to, and Stage 6
+recommends one of three paths — differentiated for an underserved segment,
+disruptive for an overserved one, new-market for outcomes that map to no job in
+the store — recording the two it rejected. An outcome that joins no cluster is
+reported as unclustered, never inflated into a market.
+
+**See the loop in ninety seconds.** The
+[ninety-second tour](docs/tour/README.md) walks quote → candidate → outcome →
+brief on a labelled sample workspace, with a generated transcript and a
+committed terminal cast:
+
+```bash
+odi demo load                        # a labelled sample you can explore
+odi summary demo-job-1 --top 3       # the landscape
+```
+
+## Connect your agent
+
+The server speaks the Model Context Protocol. Any MCP client can reach it:
+
+```json
+{
+  "mcpServers": {
+    "agentic-odi": { "url": "http://localhost:8000/mcp" }
+  }
+}
+```
+
+Register MCP or REST connectors (Notion, PostHog, Exa, Linear, GitHub, Composio) on the
+Studio's **Customize** page — installed connectors first, then a trusted vendor
+marketplace, then conversationally, or via `agentic-odi connectors add <preset>`.
+A listing that needs a token names the environment variable to set; no credential
+is stored in the app. MCP servers install today; A2A agents are marked "coming
+soon". See [External Connectors](docs/connectors.md).
+
+## Documentation
+
+<!-- BEGIN GENERATED: docs -->
+| Guide | Contents |
+|---|---|
+| [Installation](docs/installation.md) | Binaries, the installer, and updates. |
+| [The Living Studio](docs/living-studio.md) | The chat-first interface, its first run, and the desktop app. |
+| [Local LLM Backend](docs/local-llm.md) | Running a local OpenAI-compatible model with tool calling. |
+| [The Method, Stage by Stage](docs/method.md) | The eight job-map stages as a practitioner works them. |
+| [CLI Reference](docs/cli.md) | Backends, chat, entities, and scoring. |
+| [Connectors](docs/connectors.md) | The registry, the presets, and the protocol. |
+| [Architecture](docs/architecture/README.md) | The workspace, the data flow, and the testing strategy. |
+| [Test map](docs/reference/test-map.md) | Every test file and the one line it says about itself. |
+| [Observability](docs/architecture/observability.md) | What a turn cost, which tool was slow, and the one logging setup. |
+| [Interviews](docs/interviews.md) | Quote to candidate to outcome: propose, review, and accept. |
+| [Scoring](docs/scoring.md) | The opportunity score, its basis, bands, and the landscape. |
+| [Decisions](docs/decision.md) | Brief to decision to bet to measure, and the honest empty states. |
+| [Integrate an Agent](docs/integration.md) | Connect an external agent over MCP: connect, read, write under consent, and errors. |
+| [The ODI Spine](docs/architecture/spine.md) | Quote to candidate to outcome to score to brief to decision to bet to measure. |
+| [Deployment](docs/deployment.md) | The project site, the hosted server, and the Worker. |
+| [Development](docs/development.md) | Lint, types, frontend checks, and the coverage map. |
+| [The assistant-ui ledger](docs/assistant-ui-ledger.md) | Every assistant-ui capability, and the one honest state it is in. |
+| [Agent Assignment](docs/agents.md) | Which agents take issues, how to claim one, and when a claim expires. |
+| [Roadmap](docs/roadmap.md) | Where to see what shipped, what is in review, and what is queued. |
+| [Superpowers](docs/superpowers.md) | Pi, OpenCode, and Freebuff integration. |
+| [Configuration](docs/reference/configuration.md) | Every environment variable, its default, and the form it accepts. |
+<!-- END GENERATED: docs -->
+
+Every guide is also published on the
+[project site](https://alehar9320.github.io/agentic-odi/docs/), rendered from
+these files. The site adds a quick start, a generated MCP tool reference, the
+connector catalog, and client-side search over every page (`Ctrl`/`Cmd`+`K`).
 
 ## Code Overview
 
@@ -123,25 +211,23 @@ is a contract of its own — `tests/test_architecture.py` checks the drawn arrow
 against the declared dependencies and the real imports, so the picture cannot
 drift from the workspace. The distributions are:
 
+<!-- BEGIN GENERATED: packages -->
 | Path | Distribution | Description |
 |---|---|---|
-| **`packages/core/`** | `agentic-odi-core` | Domain models, the `ODIService` layer, in-memory and SQLite repositories, a bounded SQLite integrity gate at open with a WAL checkpoint policy, the shared MCP tool contract, opportunity-score computation, evidence-to-outcome proposals, outcome-based segmentation (Stage 5), the innovation strategy (Stage 6), and traceability (which objectives outcomes advance, which are unfunded, which links drifted). |
-| **`packages/connectors/`** | `agentic-odi-connectors` | Pluggable MCP and REST connectors with presets and an ingest sink. |
-| **`apps/mcp-server/`** | `agentic-odi-mcp-server` | FastMCP server exposing Jobs, Steps, Desired Outcomes, Customer Outcomes, Evidence, outcome proposals, Segments, Strategy, traceability, and context tools over HTTP. SQLite by default. |
-| **`apps/studio-api/`** | `agentic-odi-studio-api` | FastAPI **Living Studio sidecar**: config, health, metadata-only diagnostics, canvas, local mutations, MCP passthrough, SSE chat, conversations, PM memory, and scoped read-only share tokens for one artifact. It gates both SQLite files on boot, serves a structured failure page for a damaged store, and checkpoints and closes them on a clean stop. |
-| **`apps/cli/`** | `agentic-odi-cli` | Typer CLI with interactive chat, full entity CRUD, `schema`, `connectors`, and local or remote data access. |
-| **`apps/studio/`** | React + TypeScript + Vite | **The Living Studio** SPA and Tauri 2 desktop shell, built on [assistant-ui](https://www.assistant-ui.com). Keyboard- and screen-reader-operable, gated by an [axe-core](https://github.com/dequelabs/axe-core) WCAG 2.1 AA sweep in the frontend suite and a rendered-contrast gate over the core screens in both themes. Its browser-level suite lives in `apps/studio/e2e/`. Copied UI components land under `src/vendor/`, which is the only place Tailwind styles. Installed desktop builds **update themselves** in the background and apply on restart. A service worker (`src/sw.ts`, built to `dist/sw.js`) precaches the built shell so the app opens with no network, answers an uncached navigation with the cached shell or `public/offline.html`, and never caches `/api/**`. |
-| **`infra/cloudflare/`** | Worker | Free-plan Workers Static Assets deployment and sidecar tunnel. |
-| **`website/`** | — | The static project site: a generator over the repository's own sources, plus the committed read-only sample workspace at `website/sample/`. |
-| **`scripts/`** | — | Dev launcher, binary build, installer tests, the deterministic study-corpus generator (`gen_corpus.py`), the shared structural audit every artifact HTML passes through (`artifact_a11y.py`, with its renderer inventory in `artifact_renderers.py`), and the hosted probe that asks the production URL whether it keeps the promises this README makes (`verify-hosted-first-run.sh`). |
-| **`tests/contract/`** | — | Cross-package MCP contract tests. |
+| **`packages/connectors/`** | `agentic-odi-connectors` | External system connectors for Agentic ODI, including an MCP client ingest connector, REST item previews, and delivery write-back to Linear, GitHub, and Jira. |
+| **`packages/core/`** | `agentic-odi-core` | Core domain models, services, and repositories for Agentic ODI; includes candidate proposal extraction and review, plus Stage 6 candidate solutions linked to the outcomes they serve. |
+| **`apps/cli/`** | `agentic-odi-cli` | Command-line interface for Agentic ODI. |
+| **`apps/mcp-server/`** | `agentic-odi-mcp-server` | FastMCP server for Agentic ODI: the tool surface for Jobs, Steps, Desired Outcomes, Customer Outcomes, Evidence, proposals, Segments and Strategy, plus a read-only `odi://` resource view of the same records. |
+| **`apps/studio-api/`** | `agentic-odi-studio-api` | FastAPI sidecar for the Agentic ODI Living Studio. |
+<!-- END GENERATED: packages -->
 
 Inside `packages/core` there are four groups, and the rules between them are
 written down rather than implied — with `errors.py`, the exception hierarchy, open
 to every group. **Domain** (`models.py`, `evaluation.py`, `mapping.py`,
 `corpus.py`) is the vocabulary and imports no other group. **Persistence**
 (`repository.py`, `sqlite_repository.py`, `intent_store.py`, `events.py`,
-`factory.py`) stores what the other groups decide and may not import methodology —
+`factory.py`, `integrity.py`, `migrations.py`) stores what the other groups
+decide and may not import methodology —
 `tests/test_architecture.py` enforces that one rule, and also refuses a new core
 module that belongs to no group. **Methodology** (`services.py`, `segmentation.py`,
 `strategy.py`, `router.py`, `messages.py`, `steve_jobs.py`) owns the service door,
@@ -150,6 +236,36 @@ which is `services.py`. **Contract** (`contract.py`, `errors.py`, `remote.py`,
 import it and it imports no persistence or methodology. The full table, and the
 reason `contract.py` is not its own package yet, is in
 [ADR 0005](docs/architecture/adr/0005-core-layers-and-the-contract-split.md).
+
+## Contributing
+
+Before proposing features or architectural changes, read [`VISION.md`](VISION.md)
+(long-term product direction) and [`CONSTITUTION.md`](CONSTITUTION.md)
+(non-negotiable principles and boundaries).
+
+Open a pull request against the **default** tier in
+[`.agents/workflows/test.md`](.agents/workflows/test.md) — that is the bar.
+The fast tier (pytest on the changed packages, `uv run ruff check .`) is a
+quick answer on the changed slice; the full tier (the studio build and the
+browser e2e suite) is CI's job and is not asked of anyone before they open a
+pull request.
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run python scripts/verify.py --changed  # PR bar; see .agents/workflows/test.md
+uv run python scripts/doc_check.py   # documented commands, paths, routes, env vars, and the assistant-ui ledger hold up
+uv run python scripts/docs_index.py --write   # regenerate the Code Overview table from the workspace
+```
+
+See [Development](docs/development.md) for the frontend checks, the coverage
+map, and how every pull request is automatically risk-classified.
+The browser-level Studio suite runs in its own non-blocking CI job; set the
+repository variable `AGENTIC_ODI_E2E` to `false` to skip it.
+
+A `dependencies` CI job fails a pull request that pins a high-severity advisory
+in the Python, npm, or Cargo dependency set. Accepted advisories live in
+`security/audit-ignore.toml` with an expiry date; see
+[ADR 0008](docs/architecture/adr/0008-dependency-advisories-are-a-gate.md).
 
 ## Brand
 
@@ -173,3 +289,7 @@ MIT — see [LICENSE](LICENSE).
 *Let's build AI that builds what people actually need.*
 
 </div>
+
+## Maintainer Operations (Software Factory)
+
+- **Next 3 Actions Queue:** See [`factory/README.md`](factory/README.md) for the decoupled maintainer-only PR/claim queue (`scripts/factory_queue.py` + `factory/index.html`).

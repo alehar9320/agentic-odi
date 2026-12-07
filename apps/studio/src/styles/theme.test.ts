@@ -138,7 +138,7 @@ describe("theme tokens", () => {
 describe("theme change", () => {
   it("cross-fades only through the fading class", () => {
     expect(themeCss).toMatch(
-      /html\.theme-fading[^{]*\{[^}]*transition-duration:\s*120ms/,
+      /html\.theme-fading[^{]*\{[^}]*transition-duration:\s*var\(--motion-fast\)/,
     );
   });
 });
@@ -162,5 +162,80 @@ describe("selection and caret", () => {
       /::selection\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--accent\)/,
     );
     expect(themeCss).toMatch(/caret-color:\s*var\(--accent\)/);
+  });
+});
+
+describe("touch reveal and target size", () => {
+  it("declares the touch reveal after the rules that hide the actions", () => {
+    const hideAt = themeCss.indexOf(".message__actions--user {");
+    expect(hideAt, "missing .message__actions--user").toBeGreaterThanOrEqual(0);
+
+    const touchBlocks = Array.from(
+      themeCss.matchAll(/@media \(hover: none\) \{[\s\S]*?\n\}/g),
+    ).filter((block) => block[0].includes(".message__actions"));
+
+    expect(touchBlocks.length, "no touch reveal for the message actions").toBeGreaterThan(0);
+    for (const block of touchBlocks) {
+      expect(block.index ?? -1, "the touch reveal is declared before the rule it overrides")
+        .toBeGreaterThan(hideAt);
+      expect(block[0], "the touch reveal misses the user row").toContain(".message__actions--user");
+    }
+  });
+
+  it("gives every small control a 24px minimum target", () => {
+    for (const selector of [".attach__remove {", ".branch-picker__step {"]) {
+      expect(readBlock(selector), `${selector} is under 24px wide`).toMatch(/min-width:\s*24px/);
+      expect(readBlock(selector), `${selector} is under 24px tall`).toMatch(/min-height:\s*24px/);
+    }
+    for (const selector of [".composer__model-select {", ".quiet-action {"]) {
+      expect(readBlock(selector), `${selector} is under 24px tall`).toMatch(/min-height:\s*24px/);
+    }
+  });
+});
+
+describe("functional type floor", () => {
+  const FUNCTIONAL_TYPE = [
+    ".bar__health {",
+    ".composer__hint {",
+    ".composer__model-caret {",
+    ".composer__model-select {",
+    ".attach__meta {",
+    ".attach__remove {",
+    ".message__time {",
+    ".quiet-action {",
+  ];
+
+  it("keeps every functional label on the smallest readable step", () => {
+    for (const selector of FUNCTIONAL_TYPE) {
+      const declared = readBlock(selector).match(/font-size:\s*([^;]+);/)?.[1]?.trim();
+      expect(declared, `${selector} has no font-size`).toBeTruthy();
+      expect(["var(--text-sm)", "var(--text-base)"], `${selector} is below the floor`).toContain(
+        declared,
+      );
+    }
+  });
+});
+
+/**
+ * The banner docks are Radix toast viewports, which render an `<ol>`. Preflight
+ * is deliberately off (#385), so the user agent's list margins (1em top and
+ * bottom), indent and markers survive unless the dock resets them. jsdom applies
+ * no user-agent styles, so a class-only test cannot see the gap; the stylesheet
+ * is the contract. `e2e/shell-layout.spec.ts` measures the result in a browser.
+ */
+describe("banner docks", () => {
+  it("reset the list box the Radix viewport renders", () => {
+    const dock = readBlock(".banner-dock {");
+    expect(dock).toMatch(/(^|;|\s)margin:\s*0;/);
+    expect(dock).toMatch(/(^|;|\s)padding:\s*0;/);
+    expect(dock).toMatch(/list-style:\s*none;/);
+  });
+
+  it("gives the bar its breathing space where the bar actually lives", () => {
+    // The bar sits inside `.shell > .shell__center`, never directly under
+    // `.studio-app`, so a `.studio-app > .bar` selector matches nothing.
+    expect(themeCss).toMatch(
+      /\.studio-app:not\(:has\(\.banner-dock--top:not\(\.banner-dock--empty\)\)\)\s+\.shell__center\s*>\s*\.bar\s*\{\s*margin-top:\s*4px;/,
+    );
   });
 });
