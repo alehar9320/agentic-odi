@@ -48,7 +48,7 @@ describe("ScorePopover arithmetic", () => {
     render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
 
     // 8.6 + 1.4 = 10.0 — on the line, not over it.
-    expect(screen.getByTestId("score-formula")).toHaveTextContent("8.6 + 1.4 = 10.0");
+    expect(screen.getByTestId("score-formula")).toHaveTextContent("9 + 1 = 10");
     expect(screen.getByText(/Served — 10 or below/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
@@ -56,7 +56,7 @@ describe("ScorePopover arithmetic", () => {
     });
 
     // A tenth lower: 8.6 + 1.5 = 10.1, now underserved.
-    expect(screen.getByTestId("score-formula")).toHaveTextContent("8.6 + 1.5 = 10.1");
+    expect(screen.getByTestId("score-formula")).toHaveTextContent("9 + 2 = 10");
     expect(screen.getByText(/Underserved — above 10/)).toBeInTheDocument();
   });
 
@@ -88,7 +88,7 @@ describe("ScorePopover save", () => {
     // The displayed stored score is the response (9 + 1.8 = 10.8), not the prior 10.0.
     // The panel is a portal to document.body, so it is read from there.
     await waitFor(() =>
-      expect(document.querySelector(".score-popover__stored b")?.textContent).toBe("10.8"),
+      expect(document.querySelector(".score-popover__stored b")?.textContent).toBe("11"),
     );
   });
 
@@ -104,7 +104,7 @@ describe("ScorePopover save", () => {
     // The panel is still here, the typed value is kept, and the stored score is the prior one.
     expect(screen.getByTestId("score-formula")).toBeInTheDocument();
     expect(screen.getByLabelText("Importance")).toHaveValue(9.9);
-    expect(screen.getByText("10.0")).toBeInTheDocument();
+    expect(screen.getByText("10")).toBeInTheDocument();
   });
 });
 

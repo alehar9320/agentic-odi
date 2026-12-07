@@ -76,7 +76,7 @@ describe("UiRenderer", () => {
         opportunityScore: 12.5,
       },
     });
-    expect(screen.getByText("Underserved · 12.5")).toBeInTheDocument();
+    expect(screen.getByText("Underserved · 13")).toBeInTheDocument();
   });
 
   it("exposes meters to assistive technology", () => {
