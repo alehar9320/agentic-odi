@@ -34,10 +34,11 @@ export function hasScore(value: unknown): value is number {
 }
 
 export function formatOpportunityScore(score: number | null | undefined): string {
-  if (score == null) {
+  if (!hasScore(score)) {
     return UNSCORED_LABEL;
   }
-  return score.toFixed(1);
+  const rounded = Math.round(score);
+  return String(rounded === 0 ? 0 : rounded);
 }
 
 /**
@@ -70,9 +71,9 @@ export function opportunityPill(score: number | null | undefined): PillDescripto
   }
   const formatted = formatOpportunityScore(score);
   if (isUnderserved(score)) {
-    return { label: `🔥 Underserved (Opp: ${formatted})`, variant: "amber" };
+    return { label: `Underserved · ${formatted}`, variant: "amber" };
   }
-  return { label: `✓ Served (Opp: ${formatted})`, variant: "green" };
+  return { label: `Served · ${formatted}`, variant: "green" };
 }
 
 export interface SampleMetadata {
@@ -124,7 +125,7 @@ export function formatBand(outcome: BandMetadata): string {
   if (low === high) {
     return method === "estimate" ? "no band" : `±0 (n=1)`;
   }
-  return `${low.toFixed(1)}–${high.toFixed(1)}`;
+  return `${Math.round(low)}–${Math.round(high)}`;
 }
 
 /**
@@ -323,7 +324,7 @@ export function formatMemberMean(summary: MemberScoreSummary): string {
   if (summary.mean == null) {
     return UNSCORED_LABEL;
   }
-  const base = `Mean opportunity ${summary.mean.toFixed(1)} across ${summary.scored} scored`;
+  const base = `Mean opportunity ${formatOpportunityScore(summary.mean)} across ${summary.scored} scored`;
   return summary.unscored > 0 ? `${base} · ${summary.unscored} not scored` : base;
 }
 

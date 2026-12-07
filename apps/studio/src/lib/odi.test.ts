@@ -183,23 +183,26 @@ describe("formatOpportunityScore (regression: crash when opp is None)", () => {
     expect(formatOpportunityScore(undefined)).toBe(UNSCORED_LABEL);
   });
 
-  it("formats real scores to one decimal", () => {
-    expect(formatOpportunityScore(15.3)).toBe("15.3");
-    expect(formatOpportunityScore(8)).toBe("8.0");
+  it("formats real scores as whole numbers", () => {
+    expect(formatOpportunityScore(15.3)).toBe("15");
+    expect(formatOpportunityScore(15.6)).toBe("16");
+    expect(formatOpportunityScore(8)).toBe("8");
+    expect(formatOpportunityScore(0)).toBe("0");
+    expect(formatOpportunityScore(-0.04)).toBe("0");
   });
 });
 
 describe("opportunityPill", () => {
   it("marks underserved outcomes with the amber badge", () => {
     expect(opportunityPill(15.3)).toEqual({
-      label: "🔥 Underserved (Opp: 15.3)",
+      label: "Underserved · 15",
       variant: "amber",
     });
   });
 
   it("marks served outcomes green", () => {
     expect(opportunityPill(8)).toEqual({
-      label: "✓ Served (Opp: 8.0)",
+      label: "Served · 8",
       variant: "green",
     });
   });
@@ -280,8 +283,8 @@ describe("formatBand", () => {
 
   it("renders a survey band as a range", () => {
     expect(
-      formatBand({ score_method: "survey", opportunity_low: 8.5, opportunity_high: 10.5 }),
-    ).toBe("8.5–10.5");
+      formatBand({ score_method: "survey", opportunity_low: 8.4, opportunity_high: 10.6 }),
+    ).toBe("8–11");
   });
 
   it("marks a zero-width survey band so it is not read as certainty", () => {
@@ -516,13 +519,13 @@ describe("scoredAverage", () => {
 describe("formatMemberMean", () => {
   it("names the mean, the scored count, and the unscored count", () => {
     expect(formatMemberMean(summarizeMemberScores([12, null]))).toBe(
-      "Mean opportunity 12.0 across 1 scored · 1 not scored",
+      "Mean opportunity 12 across 1 scored · 1 not scored",
     );
   });
 
   it("omits the unscored clause when every member is scored", () => {
     expect(formatMemberMean(summarizeMemberScores([12, 16]))).toBe(
-      "Mean opportunity 14.0 across 2 scored",
+      "Mean opportunity 14 across 2 scored",
     );
   });
 

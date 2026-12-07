@@ -96,8 +96,8 @@ describe("SegmentBoard", () => {
     expect(members[0]).toHaveAttribute("title", "O-1");
     expect(members[0]).not.toHaveTextContent("O-1");
     expect(members[0]).toHaveTextContent("Minimize the time to rotate a secret");
-    expect(members[0]).toHaveTextContent("16.0");
-    expect(members[1]).toHaveTextContent("12.0");
+    expect(members[0]).toHaveTextContent("16");
+    expect(members[1]).toHaveTextContent("12");
   });
 
   it("states the mean over scored members and the unscored count", () => {
@@ -107,7 +107,7 @@ describe("SegmentBoard", () => {
 
     const card = screen.getByLabelText("Segment: Platform engineers, secrets rotation");
     expect(
-      within(card).getByText("Mean opportunity 16.0 across 1 scored · 1 not scored"),
+      within(card).getByText("Mean opportunity 16 across 1 scored · 1 not scored"),
     ).toBeInTheDocument();
     // The unscored member still appears, with no invented score.
     expect(within(card).getByText(UNSCORED_LABEL)).toBeInTheDocument();
