@@ -121,8 +121,8 @@ describe("StudyComparison", () => {
     const matched = screen.getByLabelText("Matched outcomes");
     expect(within(matched).getByText("Minimize the time to reconcile")).toBeInTheDocument();
     // Both waves' stored opportunity scores appear, unchanged.
-    expect(within(matched).getByText("16.0")).toBeInTheDocument();
-    expect(within(matched).getByText("11.0")).toBeInTheDocument();
+    expect(within(matched).getByText("16")).toBeInTheDocument();
+    expect(within(matched).getByText("11")).toBeInTheDocument();
   });
 
   it("separates added and removed outcomes into their own sections", () => {

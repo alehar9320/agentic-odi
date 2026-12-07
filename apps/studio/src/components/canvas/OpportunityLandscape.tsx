@@ -1,3 +1,5 @@
+import { Crosshair, LayoutGrid, Search, Table2, X } from "lucide-react";
+import { Tabs } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchAlternativeLinks } from "../../api/studioApi";
@@ -260,58 +262,55 @@ export function OpportunityLandscape() {
   }
 
   return (
-    <section className="fade-in">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 12 }}>
-        <div>
-          <p className="section-title" style={{ margin: 0, fontSize: "1.4rem", fontWeight: 700, letterSpacing: "-0.02em" }}>
-            Opportunity Landscape
-          </p>
-          <p className="caption" style={{ marginTop: 4, margin: 0, color: "var(--studio-muted)" }}>
-            Interactive 2D Opportunity Matrix mapping Importance vs. Satisfaction. Scores above 10 mark underserved market needs and pulse as primary innovation levers.
-          </p>
-        </div>
+    <Tabs.Root
+      value={viewMode}
+      onValueChange={(next) => setViewMode(next as ViewMode)}
+      asChild
+    >
+      <section className="fade-in landscape">
+        <header className="landscape__header">
+          <h2 className="landscape__title">Opportunity Landscape</h2>
 
-        {/* The view switcher, and the actions that leave the screen — for a document, or a read-only link. */}
-        <div className="field__row">
-          <div style={{ display: "flex", background: "rgba(255, 255, 255, 0.05)", padding: 3, borderRadius: 8, border: "1px solid var(--studio-border)" }}>
+          <div className="landscape__header-actions">
+            <Tabs.List className="landscape-tabs__list" aria-label="Landscape view mode">
+              <Tabs.Trigger
+                value="matrix"
+                className="landscape-tabs__trigger"
+                onClick={() => setViewMode("matrix")}
+              >
+                <Crosshair size={14} aria-hidden="true" />
+                Matrix
+              </Tabs.Trigger>
+              <Tabs.Trigger
+                value="cards"
+                className="landscape-tabs__trigger"
+                onClick={() => setViewMode("cards")}
+              >
+                <LayoutGrid size={14} aria-hidden="true" />
+                Cards
+              </Tabs.Trigger>
+              <Tabs.Trigger
+                value="table"
+                className="landscape-tabs__trigger"
+                onClick={() => setViewMode("table")}
+              >
+                <Table2 size={14} aria-hidden="true" />
+                Table
+              </Tabs.Trigger>
+            </Tabs.List>
+
             <button
               type="button"
-              className={`studio-button ${viewMode === "matrix" ? "studio-button--primary" : ""}`}
-              style={{ padding: "4px 12px", fontSize: "0.8rem", borderRadius: 6, border: "none" }}
-              onClick={() => setViewMode("matrix")}
+              className="button button--ghost"
+              onClick={() => openPanel("brief")}
+              disabled={!hasRecords}
+              title={hasRecords ? "The document a review reads" : "Nothing to brief yet"}
             >
-              📊 Matrix
+              Export brief
             </button>
-            <button
-              type="button"
-              className={`studio-button ${viewMode === "cards" ? "studio-button--primary" : ""}`}
-              style={{ padding: "4px 12px", fontSize: "0.8rem", borderRadius: 6, border: "none" }}
-              onClick={() => setViewMode("cards")}
-            >
-              🎴 Visual Cards
-            </button>
-            <button
-              type="button"
-              className={`studio-button ${viewMode === "table" ? "studio-button--primary" : ""}`}
-              style={{ padding: "4px 12px", fontSize: "0.8rem", borderRadius: 6, border: "none" }}
-              onClick={() => setViewMode("table")}
-            >
-              📋 Table View
-            </button>
+            <ShareAction />
           </div>
-
-          <button
-            type="button"
-            className="button button--ghost"
-            onClick={() => openPanel("brief")}
-            disabled={!hasRecords}
-            title={hasRecords ? "The document a review reads" : "Nothing to brief yet"}
-          >
-            Export brief
-          </button>
-          <ShareAction />
-        </div>
-      </div>
+        </header>
 
       {provenance ? (
         <p className="canvas-provenance" role="status">
@@ -353,22 +352,14 @@ export function OpportunityLandscape() {
       ) : isLoading && !hasRecords ? (
         <GhostMetrics />
       ) : (
-        <div className="metric-grid" style={{ marginTop: 16, marginBottom: 16 }}>
+        <div className="metric-grid">
           <div className="studio-metric">
-            <div className="studio-metric__label">Active Job Map Contexts</div>
-            <div className="studio-metric__value">{jobs.length}</div>
+            <div className="studio-metric__label">{`Underserved (>${UNDERSERVED_THRESHOLD})`}</div>
+            <div className="studio-metric__value studio-metric__value--amber">{underservedCount}</div>
+            <div className="studio-metric__delta">Priority targets</div>
           </div>
           <div className="studio-metric">
-            <div className="studio-metric__label">{`Underserved Targets (>${UNDERSERVED_THRESHOLD})`}</div>
-            <div className="studio-metric__value" style={{ color: "var(--studio-amber)" }}>{underservedCount}</div>
-            <div className="studio-metric__delta">High Value Innovation</div>
-          </div>
-          <div className="studio-metric">
-            <div className="studio-metric__label">Total Opportunities Analyzed</div>
-            <div className="studio-metric__value">{outcomes.length}</div>
-          </div>
-          <div className="studio-metric">
-            <div className="studio-metric__label">Avg Opportunity Score</div>
+            <div className="studio-metric__label">Avg Score</div>
             <div className="studio-metric__value">
               {averageScore.mean == null
                 ? UNSCORED_LABEL
@@ -381,17 +372,26 @@ export function OpportunityLandscape() {
             )}
           </div>
           <div className="studio-metric">
-            <div className="studio-metric__label">Unique Customer Quotes</div>
+            <div className="studio-metric__label">Outcomes</div>
+            <div className="studio-metric__value">{outcomes.length}</div>
+          </div>
+          <div className="studio-metric">
+            <div className="studio-metric__label">Quotes</div>
             <div className="studio-metric__value">{linkedQuotes}</div>
-            <div className="studio-metric__delta">Deduplicated demand</div>
+            <div className="studio-metric__delta">Linked evidence</div>
+          </div>
+          <div className="studio-metric">
+            <div className="studio-metric__label">Jobs</div>
+            <div className="studio-metric__value">{jobs.length}</div>
           </div>
         </div>
       )}
 
       {/* Control Bar: Search & Filtering */}
       {canvasState.kind === "error" ? null : (
-        <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap", alignItems: "center" }}>
-          <div style={{ flex: "1 1 240px" }}>
+        <div className="landscape-controls">
+          <div className="landscape-search">
+            <Search size={15} className="landscape-search__icon" aria-hidden="true" />
             <label className="sr-only" htmlFor="opportunity-search">
               Search outcomes
             </label>
@@ -399,25 +399,33 @@ export function OpportunityLandscape() {
               id="opportunity-search"
               type="text"
               className="studio-input"
-              placeholder="Search opportunities / outcomes by statement or ID..."
+              placeholder="Filter outcomes…"
               value={searchQuery}
               disabled={isLoading && !hasRecords}
               onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ width: "100%" }}
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                className="landscape-search__clear"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery("")}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
-          <label style={{ fontSize: "0.85rem", color: "var(--studio-text)", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", userSelect: "none" }}>
+          <label className="landscape-toggle">
             <input
               type="checkbox"
               checked={underservedOnly}
               disabled={isLoading && !hasRecords}
               onChange={(event) => setUnderservedOnly(event.target.checked)}
-              style={{ accentColor: "var(--studio-indigo)" }}
             />
-            Show Underserved Only (&gt;10)
+            Underserved only (&gt;10)
           </label>
           <label
-            style={{ fontSize: "0.85rem", color: "var(--studio-text)", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", userSelect: "none" }}
+            className="landscape-toggle"
             title={
               alternativesReadFailed
                 ? "The alternatives inventory could not be read; the facet is unavailable rather than treating every outcome as not a workaround."
@@ -430,15 +438,13 @@ export function OpportunityLandscape() {
               checked={workaroundOnly}
               disabled={isLoading || alternativesReadFailed}
               onChange={(event) => setWorkaroundOnly(event.target.checked)}
-              style={{ accentColor: "var(--studio-indigo)" }}
             />
-            Only Workaround
+            Workaround only
           </label>
           {searchQuery || underservedOnly || workaroundOnly ? (
             <button
               type="button"
-              className="studio-button"
-              style={{ fontSize: "0.78rem", padding: "4px 10px" }}
+              className="quiet-action"
               disabled={isLoading && !hasRecords}
               onClick={() => {
                 setSearchQuery("");
@@ -446,7 +452,7 @@ export function OpportunityLandscape() {
                 setWorkaroundOnly(false);
               }}
             >
-              Clear Filters
+              Clear filters
             </button>
           ) : null}
         </div>
@@ -472,13 +478,13 @@ export function OpportunityLandscape() {
           onSelectOutcome={toggleOutcome}
         />
       ) : sortedOutcomes.length ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div className="landscape-cards">
           {sortedOutcomes.map((outcome, index) => (
             <OutcomeCard outcome={outcome} sample={sample} key={outcome.id ?? index} />
           ))}
         </div>
       ) : (
-        <p className="caption" style={{ padding: 24, textAlign: "center", background: "var(--studio-surface)", borderRadius: 8 }}>
+        <p className="caption landscape__empty-filter">
           No opportunities match the current filter criteria.
         </p>
       )}
@@ -487,30 +493,16 @@ export function OpportunityLandscape() {
           listed here with the one action that fixes that. Nothing is invented to
           fill the gap: the count and the statements come from the store. */}
       {viewMode === "matrix" && canvasState.kind !== "error" && unscoredOutcomes.length > 0 ? (
-        <section className="unscored-list" aria-label="Not scored outcomes" style={{ marginTop: 24 }}>
+        <section className="unscored-list" aria-label="Not scored outcomes">
           <h2 className="catchup-title">{`Not scored (${unscoredOutcomes.length})`}</h2>
           <p className="caption">
             These outcomes have no importance and satisfaction recorded, so the matrix
             cannot place them. Add ratings to plot each one.
           </p>
-          <ul className="stack" style={{ listStyle: "none", margin: "12px 0 0", padding: 0 }}>
+          <ul className="unscored-list__items">
             {unscoredOutcomes.map((outcome, index) => (
-              <li
-                key={outcome.id ?? index}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  padding: "10px 14px",
-                  border: "1px solid var(--studio-border)",
-                  borderRadius: 8,
-                }}
-              >
-                <span
-                  style={{ color: "var(--studio-text)" }}
-                  title={outcome.id || undefined}
-                >
+              <li key={outcome.id ?? index} className="unscored-list__item">
+                <span title={outcome.id || undefined}>
                   {outcome.statement ?? "Untitled outcome"}
                 </span>
                 <button
@@ -528,12 +520,12 @@ export function OpportunityLandscape() {
       ) : null}
 
       {theses.length > 0 && (
-        <section aria-label="Saved opportunity theses" style={{ marginTop: 28 }}>
+        <section className="landscape-theses" aria-label="Saved opportunity theses">
           <h2 className="catchup-title">Opportunity theses</h2>
           <p className="caption">
             Scored bets you saved to share, with the reasoning that makes them reviewable.
           </p>
-          <div className="stack" style={{ marginTop: 12 }}>
+          <div className="stack">
             {theses.map((thesis) => (
               <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`} title={thesis.outcome_id}>
                 <header className="card__head">
@@ -563,7 +555,8 @@ export function OpportunityLandscape() {
           </div>
         </section>
       )}
-    </section>
+      </section>
+    </Tabs.Root>
   );
 }
 
@@ -639,6 +632,22 @@ const PLOT_LABEL_MAX = 28;
 function plotLabel(statement: string | undefined): string {
   const label = (statement ?? "").trim() || "Outcome";
   return label.length > PLOT_LABEL_MAX ? `${label.slice(0, PLOT_LABEL_MAX - 1)}…` : label;
+}
+
+export function shouldShowPlotLabel(
+  plotId: string | undefined,
+  activeId: string | null | undefined,
+  selectedId: string | null | undefined,
+  topUnderservedIds: ReadonlySet<string>,
+  totalRendered: number,
+): boolean {
+  if (totalRendered <= 4) {
+    return true;
+  }
+  if (!plotId) {
+    return false;
+  }
+  return plotId === activeId || plotId === selectedId || topUnderservedIds.has(plotId);
 }
 
 export function OpportunityPlot({
@@ -758,269 +767,265 @@ export function OpportunityPlot({
     }
   }
 
+  const topUnderservedIds = new Set(
+    [...rendered]
+      .filter((plot) => plot.underserved && plot.outcome.id)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((plot) => plot.outcome.id as string),
+  );
+
   return (
-    <div
-      className={`opportunity-matrix${compact ? " opportunity-matrix--compact" : ""}`}
-      style={{
-        display: "grid",
-        gridTemplateColumns: compact ? "1fr" : "1fr 320px",
-        gap: 16,
-      }}
-    >
-      {/* Interactive 2D Chart */}
-      <div
-        style={{
-          background: "rgba(11, 13, 19, 0.6)",
-          border: "1px solid var(--studio-border)",
-          borderRadius: 12,
-          padding: 16,
-          position: "relative",
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontSize: "0.78rem", color: "var(--studio-muted)" }}>
-          <span>Y-Axis: Importance (0 - 10)</span>
-          <span>X-Axis: Satisfaction (0 - 10)</span>
-        </div>
+    <div className="landscape-stage">
+      <div className={`opportunity-matrix${compact ? " opportunity-matrix--compact" : ""}`}>
+        {/* Interactive 2D Chart */}
+        <div className="opportunity-matrix__surface">
+          <div className="opportunity-matrix__axes">
+            <span>Importance (0–10)</span>
+            <span>Satisfaction (0–10)</span>
+          </div>
 
-        <div
-          className="opportunity-matrix__plot"
-          style={{ position: "relative", width: "100%", aspectRatio: "500 / 360", minHeight: 320 }}
-        >
-          <svg
-            role="img"
-            aria-labelledby="opportunity-map-title"
-            aria-describedby="opportunity-map-desc"
-            viewBox="0 0 500 360"
-            style={{ width: "100%", height: "100%", overflow: "visible" }}
-          >
-            <title id="opportunity-map-title">Opportunity map</title>
-            <desc id="opportunity-map-desc">{summary}</desc>
-            {/* Grid background lines */}
-            <defs>
-              <linearGradient id="underservedGlow" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="rgba(251, 191, 36, 0.15)" />
-                <stop offset="100%" stopColor="rgba(251, 191, 36, 0.02)" />
-              </linearGradient>
-              <filter id="glowEffect" x="-20%" y="-20%" width="140%" height="140%">
-                <feGaussianBlur stdDeviation="3" result="blur" />
-                <feComposite in="SourceGraphic" in2="blur" operator="over" />
-              </filter>
-            </defs>
+          <div className="opportunity-matrix__plot">
+            <svg
+              role="img"
+              aria-labelledby="opportunity-map-title"
+              aria-describedby="opportunity-map-desc"
+              viewBox="0 0 500 360"
+              className="opportunity-matrix__svg"
+            >
+              <title id="opportunity-map-title">Opportunity map</title>
+              <desc id="opportunity-map-desc">{summary}</desc>
+              <defs>
+                <linearGradient id="underservedGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="var(--landscape-zone-fill-start)" />
+                  <stop offset="100%" stopColor="var(--landscape-zone-fill-end)" />
+                </linearGradient>
+              </defs>
 
-            {/* Grid lines */}
-            {[0, 2, 4, 6, 8, 10].map((val) => {
-              const x = plotX(val);
-              const y = plotY(val);
-              return (
-                <g key={val}>
-                  {/* Vertical grid line */}
-                  <line x1={x} y1={PLOT_TOP} x2={x} y2={PLOT_DATA_BOTTOM} stroke="rgba(255, 255, 255, 0.05)" strokeDasharray="3,3" />
-                  <text x={x} y={338} fill="var(--studio-muted)" fontSize="10" textAnchor="middle">
-                    {val}
-                  </text>
-                  {/* Horizontal grid line */}
-                  <line x1={PLOT_LEFT} y1={y} x2={PLOT_RIGHT} y2={y} stroke="rgba(255, 255, 255, 0.05)" strokeDasharray="3,3" />
-                  <text x={30} y={y + 3} fill="var(--studio-muted)" fontSize="10" textAnchor="end">
-                    {val}
-                  </text>
-                </g>
-              );
-            })}
+              {/* Grid lines */}
+              {[0, 2, 4, 6, 8, 10].map((val) => {
+                const x = plotX(val);
+                const y = plotY(val);
+                return (
+                  <g key={val}>
+                    <line
+                      x1={x}
+                      y1={PLOT_TOP}
+                      x2={x}
+                      y2={PLOT_DATA_BOTTOM}
+                      stroke="var(--landscape-grid-line)"
+                      strokeDasharray="3,3"
+                    />
+                    <text x={x} y={338} fill="var(--muted)" fontSize="10" textAnchor="middle">
+                      {val}
+                    </text>
+                    <line
+                      x1={PLOT_LEFT}
+                      y1={y}
+                      x2={PLOT_RIGHT}
+                      y2={y}
+                      stroke="var(--landscape-grid-line)"
+                      strokeDasharray="3,3"
+                    />
+                    <text x={30} y={y + 3} fill="var(--muted)" fontSize="10" textAnchor="end">
+                      {val}
+                    </text>
+                  </g>
+                );
+              })}
 
-            {/* Underserved / High Opportunity Region Polygon (Imp + max(Imp - Sat, 0) > 10) */}
-            {/* High importance, low satisfaction area top-left */}
-            <polygon
-              points={underservedPolygonPoints}
-              fill="url(#underservedGlow)"
-              stroke="rgba(251, 191, 36, 0.2)"
-              strokeWidth="1"
-              strokeDasharray="4,4"
-            />
-            {/* The threshold line itself: the boundary the polygon is sampled
-                from, `importance = (10 + satisfaction) / 2`. */}
-            <line
-              x1={plotX(0)}
-              y1={plotY(underservedBoundaryImportance(0))}
-              x2={plotX(10)}
-              y2={plotY(underservedBoundaryImportance(10))}
-              stroke="rgba(251, 191, 36, 0.45)"
-              strokeWidth="1.5"
-              strokeDasharray="6,3"
-            />
-            <text x={60} y={45} fill="var(--studio-amber)" fontSize="11" fontWeight="600" opacity="0.8">
-              ★ Underserved Innovation Zone (Opp Score &gt; 10)
-            </text>
-            <text x={470} y={310} fill="rgba(255,255,255,0.2)" fontSize="11" textAnchor="end">
-              Overserved Zone
-            </text>
+              {/* Underserved / High Opportunity Region Polygon (Imp + max(Imp - Sat, 0) > 10) */}
+              <polygon
+                points={underservedPolygonPoints}
+                fill="url(#underservedGlow)"
+                stroke="var(--landscape-zone-stroke)"
+                strokeWidth="1"
+                strokeDasharray="4,4"
+              />
+              <line
+                x1={plotX(0)}
+                y1={plotY(underservedBoundaryImportance(0))}
+                x2={plotX(10)}
+                y2={plotY(underservedBoundaryImportance(10))}
+                stroke="var(--landscape-zone-boundary)"
+                strokeWidth="1.5"
+                strokeDasharray="6,3"
+              />
+              <text x={54} y={36} fill="var(--amber)" fontSize="11" fontWeight="600" opacity="0.85">
+                Underserved (&gt;10)
+              </text>
+              <text x={470} y={310} fill="var(--faint)" fontSize="11" textAnchor="end" opacity="0.7">
+                Overserved
+              </text>
 
-            {/* Render Outcome Points. The SVG is one image with a summary; the
-                real controls are the overlay buttons rendered below it. */}
-            {rendered.map((plot) => {
-              const { outcome, cx, cy } = plot;
-              const isSelected = selectedOutcomeId === outcome.id;
-              const isHovered = activeOutcome?.id === outcome.id;
+              {/* Render Outcome Points. The SVG is one image with a summary; the
+                  real controls are the overlay buttons rendered below it. */}
+              {rendered.map((plot) => {
+                const { outcome, cx, cy } = plot;
+                const isSelected = selectedOutcomeId === outcome.id;
+                const isHovered = activeOutcome?.id === outcome.id;
 
-              let nodeColor = plot.underserved ? "#fbbf24" : "var(--studio-indigo)";
-              if (plot.score >= 15) nodeColor = "#f87171";
+                let nodeColor = plot.underserved
+                  ? "var(--landscape-dot-underserved)"
+                  : "var(--landscape-dot-served)";
+                if (plot.score >= 15) nodeColor = "var(--landscape-dot-critical)";
 
-              return (
-                <g key={outcome.id}>
-                  {/* Pulse ring for underserved */}
-                  {plot.underserved && (
+                const showLabel = shouldShowPlotLabel(
+                  outcome.id,
+                  activeOutcome?.id,
+                  selectedOutcomeId,
+                  topUnderservedIds,
+                  rendered.length,
+                );
+
+                return (
+                  <g key={outcome.id}>
+                    {plot.underserved && (
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={isSelected ? 16 : 12}
+                        fill="none"
+                        stroke={nodeColor}
+                        strokeWidth="1.5"
+                        opacity="0.4"
+                      >
+                        {!reducedMotion && isHovered && (
+                          <>
+                            <animate
+                              attributeName="r"
+                              values={isSelected ? "12;18;12" : "8;14;8"}
+                              dur="3s"
+                              repeatCount="indefinite"
+                            />
+                            <animate
+                              attributeName="opacity"
+                              values="0.6;0.1;0.6"
+                              dur="3s"
+                              repeatCount="indefinite"
+                            />
+                          </>
+                        )}
+                      </circle>
+                    )}
+
                     <circle
                       cx={cx}
                       cy={cy}
-                      r={isSelected ? 16 : 12}
-                      fill="none"
-                      stroke={nodeColor}
-                      strokeWidth="1.5"
-                      opacity="0.4"
+                      r={isSelected ? 9 : isHovered ? 8 : 6}
+                      fill={nodeColor}
+                      stroke="var(--landscape-dot-stroke)"
+                      strokeWidth="2"
                     >
-                      {!reducedMotion && (
-                        <>
-                          <animate
-                            attributeName="r"
-                            values={isSelected ? "12;18;12" : "8;14;8"}
-                            dur="3s"
-                            repeatCount="indefinite"
-                          />
-                          <animate
-                            attributeName="opacity"
-                            values="0.6;0.1;0.6"
-                            dur="3s"
-                            repeatCount="indefinite"
-                          />
-                        </>
-                      )}
+                      <title>{`${outcome.id} · ${formatSample(outcome)}`}</title>
                     </circle>
-                  )}
 
-                  {/* Main Node Point */}
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={isSelected ? 9 : isHovered ? 8 : 6}
-                    fill={nodeColor}
-                    stroke="#0b0d13"
-                    strokeWidth="2"
-                    filter={plot.underserved || isSelected ? "url(#glowEffect)" : undefined}
-                  >
-                    <title>{`${outcome.id} · ${formatSample(outcome)}`}</title>
-                  </circle>
+                    {showLabel ? (
+                      <text
+                        x={cx}
+                        y={cy - 12}
+                        fill={isSelected || isHovered ? "var(--text)" : "var(--muted)"}
+                        stroke="var(--landscape-label-halo)"
+                        strokeWidth="3"
+                        paintOrder="stroke"
+                        fontSize={isSelected ? "12" : "10"}
+                        fontWeight={isSelected || isHovered ? "700" : "500"}
+                        textAnchor="middle"
+                      >
+                        {plotLabel(outcome.statement)}
+                      </text>
+                    ) : null}
+                  </g>
+                );
+              })}
+            </svg>
 
-                  {/* Node Label */}
-                  <text
-                    x={cx}
-                    y={cy - 12}
-                    fill={isSelected || isHovered ? "#ffffff" : "var(--studio-muted)"}
-                    fontSize={isSelected ? "12" : "10"}
-                    fontWeight={isSelected || isHovered ? "700" : "500"}
-                    textAnchor="middle"
-                  >
-                    {plotLabel(outcome.statement)}
-                  </text>
-                </g>
+            {rendered.map((plot) => {
+              const { outcome } = plot;
+              const id = outcome.id;
+              if (!id) {
+                return null;
+              }
+              const isSelected = selectedOutcomeId === id;
+              return (
+                <button
+                  key={id}
+                  ref={(element) => {
+                    if (element) {
+                      nodeRefs.current.set(id, element);
+                    } else {
+                      nodeRefs.current.delete(id);
+                    }
+                  }}
+                  type="button"
+                  className={`matrix-node${isSelected ? " matrix-node--selected" : ""}${highlightedOutcomeId === id ? " matrix-node--highlighted" : ""}`}
+                  data-highlighted={highlightedOutcomeId === id ? "true" : undefined}
+                  style={{ left: `${(plot.cx / 500) * 100}%`, top: `${(plot.cy / 360) * 100}%` }}
+                  tabIndex={id === rovingId ? 0 : -1}
+                  aria-pressed={isSelected}
+                  aria-label={`${id}, ${outcome.statement ?? "Outcome"}, opportunity score ${formatOpportunityScore(plot.score)}, ${plot.underserved ? "underserved" : "served"}`}
+                  onClick={() => onSelectOutcome(id)}
+                  onFocus={() => {
+                    setFocusedId(id);
+                    onHoverOutcome(outcome);
+                  }}
+                  onBlur={() => onHoverOutcome(null)}
+                  onMouseEnter={() => onHoverOutcome(outcome)}
+                  onMouseLeave={() => onHoverOutcome(null)}
+                  onKeyDown={(event) => onNodeKeyDown(event, plot)}
+                />
               );
             })}
-          </svg>
 
-          {rendered.map((plot) => {
-            const { outcome } = plot;
-            const id = outcome.id;
-            if (!id) {
-              return null;
-            }
-            const isSelected = selectedOutcomeId === id;
-            return (
-              <button
-                key={id}
-                ref={(element) => {
-                  if (element) {
-                    nodeRefs.current.set(id, element);
-                  } else {
-                    nodeRefs.current.delete(id);
-                  }
-                }}
-                type="button"
-                className={`matrix-node${isSelected ? " matrix-node--selected" : ""}${highlightedOutcomeId === id ? " matrix-node--highlighted" : ""}`}
-                data-highlighted={highlightedOutcomeId === id ? "true" : undefined}
-                style={{ left: `${(plot.cx / 500) * 100}%`, top: `${(plot.cy / 360) * 100}%` }}
-                tabIndex={id === rovingId ? 0 : -1}
-                aria-pressed={isSelected}
-                aria-label={`${id}, ${outcome.statement ?? "Outcome"}, opportunity score ${formatOpportunityScore(plot.score)}, ${plot.underserved ? "underserved" : "served"}`}
-                onClick={() => onSelectOutcome(id)}
-                onFocus={() => {
-                  setFocusedId(id);
-                  onHoverOutcome(outcome);
-                }}
-                onBlur={() => onHoverOutcome(null)}
-                onMouseEnter={() => onHoverOutcome(outcome)}
-                onMouseLeave={() => onHoverOutcome(null)}
-                onKeyDown={(event) => onNodeKeyDown(event, plot)}
-              />
-            );
-          })}
-
-          <ul className="sr-only" aria-label="Opportunities on the map">
-            {rendered.map((plot) => (
-              <li key={plot.outcome.id}>
-                {plot.outcome.id} — {plot.outcome.statement ?? "Outcome"}: importance{" "}
-                {plot.importance}, satisfaction {plot.satisfaction}, opportunity score{" "}
-                {formatOpportunityScore(plot.score)}
-                {plot.underserved ? ", underserved" : ""}
-              </li>
-            ))}
-          </ul>
-          {capped ? (
-            <p className="caption" role="status">
-              Showing the {MATRIX_POINT_LIMIT} highest-opportunity outcomes of {plotted.length}.{" "}
-              <button
-                type="button"
-                className="quiet-action"
-                onClick={() => setShowAll(true)}
-              >
-                Plot all {plotted.length}
-              </button>
-            </p>
-          ) : null}
+            <ul className="sr-only" aria-label="Opportunities on the map">
+              {rendered.map((plot) => (
+                <li key={plot.outcome.id}>
+                  {plot.outcome.id} — {plot.outcome.statement ?? "Outcome"}: importance{" "}
+                  {plot.importance}, satisfaction {plot.satisfaction}, opportunity score{" "}
+                  {formatOpportunityScore(plot.score)}
+                  {plot.underserved ? ", underserved" : ""}
+                </li>
+              ))}
+            </ul>
+            {capped ? (
+              <p className="caption" role="status">
+                Showing the {MATRIX_POINT_LIMIT} highest-opportunity outcomes of {plotted.length}.{" "}
+                <button
+                  type="button"
+                  className="quiet-action"
+                  onClick={() => setShowAll(true)}
+                >
+                  Plot all {plotted.length}
+                </button>
+              </p>
+            ) : null}
+          </div>
         </div>
-      </div>
 
-      {/* Selected / Hovered Details Card Sidebar */}
-      <div>
-        {activeOutcome ? (
-          <div style={{ position: "sticky", top: 16 }}>
-            <OutcomeCard
-              // Re-key on the scoring target so "Score me" reopens the form
-              // even when the card is already mounted for that outcome.
-              key={
-                scoringOutcomeId != null && scoringOutcomeId === activeOutcome.id
-                  ? `${activeOutcome.id}:scoring`
-                  : activeOutcome.id
-              }
-              outcome={activeOutcome}
-              sample={sample}
-              detail
-              startEditing={scoringOutcomeId != null && scoringOutcomeId === activeOutcome.id}
-            />
-          </div>
-        ) : (
-          <div
-            style={{
-              padding: 24,
-              borderRadius: 12,
-              border: "1px dashed var(--studio-border)",
-              textAlign: "center",
-              color: "var(--studio-muted)",
-              fontSize: "0.88rem",
-            }}
-          >
-            Click or hover over any point in the Matrix to inspect detailed metrics, customer trace evidence, and simulate bet impact.
-          </div>
-        )}
+        {/* Selected / Hovered Details Card Sidebar */}
+        <div>
+          {activeOutcome ? (
+            <div className="opportunity-matrix__detail">
+              <OutcomeCard
+                // Re-key on the scoring target so "Score me" reopens the form
+                // even when the card is already mounted for that outcome.
+                key={
+                  scoringOutcomeId != null && scoringOutcomeId === activeOutcome.id
+                    ? `${activeOutcome.id}:scoring`
+                    : activeOutcome.id
+                }
+                outcome={activeOutcome}
+                sample={sample}
+                detail
+                startEditing={scoringOutcomeId != null && scoringOutcomeId === activeOutcome.id}
+              />
+            </div>
+          ) : (
+            <div className="opportunity-matrix__empty-detail">
+              Select or hover any point in the Matrix to inspect metrics, evidence, and bet impact.
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1038,19 +1043,19 @@ function OpportunityTableView({
   onSelectOutcome: (id: string) => void;
 }) {
   return (
-    <div style={{ overflowX: "auto", border: "1px solid var(--studio-border)", borderRadius: 12 }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem", textAlign: "left" }}>
+    <div className="landscape-table-wrap">
+      <table className="landscape-table">
         <thead>
-          <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid var(--studio-border)", color: "var(--studio-muted)" }}>
-            <th style={{ padding: "10px 14px" }}>Desired Outcome Statement</th>
-            <th style={{ padding: "10px 14px", textAlign: "right" }}>Importance</th>
-            <th style={{ padding: "10px 14px", textAlign: "right" }}>Satisfaction</th>
-            <th style={{ padding: "10px 14px", textAlign: "right" }}>Opp. Score</th>
-            <th style={{ padding: "10px 14px" }}>Band</th>
-            <th style={{ padding: "10px 14px" }}>Sample</th>
-            <th style={{ padding: "10px 14px", textAlign: "center" }}>Status</th>
-            <th style={{ padding: "10px 14px" }}>Backed by</th>
-            <th style={{ padding: "10px 14px" }}>Advances</th>
+          <tr>
+            <th>Desired Outcome Statement</th>
+            <th style={{ textAlign: "right" }}>Importance</th>
+            <th style={{ textAlign: "right" }}>Satisfaction</th>
+            <th style={{ textAlign: "right" }}>Opp. Score</th>
+            <th>Band</th>
+            <th>Sample</th>
+            <th style={{ textAlign: "center" }}>Status</th>
+            <th>Backed by</th>
+            <th>Advances</th>
           </tr>
         </thead>
         <tbody>
@@ -1068,6 +1073,7 @@ function OpportunityTableView({
                 tabIndex={0}
                 aria-selected={isSelected}
                 title={outcome.id ?? undefined}
+                className={`landscape-table__row${isSelected ? " landscape-table__row--selected" : underserved ? " landscape-table__row--underserved" : ""}`}
                 onClick={() => outcome.id && onSelectOutcome(outcome.id)}
                 onKeyDown={(event) => {
                   if ((event.key === "Enter" || event.key === " ") && outcome.id) {
@@ -1075,52 +1081,23 @@ function OpportunityTableView({
                     onSelectOutcome(outcome.id);
                   }
                 }}
-                style={{
-                  borderBottom: "1px solid var(--studio-border)",
-                  cursor: "pointer",
-                  background: isSelected
-                    ? "rgba(129, 140, 248, 0.12)"
-                    : underserved
-                    ? "rgba(251, 191, 36, 0.03)"
-                    : "transparent",
-                  transition: "background 0.15s ease",
-                }}
               >
-                <td style={{ padding: "10px 14px", color: "var(--studio-text)" }}>
-                  {outcome.statement}
-                </td>
-                <td style={{ padding: "10px 14px", textAlign: "right", fontWeight: 600 }}>
-                  {outcome.importance ?? "—"}
-                </td>
-                <td style={{ padding: "10px 14px", textAlign: "right", fontWeight: 600 }}>
-                  {outcome.satisfaction ?? "—"}
-                </td>
+                <td>{outcome.statement}</td>
+                <td className="landscape-table__num">{outcome.importance ?? "—"}</td>
+                <td className="landscape-table__num">{outcome.satisfaction ?? "—"}</td>
                 <td
-                  style={{
-                    padding: "10px 14px",
-                    textAlign: "right",
-                    fontWeight: 800,
-                    color: underserved ? "var(--studio-amber)" : "inherit",
-                  }}
+                  className={`landscape-table__score${underserved ? " landscape-table__score--underserved" : ""}`}
                 >
                   {scored ? formatOpportunityScore(outcome.opportunity_score) : "—"}
                 </td>
                 <td
-                  style={{
-                    padding: "10px 14px",
-                    color: "var(--studio-muted)",
-                    whiteSpace: "nowrap",
-                  }}
+                  className="landscape-table__muted"
                   title="The band around the score; an estimate has no band"
                 >
                   {formatBand(outcome)}
                 </td>
                 <td
-                  style={{
-                    padding: "10px 14px",
-                    color: "var(--studio-muted)",
-                    whiteSpace: "nowrap",
-                  }}
+                  className="landscape-table__muted"
                   title="How many people stand behind each score, and how it was obtained"
                 >
                   {formatSample(outcome)}
@@ -1130,33 +1107,23 @@ function OpportunityTableView({
                     const advisory = nAdvisory(outcome);
                     return advisory ? (
                       <span
-                        className="studio-pill"
+                        className="studio-pill landscape-table__advisory"
                         data-testid={`advisory-${outcome.id}`}
                         title={advisory.message}
-                        style={{
-                          marginLeft: 6,
-                          background: "rgba(251, 191, 36, 0.15)",
-                          color: "var(--studio-amber)",
-                          fontSize: "0.68rem",
-                        }}
                       >
                         n&lt;{advisory.threshold}
                       </span>
                     ) : null;
                   })()}
                 </td>
-                <td style={{ padding: "10px 14px", textAlign: "center" }}>
-<span
-                      className="studio-pill"
-                      style={{
-                        background: underserved ? "rgba(251, 191, 36, 0.15)" : "rgba(255,255,255,0.05)",
-                        color: underserved ? "var(--studio-amber)" : "var(--studio-muted)",
-                      }}
-                    >
-                      {scored ? (underserved ? "UNDERSERVED" : "NORMAL") : UNSCORED_LABEL}
-                    </span>
+                <td style={{ textAlign: "center" }}>
+                  <span
+                    className={`studio-pill landscape-table__status${underserved ? " landscape-table__status--underserved" : ""}`}
+                  >
+                    {scored ? (underserved ? "Underserved" : "Served") : UNSCORED_LABEL}
+                  </span>
                 </td>
-                <td style={{ padding: "10px 14px" }}>
+                <td>
                   {scored ? (
                     <span
                       className={`badge badge--${confidencePill(confidence).variant}`}
@@ -1165,12 +1132,10 @@ function OpportunityTableView({
                       {confidence.label}
                     </span>
                   ) : (
-                    <span style={{ color: "var(--studio-muted)" }}>—</span>
+                    <span className="landscape-table__muted">—</span>
                   )}
                 </td>
-                <td style={{ padding: "10px 14px", color: "var(--studio-muted)", fontSize: "0.82rem" }}>
-                  {formatAdvances(outcome)}
-                </td>
+                <td className="landscape-table__muted">{formatAdvances(outcome)}</td>
               </tr>
             );
           })}

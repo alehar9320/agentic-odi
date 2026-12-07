@@ -75,7 +75,7 @@ describe("OpportunityLandscape workaround facet", () => {
     links.mockResolvedValue([link("O-101", "workaround", "Homegrown script")] as never);
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("🎴 Visual Cards"));
+    fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
     fireEvent.click(screen.getByTestId("facet-only-workaround"));
 
     await waitFor(() =>
@@ -88,7 +88,7 @@ describe("OpportunityLandscape workaround facet", () => {
     links.mockResolvedValue([link("O-101", "product", "Competitor")] as never);
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("🎴 Visual Cards"));
+    fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
     fireEvent.click(screen.getByTestId("facet-only-workaround"));
 
     await waitFor(() =>
@@ -102,7 +102,7 @@ describe("OpportunityLandscape workaround facet", () => {
     links.mockResolvedValue([link("O-101", "nothing", "Nothing today")] as never);
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("🎴 Visual Cards"));
+    fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
     fireEvent.click(screen.getByTestId("facet-only-workaround"));
 
     await waitFor(() =>
@@ -116,7 +116,7 @@ describe("OpportunityLandscape workaround facet", () => {
     links.mockResolvedValue([]);
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("🎴 Visual Cards"));
+    fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
     fireEvent.click(screen.getByTestId("facet-only-workaround"));
 
     await waitFor(() =>
@@ -133,7 +133,7 @@ describe("OpportunityLandscape workaround facet", () => {
     ] as never);
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("🎴 Visual Cards"));
+    fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
     fireEvent.click(screen.getByTestId("facet-only-workaround"));
 
     await waitFor(() =>

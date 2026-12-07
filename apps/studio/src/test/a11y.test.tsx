@@ -238,10 +238,10 @@ describe("axe sweep", () => {
 
     await expectAccessible(container);
 
-    fireEvent.click(screen.getByRole("button", { name: /visual cards/i }));
+    fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
     await expectAccessible(container);
 
-    fireEvent.click(screen.getByRole("button", { name: /table view/i }));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
     await expectAccessible(container);
   });
 

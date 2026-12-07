@@ -3133,7 +3133,7 @@ html.theme-light .composer__shell[data-state="offline"] {
 }
 
 .card {
-  padding: 12px 14px;
+  padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.022);
@@ -3239,6 +3239,9 @@ html.theme-light .composer__shell[data-state="offline"] {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 
 .badge {

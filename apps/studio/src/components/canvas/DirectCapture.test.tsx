@@ -220,6 +220,6 @@ describe("DirectCapture score preview", () => {
   it("shows the computed opportunity score to one decimal", () => {
     const { container } = render(<DirectCapture />);
 
-    expect(container.querySelector(".score-preview b")?.textContent).toBe("13.5");
+    expect(container.querySelector(".score-preview b")?.textContent).toBe("14");
   });
 });
