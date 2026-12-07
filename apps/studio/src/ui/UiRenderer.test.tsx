@@ -43,7 +43,7 @@ describe("UiRenderer", () => {
     });
 
     expect(screen.getByLabelText("Outcome O-1")).toBeInTheDocument();
-    expect(screen.getByText("Underserved · 15.0")).toBeInTheDocument();
+    expect(screen.getByText("Underserved · 15")).toBeInTheDocument();
     expect(screen.getByText("Minimize propagation time")).toBeInTheDocument();
   });
 
@@ -107,7 +107,7 @@ describe("UiRenderer", () => {
     expect(
       screen.getByLabelText("Opportunity thesis: Own activation without a guided setup"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Underserved · 15.0")).toBeInTheDocument();
+    expect(screen.getByText("Underserved · 15")).toBeInTheDocument();
     expect(screen.getByText("New users stall on the first empty state.")).toBeInTheDocument();
     expect(
       screen.getByText("We treat setup as a checklist when people need a first win."),
