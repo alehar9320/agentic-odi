@@ -2,5 +2,6 @@
   "vitest": true,
   "autoAcceptChanges": "main",
   "exitZeroOnChanges": "!(main)",
+  "onlyChanged": true,
   "skipUpdateCheck": true
 }
