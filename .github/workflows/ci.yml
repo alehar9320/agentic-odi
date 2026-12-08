@@ -507,6 +507,57 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Visual regression tests for the five core screens in both themes at desktop
+  # and mobile viewports. This is a screenshot contract that blocks merges when
+  # rendering changes. See `apps/studio/e2e/visual.spec.ts` for the test matrix.
+  visual:
+    name: Visual regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/studio
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the Studio
+        run: npm run build
+
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the visual regression suite
+        run: npm run test:e2e:visual
+
+      - name: Upload the Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-report
+          path: apps/studio/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload the visual baselines on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-diffs
+          path: apps/studio/e2e/__screenshots__
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Component snapshots are published by `chromatic.yml`, which runs on push.
   # Chromatic recommends push over pull_request because a PR run checks out an
   # ephemeral merge commit that diffs against the wrong baseline.

@@ -122,6 +122,7 @@ export default defineConfig({
         screenshot: "on",
       },
       testMatch: /visual\.spec\.ts/,
+      timeout: 60_000,
     },
     // Product screenshots for human review, not a gate. The project is added
     // only when `PR_SCREENSHOTS=1`, so the default run never sees it; the
