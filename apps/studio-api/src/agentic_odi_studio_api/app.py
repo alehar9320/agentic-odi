@@ -148,21 +148,37 @@ class _AuthMiddleware:
         self.app = app
         self.token = token
 
+    @staticmethod
+    def _is_public_share_read(method: str, path: str) -> bool:
+        if method.upper() not in {"GET", "HEAD"}:
+            return False
+        if not path.startswith("/api/share/"):
+            return False
+        token = path.removeprefix("/api/share/")
+        return bool(token) and "/" not in token
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        method = scope.get("method", "").upper()
         headers = dict(scope.get("headers", []))
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if path == "/health" or path.startswith("/assets"):
             await self.app(scope, receive, send)
             return
-        if path.startswith("/api"):
+        if path.startswith("/api") and not self._is_public_share_read(method, path):
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
+                error = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="Unauthorized",
+                    suggestion="Provide a valid studio bearer token.",
+                    retryable=False,
+                )
                 response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
+                    {"error": error.model_dump(mode="json")},
                     status_code=401,
                 )
                 await response(scope, receive, send)
