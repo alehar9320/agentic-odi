@@ -116,12 +116,20 @@ def _studio_token() -> str:
     """Issue (or return) the per-install sidecar token shared with the sidecar."""
     path = _token_path()
     if path.is_file():
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
         existing = path.read_text(encoding="utf-8").strip()
         if existing:
             return existing
     token = os.urandom(24).hex()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(token, encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
     return token
 
 
