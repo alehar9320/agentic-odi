@@ -137,11 +137,27 @@ class CSPMiddleware:
         await self.app(scope, receive, send_with_csp)
 
 
+def _is_public_share_read(method: str, path: str) -> bool:
+    """Return True for unauthenticated GET/HEAD /api/share/{token} requests.
+
+    The token must be a single path segment (no additional slashes).
+    """
+    if method not in {"GET", "HEAD"}:
+        return False
+    prefix = "/api/share/"
+    if not path.startswith(prefix):
+        return False
+    token = path[len(prefix) :]
+    return bool(token) and "/" not in token
+
+
 class _AuthMiddleware:
     """Require a per-install bearer token on every ``/api`` route.
 
     ``/health`` stays open for the deploy's readiness probe, and the static
-    shell assets are served unauthenticated.
+    shell assets are served unauthenticated. ``GET`` and ``HEAD`` requests
+    to ``/api/share/{token}`` (a single path segment) are also public so
+    external recipients can open shared links without the owner's token.
     """
 
     def __init__(self, app: ASGIApp, token: str) -> None:
@@ -153,16 +169,39 @@ class _AuthMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        method = scope.get("method", "").upper()
         headers = dict(scope.get("headers", []))
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if path == "/health" or path.startswith("/assets"):
             await self.app(scope, receive, send)
             return
+        if _is_public_share_read(method, path):
+            await self.app(scope, receive, send)
+            return
         if path.startswith("/api"):
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
+                from agentic_odi_core.remote import StudioError, StudioErrorCode
+
+                from agentic_odi_studio_api.studio.errors import request_id_for
+
+                # Build a minimal request-like object for request_id_for
+                class _ScopeRequest:
+                    def __init__(self, scope: Scope) -> None:
+                        self.scope = scope
+                        self.state = scope.get("state", {})
+
+                request = _ScopeRequest(scope)
+                request_id = request_id_for(request)
+                error = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="The Studio token was refused.",
+                    suggestion="Check the Studio token (AGENTIC_ODI_STUDIO_TOKEN) and try again.",
+                    retryable=False,
+                    request_id=request_id,
+                )
                 response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
+                    {"error": error.model_dump(mode="json")},
                     status_code=401,
                 )
                 await response(scope, receive, send)
