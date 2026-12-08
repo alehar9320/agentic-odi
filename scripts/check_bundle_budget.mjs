@@ -37,6 +37,7 @@ function argValue(flag, fallback) {
 const MANIFEST = argValue("--manifest", join(REPO_ROOT, "apps/studio/dist/.vite/manifest.json"));
 const BASELINE_FILE = argValue("--baseline", join(HERE, "bundle-budget.json"));
 const TOLERANCE = Number(argValue("--tolerance", "0.2"));
+const WARN_FRACTION = Number(argValue("--warn-fraction", "0.9"));
 // Asset paths in the manifest are relative to the build output root, which is
 // the directory holding `.vite/`.
 const DIST_ROOT = join(dirname(MANIFEST), "..");
@@ -116,6 +117,7 @@ if (!existsSync(BASELINE_FILE)) {
 
 const baseline = JSON.parse(readFileSync(BASELINE_FILE, "utf8"));
 const ceiling = Math.floor(baseline.entryBytes * (1 + TOLERANCE));
+const warnAt = Math.floor(ceiling * WARN_FRACTION);
 
 console.log("Cold-start bundle budget (#529)");
 print(measured);
@@ -127,6 +129,14 @@ if (entryBytes > ceiling) {
     `\nThe entry chunk is ${measured.entryKb} kB, over the ${round(ceiling / 1024)} kB ` +
       `ceiling. Move the new weight behind a dynamic import, or record the ` +
       `increase deliberately with \`--update\` and say why in the pull request.`,
+  );
+}
+
+if (entryBytes >= warnAt) {
+  const pct = Math.round((entryBytes / ceiling) * 1000) / 10;
+  console.log(
+    `::warning title=Cold-start bundle budget::Entry chunk is ${measured.entryKb} kB ` +
+      `(${pct}% of ${round(ceiling / 1024)} kB ceiling). Consider lazy-loading before the next PR crosses the ceiling.`,
   );
 }
 

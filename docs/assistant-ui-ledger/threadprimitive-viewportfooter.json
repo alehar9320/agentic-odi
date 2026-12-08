@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadPrimitive.ViewportFooter`",
+  "group": "thread",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The composer is outside the viewport by design; no problem to solve."
+}

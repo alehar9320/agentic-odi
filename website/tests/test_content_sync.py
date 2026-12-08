@@ -129,7 +129,7 @@ def test_the_landing_counts_match_the_source():
 
 def test_the_odi_schema_on_the_site_matches_the_core():
     schema = extract.read_odi_schema(SCHEMA_PY)
-    html = read_page("docs/mcp/index.html")
+    html = read_page("docs/odi-schema/index.html")
     assert 'id="odi-schema"' in html
     for entity in schema:
         assert entity in html, f"{entity} is missing from the schema on the site"
@@ -171,7 +171,7 @@ def test_every_tool_signature_has_a_copy_control():
 
 
 def test_the_schema_block_has_a_copy_control():
-    html = read_page("docs/mcp/index.html")
+    html = read_page("docs/odi-schema/index.html")
     section = html.split('id="odi-schema"', 1)[1].split("</section>", 1)[0]
     assert 'class="copy-btn"' in section
     assert "data-copy" in section

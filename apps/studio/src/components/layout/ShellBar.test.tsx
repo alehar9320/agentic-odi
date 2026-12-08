@@ -10,7 +10,7 @@ import { ShellBar } from "./ShellBar";
 
 describe("ShellBar", () => {
   it("shows only the right drawer toggle while the desktop left drawer is open", () => {
-    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0 } as never);
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
     render(
       <ShellBar
         leftDrawerOpen
@@ -27,7 +27,7 @@ describe("ShellBar", () => {
   });
 
   it("wires aria-controls only when the target drawer is present", () => {
-    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0 } as never);
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
     const { rerender } = render(
       <ShellBar
         leftDrawerOpen={false}
@@ -61,7 +61,7 @@ describe("ShellBar", () => {
   });
 
   it("calls the drawer toggle callbacks on click", () => {
-    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 2 } as never);
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 2, activePanel: null, openPanel: vi.fn() } as never);
     const onToggleLeftDrawer = vi.fn();
     const onToggleRightDrawer = vi.fn();
 
@@ -80,5 +80,40 @@ describe("ShellBar", () => {
     expect(onToggleLeftDrawer).toHaveBeenCalledOnce();
     expect(onToggleRightDrawer).toHaveBeenCalledOnce();
     expect(screen.getByRole("status")).toHaveTextContent("2 new notifications");
+  });
+
+  it("renders no update button by default when no update is ready", () => {
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
+    render(
+      <ShellBar
+        leftDrawerOpen
+        rightDrawerOpen={false}
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /update/i })).toBeNull();
+  });
+
+  it("exposes data-tour targets and quiet home wordmark when left drawer is collapsed", () => {
+    vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
+    const onHome = vi.fn();
+
+    const { container } = render(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen={false}
+        onHome={onHome}
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Show navigation" })).toHaveAttribute("data-tour", "nav-toggle");
+    expect(container.querySelector('[data-tour="views-menu"]')).not.toBeNull();
+    const brand = screen.getByRole("button", { name: /go to home/i });
+    fireEvent.click(brand);
+    expect(onHome).toHaveBeenCalledOnce();
   });
 });

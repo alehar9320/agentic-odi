@@ -59,6 +59,41 @@ test.describe("the workspace", () => {
     await expect(lens(page, "Where to focus")).toBeHidden();
   });
 
+  test("says which conversation and which artifact the lens shows", async ({ page, request }) => {
+    await seedOutcomes(request, [OUTCOME]);
+    await openStudio(page);
+
+    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
+
+    const opened = lens(page, "Where to focus");
+    const crumb = opened.getByRole("navigation", { name: "Where you are" });
+    await expect(crumb).toBeVisible();
+    await expect(crumb.getByText("Where to focus", { exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  test("switches to a sibling view from the lens header", async ({ page, request }) => {
+    await seedOutcomes(request, [OUTCOME]);
+    await openStudio(page);
+
+    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
+
+    const switcher = lens(page, "Where to focus").getByRole("navigation", {
+      name: "Workspace views",
+    });
+    await switcher.getByRole("button", { name: /^Records,/ }).click();
+
+    const opened = lens(page, "Records");
+    await expect(opened).toBeVisible();
+    await expect(
+      opened.getByRole("navigation", { name: "Workspace views" }).getByRole("button", {
+        name: /^Records,/,
+      }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
   test("offers a way into the settings", async ({ page }) => {
     await openStudio(page);
 
@@ -79,7 +114,7 @@ test.describe("the workspace", () => {
     await openStudio(page);
 
     // No model is reachable during the test run, so the bar says so.
-    await expect(page.getByRole("button", { name: "Local mode" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Model status: Local mode/i })).toBeVisible();
     await expect(offlineNotice(page)).toBeVisible();
   });
 });
