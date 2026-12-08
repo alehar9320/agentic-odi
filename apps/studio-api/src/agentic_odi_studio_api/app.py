@@ -137,6 +137,16 @@ class CSPMiddleware:
         await self.app(scope, receive, send_with_csp)
 
 
+def _is_public_share_read(method: str, path: str) -> bool:
+    """True for unauthenticated GET/HEAD reads of a single share token."""
+    if method not in {"GET", "HEAD"}:
+        return False
+    if not path.startswith("/api/share/"):
+        return False
+    token = path.removeprefix("/api/share/")
+    return bool(token) and "/" not in token
+
+
 class _AuthMiddleware:
     """Require a per-install bearer token on every ``/api`` route.
 
@@ -158,11 +168,23 @@ class _AuthMiddleware:
         if path == "/health" or path.startswith("/assets"):
             await self.app(scope, receive, send)
             return
+        method = scope.get("method", "").upper()
+        if _is_public_share_read(method, path):
+            await self.app(scope, receive, send)
+            return
         if path.startswith("/api"):
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
+                from agentic_odi_core.remote import StudioError
+
+                err = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="Unauthorized",
+                    suggestion=None,
+                    retryable=False,
+                )
                 response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
+                    {"error": err.model_dump(mode="json", exclude_none=True)},
                     status_code=401,
                 )
                 await response(scope, receive, send)
