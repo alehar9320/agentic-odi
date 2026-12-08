@@ -17,7 +17,7 @@ from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.funnel import count_launch, start_session
 from agentic_odi_core.messages import CAPABILITIES
 from agentic_odi_core.recovery import corrupt_store_message, latest_backup
-from agentic_odi_core.remote import StudioError, StudioErrorCode
+from agentic_odi_core.remote import StudioError, StudioErrorCode, suggestion_for_code, retryable_for_code
 from agentic_odi_core.repository import InMemoryRepository, Repository
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 from fastapi import FastAPI, Request
@@ -153,16 +153,28 @@ class _AuthMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        method = scope.get("method", "").upper()
         headers = dict(scope.get("headers", []))
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if path == "/health" or path.startswith("/assets"):
             await self.app(scope, receive, send)
             return
+        if method in {"GET", "HEAD"} and path.startswith("/api/share/"):
+            token = path.removeprefix("/api/share/")
+            if token and "/" not in token:
+                await self.app(scope, receive, send)
+                return
         if path.startswith("/api"):
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
+                error = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="Unauthorized",
+                    suggestion=suggestion_for_code(StudioErrorCode.UNAUTHORIZED),
+                    retryable=retryable_for_code(StudioErrorCode.UNAUTHORIZED),
+                )
                 response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
+                    {"error": error.model_dump(mode="json")},
                     status_code=401,
                 )
                 await response(scope, receive, send)
