@@ -696,23 +696,6 @@ class LocalBackend(Backend):
             raise BackendError(outcome_not_found(outcome_id)) from None
         return {"outcome_id": outcome_id, "existing_solution": verdict}
 
-    def _add_solution(self, args: dict[str, Any]) -> dict[str, Any]:
-        from agentic_odi_core.errors import NotFoundError, ValidationError
-
-        try:
-            solution = self.service.add_solution(
-                title=args["title"],
-                hypothesis=args["hypothesis"],
-                outcome_ids=args["outcome_ids"],
-                evidence_ids=args.get("evidence_ids", []),
-                strategy_path=args.get("strategy_path"),
-            )
-        except NotFoundError as exc:
-            raise BackendError(str(exc)) from exc
-        except ValidationError as exc:
-            raise BackendError(str(exc)) from exc
-        return solution.model_dump(mode="json")
-
     def _list_alternative_links(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         from agentic_odi_core import JobNotFoundError, job_not_found
 
@@ -1615,7 +1598,6 @@ _LOCAL_HANDLERS = {
     "unlink_alternative": LocalBackend._unlink_alternative,
     "get_outcome_alternatives": LocalBackend._get_outcome_alternatives,
     "get_has_existing_solution": LocalBackend._get_has_existing_solution,
-    "add_solution": LocalBackend._add_solution,
     "list_alternative_links": LocalBackend._list_alternative_links,
     "add_evidence": LocalBackend._add_evidence,
     "get_evidence": LocalBackend._get_evidence,

@@ -843,32 +843,6 @@ def list_alternatives(job_id: str | None = None, limit: int | None = None, offse
 
 
 @mcp.tool
-def add_solution(
-    title: str,
-    hypothesis: str,
-    outcome_ids: list[str],
-    evidence_ids: list[str] | None = None,
-    strategy_path: str | None = None,
-) -> str:
-    """Propose a solution for one or more underserved outcomes (Stage 6).
-
-    Refuses the proposal when none of the linked outcomes is underserved, so a
-    solution is never recorded for an already-served need.
-    """
-    try:
-        solution = get_service().add_solution(
-            title=title,
-            hypothesis=hypothesis,
-            outcome_ids=outcome_ids,
-            evidence_ids=evidence_ids,
-            strategy_path=strategy_path,
-        )
-    except CoreValidationError as exc:
-        return _fail(exc)
-    return json.dumps(solution.model_dump())
-
-
-@mcp.tool
 def delete_alternative(alternative_id: str) -> str:
     """Delete an Alternative and its links; its outcomes stay intact."""
     try:

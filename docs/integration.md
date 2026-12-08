@@ -189,7 +189,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `unlink_alternative` | `write` | 2 | `outcome_id`, `alternative_id` | Remove one Alternative-to-Outcome link. |
 | `get_outcome_alternatives` | `read` | 2 | `outcome_id` | The Alternatives recorded for one Outcome, with each adequacy rating. |
 | `get_has_existing_solution` | `read` | 2 | `outcome_id` | Whether an existing solution is recorded: yes, nothing linked, or not asked. |
-| `add_solution` | `write` | 2 | `title`, `hypothesis`, `outcome_ids` | Propose a solution for one or more underserved outcomes (Stage 6). |
+| `add_solution` | `write` | 2 | `title`, `hypothesis`, `outcome_ids` | Propose a solution for an underserved outcome; refuses when none is underserved. |
 | `list_solutions` | `read` | — | — | List proposed solutions, filtered by job or status, newest first. |
 | `update_solution` | `write` | — | `solution_id` | Move a proposed solution through its life (proposed, accepted, rejected, parked). |
 | `list_alternative_links` | `read` | 2 | `job_id` | Every recorded alternative for one Job, each with its outcome and adequacy. |
@@ -205,7 +205,6 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `list_quotes` | `read` | — | `interview_id` | List an interview's quotes in ordinal order. |
 | `import_transcript` | `write` | — | `text`, `title`, `participant_label` | Parse a transcript and persist it as one interview with its quotes. |
 | `extract_candidates` | `write` | — | `quote_id` | Propose outcomes from one quote; proposes, accepts nothing. |
-| `add_solution` | `write` | — | `title`, `hypothesis`, `outcome_ids` | Propose a solution for an underserved outcome; refuses when none is underserved. |
 | `list_candidates` | `read` | — | — | List proposed outcomes, optionally by quote, Job, or status, one page at a time. |
 | `get_candidate` | `read` | — | `candidate_id` | Fetch one proposed outcome by id. |
 | `update_candidate` | `write` | — | `candidate_id` | Update an outcome candidate's review state or statement. |
