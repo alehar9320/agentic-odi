@@ -23,10 +23,20 @@ from typing import Any
 
 import pytest
 from agentic_odi_core.contract import TOOL_SPECS
+from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.schema import odi_schema
+from agentic_odi_mcp_server import mcp_server
 from agentic_odi_mcp_server.mcp_server import mcp
 from fastmcp import Client
 from inline_snapshot import snapshot
+
+
+@pytest.fixture(autouse=True)
+def _configured() -> None:
+    """Name a store explicitly: importing the server builds none, and the
+    lifespan shutdown reads the configured one. Without this the module only
+    passes when an earlier test happened to leave a store configured."""
+    mcp_server.configure(InMemoryRepository())
 
 
 def _normalize(value: Any) -> Any:
@@ -225,6 +235,24 @@ async def test_live_registry_snapshot() -> None:
                     "text": {"type": "string"},
                 },
                 "required": ["interview_id", "text"],
+                "type": "object",
+            },
+            "add_solution": {
+                "additionalProperties": False,
+                "properties": {
+                    "evidence_ids": {
+                        "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "hypothesis": {"type": "string"},
+                    "outcome_ids": {"items": {"type": "string"}, "type": "array"},
+                    "strategy_path": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "title": {"type": "string"},
+                },
+                "required": ["hypothesis", "outcome_ids", "title"],
                 "type": "object",
             },
             "add_step": {
@@ -693,6 +721,20 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["link_id"],
                 "type": "object",
             },
+            "links_suggest": {
+                "additionalProperties": False,
+                "properties": {
+                    "max_suggestions": {"default": 5, "type": "integer"},
+                    "relationship_type": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "source_id": {"type": "string"},
+                    "source_type": {"type": "string"},
+                },
+                "required": ["source_id", "source_type"],
+                "type": "object",
+            },
             "links_traverse": {
                 "additionalProperties": False,
                 "properties": {
@@ -831,6 +873,15 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["candidate_id", "merged_into"],
                 "type": "object",
             },
+            "merge_candidates": {
+                "additionalProperties": False,
+                "properties": {
+                    "merged_ids": {"items": {"type": "string"}, "type": "array"},
+                    "target_id": {"type": "string"},
+                },
+                "required": ["merged_ids", "target_id"],
+                "type": "object",
+            },
             "open_study": {
                 "additionalProperties": False,
                 "properties": {
@@ -931,6 +982,17 @@ async def test_live_registry_snapshot() -> None:
                 "properties": {
                     "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
                     "people": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                },
+                "type": "object",
+            },
+            "suggest_duplicate_candidates": {
+                "additionalProperties": False,
+                "properties": {
+                    "interview_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "threshold": {"anyOf": [{"type": "null"}, {"type": "number"}], "default": None},
                 },
                 "type": "object",
             },
@@ -1245,6 +1307,20 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The created InterviewQuote.",
                 "stage": None,
                 "summary": "Append a verbatim quote to an interview.",
+            },
+            "add_solution": {
+                "arguments": [
+                    "evidence_ids",
+                    "hypothesis",
+                    "outcome_ids",
+                    "strategy_path",
+                    "title",
+                ],
+                "effect": "write",
+                "required": ["hypothesis", "outcome_ids", "title"],
+                "returns": "The created CandidateSolution.",
+                "stage": "2",
+                "summary": "Propose a solution for one or more underserved outcomes (Stage 6).",
             },
             "add_step": {
                 "arguments": ["allow_empty_job_map", "job_id", "name", "order", "stage"],
@@ -1710,6 +1786,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "Remove a link by ID.",
             },
+            "links_suggest": {
+                "arguments": ["max_suggestions", "relationship_type", "source_id", "source_type"],
+                "effect": "read",
+                "required": ["source_id", "source_type"],
+                "returns": "A JSON array of {target_type, target_id, relationship_type, confidence, reason}. Pairs already linked in either direction are excluded, and nothing below confidence 0.35 is returned.",
+                "stage": None,
+                "summary": "Propose the most likely typed links for one entity, ranked by a deterministic lexical score with a human-readable reason. Read-only: it proposes, it never writes a link.",
+            },
             "links_traverse": {
                 "arguments": [
                     "direction",
@@ -1808,7 +1892,7 @@ def test_declared_tool_surface_snapshot() -> None:
                 "arguments": ["job_id", "limit", "offset", "status"],
                 "effect": "read",
                 "required": [],
-                "returns": "A list of CandidateSolutions, newest first.",
+                "returns": "A list of CandidateSolutions.",
                 "stage": None,
                 "summary": "List proposed solutions, optionally filtered by job or status.",
             },
@@ -1835,6 +1919,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The merged candidate.",
                 "stage": "2",
                 "summary": "Fold a proposed outcome into an existing Outcome; creates none.",
+            },
+            "merge_candidates": {
+                "arguments": ["merged_ids", "target_id"],
+                "effect": "write",
+                "required": ["merged_ids", "target_id"],
+                "returns": "The outcome, the new Evidence rows, and the merged candidates.",
+                "stage": "2",
+                "summary": "Absorb proposed candidates' quotes as evidence on one accepted outcome.",
             },
             "open_study": {
                 "arguments": ["job_id", "method_notes", "name", "wave"],
@@ -1932,6 +2024,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "5",
                 "summary": "Cluster the scored outcomes into outcome-based segments.",
             },
+            "suggest_duplicate_candidates": {
+                "arguments": ["interview_id", "threshold"],
+                "effect": "read",
+                "required": [],
+                "returns": "A JSON object with duplicate candidate id groups.",
+                "stage": "2",
+                "summary": "Suggest groups of proposed candidates that look like the same need. Read-only.",
+            },
             "track_bet": {
                 "arguments": ["decision_id", "metric", "statement"],
                 "effect": "write",
@@ -2024,7 +2124,6 @@ def test_declared_tool_surface_snapshot() -> None:
                 "summary": "Update an Outcome's statement or scores.",
             },
             "update_solution": {
-<<<<<<< HEAD
                 "arguments": [
                     "evidence_ids",
                     "hypothesis",

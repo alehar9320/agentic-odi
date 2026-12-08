@@ -202,6 +202,7 @@ For the full Kiro tool reference including subagent dispatch patterns and git wo
 
 ## Project Instructions
 
+- Read `VISION.md` (product north star) and `CONSTITUTION.md` (non-negotiable principles, conflict-resolution order, and `MUST` / `MUST NOT` boundaries) at the start of every session before making product, scope, or architectural assumptions. Treat both as permanent human-owned documents; do not edit them unless explicitly asked by a maintainer.
 - Read `.agents/rules/agent_instructions.md` for the ODI domain guardrails, MCP conventions, testing strategy, and README maintenance rules.
 - Which agents can take a GitHub issue, how a claim is recorded, and when it expires: `docs/agents.md`.
 - Before adding a helper, component, or dependency, walk the reuse ladder in `docs/architecture/reuse.md`: reuse what exists, then use what is declared, then copy with a ledger entry, then write — and say which rung failed. A change that adds a source file carries a `Reuses:` block in its plan or pull request body. "Let me write a small utility first" is the failure this rule exists to catch.
@@ -209,6 +210,7 @@ For the full Kiro tool reference including subagent dispatch patterns and git wo
 - **A new fact adds a file; it never edits an index.** One PR touches at most one generated block. Where a register is needed, change the source — a directory, a front-matter field, or a contract — and run the generator (`scripts/docs_index.py --write`). Hand-editing a generated block is a broken invariant. See the "Where truth lives" table in `.agents/rules/agent_instructions.md`.
 - Architecture and data-flow details live in `docs/architecture/`; update them when the package graph or runtime boundaries change.
 - Superpowers artifacts belong under `docs/superpowers/`: designs in `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, plans in `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`.
+- Before using `ui-sdk`, follow the `ui-sdk` skill if it's installed, and read `apps/studio/node_modules/@ui-sdk/react/docs/llms.txt`. To build a new component, also search `apps/studio/node_modules/@ui-sdk/react/docs/core.md` by heading, and read `rendering.md` next to it.
 - **Before opening a PR**, run the pre-PR tier: `uv run python scripts/verify.py --changed` (see `.agents/workflows/test.md`). CI owns `--full`. Before asking for merge review, run `--default`. See `docs/architecture/testing.md` for details.
 - Run `uv run pytest` from the root; see `.agents/workflows/test.md` and `docs/architecture/testing.md` for focused commands.
 
@@ -250,8 +252,10 @@ For the full Kiro tool reference including subagent dispatch patterns and git wo
 - **Keep the PR body true.** `scripts/pr_guards.py body-truth` (advisory) reads
   file/test counts and named files out of the description; run it locally with
   `uv run python scripts/pr_guards.py body-truth --base-ref origin/main
-  --body-file <file>` before editing the PR. A description that says the spine
-  "does not exist yet" while the branch ships it is the failure this catches.
+  --body-file <file>` before editing the PR, and generate the fenced JSON diff
+  summary with `uv run python scripts/pr_guards.py diff-summary --base-ref
+  origin/main` instead of hand-counting. A description that says the spine "does
+  not exist yet" while the branch ships it is the failure this catches.
 - **The guides' commands are checked against the CLI and run.** `docs/interviews.md`,
   `docs/scoring.md`, `docs/decision.md` are parsed by `tests/test_guide_commands.py`,
   which fails on an unknown command or flag and executes the sequences against a

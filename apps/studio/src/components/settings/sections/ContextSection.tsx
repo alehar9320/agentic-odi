@@ -3,8 +3,6 @@ import type { StudioBrief } from "../../../types";
 interface ContextSectionProps {
   brief: StudioBrief | null;
   openSetup: () => void;
-  displayName: string;
-  setDisplayName: (name: string) => void;
   closeSetup: () => void;
   clearChat: () => void;
   refreshCanvas: () => Promise<void>;
@@ -12,7 +10,7 @@ interface ContextSectionProps {
 
 /**
  * The person's own context and the two actions that start fresh: the job the
- * studio answers from, the name it greets them with, and the canvas sync.
+ * studio answers from and the canvas sync.
  *
  * Every value here is local, so the section has nothing to load and nothing to
  * fail on its own.
@@ -20,8 +18,6 @@ interface ContextSectionProps {
 export function ContextSection({
   brief,
   openSetup,
-  displayName,
-  setDisplayName,
   closeSetup,
   clearChat,
   refreshCanvas,
@@ -45,20 +41,6 @@ export function ContextSection({
         <button type="button" className="button button--ghost" onClick={openSetup}>
           {brief ? "Edit context" : "Set up context"}
         </button>
-      </div>
-
-      <div className="field">
-        <label htmlFor="display-name">
-          Your name <span className="field__hint">optional — used in the greeting</span>
-        </label>
-        <input
-          id="display-name"
-          className="input"
-          value={displayName}
-          placeholder="Ada"
-          autoComplete="given-name"
-          onChange={(event) => setDisplayName(event.target.value)}
-        />
       </div>
 
       <div className="settings__actions">

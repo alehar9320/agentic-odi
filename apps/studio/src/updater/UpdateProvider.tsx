@@ -56,3 +56,19 @@ export function useUpdateSnapshot(): UpdateSnapshot {
   const service = useUpdateService();
   return useSyncExternalStore(service.subscribe, service.getSnapshot, service.getSnapshot);
 }
+
+const NOOP_SUBSCRIBE = () => () => {};
+const NULL_SNAPSHOT = () => null;
+
+export function useUpdateServiceOptional(): UpdateService | null {
+  return useContext(UpdateContext);
+}
+
+export function useUpdateSnapshotOptional(): UpdateSnapshot | null {
+  const service = useContext(UpdateContext);
+  return useSyncExternalStore(
+    service ? service.subscribe : NOOP_SUBSCRIBE,
+    service ? service.getSnapshot : NULL_SNAPSHOT,
+    NULL_SNAPSHOT,
+  );
+}

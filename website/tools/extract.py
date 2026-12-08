@@ -298,7 +298,7 @@ def read_tools(mcp_server_py: Path, contract_py: Path) -> list[dict[str, Any]]:
             continue
         found[node.name] = {
             "name": node.name,
-            "purpose": TOOL_PURPOSES.get(node.name, "See the MCP server source for details."),
+            "purpose": TOOL_PURPOSES.get(node.name, ""),
             "params": _read_params(node),
         }
 
@@ -433,6 +433,7 @@ TOOL_PURPOSES: dict[str, str] = {
     "unlink_alternative": "Remove one Alternative-to-Outcome link.",
     "get_outcome_alternatives": "The Alternatives recorded for one Outcome, with each adequacy rating.",
     "get_has_existing_solution": "Whether an existing solution is recorded: yes, nothing linked, or not asked.",
+    "add_solution": "Propose a solution for one or more underserved outcomes (Stage 6).",
     "list_solutions": "List proposed solutions, optionally filtered by job or status.",
     "update_solution": "Update a solution's status or other fields.",
     "list_alternative_links": "Every recorded alternative for one Job, each with its outcome and adequacy.",
@@ -458,6 +459,7 @@ TOOL_PURPOSES: dict[str, str] = {
     "links_add": "Create a typed link between two agentic-odi entities.",
     "links_list": "List links, optionally filtered by source, target, or relationship type.",
     "links_remove": "Remove a link by ID.",
+    "links_suggest": "Propose the most likely typed links for one entity, ranked by lexical overlap.",
     "links_traverse": "List the links touching one entity, naming the other endpoint on each row.",
     "add_job": "Create a Job-to-be-Done.",
     "get_jobs": "List Jobs, one page at a time.",
@@ -497,6 +499,8 @@ TOOL_PURPOSES: dict[str, str] = {
     "accept_candidate": "Accept a proposed outcome, creating exactly one Outcome.",
     "reject_candidate": "Reject a proposed outcome; the reason is required and kept.",
     "merge_candidate": "Fold a proposed outcome into an existing Outcome; creates none.",
+    "suggest_duplicate_candidates": "Suggest groups of proposed candidates that look like the same need. Read-only.",
+    "merge_candidates": "Absorb proposed candidates' quotes as evidence on one accepted outcome.",
     "get_outcome_score": "Read an outcome's scores as a sample; an unscored outcome reports nothing yet.",
     "get_brief": "Render the brief for a subject; every figure carries its basis.",
     "record_decision": "Record a decision about a subject, with its rationale.",

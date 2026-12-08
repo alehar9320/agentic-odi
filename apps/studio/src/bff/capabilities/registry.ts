@@ -104,10 +104,7 @@ const localStatuses: Record<CapabilityId, Capability> = {
   },
 };
 
-function isBrowserModelAvailable(): boolean {
-  const ai = (globalThis as { ai?: { languageModel?: unknown } }).ai;
-  return Boolean(ai && typeof ai.languageModel === "function");
-}
+import { detectBrowserModel } from "../chat/browserModel";
 
 /** Probe a same-origin sidecar route. In the browser this is the Worker
  * origin; in Tauri it is the local sidecar at 127.0.0.1:8100. When
@@ -199,7 +196,7 @@ export class CapabilityRegistry {
       id: "browser-model",
       label: localStatuses["browser-model"].label,
       description: localStatuses["browser-model"].description,
-      check: async () => ({ ok: isBrowserModelAvailable() }),
+      check: async () => ({ ok: (await detectBrowserModel()) === "available" }),
     },
     {
       id: "endpoint-model",

@@ -49,6 +49,9 @@ class ToolName(str, Enum):
     UNLINK_ALTERNATIVE = "unlink_alternative"
     GET_OUTCOME_ALTERNATIVES = "get_outcome_alternatives"
     GET_HAS_EXISTING_SOLUTION = "get_has_existing_solution"
+    ADD_SOLUTION = "add_solution"
+    LIST_SOLUTIONS = "list_solutions"
+    UPDATE_SOLUTION = "update_solution"
     LIST_ALTERNATIVE_LINKS = "list_alternative_links"
     ADD_EVIDENCE = "add_evidence"
     GET_EVIDENCE = "get_evidence"
@@ -66,8 +69,6 @@ class ToolName(str, Enum):
     GET_CANDIDATE = "get_candidate"
     UPDATE_CANDIDATE = "update_candidate"
     DELETE_CANDIDATE = "delete_candidate"
-    LIST_SOLUTIONS = "list_solutions"
-    UPDATE_SOLUTION = "update_solution"
     PROMOTE_EVIDENCE = "promote_evidence"
     EVALUATE_OUTCOME = "evaluate_outcome"
     GET_ODI_SCHEMA = "get_odi_schema"
@@ -78,6 +79,8 @@ class ToolName(str, Enum):
     ACCEPT_CANDIDATE = "accept_candidate"
     REJECT_CANDIDATE = "reject_candidate"
     MERGE_CANDIDATE = "merge_candidate"
+    SUGGEST_DUPLICATE_CANDIDATES = "suggest_duplicate_candidates"
+    MERGE_CANDIDATES = "merge_candidates"
     SCORE_OUTCOME = "get_outcome_score"
     RENDER_BRIEF = "get_brief"
     RECORD_DECISION = "record_decision"
@@ -110,6 +113,7 @@ class ToolName(str, Enum):
     LINKS_LIST = "links_list"
     LINKS_REMOVE = "links_remove"
     LINKS_TRAVERSE = "links_traverse"
+    LINKS_SUGGEST = "links_suggest"
 
 
 class ToolEffect(str, Enum):
@@ -136,9 +140,9 @@ class ToolSpec:
 def _derive_effect(name: str) -> ToolEffect:
     """Derive a tool's effect from its name.
 
-    get_*/list_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    get_*/list_*/suggest_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
     """
-    if name.startswith(("get_", "list_")):
+    if name.startswith(("get_", "list_", "suggest_")):
         return ToolEffect.READ
     if name.startswith("delete_"):
         return ToolEffect.DESTRUCTIVE
@@ -509,6 +513,15 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         returns="One of yes, no_linked_nothing, no_link_at_all.",
         stage="2",
     ),
+    ToolName.ADD_SOLUTION.value: ToolSpec(
+        name="add_solution",
+        summary="Propose a solution for one or more underserved outcomes (Stage 6).",
+        effect=_derive_effect("add_solution"),
+        arguments=("title", "hypothesis", "outcome_ids", "evidence_ids", "strategy_path"),
+        required=("title", "hypothesis", "outcome_ids"),
+        returns="The created CandidateSolution.",
+        stage="2",
+    ),
     ToolName.LIST_ALTERNATIVE_LINKS.value: ToolSpec(
         name="list_alternative_links",
         summary="Every recorded alternative for one Job, each with its outcome and adequacy.",
@@ -673,21 +686,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         required=("candidate_id",),
         returns="The deleted candidate ID.",
     ),
-    ToolName.LIST_SOLUTIONS.value: ToolSpec(
-        name="list_solutions",
-        summary="List proposed solutions, filtered by job or status.",
-        effect=_derive_effect("list_solutions"),
-        arguments=("job_id", "status", "limit", "offset"),
-        returns="A list of CandidateSolutions, newest first.",
-    ),
-    ToolName.UPDATE_SOLUTION.value: ToolSpec(
-        name="update_solution",
-        summary="Move a proposed solution through its life (proposed, accepted, rejected, parked).",
-        effect=_derive_effect("update_solution"),
-        arguments=("solution_id", "status"),
-        required=("solution_id",),
-        returns="The updated CandidateSolution.",
-    ),
     ToolName.PROMOTE_EVIDENCE.value: ToolSpec(
         name="promote_evidence",
         summary="Promote evidence to a Job or an Outcome.",
@@ -776,6 +774,23 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("candidate_id", "merged_into"),
         required=("candidate_id", "merged_into"),
         returns="The merged candidate.",
+        stage="2",
+    ),
+    ToolName.SUGGEST_DUPLICATE_CANDIDATES.value: ToolSpec(
+        name="suggest_duplicate_candidates",
+        summary="Suggest groups of proposed candidates that look like the same need. Read-only.",
+        effect=_derive_effect("suggest_duplicate_candidates"),
+        arguments=("interview_id", "threshold"),
+        returns="A JSON object with duplicate candidate id groups.",
+        stage="2",
+    ),
+    ToolName.MERGE_CANDIDATES.value: ToolSpec(
+        name="merge_candidates",
+        summary="Absorb proposed candidates' quotes as evidence on one accepted outcome.",
+        effect=_derive_effect("merge_candidates"),
+        arguments=("target_id", "merged_ids"),
+        required=("target_id", "merged_ids"),
+        returns="The outcome, the new Evidence rows, and the merged candidates.",
         stage="2",
     ),
     ToolName.SCORE_OUTCOME.value: ToolSpec(
@@ -1086,6 +1101,27 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "A list of rows naming the other endpoint: entity_type, entity_id, "
             "relationship_type, direction (outgoing | incoming), and preview when "
             "the stored link carries one. Newest first, then id."
+        ),
+    ),
+    ToolName.LINKS_SUGGEST.value: ToolSpec(
+        name="links_suggest",
+        summary=(
+            "Propose the most likely typed links for one entity, ranked by a "
+            "deterministic lexical score with a human-readable reason. Read-only: "
+            "it proposes, it never writes a link."
+        ),
+        effect=ToolEffect.READ,
+        arguments=(
+            "source_type",
+            "source_id",
+            "relationship_type",
+            "max_suggestions",
+        ),
+        required=("source_type", "source_id"),
+        returns=(
+            "A JSON array of {target_type, target_id, relationship_type, "
+            "confidence, reason}. Pairs already linked in either direction are "
+            "excluded, and nothing below confidence 0.35 is returned."
         ),
     ),
 }
