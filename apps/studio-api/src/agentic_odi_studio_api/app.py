@@ -17,7 +17,7 @@ from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.funnel import count_launch, start_session
 from agentic_odi_core.messages import CAPABILITIES
 from agentic_odi_core.recovery import corrupt_store_message, latest_backup
-from agentic_odi_core.remote import StudioError, StudioErrorCode
+from agentic_odi_core.remote import StudioError, StudioErrorCode, suggestion_for_code
 from agentic_odi_core.repository import InMemoryRepository, Repository
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 from fastapi import FastAPI, Request
@@ -155,14 +155,34 @@ class _AuthMiddleware:
         path = scope.get("path", "")
         headers = dict(scope.get("headers", []))
         auth = headers.get(b"authorization", b"").decode("latin-1")
+        method = scope.get("method", "").upper()
         if path == "/health" or path.startswith("/assets"):
+            await self.app(scope, receive, send)
+            return
+
+        def _is_public_share_read(m: str, p: str) -> bool:
+            if m not in {"GET", "HEAD"}:
+                return False
+            prefix = "/api/share/"
+            if not p.startswith(prefix):
+                return False
+            token = p.removeprefix(prefix)
+            return bool(token) and "/" not in token
+
+        if _is_public_share_read(method, path):
             await self.app(scope, receive, send)
             return
         if path.startswith("/api"):
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
+                err = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="Unauthorized",
+                    suggestion=suggestion_for_code(StudioErrorCode.UNAUTHORIZED),
+                    retryable=False,
+                )
                 response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
+                    {"error": err.model_dump(exclude_none=True)},
                     status_code=401,
                 )
                 await response(scope, receive, send)
