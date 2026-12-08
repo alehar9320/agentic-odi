@@ -2561,6 +2561,12 @@ def read_shared(token: str, request: Request) -> SharedArtifactResponse:
     return SharedArtifactResponse(**payload)
 
 
+@router.head("/share/{token}", include_in_schema=False)
+def head_shared(token: str, request: Request) -> SharedArtifactResponse:
+    """HEAD variant of the share read; returns headers only."""
+    return read_shared(token, request)
+
+
 @router.get("/traceability", response_model=TraceabilityReportResponse)
 async def get_traceability(
     request: Request,
