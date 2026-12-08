@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import json
 import os
 import shutil
@@ -16,6 +18,8 @@ app = typer.Typer(name="profile", help="Profile management commands")
 
 BASELINE_FILE_NAME = "baseline.json"
 BASELINE_BACKUP_KEEP = 5
+
+log = logging.getLogger(__name__)
 
 
 class ProfileFileError(ValueError):
@@ -72,13 +76,14 @@ class Baseline:
 
     @classmethod
     def from_dict(cls, d: dict) -> Baseline:
-        fields = set(cls.__dataclass_fields__)  # type: ignore[attr-defined]
-        unknown = sorted(k for k in d if k not in fields)
-        if unknown:
-            raise ValueError(
-                f"Baseline.from_dict: unknown key(s) {unknown}; valid fields: {sorted(fields)}"
-            )
-        return cls(**{k: v for k, v in d.items() if k in fields})
+        if not isinstance(d, dict):
+            raise TypeError(f"Baseline.from_dict expects a mapping, got {type(d).__name__}")
+        fields = set(cls.__dataclass_fields__)  # type: ignore[attr-defined]  # dataclass
+        known = {k: v for k, v in d.items() if k in fields}
+        dropped = sorted(set(d) - fields)
+        if dropped:
+            log.debug("ignoring unknown baseline keys: %s", ", ".join(dropped))
+        return cls(**known)
 
 
 _CLEARABLE_PROFILE_FIELDS = (
@@ -219,9 +224,15 @@ class LLMProfile:
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> LLMProfile:
-        kwargs = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}  # type: ignore[attr-defined]
-        return cls(**kwargs)
+    def from_dict(cls, d: dict) -> "LLMProfile":
+        if not isinstance(d, dict):
+            raise TypeError(f"LLMProfile.from_dict expects a mapping, got {type(d).__name__}")
+        fields = set(cls.__dataclass_fields__)  # type: ignore[attr-defined]  # dataclass
+        known = {k: v for k, v in d.items() if k in fields}
+        dropped = sorted(set(d) - fields)
+        if dropped:
+            log.debug("ignoring unknown LLM profile keys: %s", ", ".join(dropped))
+        return cls(**known)
 
 
 def llm_profile_file() -> Path:

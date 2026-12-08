@@ -180,15 +180,31 @@ def test_profile_file_error_is_a_value_error(monkeypatch, tmp_path):
         raise AssertionError("expected ValueError")
 
 
-def test_from_dict_rejects_unknown_keys(monkeypatch, tmp_path):
+def test_from_dict_ignores_unknown_keys(monkeypatch, tmp_path, caplog):
+    import logging
+    _isolate(monkeypatch, tmp_path)
+    caplog.set_level(logging.DEBUG, logger="agentic_odi_cli.profile")
+    b = profile.Baseline.from_dict({"product_name": "Acme", "from_the_future": 1})
+    assert b.product_name == "Acme"
+    assert "from_the_future" in caplog.text
+
+
+def test_from_dict_no_debug_when_nothing_dropped(monkeypatch, tmp_path, caplog):
+    import logging
+    _isolate(monkeypatch, tmp_path)
+    caplog.set_level(logging.DEBUG, logger="agentic_odi_cli.profile")
+    profile.Baseline.from_dict({"product_name": "Acme"})
+    assert "ignoring unknown" not in caplog.text
+
+
+def test_from_dict_non_mapping_raises_typeerror(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
     try:
-        profile.Baseline.from_dict({"product_name": "Acme", "made_up_field": 1})
-    except ValueError as exc:
-        assert "made_up_field" in str(exc)
-        assert "valid fields" in str(exc)
-    else:  # pragma: no cover - unknown keys must raise
-        raise AssertionError("expected ValueError for unknown keys")
+        profile.Baseline.from_dict([])
+    except TypeError as exc:
+        assert "mapping" in str(exc)
+    else:
+        raise AssertionError("expected TypeError")
 
 
 def test_from_dict_accepts_known_keys(monkeypatch, tmp_path):
