@@ -70,7 +70,14 @@ export type SettingsResponseMatchesContract = AssertResponse<
 >;
 
 // Compile-time negative guard: proves response variance fails when client
-// requires a field the server lacks. This must remain an error.
+// requires a field the server lacks. For a mismatched pair AssertResponse
+// resolves to `never`; if the variance direction is ever flipped back, this
+// resolves to `false` and the constraint below fails the build. Pure
+// type-level check, so this module stays type-only and emits no JavaScript.
 type _VarianceGuardFail = AssertResponse<{ id: string }, { id: string; missing: string }>;
-// @ts-expect-error — Server type missing `missing` field that Client requires
-const _varianceGuardCheck: _VarianceGuardFail = true;
+
+type _AssertTrue<T extends true> = T;
+
+export type VarianceGuardCheck = _AssertTrue<
+  [_VarianceGuardFail] extends [never] ? true : false
+>;
