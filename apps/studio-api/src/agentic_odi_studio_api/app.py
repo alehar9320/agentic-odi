@@ -148,23 +148,44 @@ class _AuthMiddleware:
         self.app = app
         self.token = token
 
+    @staticmethod
+    def _is_public_share_read(method: str, path: str) -> bool:
+        if method not in {"GET", "HEAD"}:
+            return False
+        if not path.startswith("/api/share/"):
+            return False
+        token = path.removeprefix("/api/share/")
+        return bool(token) and "/" not in token
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        method = scope.get("method", "").upper()
         headers = dict(scope.get("headers", []))
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if path == "/health" or path.startswith("/assets"):
             await self.app(scope, receive, send)
             return
         if path.startswith("/api"):
+            if self._is_public_share_read(method, path):
+                await self.app(scope, receive, send)
+                return
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
-                response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
-                    status_code=401,
+                from fastapi import Request
+
+                from agentic_odi_studio_api.studio.errors import _error_response
+
+                request = Request(scope, receive)
+                error = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="The Studio token was refused.",
+                    suggestion="Check the Studio token (AGENTIC_ODI_STUDIO_TOKEN) and try again.",
+                    retryable=False,
                 )
+                response = _error_response(request, error, 401)
                 await response(scope, receive, send)
                 return
         await self.app(scope, receive, send)
