@@ -44,83 +44,83 @@ ALLOWED_CAP = 77
 #: that moves leaves the old key stale and the new site unlisted, so both fail
 #: and the next person re-reviews rather than inheriting a silent gap.
 ALLOWED: dict[str, str] = {
-    "apps/cli/src/agentic_odi_cli/backend.py:1703": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/chat.py:87": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/chat.py:224": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/chat.py:290": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/chat.py:397": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/chat.py:434": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/chat.py:633": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/cli.py:141": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/cli.py:458": "surfaced verbatim, it is the point",
-    "apps/cli/src/agentic_odi_cli/cli.py:771": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/connectors.py:412": "one broken connector must not hide the rest",
-    "apps/cli/src/agentic_odi_cli/update.py:137": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/update.py:192": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/update.py:222": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/update.py:231": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/update.py:272": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/app.py:267": "nosec B110 - a checkpoint is best-effort",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/chat.py:358": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/chat.py:1176": "tool errors are counted and surfaced via counters",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/mcp_data.py:266": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/memory.py:515": "BaseException re-raised as StoreCorrupt",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/paths.py:86": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/probes.py:141": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:396": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:866": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:883": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:897": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:924": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:941": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:955": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1028": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1057": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1081": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1108": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1143": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1185": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1218": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1274": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1292": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1384": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1429": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1448": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1467": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1485": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1521": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1540": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1558": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1579": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1600": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1618": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1645": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:1670": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2098": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2206": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2283": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2301": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2338": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2356": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2397": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2437": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2464": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2503": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2522": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2652": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py:2675": "reviewed 2026-11-16; optional context",
-    "packages/connectors/src/agentic_odi_connectors/marketplace.py:278": "a trust lookup must never break search",
-    "packages/connectors/src/agentic_odi_connectors/mcp/connector.py:112": "reviewed 2026-11-16; optional context",
-    "packages/connectors/src/agentic_odi_connectors/mcp/connector.py:152": "reviewed 2026-11-16; optional context",
-    "packages/connectors/src/agentic_odi_connectors/mcp/connector.py:174": "reviewed 2026-11-16; optional context",
-    "packages/connectors/src/agentic_odi_connectors/mcp/connector.py:176": "reviewed 2026-11-16; optional context",
-    "packages/connectors/src/agentic_odi_connectors/rest/connector.py:213": "request failure returns None",
-    "packages/connectors/src/agentic_odi_connectors/rest/connector.py:259": "health check records failure and continues",
-    "packages/connectors/src/agentic_odi_connectors/rest/connector.py:278": "pagination batch records errors and returns",
-    "packages/core/src/agentic_odi_core/intent_store.py:69": "reviewed 2026-11-20; inherited from main",
-    "packages/core/src/agentic_odi_core/intent_store.py:210": "reviewed 2026-11-20; inherited from main",
-    "packages/core/src/agentic_odi_core/migrations.py:161": "migration failure rolls back the transaction",
-    "packages/core/tests/test_sqlite_repository.py:482": "the assertion reports it",
+    "apps/cli/src/agentic_odi_cli/backend.py::_call_mcp#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/chat.py::ChatConfig.from_env#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/chat.py::handle_command#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/chat.py::_try_connect_mcp#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/chat.py::ChatSession._call_tool#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/chat.py::ChatSession.ask#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/chat.py::_run_chat#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/cli.py::_startup_auto_update#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/cli.py::store_cmd#1": "surfaced verbatim, it is the point",
+    "apps/cli/src/agentic_odi_cli/cli.py::update_cmd#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/connectors.py::_health_table#1": "one broken connector must not hide the rest",
+    "apps/cli/src/agentic_odi_cli/update.py::perform_update#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/update.py::latest_release#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/update.py::download#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/update.py::download#2": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/update.py::maybe_auto_update#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/app.py::create_app._idle_checkpoint#1": "nosec B110 - a checkpoint is best-effort",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/chat.py::_apply_add_connector#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/chat.py::_turn_frames#1": "tool errors are counted and surfaced via counters",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/mcp_data.py::call_mcp_tool#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/memory.py::StudioMemory.__init__#1": "BaseException re-raised as StoreCorrupt",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/paths.py::issue_token#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/probes.py::_load_profile_fallback#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_diagnostics#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_job#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::patch_job#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::delete_job#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_step#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::patch_step#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::delete_step#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_outcome#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::patch_outcome#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_outcome_history#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_outcome_delta#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_outcome_interval#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_outcome_inputs#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::delete_outcome#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_signal_read#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_signal_dismiss#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_strategy_propose#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_customer_outcome#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_customer_outcome#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::patch_customer_outcome#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::delete_customer_outcome#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_alternative#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_alternative#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::delete_alternative#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::link_alternative#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::unlink_alternative#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_outcome_alternatives#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_has_existing_solution#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_alternative_links#1": "reviewed 2026-11-20; inherited from main",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_capabilities#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::proxy_llm_chat.event_stream#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_trigger_scheduled_work#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_cancel_scheduled_work#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_evidence#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::delete_evidence#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::promote_evidence#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::propose_outcome_api#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::list_proposals_api#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::approve_proposal_api#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::reject_proposal_api#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_outcome_alignment#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::delete_outcome_alignment#1": "reviewed 2026-11-16; optional context",
+    "packages/connectors/src/agentic_odi_connectors/marketplace.py::DockerTrustIndex.lookup#1": "a trust lookup must never break search",
+    "packages/connectors/src/agentic_odi_connectors/mcp/connector.py::MCPClientConnector.health#1": "reviewed 2026-11-16; optional context",
+    "packages/connectors/src/agentic_odi_connectors/mcp/connector.py::MCPClientConnector.ingest#1": "reviewed 2026-11-16; optional context",
+    "packages/connectors/src/agentic_odi_connectors/mcp/connector.py::MCPClientConnector.ingest#2": "reviewed 2026-11-16; optional context",
+    "packages/connectors/src/agentic_odi_connectors/mcp/connector.py::MCPClientConnector.ingest#3": "reviewed 2026-11-16; optional context",
+    "packages/connectors/src/agentic_odi_connectors/rest/connector.py::RestConnector.preview#1": "request failure returns None",
+    "packages/connectors/src/agentic_odi_connectors/rest/connector.py::RestConnector.health#1": "health check records failure and continues",
+    "packages/connectors/src/agentic_odi_connectors/rest/connector.py::RestConnector.ingest#1": "pagination batch records errors and returns",
+    "packages/core/src/agentic_odi_core/intent_store.py::IntentStore.__init__#1": "reviewed 2026-11-20; inherited from main",
+    "packages/core/src/agentic_odi_core/intent_store.py::IntentStore.write_transaction#1": "reviewed 2026-11-20; inherited from main",
+    "packages/core/src/agentic_odi_core/migrations.py::migrate#1": "migration failure rolls back the transaction",
+    "packages/core/tests/test_sqlite_repository.py::test_concurrent_writers_both_land_even_when_the_lock_is_contended.write#1": "the assertion reports it",
 }
 
 _NOQA = re.compile(r"noqa:\s*BLE001\s*(?:[-#]\s*)?(?P<reason>.*)$")
@@ -166,9 +166,31 @@ def _modules() -> list[Path]:
     return sorted(found)
 
 
-def blind_excepts() -> list[tuple[str, int, str]]:
-    """Every ``path:line`` broad handler that logs nothing, with its reason."""
-    found: list[tuple[str, int, str]] = []
+def _iter_broad_excepts(tree: ast.AST) -> list[tuple[str, ast.ExceptHandler]]:
+    """Return ``(qualname#n, handler)`` for every broad, unlogged handler in ``tree``."""
+    found: list[tuple[str, ast.ExceptHandler]] = []
+    counts: dict[str, int] = {}
+
+    def visit(node: ast.AST, scope: list[str]) -> None:
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            next_scope = [*scope, node.name]
+            for child in ast.iter_child_nodes(node):
+                visit(child, next_scope)
+            return
+        if isinstance(node, ast.ExceptHandler) and _is_broad(node) and _log_level(node) is None:
+            qualname = ".".join(scope) if scope else "<module>"
+            counts[qualname] = counts.get(qualname, 0) + 1
+            found.append((f"{qualname}#{counts[qualname]}", node))
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, [])
+    return found
+
+
+def blind_excepts() -> list[tuple[str, int, str, str]]:
+    """Every ``(path, line, reason, symbol_key)`` broad handler that logs nothing."""
+    found: list[tuple[str, int, str, str]] = []
     for path in _modules():
         try:
             source = path.read_text(encoding="utf-8")
@@ -176,23 +198,24 @@ def blind_excepts() -> list[tuple[str, int, str]]:
             continue
         tree = ast.parse(source)
         lines = source.splitlines()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ExceptHandler) and _is_broad(node) and _log_level(node) is None:
-                found.append(
-                    (
-                        path.relative_to(REPO_ROOT).as_posix(),
-                        node.lineno,
-                        _reason(lines, node.lineno),
-                    )
+        rel_path = path.relative_to(REPO_ROOT).as_posix()
+        for symbol, node in _iter_broad_excepts(tree):
+            found.append(
+                (
+                    rel_path,
+                    node.lineno,
+                    _reason(lines, node.lineno),
+                    f"{rel_path}::{symbol}",
                 )
+            )
     return found
 
 
 def test_every_broad_except_logs_or_is_allowed() -> None:
     offenders = [
-        f"{path}:{line}: blind except has no log call"
-        for path, line, _ in blind_excepts()
-        if f"{path}:{line}" not in ALLOWED
+        f"{path}:{line} ({key}): blind except has no log call"
+        for path, line, _, key in blind_excepts()
+        if key not in ALLOWED
     ]
     assert offenders == []
 
@@ -214,9 +237,18 @@ def test_every_entry_has_a_reason() -> None:
 
 
 def test_fails_on_a_stale_entry() -> None:
-    live = {f"{path}:{line}" for path, line, _ in blind_excepts()}
+    live = {key for _, _, _, key in blind_excepts()}
     stale = sorted(key for key in ALLOWED if key not in live)
     assert stale == []
+
+
+def test_symbol_key_survives_line_shift() -> None:
+    base = "def f():\n    try:\n        x = 1\n    except Exception:\n        return None\n"
+    shifted = "\n\n\n" + base
+    base_keys = [sym for sym, _ in _iter_broad_excepts(ast.parse(base))]
+    shifted_keys = [sym for sym, _ in _iter_broad_excepts(ast.parse(shifted))]
+    assert base_keys == ["f#1"]
+    assert shifted_keys == base_keys
 
 
 def test_flags_a_handler_that_swallows_without_logging() -> None:
@@ -244,6 +276,7 @@ def test_leaves_a_narrow_handler_alone() -> None:
 
 
 if __name__ == "__main__":  # pragma: no cover - developer convenience
-    for path, line, reason in blind_excepts():
-        note = reason or "reviewed 2026-11-16; optional context"
-        print(f'    "{path}:{line}": "{note}",')
+    for path, line, reason, key in blind_excepts():
+        old_key = f"{path}:{line}"
+        note = ALLOWED.get(old_key) or reason or "reviewed 2026-11-16; optional context"
+        print(f'    "{key}": "{note}",')
