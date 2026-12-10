@@ -59,6 +59,7 @@ The project card, rendered from the committed source by
 | **A brain for customer needs.** Jobs, desired outcomes, evidence, and opportunity scores in one store — queryable by any MCP client. | [The method →](docs/method.md) |
 | **The other half of ODI.** Stage 5 clusters the scored outcomes into segments — a group of people plus a functional job, never a demographic — and Stage 6 recommends the one innovation path those segments support, with every path it rejected and why. | [The method →](docs/method.md) |
 | **A conversation, not a form.** The Living Studio opens on one question — **What do you want to win?** — with the composer focused. When you ask for context, the agent speaks first, and the answers come back as a brief you can edit line by line. Every claim in a reply names the record behind it, or says it is a hypothesis. | [The Living Studio →](docs/living-studio.md) |
+| **One palette for the whole studio.** `Cmd/Ctrl`+`K` opens the same command palette from the thread, a lens, Settings, and Customize: filter the slash commands and panel destinations, move with the arrow keys, open with `Enter`, and `Escape` returns focus without touching your draft. It never sends a message to the model. | [The Living Studio →](docs/living-studio.md) |
 | **A document when the conversation needs one.** `/brief` writes the decision brief from the canvas — the ranked bets, the records behind each, what argues against them, and the next evidence to collect — as Markdown a review can read with or without the Studio. Provenance travels with it: demo rows are excluded from every count and labelled. | [The Living Studio →](docs/living-studio.md) |
 | **Evidence becomes outcomes.** An ingested record is mined into a scored, approvable outcome proposal — statement, direction, importance, satisfaction, and a stated confidence, with its rationale and the quote it came from. The mining is deterministic and offline. | [The method →](docs/method.md) |
 | **Candidates linked to underserved outcomes.** Evidence is mined into candidate proposals (statement, importance, satisfaction, confidence, rationale) that can be reviewed, edited, approved as outcomes, or rejected — all with full traceability. | [The method →](docs/method.md) |
@@ -79,11 +80,14 @@ service.
 
 - **Typed entity links in the core domain model.** `Link` and `RelationshipType`
   in `packages/core` describe typed, AI-native relationships between ODI
-  entities (such as `evidence` serving an `outcome`, `blocked_by`, or
-  `external_jira`/`external_github` references) with optional external
-  identifiers and cached previews. Both repositories now persist them: a link
-  survives a restart, filters by its endpoints, and rejects a duplicate
-  relationship. The MCP and CLI surfaces are still to come.
+  entities over a closed vocabulary (`evidence_for`, `outcome_of`, `blocked_by`,
+  `duplicates`, `relates_to`), with `EntityType` naming the six entity kinds and
+  `ExternalSystem` plus `external_id` pointing at a Jira, Linear, JPD, GitHub, or
+  Notion target. A link validates its own pair against `LINK_PAIR_RULES`, rejects
+  a self-link, and rejects a one-sided external reference; cached previews ride
+  along. Both repositories persist them: a link survives a restart, filters by
+  its endpoints, and rejects a duplicate relationship. The MCP tools create, list
+  and remove links; the CLI surface is still to come.
 - **One artifact you can hand over.** A read-only link opens a single artifact
   and its evidence on its own page — no rail, no composer, no way into the rest
   of the workspace — and states when the link expires. The link is a capability,
@@ -104,28 +108,105 @@ service.
 
 ## Supported platforms
 
-Grab a prebuilt archive for your machine — each one clicks straight to
+### Living Studio (Desktop App)
+
+Download the Living Studio desktop app for your platform — each badge links to the
+latest release asset:
+
+[![Download macOS (Universal .dmg)](https://img.shields.io/badge/Download-macOS%20Universal%20.dmg-F38020?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x86_64.dmg)
+[![Download Windows (.exe)](https://img.shields.io/badge/Download-Windows%20.exe-F38020?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x64-setup.exe)
+[![Download Linux (.AppImage)](https://img.shields.io/badge/Download-Linux%20.AppImage-F38020?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x86_64.AppImage)
+[![Download Linux (.deb)](https://img.shields.io/badge/Download-Linux%20.deb-F38020?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_amd64.deb)
+
+> The desktop app self-updates in place via the Tauri updater. macOS may quarantine
+> the app bundle (`xattr -d -r com.apple.quarantine '/Applications/Agentic ODI Living Studio.app'`
+> if needed); Windows SmartScreen may warn for unsigned builds — choose
+> "More info → Run anyway" if you trust the release.
+
+---
+
+### Developer CLI (Terminal Only)
+
+Grab a prebuilt CLI archive for your machine — each one clicks straight to
 `releases/latest/download/<asset>`:
 
-[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_linux_x86_64.tar.gz)
-[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_arm64.tar.gz)
-[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_x86_64.tar.gz)
-[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_windows_x86_64.zip)
+<!-- BEGIN GENERATED: cli-downloads -->
+[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_linux_x86_64.tar.gz)
+[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_macos_arm64.tar.gz)
+[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_macos_x86_64.tar.gz)
+[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.15.0_windows_x86_64.zip)
+<!-- END GENERATED: cli-downloads -->
 
 ## Install
 
-**One line, Linux and macOS.** Both installers verify the download against
+**One line, Linux and macOS (recommended for CLI).** Both installers verify the download against
 `checksums.txt`.
 
 ```bash
 curl -fsSL https://github.com/alehar9320/agentic-odi/releases/latest/download/install.sh | sh
 ```
 
-**One line, Windows (PowerShell).**
+**One line, Windows (PowerShell) (recommended for CLI).**
 
 ```powershell
 iex (Invoke-WebRequest -Uri https://github.com/alehar9320/agentic-odi/releases/latest/download/install.ps1 -UseBasicParsing)
 ```
+Every score also carries **who stands behind it**. `score_method` records whether
+the number is a one-person `estimate`, a `survey`, or an `import`, and
+`importance_n` / `satisfaction_n` record how many people answered. An unknown
+count stays unknown — the CLI renders it as `est.`, never `n=0` — and an
+`estimate` that claims a sample above one is refused before the write. See
+[CLI reference](docs/cli.md#desired-outcomes) for the flags.
+
+A score is a number with a **range**, not a point. Importing a survey with
+`odi survey import <csv>` lands each outcome's mean, its sample and a bootstrap
+band from the real paired responses; editing the score without a fresh band
+clears the stale one, so a new number never carries an old range. A stored band
+is readable with its provenance — sample, seed, confidence level, method and
+computed-at, plus whether a later snapshot moved the score — through
+`odi desired-outcomes get`, the `get_outcome_interval` tool and
+`GET /api/outcomes/{id}/interval`. A score with no band reads as `no band`, not
+as a zero-width range, and a stale band says so.
+
+A band is not just reproducible in principle: the accepted survey import keeps
+the exact paired responses behind it, de-identified (an opaque per-pair token and
+the two numbers), in the append-only log behind a named provisional retention
+convention. So a stored band names the input set it came from and can be
+reproduced bit for bit after a restart, and the inputs are dropped in the same
+write that clears a stale band — a later reader can never reproduce a band for a
+score that no longer exists. Read them with `get_outcome_inputs`,
+`GET /api/outcomes/{id}/inputs`, or the CLI local backend; `null` means nothing
+is retained, a distinct state from a retained set and never an empty list that
+would read as zero responses.
+
+A score says a need is unmet; it does not say whether a solution exists and is
+merely disliked. The **alternatives inventory** records what a customer uses
+today for each Job — a product, a service, a workaround, a manual process, or
+`nothing` — and rates each against an outcome with the customer's own `adequacy`
+(1–10). The explicit three-state query distinguishes "we asked and there is
+nothing" from "we have not asked", so an un-inventoried outcome is never rendered
+as "no solution". Record it with `odi alternatives add|list|link|show`, the
+`add_alternative` / `link_alternative` / `get_outcome_alternatives` tools, or the
+Studio API. Read a whole Job's inventory in one call with `odi alternatives
+links`, the `list_alternative_links` tool, or `GET /api/alternative-links`, and
+one outcome's solution state with `get_has_existing_solution` or `GET
+/api/outcomes/{id}/existing-solution`. The Studio shows the recorded
+alternatives on the outcome detail and offers an **Only workaround** facet on the
+landscape, so an outcome whose only recorded solution is a workaround can be
+pulled out of the ranking without turning an un-inventoried outcome into a
+workaround.
+
+`odi top` answers "what should we build next?" from the measured section only —
+highest low end of the band first — naming the thin and unscored outcomes it
+left out, and `odi coverage` reports that split. An estimate can no longer
+outrank a measured score.
+
+A score says *which outcome* to chase; the job map says *who* is underserved.
+Stage 5 clusters a job's scored outcomes by the step they attach to, and Stage 6
+recommends one of three paths — differentiated for an underserved segment,
+disruptive for an overserved one, new-market for outcomes that map to no job in
+the store — recording the two it rejected. An outcome that joins no cluster is
+reported as unclustered, never inflated into a market.
 
 **Direct download buttons.** One-click links to the latest platform assets:
 
@@ -135,9 +216,10 @@ iex (Invoke-WebRequest -Uri https://github.com/alehar9320/agentic-odi/releases/l
 [![Download Windows](https://img.shields.io/badge/Windows-odi__latest__windows__x86__64.zip-blue?logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_latest_windows_x86_64.zip)
 
 Every [release](https://github.com/alehar9320/agentic-odi/releases/latest) also
-carries a per-platform SHA-256 table. See
-[Installation](docs/installation.md) for the archive list, the install layout,
-the updater, and how a release is cut.
+carries a per-platform SHA-256 table, and the `latest.json` manifest the desktop
+updater fetches is written and verified by `scripts/release_manifest.py` in the
+Tauri release workflow. See [Installation](docs/installation.md) for the archive
+list, the install layout, the updater, and how a release is cut.
 
 **Package managers.** The CLI is a `uv`-managed Python workspace, so you can run
 it from source with [uv](https://docs.astral.sh/uv/) instead of a binary:
@@ -223,6 +305,16 @@ disruptive for an overserved one, new-market for outcomes that map to no job in
 the store — recording the two it rejected. An outcome that joins no cluster is
 reported as unclustered, never inflated into a market.
 
+**See the loop in ninety seconds.** The
+[ninety-second tour](docs/tour/README.md) walks quote → candidate → outcome →
+brief on a labelled sample workspace, with a generated transcript and a
+committed terminal cast:
+
+```bash
+odi demo load                        # a labelled sample you can explore
+odi summary demo-job-1 --top 3       # the landscape
+```
+
 ## Connect your agent
 
 The server speaks the Model Context Protocol. Any MCP client can reach it:
@@ -256,11 +348,16 @@ soon". See [External Connectors](docs/connectors.md).
 | [Architecture](docs/architecture/README.md) | The workspace, the data flow, and the testing strategy. |
 | [Test map](docs/reference/test-map.md) | Every test file and the one line it says about itself. |
 | [Observability](docs/architecture/observability.md) | What a turn cost, which tool was slow, and the one logging setup. |
+| [Interviews](docs/interviews.md) | Quote to candidate to outcome: propose, review, and accept. |
+| [Scoring](docs/scoring.md) | The opportunity score, its basis, bands, and the landscape. |
+| [Decisions](docs/decision.md) | Brief to decision to bet to measure, and the honest empty states. |
+| [Integrate an Agent](docs/integration.md) | Connect an external agent over MCP: connect, read, write under consent, and errors. |
+| [The ODI Spine](docs/architecture/spine.md) | Quote to candidate to outcome to score to brief to decision to bet to measure. |
 | [Deployment](docs/deployment.md) | The project site, the hosted server, and the Worker. |
 | [Development](docs/development.md) | Lint, types, frontend checks, and the coverage map. |
 | [The assistant-ui ledger](docs/assistant-ui-ledger.md) | Every assistant-ui capability, and the one honest state it is in. |
 | [Agent Assignment](docs/agents.md) | Which agents take issues, how to claim one, and when a claim expires. |
-| [Roadmap](docs/roadmap.md) | What has shipped, and what is queued. |
+| [Roadmap](docs/roadmap.md) | Where to see what shipped, what is in review, and what is queued. |
 | [Superpowers](docs/superpowers.md) | Pi, OpenCode, and Freebuff integration. |
 | [Configuration](docs/reference/configuration.md) | Every environment variable, its default, and the form it accepts. |
 <!-- END GENERATED: docs -->
@@ -295,9 +392,9 @@ drift from the workspace. The distributions are:
 | Path | Distribution | Description |
 |---|---|---|
 | **`packages/connectors/`** | `agentic-odi-connectors` | External system connectors for Agentic ODI, including an MCP client ingest connector, REST item previews, and delivery write-back to Linear, GitHub, and Jira. |
-| **`packages/core/`** | `agentic-odi-core` | Core domain models, services, and repositories for Agentic ODI; includes candidate proposal extraction, approval, and rejection. |
+| **`packages/core/`** | `agentic-odi-core` | Core domain models, services, and repositories for Agentic ODI; includes candidate proposal extraction and review, plus Stage 6 candidate solutions linked to the outcomes they serve. |
 | **`apps/cli/`** | `agentic-odi-cli` | Command-line interface for Agentic ODI. |
-| **`apps/mcp-server/`** | `agentic-odi-mcp-server` | FastMCP server for Agentic ODI. |
+| **`apps/mcp-server/`** | `agentic-odi-mcp-server` | FastMCP server for Agentic ODI: the tool surface for Jobs, Steps, Desired Outcomes, Customer Outcomes, Evidence, proposals, Segments and Strategy, plus a read-only `odi://` resource view of the same records. |
 | **`apps/studio-api/`** | `agentic-odi-studio-api` | FastAPI sidecar for the Agentic ODI Living Studio. |
 <!-- END GENERATED: packages -->
 
@@ -318,6 +415,10 @@ reason `contract.py` is not its own package yet, is in
 [ADR 0005](docs/architecture/adr/0005-core-layers-and-the-contract-split.md).
 
 ## Contributing
+
+Before proposing features or architectural changes, read [`VISION.md`](VISION.md)
+(long-term product direction) and [`CONSTITUTION.md`](CONSTITUTION.md)
+(non-negotiable principles and boundaries).
 
 Open a pull request against the **default** tier in
 [`.agents/workflows/test.md`](.agents/workflows/test.md) — that is the bar.
@@ -365,3 +466,7 @@ MIT — see [LICENSE](LICENSE).
 *Let's build AI that builds what people actually need.*
 
 </div>
+
+## Maintainer Operations (Software Factory)
+
+- **Next 3 Actions Queue:** See [`factory/README.md`](factory/README.md) for the decoupled maintainer-only PR/claim queue (`scripts/factory_queue.py` + `factory/index.html`).

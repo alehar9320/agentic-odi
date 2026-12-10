@@ -14,6 +14,7 @@ elsewhere is drift this module exists to prevent.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -24,6 +25,8 @@ DEFAULT_MCP_KEEPALIVE = 15.0
 
 TIMEOUT_ENV = "AGENTIC_ODI_MCP_TIMEOUT"
 KEEPALIVE_ENV = "AGENTIC_ODI_MCP_KEEPALIVE"
+API_KEY_ENV = "AGENTIC_ODI_API_KEY"
+XDG_CONFIG_HOME_ENV = "XDG_CONFIG_HOME"
 
 
 def _raw(name: str) -> str | None:
@@ -72,6 +75,33 @@ def non_negative_float_or_none(name: str, default: float) -> float | None:
             f"{name}={raw!r} must be zero or greater; use a number of seconds, or 0 to disable it"
         )
     return value or None
+
+
+def config_dir() -> Path:
+    """Resolve the per-user config directory for ODI and Studio.
+
+    ``XDG_CONFIG_HOME`` wins when it is set, so a person can relocate the
+    directory the way every other XDG-aware tool expects; otherwise the
+    conventional ``~/.config/agentic-odi`` is used.
+    """
+    xdg = _raw(XDG_CONFIG_HOME_ENV)
+    if xdg:
+        return Path(xdg) / "agentic-odi"
+    return Path.home() / ".config" / "agentic-odi"
+
+
+def api_key() -> str | None:
+    """The provider key the process would use, or ``None`` when it is unset."""
+    return _raw(API_KEY_ENV)
+
+
+def present_variable_names(prefix: str = "AGENTIC_ODI_") -> list[str]:
+    """Every environment variable present with ``prefix``, sorted by name.
+
+    A diagnostic may report *which* overrides are set; this returns names only,
+    so a value can never be logged by accident.
+    """
+    return sorted(name for name in os.environ if name.startswith(prefix))
 
 
 class MCPConnectionSettings(BaseModel):

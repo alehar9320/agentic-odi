@@ -67,6 +67,7 @@ describe("reduced transparency", () => {
       ".suggestion-modal",
       ".catchup-summary",
       ".studio-metric",
+      ".composer__shell",
     ]) {
       expect(block, `${selector} keeps its blur`).toContain(selector);
     }
@@ -162,5 +163,144 @@ describe("selection and caret", () => {
       /::selection\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--accent\)/,
     );
     expect(themeCss).toMatch(/caret-color:\s*var\(--accent\)/);
+  });
+});
+
+describe("touch reveal and target size", () => {
+  it("declares the touch reveal after the rules that hide the actions", () => {
+    const hideAt = themeCss.indexOf(".message__actions--user {");
+    expect(hideAt, "missing .message__actions--user").toBeGreaterThanOrEqual(0);
+
+    const touchBlocks = Array.from(
+      themeCss.matchAll(/@media \(hover: none\) \{[\s\S]*?\n\}/g),
+    ).filter((block) => block[0].includes(".message__actions"));
+
+    expect(touchBlocks.length, "no touch reveal for the message actions").toBeGreaterThan(0);
+    for (const block of touchBlocks) {
+      expect(block.index ?? -1, "the touch reveal is declared before the rule it overrides")
+        .toBeGreaterThan(hideAt);
+      expect(block[0], "the touch reveal misses the user row").toContain(".message__actions--user");
+    }
+  });
+
+  it("gives every small control a 24px minimum target", () => {
+    for (const selector of [".attach__remove {", ".branch-picker__step {"]) {
+      expect(readBlock(selector), `${selector} is under 24px wide`).toMatch(/min-width:\s*24px/);
+      expect(readBlock(selector), `${selector} is under 24px tall`).toMatch(/min-height:\s*24px/);
+    }
+    for (const selector of [".composer__model-select {", ".quiet-action {"]) {
+      expect(readBlock(selector), `${selector} is under 24px tall`).toMatch(/min-height:\s*24px/);
+    }
+  });
+});
+
+describe("functional type floor", () => {
+  const FUNCTIONAL_TYPE = [
+    ".bar__health {",
+    ".composer__hint {",
+    ".composer__model-caret {",
+    ".composer__model-select {",
+    ".attach__meta {",
+    ".attach__remove {",
+    ".message__time {",
+    ".quiet-action {",
+  ];
+
+  it("keeps every functional label on the smallest readable step", () => {
+    for (const selector of FUNCTIONAL_TYPE) {
+      const declared = readBlock(selector).match(/font-size:\s*([^;]+);/)?.[1]?.trim();
+      expect(declared, `${selector} has no font-size`).toBeTruthy();
+      expect(["var(--text-sm)", "var(--text-base)"], `${selector} is below the floor`).toContain(
+        declared,
+      );
+    }
+  });
+});
+
+/**
+ * The banner docks are Radix toast viewports, which render an `<ol>`. Preflight
+ * is deliberately off (#385), so the user agent's list margins (1em top and
+ * bottom), indent and markers survive unless the dock resets them. jsdom applies
+ * no user-agent styles, so a class-only test cannot see the gap; the stylesheet
+ * is the contract. `e2e/shell-layout.spec.ts` measures the result in a browser.
+ */
+describe("banner docks", () => {
+  it("reset the list box the Radix viewport renders", () => {
+    const dock = readBlock(".banner-dock {");
+    expect(dock).toMatch(/(^|;|\s)margin:\s*0;/);
+    expect(dock).toMatch(/(^|;|\s)padding:\s*0;/);
+    expect(dock).toMatch(/list-style:\s*none;/);
+  });
+
+  it("gives the bar its breathing space where the bar actually lives", () => {
+    // The bar sits inside `.shell > .shell__center`, never directly under
+    // `.studio-app`, so a `.studio-app > .bar` selector matches nothing.
+    expect(themeCss).toMatch(
+      /\.studio-app:not\(:has\(\.banner-dock--top:not\(\.banner-dock--empty\)\)\)\s+\.shell__center\s*>\s*\.bar\s*\{\s*margin-top:\s*4px;/,
+    );
+  });
+});
+
+describe("mobile first-impression layout", () => {
+  const mobileBlockStart = themeCss.indexOf("/* Mobile first-impression layout */");
+
+  it("removes double horizontal padding and nested scroll on the empty welcome stage at <=640px", () => {
+    expect(
+      mobileBlockStart,
+      "missing /* Mobile first-impression layout */ section",
+    ).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    expect(block).toContain("@media (max-width: 640px)");
+    expect(block).toContain(".chat--empty .chat__scroll");
+    expect(block).toContain("padding: 0 var(--space-4)");
+    expect(block).toContain(".chat--empty .chat__welcome");
+    expect(block).toContain("overflow-y: visible");
+    expect(block).toContain("padding: var(--space-4) 0 calc(20px + env(safe-area-inset-bottom, 0px))");
+  });
+
+  it("tightens hero vertical reservation on mobile so the composer sits comfortably above the fold", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    expect(block).toContain(".hero__line");
+    expect(block).toContain("min-height: 0");
+  });
+
+  it("uses a two-row composer card with a non-collapsing input on mobile", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 3600);
+    expect(block).toContain(".composer__shell");
+    expect(block).toContain("flex-direction: column");
+    expect(block).toContain("align-items: stretch");
+    expect(block).toContain(".composer__input");
+    expect(block).toContain("min-height: 48px");
+    expect(block).toContain(".composer__actions");
+    expect(block).toContain("justify-content: flex-end");
+  });
+
+  it("renders starter suggestions as a single-row horizontal snap-scroll rail on mobile", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 4600);
+    expect(block).toContain(".composer__starters");
+    expect(block).toContain("flex-wrap: nowrap");
+    expect(block).toContain("overflow-x: auto");
+    expect(block).toContain("scroll-snap-type: x proximity");
+    expect(block).toContain(".suggestion--pill");
+    expect(block).toContain("white-space: nowrap");
+  });
+
+  it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {
+    const start390 = themeCss.indexOf("@media (max-width: 390px) {\n  /* Mobile palette sheet");
+    const legacyBlock = themeCss.match(/@media \(max-width: 390px\) \{[\s\S]*?\.suggestion\s*\{[^}]*width:\s*100%/);
+    expect(legacyBlock).toBeNull();
+    expect(start390).toBeGreaterThanOrEqual(0);
+  });
+
+  it("keeps ShellBar touch-friendly and prevents brand wrapping on narrow phones", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 5200);
+    expect(block).toContain(".bar--minimal");
+    expect(block).toContain("env(safe-area-inset-top, 0px)");
+    expect(block).toContain(".bar__brand");
+    expect(block).toContain("white-space: nowrap");
   });
 });

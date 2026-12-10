@@ -1,0 +1,8 @@
+{
+  "capability": "`getExternalStoreMessages` / `bindExternalStoreMessage`",
+  "group": "runtime-store-and-adapters",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "One store. These exist to reconcile foreign messages, which we do not accept."
+}

@@ -5,10 +5,24 @@ import type {
   Job,
   Observation,
   Outcome,
+  ScoreSnapshot,
   Step,
 } from "../../types";
 
-export interface StoredJob extends Job {
+/**
+ * Identity stamped on every local record so an account can adopt the data later
+ * without a migration (#1294). `created_by`/`updated_by` are actor ids from the
+ * `AuthSession`; today both are the profile's `local` actor.
+ */
+export interface OwnedRecord {
+  /** Absent on a row written before the seam (#1294) or imported from an older
+   * export; every new write sets all three. */
+  workspace_id?: string;
+  created_by?: string;
+  updated_by?: string;
+}
+
+export interface StoredJob extends Job, OwnedRecord {
   id: string;
   name: string;
   description: string;
@@ -17,7 +31,7 @@ export interface StoredJob extends Job {
   updated_at: string;
 }
 
-export interface StoredStep extends Step {
+export interface StoredStep extends Step, OwnedRecord {
   id: string;
   job_id: string;
   name: string;
@@ -27,7 +41,7 @@ export interface StoredStep extends Step {
   updated_at: string;
 }
 
-export interface StoredOutcome extends Outcome {
+export interface StoredOutcome extends Outcome, OwnedRecord {
   id: string;
   job_id: string;
   statement: string;
@@ -40,11 +54,20 @@ export interface StoredOutcome extends Outcome {
   updated_at: string;
 }
 
-export interface StoredEvidence extends Evidence {
+export interface StoredEvidence extends Evidence, OwnedRecord {
   id: string;
   seq: number;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * One accepted score state, with the monotonic `seq` that keeps two snapshots
+ * taken in the same millisecond in the order they were accepted. `ScoreSnapshot`
+ * is the domain shape; `seq` is storage ordering only.
+ */
+export interface StoredScoreSnapshot extends ScoreSnapshot {
+  seq: number;
 }
 
 export interface StoredConversation extends Conversation {
@@ -122,6 +145,8 @@ export interface WorkspaceSnapshot {
   observations: Observation[];
   conversations: StoredConversation[];
   turns: StoredTurn[];
+  /** Accepted score snapshots, oldest first. Optional so older exports import. */
+  score_snapshots?: StoredScoreSnapshot[];
 }
 
 /**
@@ -133,6 +158,14 @@ export interface WorkspaceSnapshot {
  */
 export interface LocalStore {
   readonly durable: boolean;
+  /**
+   * True once a write was refused for lack of space. While it holds, a write
+   * throws before it touches the store; reads keep working, so the work that is
+   * already there stays exportable.
+   */
+  readonly storageFull: boolean;
+  /** Called when `storageFull` flips. Returns the unsubscribe function. */
+  subscribeStorageFull(listener: () => void): () => void;
   /**
    * True once another tab has upgraded the schema past what this page can
    * write, or the browser dropped the connection. The app must reload before
@@ -157,6 +190,12 @@ export interface LocalStore {
   getOutcome(id: string): Promise<StoredOutcome | undefined>;
   putOutcome(outcome: StoredOutcome): Promise<void>;
   deleteOutcome(id: string): Promise<void>;
+  /** Append one accepted score snapshot; the store assigns its ordering `seq`. */
+  putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void>;
+  /** A single outcome's snapshots oldest-first, or every snapshot when omitted. */
+  listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]>;
+  /** Drop every snapshot for an outcome, matching the outcome delete cascade. */
+  deleteScoreSnapshots(outcomeId: string): Promise<void>;
   listEvidence(jobId?: string): Promise<StoredEvidence[]>;
   getEvidence(id: string): Promise<StoredEvidence | undefined>;
   putEvidence(evidence: StoredEvidence): Promise<void>;
@@ -191,7 +230,7 @@ export interface LocalStore {
   listTurns(conversationId: string): Promise<ConversationTurn[]>;
   /** How much a conversation holds, without reading every turn. */
   countTurns(conversationId: string): Promise<number>;
-  appendTurn(turn: Omit<StoredTurn, "id">): Promise<StoredTurn>;
+  appendTurn(turn: Omit<StoredTurn, "id"> & { id?: string }): Promise<StoredTurn>;
   clearTurns(conversationId: string): Promise<void>;
   /** Remove a conversation and its turns together, as one unit. */
   deleteConversation(id: string): Promise<void>;

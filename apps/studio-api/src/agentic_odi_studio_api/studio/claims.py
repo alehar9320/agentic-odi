@@ -14,10 +14,13 @@ never the tool that happened to run.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
+
+log = logging.getLogger(__name__)
 
 ClaimStatus = Literal["cited", "hypothesis", "uncited"]
 
@@ -26,6 +29,9 @@ MAX_EVIDENCE_PER_CLAIM = 3
 
 #: Why a cited claim was downgraded. Stable, so the client can explain it.
 UNKNOWN_EVIDENCE_ID = "unknown_evidence_id"
+
+#: A sentence named more records than it may carry; the first three stand.
+TOO_MANY_EVIDENCE_IDS = "too_many_evidence_ids"
 
 #: Tools whose arguments or results name a record the reply may cite.
 EVIDENCE_TOOLS: frozenset[str] = frozenset(
@@ -84,6 +90,8 @@ _IMPERATIVE_VERBS: frozenset[str] = frozenset(
         "check",
         "choose",
         "click",
+        "compare",
+        "confirm",
         "connect",
         "copy",
         "create",
@@ -91,9 +99,14 @@ _IMPERATIVE_VERBS: frozenset[str] = frozenset(
         "edit",
         "focus",
         "follow",
+        "label",
+        "link",
+        "mark",
+        "note",
         "open",
         "pick",
         "press",
+        "rate",
         "read",
         "record",
         "review",
@@ -101,12 +114,15 @@ _IMPERATIVE_VERBS: frozenset[str] = frozenset(
         "save",
         "search",
         "select",
+        "sort",
         "start",
         "stop",
+        "tag",
         "tell",
         "try",
         "type",
         "use",
+        "verify",
         "write",
     }
 )
@@ -370,7 +386,12 @@ class EvidenceIndex:
         if self.resolver is not None:
             try:
                 return self.resolver(evidence_id)
-            except Exception:  # noqa: BLE001 - a resolver is optional context
+            except Exception as exc:  # noqa: BLE001 - a resolver is optional context
+                log.warning(
+                    "evidence resolver failed (evidence_id=%s, error=%s)",
+                    evidence_id,
+                    type(exc).__name__,
+                )
                 return None
         return None
 
@@ -403,7 +424,8 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
         masked_line = masked[line_start : line_start + len(line)]
         if _LIST_PREFIX.match(line):
             body = _LIST_PREFIX.sub("", line, count=1)
-            units = [body]
+            masked_body = masked_line[len(line) - len(body) :]
+            units = _sentences(body, masked_body) or [body]
         else:
             body = line
             masked_body_end = len(masked_line)
@@ -424,9 +446,11 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
             if hypothesis:
                 status = "hypothesis"
             elif evidence_ids:
+                unique_ids = list(dict.fromkeys(evidence_ids))
+                overflow = len(unique_ids) > MAX_EVIDENCE_PER_CLAIM
                 resolved: list[EvidenceSnapshot] = []
                 unknown = False
-                for evidence_id in list(dict.fromkeys(evidence_ids))[:MAX_EVIDENCE_PER_CLAIM]:
+                for evidence_id in unique_ids[:MAX_EVIDENCE_PER_CLAIM]:
                     snapshot = index.resolve(evidence_id) if index is not None else None
                     if snapshot is None:
                         if index is None:
@@ -441,6 +465,8 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
                 else:
                     status = "cited"
                     evidence = tuple(resolved)
+                    if overflow:
+                        reason = TOO_MANY_EVIDENCE_IDS
             else:
                 if _is_exempt(display):
                     continue
@@ -462,6 +488,7 @@ __all__ = [
     "EVIDENCE_TOOLS",
     "MAX_EVIDENCE_PER_CLAIM",
     "UNKNOWN_EVIDENCE_ID",
+    "TOO_MANY_EVIDENCE_IDS",
     "Claim",
     "ClaimStatus",
     "EvidenceIndex",

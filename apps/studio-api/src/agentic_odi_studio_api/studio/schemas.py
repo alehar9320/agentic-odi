@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agentic_odi_core import BusinessValue, ClaimCheck, CustomerValue
 from agentic_odi_core.models import JobStage
+from agentic_odi_core.models import ObservationCategory as CoreObservationCategory
+from agentic_odi_core.models import ObservationStatus as CoreObservationStatus
 from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
@@ -38,12 +40,36 @@ class LlmHealthResponse(BaseModel):
     cached: bool  # whether the answer was served from the TTL cache
 
 
+class SaveConfigRequest(BaseModel):
+    """Persist LLM connection settings so the sidecar reads them on restart.
+
+    The same fields the GET /config endpoint returns as ``defaults``.
+    """
+
+    base_url: str
+    api_key: str = ""
+    model_name: str
+    mcp_url: str = ""
+
+
 class ModelListRequest(BaseModel):
     """Which backend to ask for its model ids. The key travels in the body, not
     the query string, so it never lands in a URL or an access log."""
 
     base_url: str
     api_key: str = ""
+
+
+class ModelKeyRequest(BaseModel):
+    """A model key on its way to the sidecar's write-only store.
+
+    The value travels in the body and is never echoed back: the response to a
+    write reports only whether a key is set and when it was set.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(min_length=1)
 
 
 class AddStepRequest(BaseModel):
@@ -62,8 +88,13 @@ class AddOutcomeRequest(BaseModel):
     importance: float | None = Field(default=None, ge=1.0, le=10.0)
     satisfaction: float | None = Field(default=None, ge=1.0, le=10.0)
     #: The questions behind the score. Required when either score is set; a
-    #: score without it is refused by the MCP tool.
+    #: score without it is refused by the MCP tool, and the by-hand HTTP path
+    #: records it as an unverified check rather than an interrogated one.
     claim_check: ClaimCheck | None = None
+    importance_n: int | None = Field(default=None, ge=1)
+    satisfaction_n: int | None = Field(default=None, ge=1)
+    score_method: Literal["estimate", "survey", "import"] = "estimate"
+    note: str | None = Field(default=None, max_length=500)
 
 
 class CreateJobRequest(BaseModel):
@@ -90,6 +121,10 @@ class UpdateOutcomeRequest(BaseModel):
     statement: str | None = None
     importance: float | None = None
     satisfaction: float | None = None
+    importance_n: int | None = Field(default=None, ge=1)
+    satisfaction_n: int | None = Field(default=None, ge=1)
+    score_method: Literal["estimate", "survey", "import"] | None = None
+    note: str | None = Field(default=None, max_length=500)
     mcp_url: str = ""
 
 
@@ -162,6 +197,23 @@ class UpdateCustomerOutcomeRequest(BaseModel):
     customer_value: CustomerValue | None = None
     business_value: BusinessValue | None = None
     step_id: str | None = None
+
+
+class AddAlternativeRequest(BaseModel):
+    mcp_url: str = ""
+    job_id: str
+    name: str
+    kind: str
+    notes: str | None = None
+    source_kind: str = "manual"
+
+
+class LinkAlternativeRequest(BaseModel):
+    mcp_url: str = ""
+    alternative_id: str
+    adequacy: float
+    usage_n: int | None = None
+    note: str | None = None
 
 
 class StudioBrief(BaseModel):
@@ -333,7 +385,8 @@ class ObservationResponse(BaseModel):
 
 
 class ObservationCreateRequest(BaseModel):
-    kind: ObservationKind
+    kind: ObservationKind | None = None
+    category: str | None = None
     text: str = Field(min_length=1, max_length=2000)
     data: dict[str, Any] | None = None
     confidence: float = Field(default=0.6, ge=0, le=1)
@@ -551,6 +604,7 @@ class ShareMintResponse(BaseModel):
     token: str
     url: str
     expires_at: str
+    shareable: bool
 
 
 class SharedArtifactResponse(BaseModel):
@@ -559,3 +613,60 @@ class SharedArtifactResponse(BaseModel):
     artifact_kind: str
     artifact: dict[str, Any]
     evidence: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SettingsUpdateRequest(BaseModel):
+    """A partial edit of the sidecar's own settings; an omitted key is kept."""
+
+    base_url: str | None = None
+    model: str | None = None
+    mcp_url: str | None = None
+    api_key: str | None = None
+
+
+class SettingsResponse(BaseModel):
+    """The sidecar's non-secret settings, plus whether a key is set."""
+
+    base_url: str = ""
+    model: str = ""
+    mcp_url: str = ""
+    has_api_key: bool = False
+    masked: str = ""
+    model_key: dict[str, Any] = Field(default_factory=dict)
+
+
+class BriefResponse(BaseModel):
+    """The standing brief, or null before anything was saved."""
+
+    brief: dict[str, Any] | None = None
+
+
+class StoreObservationListResponse(BaseModel):
+    observations: list[dict[str, Any]]
+
+
+class StoreObservationResponse(BaseModel):
+    observation: dict[str, Any]
+
+
+class OkResponse(BaseModel):
+    ok: bool = True
+
+
+class StoreObservationCreateRequest(BaseModel):
+    """A fact the studio proposes about the person, in the store's vocabulary."""
+
+    category: CoreObservationCategory = "other"
+    text: str = Field(min_length=1, max_length=300)
+    confidence: float = Field(default=0.5, ge=0, le=1)
+    confirmed: bool = False
+    conversation_id: str | None = None
+    source_message_id: str | None = None
+    data: dict[str, Any] | None = None
+
+
+class StoreObservationUpdateRequest(BaseModel):
+    text: str | None = None
+    status: CoreObservationStatus | None = None
+    data: dict[str, Any] | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)

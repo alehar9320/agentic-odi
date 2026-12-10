@@ -3,6 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OutcomeCard } from "./OutcomeCard";
 
+vi.mock("../../api/studioApi", () => ({
+  fetchOutcomeHistory: vi.fn().mockResolvedValue([]),
+  fetchOutcomeInterval: vi.fn().mockResolvedValue({ outcome_id: "", band: null }),
+  fetchOutcomeAlternatives: vi.fn().mockResolvedValue([]),
+  fetchExistingSolution: vi.fn().mockResolvedValue("no_link_at_all"),
+  fetchAlternativeLinks: vi.fn().mockResolvedValue([]),
+}));
+
 const harness = vi.hoisted(() => ({
   state: {
     ask: vi.fn(),
@@ -12,6 +20,7 @@ const harness = vi.hoisted(() => ({
     // The card lists the records captured against its outcome, so the canvas
     // has to be there even when this test only cares about the copy action.
     canvasState: { kind: "ready", data: { jobs: [], steps: [], outcomes: [], source: "seed" } },
+    settings: { mcp_url: "http://localhost:8000/mcp" },
   },
 }));
 
@@ -228,5 +237,23 @@ describe("OutcomeCard advances link", () => {
     render(<OutcomeCard outcome={drifted} />);
     expect(screen.getByText(/Old objective wording \(method\)/i)).toBeInTheDocument();
     expect(screen.queryByText(/new objective/i)).toBeNull();
+  });
+});
+
+describe("OutcomeCard id visibility", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("hides the id and exposes it via title when not in detail mode", () => {
+    render(<OutcomeCard outcome={outcome} />);
+    expect(screen.queryByText("O-101")).toBeNull();
+    const article = screen.getByRole("article");
+    expect(article).toHaveAttribute("title", "O-101");
+  });
+
+  it("shows the id when in detail mode", () => {
+    render(<OutcomeCard outcome={outcome} detail={true} />);
+    expect(screen.getByText("O-101")).toBeInTheDocument();
   });
 });
