@@ -185,7 +185,7 @@ def save_baseline(b: Baseline) -> Path:
         if b.created_at is not None
         else Baseline(
             **{k: v for k, v in b.to_dict().items() if k != "created_at"},
-            created_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            created_at=datetime.now(timezone.utc).isoformat(),
         )
     )
     target = baseline_file()
@@ -329,7 +329,7 @@ def save_llm_profile(p: LLMProfile) -> Path:
     Sets ``updated_at`` to UTC ISO-8601 on every save.
     Sets ``created_at`` if it is currently None.
     """
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(timezone.utc).isoformat()
     d = p.to_dict()
     if d["created_at"] is None:
         d["created_at"] = now

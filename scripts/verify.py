@@ -234,13 +234,37 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
     return returncode, elapsed
 
 
+def _untracked_files() -> list[str]:
+    """Files git has never been told about.
+
+    `git diff` cannot see them, so a brand-new file its author has not
+    `git add`ed yet would select no checks at all. Listing them keeps the
+    selection honest for exactly the state an agent is most likely in.
+    """
+    try:
+        result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
+            ["git", "ls-files", "--others", "--exclude-standard"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=BUDGET_CEILING_SECONDS,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return []
+    if result.returncode != 0:
+        return []
+    return [f.strip() for f in result.stdout.splitlines() if f.strip()]
+
+
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
     """Files changed between ``base`` and ``head`` (three-dot/merge-base diff).
 
     Fails loud: an unresolvable ref or a failed diff raises ``ValueError``
     naming the ref. There is no fallback file set — silently verifying
     unstaged working-tree changes instead of the branch diff would turn
-    unverified work into a pass (see module docstring).
+    unverified work into a pass (see module docstring). On a successful diff,
+    non-ignored untracked files are added on top so a brand-new file its author
+    has not ``git add``ed yet still selects checks.
     """
     for ref in (base, head):
         try:
@@ -271,7 +295,8 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
         detail = (result.stderr or result.stdout).strip().splitlines()
         suffix = f": {detail[0]}" if detail else ""
         raise ValueError(f"cannot diff {base!r}...{head!r}{suffix}")
-    return [f.strip() for f in result.stdout.splitlines() if f.strip()]
+    files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
+    return sorted(set(files) | set(_untracked_files()))
 
 
 def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
@@ -730,24 +755,19 @@ def verify_full() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Focused verification gate")
-    parser.add_argument("--changed", action="store_true", help="Fast gate on changed files")
-    parser.add_argument(
+    tiers = parser.add_mutually_exclusive_group()
+    tiers.add_argument("--changed", action="store_true", help="Fast gate on changed files")
+    tiers.add_argument(
         "--default",
         action="store_true",
         help="Adds type checks, studio units/build, and site build",
     )
-    parser.add_argument("--full", action="store_true", help="Full local matrix (CI's job)")
+    tiers.add_argument("--full", action="store_true", help="Full local matrix (CI's job)")
     parser.add_argument("--base", default="origin/main", help="Base ref for diff")
     parser.add_argument("--head", default="HEAD", help="Head ref for diff")
     args = parser.parse_args(argv)
 
-    if args.changed and not args.default and not args.full:
-        return verify_changed(args.base, args.head)
-    elif args.default and not args.changed and not args.full:
-        return verify_default(args.base, args.head)
-    elif args.full and not args.changed and not args.default:
-        return verify_full()
-    elif args.changed:
+    if args.changed:
         return verify_changed(args.base, args.head)
     elif args.default:
         return verify_default(args.base, args.head)
