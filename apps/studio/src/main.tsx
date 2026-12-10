@@ -3,12 +3,17 @@ import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
+import { capabilityRegistry } from "./bff/capabilities/registry";
 import { installDiagnosticsConsoleCapture } from "./diagnostics/bundle";
 import { removeBootShell } from "./lib/boot";
-import { SERVICE_WORKER_URL } from "./lib/swRouting";
+import { initServiceWorker } from "./lib/swUpdate";
+import { loadSettings } from "./state/settings/SettingsContext";
 import "./styles/theme.css";
 import "./styles/records.css";
 import "./styles/brief.css";
+import "./styles/interview.css";
+import "./styles/mainstage.css";
+import "./styles/panel.css";
 // Vendor utilities last: Tailwind is scoped to src/vendor (issue #385), and
 // loading it after the theme keeps the product stylesheet authoritative.
 import "./vendor/index.css";
@@ -16,17 +21,33 @@ import "./vendor/index.css";
 installDiagnosticsConsoleCapture();
 
 /**
- * Register the service worker so an uncached navigation while offline gets the
- * themed `/offline.html` instead of the browser's error page (#546).
+ * The hosted page's own policy can refuse the model provider a person chose,
+ * and the browser reports that as an event rather than a failed request shape.
+ * The registry keeps the refusal only when it names the configured endpoint, so
+ * the Studio can say why in one sentence instead of failing silently (#1295).
+ *
+ * This sits in the entry module because a violation can fire before any panel
+ * that would subscribe is mounted; the registry is the single place that hears
+ * it, and the panels render what it recorded.
+ */
+document.addEventListener("securitypolicyviolation", (event) => {
+  capabilityRegistry.observeHostPolicyViolation(event, loadSettings().base_url);
+});
+
+/**
+ * Register the service worker and watch for the next build (#545).
+ *
+ * The worker precaches the shell, so the installed app opens with no network, and
+ * it is what answers an uncached navigation with `/offline.html` (#546). It never
+ * swaps code on its own: a new build waits until the person asks, through the
+ * `app-update-ready` banner, so an update can never interrupt a streamed turn.
  *
  * Production only: in dev the worker would cache Vite's module responses and
  * serve stale code, and a failure to register must never break the app.
  */
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register(SERVICE_WORKER_URL).catch(() => {
-      // An unregistered worker costs the offline fallback, not the app.
-    });
+    initServiceWorker();
   });
 }
 

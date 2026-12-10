@@ -1,6 +1,6 @@
 import { createRef } from "react";
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { StudioContextValue } from "../../state/StudioContext";
@@ -138,6 +138,7 @@ describe("ThreadComposer attachment guidance", () => {
     const attachment = screen.getByRole("button", { name: "Attach a file" });
     expect(attachment).toHaveAccessibleDescription(/\.md.*\.json.*PNG.*JPEG.*WEBP.*GIF/i);
     expect(attachment).toHaveAccessibleDescription(/\.docx/i);
+    expect(attachment).toHaveAccessibleDescription(/\.pdf/i);
     expect(attachment).toHaveAccessibleDescription(/5 MB/);
     expect(attachment).toHaveAccessibleDescription(/20,000 characters/);
   });
@@ -189,12 +190,12 @@ describe("ThreadComposer attachments", () => {
     const pushToast = vi.fn();
     const { container } = await renderThreadComposer({ pushToast });
     const root = container.querySelector(".composer") as HTMLElement;
-    const file = new File(["x"], "deck.pdf", { type: "application/pdf" });
+    const file = new File(["x"], "archive.zip", { type: "application/zip" });
 
     fireEvent.drop(root, { dataTransfer: { types: ["Files"], files: [file] } });
 
-    expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("deck.pdf"));
-    expect(screen.queryByText("deck.pdf")).toBeNull();
+    expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("archive.zip"));
+    expect(screen.queryByText("archive.zip")).toBeNull();
   });
 
   it("accepts a dropped .docx as an attachment chip", async () => {
@@ -226,7 +227,7 @@ describe("ThreadComposer attachments", () => {
     const file = new File(["png"], "screenshot.png", { type: "image/png" });
 
     fireEvent.paste(screen.getByRole("textbox", { name: "Message the studio" }), {
-      clipboardData: { files: [file] },
+      clipboardData: { files: [file], getData: () => "" },
     });
 
     expect(await screen.findByText("screenshot.png")).toBeInTheDocument();
@@ -244,14 +245,16 @@ describe("ThreadComposer attachments", () => {
     await screen.findByText("notes-1.txt");
     await screen.findByText("notes-5.txt");
     expect(screen.queryByText("notes-6.txt")).toBeNull();
-    expect(await screen.findAllByRole("listitem")).toHaveLength(5);
+    const items = await screen.findAllByRole("listitem");
+    // The starter cards are list items too now (#600); count only the attachments.
+    expect(items.filter((item) => item.closest(".composer__attachments"))).toHaveLength(5);
 
     expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("notes-6.txt"));
     expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("5-file"));
 
     const refusal = screen.getByText(/exceeds the 5-file attachment limit/);
-    expect(refusal).toHaveTextContent(/exceeds the 5-file attachment limit/);
-    expect(refusal).toHaveTextContent(/notes-6.txt/);
+    expect((refusal).textContent).toMatch(/exceeds the 5-file attachment limit/);
+    expect((refusal).textContent).toMatch(/notes-6.txt/);
   });
 
   it("shows the attachment counter as files are added and removed", async () => {
@@ -275,6 +278,61 @@ describe("ThreadComposer attachments", () => {
     fireEvent.drop(root, { dataTransfer: { types: ["Files"], files: [file(6), file(7)] } });
     expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("notes-7.txt"));
     await screen.findByText("5 of 5 files");
+  });
+
+  it("tracks data-dragging across dragEnter, dragLeave, and drop (#859)", async () => {
+    const { container } = await renderThreadComposer();
+    const root = container.querySelector(".composer") as HTMLElement;
+    const file = new File(["hello"], "drag.md", { type: "text/markdown" });
+
+    expect(root.hasAttribute("data-dragging")).toBe(false);
+
+    fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"], files: [file] } });
+    expect(root.getAttribute("data-dragging")).toBe("true");
+    expect(screen.getByText("Drop to attach")).toBeInTheDocument();
+
+    fireEvent.dragLeave(root, { relatedTarget: document.body });
+    expect(root.hasAttribute("data-dragging")).toBe(false);
+    expect(screen.queryByText("Drop to attach")).toBeNull();
+
+    fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"], files: [file] } });
+    expect(root.getAttribute("data-dragging")).toBe("true");
+    fireEvent.drop(root, { dataTransfer: { types: ["Files"], files: [file] } });
+    await screen.findByText("drag.md");
+    expect(root.hasAttribute("data-dragging")).toBe(false);
+  });
+
+  it("enforces the 5-file cap through the AddAttachment file picker via useAuiEvent (#859)", async () => {
+    const pushToast = vi.fn();
+    const originalCreateElement = document.createElement.bind(document);
+    let pickedInput: HTMLInputElement | null = null;
+    const spy = vi.spyOn(document, "createElement").mockImplementation((tagName: string) => {
+      const el = originalCreateElement(tagName);
+      if (tagName.toLowerCase() === "input") {
+        pickedInput = el as HTMLInputElement;
+      }
+      return el;
+    });
+
+    try {
+      await renderThreadComposer({ pushToast });
+      fireEvent.click(screen.getByRole("button", { name: "Attach a file" }));
+      expect(pickedInput).not.toBeNull();
+
+      const files = [1, 2, 3, 4, 5, 6].map(
+        (n) => new File(["x"], `picked-${n}.txt`, { type: "text/plain" }),
+      );
+      fireEvent.change(pickedInput!, { target: { files } });
+
+      await screen.findByText("picked-5.txt");
+      await waitFor(() =>
+        expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("picked-6.txt")),
+      );
+      expect(screen.getByText(/picked-6\.txt exceeds the 5-file attachment limit/)).toBeInTheDocument();
+      expect(screen.queryByText("picked-6.txt")).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
@@ -311,3 +369,31 @@ describe("Composer keyboard focus", () => {
     expect(document.activeElement).toBe(stop);
   });
 });
+
+describe("Composer visual state", () => {
+  const baseProps = {
+    value: "",
+    onChange: () => {},
+    onSubmit: () => {},
+    onCommand: () => {},
+    streaming: false,
+    onStop: () => {},
+    inputRef: createRef<HTMLTextAreaElement>(),
+  };
+
+  it("sets data-state=idle at rest, streaming while active, and offline when unhealthy", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext({ connectorSuggestions: [] }));
+    const { rerender } = render(<Composer {...baseProps} />);
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("idle");
+
+    rerender(<Composer {...baseProps} streaming={true} />);
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("streaming");
+
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({ connectorSuggestions: [], llmHealth: { healthy: false, message: "offline" } }),
+    );
+    rerender(<Composer {...baseProps} streaming={false} />);
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("offline");
+  });
+});
+

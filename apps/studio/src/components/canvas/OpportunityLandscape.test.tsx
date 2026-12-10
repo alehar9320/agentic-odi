@@ -1,9 +1,23 @@
 import { render, screen, fireEvent, within, act } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isUnderserved, opportunityScore, UNDERSERVED_THRESHOLD } from "../../lib/odi";
-import type { CanvasState } from "../../types";
-import { OpportunityLandscape, plotX, plotY } from "./OpportunityLandscape";
+import {
+  isUnderserved,
+  isUnderservedPoint,
+  opportunityScore,
+  underservedBoundaryImportance,
+  UNDERSERVED_THRESHOLD,
+} from "../../lib/odi";
+import type { CanvasState, Thesis } from "../../types";
+import { OpportunityLandscape, OpportunityPlot, plotX, plotY } from "./OpportunityLandscape";
+
+vi.mock("../../api/studioApi", () => ({
+  fetchOutcomeHistory: vi.fn().mockResolvedValue([]),
+  fetchOutcomeInterval: vi.fn().mockResolvedValue({ outcome_id: "", band: null }),
+  fetchOutcomeAlternatives: vi.fn().mockResolvedValue([]),
+  fetchExistingSolution: vi.fn().mockResolvedValue("no_link_at_all"),
+  fetchAlternativeLinks: vi.fn().mockResolvedValue([]),
+}));
 
 // Mock StudioContext
 const mockCanvasData = {
@@ -25,8 +39,13 @@ const harness = vi.hoisted(() => ({
     openPanel: vi.fn(),
     sendMessage: vi.fn(),
     pushToast: vi.fn(),
-    theses: [],
+    updateOutcome: vi.fn(),
+    deleteOutcome: vi.fn(),
+    saveThesis: vi.fn(),
+    ask: vi.fn(),
+    theses: [] as Thesis[],
     deleteThesis: vi.fn(),
+    settings: { mcp_url: "http://localhost:8000/mcp" },
     focusedSubject: null as { kind: string; id: string } | null,
     focusSubject: vi.fn(),
   },
@@ -35,6 +54,13 @@ const harness = vi.hoisted(() => ({
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
 }));
+
+function renderWith(outcomes: unknown[]) {
+  harness.state.canvasState = {
+    kind: "ready",
+    data: { ...mockCanvasData, outcomes },
+  } as unknown as CanvasState;
+}
 
 describe("OpportunityLandscape Data Visualization", () => {
   beforeEach(() => {
@@ -68,6 +94,59 @@ describe("OpportunityLandscape Data Visualization", () => {
     expect(screen.getByText("Desired Outcome Statement")).toBeInTheDocument();
     expect(screen.getByText("Minimize time spent syncing secrets")).toBeInTheDocument();
     expect(screen.getByText("Minimize risk of configuration drift")).toBeInTheDocument();
+  });
+
+  it("hides the ID column from the table", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.queryByText("ID")).toBeNull();
+    expect(screen.queryByText("O-101")).toBeNull();
+    expect(screen.queryByText("O-102")).toBeNull();
+  });
+
+  it("puts the outcome id on the table row title attribute", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
+    expect(row).toHaveAttribute("title", "O-101");
+  });
+
+  it("bounds the plot label so a long statement cannot run across the matrix", () => {
+    const long = "Minimize the time to reconcile invoices across every regional ledger";
+    renderWith([
+      { id: "O-LONG", statement: long, importance: 9, satisfaction: 2, opportunity_score: 16 },
+    ]);
+    const { container } = render(<OpportunityLandscape />);
+
+    const labels = Array.from(container.querySelectorAll("svg text")).map(
+      (node) => node.textContent ?? "",
+    );
+    expect(labels).not.toContain(long);
+    const bounded = labels.find((label) => label.startsWith("Minimize the time"));
+    expect(bounded).toBeDefined();
+    expect(bounded?.endsWith("…")).toBe(true);
+    expect((bounded ?? "").length).toBeLessThan(long.length);
+  });
+
+  it("shows Thesis caption instead of the outcome id on thesis cards", () => {
+    harness.state.theses = [
+      {
+        id: "T-1",
+        outcome_id: "O-101",
+        statement: "Test thesis",
+        importance: 8,
+        satisfaction: 6,
+        opportunity_score: 12,
+        rationale: "Test rationale",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    render(<OpportunityLandscape />);
+
+    expect(screen.getByText("Thesis")).toBeInTheDocument();
+    harness.state.theses = [];
   });
 
   it("disables search and filters while the canvas loads", () => {
@@ -148,8 +227,8 @@ describe("OpportunityLandscape accessibility", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("O-101");
-    expect(items[0]).toHaveTextContent(/Minimize time spent syncing secrets/);
-    expect(items[0]).toHaveTextContent(/underserved/i);
+    expect((items[0]).textContent).toMatch(/Minimize time spent syncing secrets/);
+    expect((items[0]).textContent).toMatch(/underserved/i);
   });
 
   it("labels the search field", () => {
@@ -202,6 +281,64 @@ describe("OpportunityLandscape accessibility", () => {
   });
 });
 
+describe("OpportunityLandscape sample and method", () => {
+  beforeEach(() => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [{ id: "JOB-1", name: "Deploy Service" }],
+        steps: [],
+        outcomes: [
+          {
+            id: "O-201",
+            statement: "Minimize time spent syncing secrets",
+            importance: 9,
+            satisfaction: 2,
+            opportunity_score: 16,
+            score_method: "estimate",
+          },
+          {
+            id: "O-202",
+            statement: "Minimize risk of configuration drift",
+            importance: 8,
+            satisfaction: 4,
+            opportunity_score: 12,
+            score_method: "survey",
+            importance_n: 40,
+            satisfaction_n: 40,
+          },
+          {
+            id: "O-203",
+            statement: "Minimize the number of manual approvals",
+            importance: 7,
+            satisfaction: 3,
+            opportunity_score: 11,
+            score_method: "survey",
+            importance_n: 40,
+            satisfaction_n: 12,
+          },
+        ],
+        source: "seed" as const,
+      },
+    } as unknown as CanvasState;
+  });
+
+  it("shows est. for an estimate and n=40 (survey) for a survey", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.getByText("est.")).toBeInTheDocument();
+    expect(screen.getByText("n=40 (survey)")).toBeInTheDocument();
+  });
+
+  it("shows both counts when the dimensions differ instead of a fabricated shared n", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.getByText("n=40/12 (survey)")).toBeInTheDocument();
+  });
+});
+
 describe("OpportunityLandscape canvas states", () => {
   beforeEach(() => {
     harness.state.canvasCached = false;
@@ -238,11 +375,26 @@ describe("OpportunityLandscape canvas states", () => {
 
     render(<OpportunityLandscape />);
 
-    expect(screen.getByText("No saved copy on this device")).toBeInTheDocument();
+    expect(screen.getByText("Nothing captured yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Capture an outcome" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Export brief" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /search outcomes/i })).toBeNull();
     expect(screen.queryByText("Active Job Map Contexts")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /capture an outcome/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Capture an outcome" }));
     expect(harness.state.openPanel).toHaveBeenCalledWith("capture");
+  });
+
+  it("counts the empty instruction once", () => {
+    harness.state.canvasState = {
+      kind: "empty",
+      data: { jobs: [], steps: [], outcomes: [], source: "local" },
+    } as unknown as CanvasState;
+
+    render(<OpportunityLandscape />);
+
+    expect(screen.getAllByText(/capture an outcome/i)).toHaveLength(2);
+    expect(screen.queryByText("Capture an outcome to see it here.")).toBeNull();
   });
 
   it("shows why the seed board is standing in when the canvas says so", () => {
@@ -352,13 +504,6 @@ describe("OpportunityLandscape canvas states", () => {
 });
 
 describe("OpportunityLandscape stored versus displayed score", () => {
-  function renderWith(outcomes: unknown[]) {
-    harness.state.canvasState = {
-      kind: "ready",
-      data: { ...mockCanvasData, outcomes },
-    } as unknown as CanvasState;
-  }
-
   beforeEach(() => {
     harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
     harness.state.focusedSubject = null;
@@ -392,8 +537,8 @@ describe("OpportunityLandscape stored versus displayed score", () => {
     for (const row of body) {
       expect(within(row as HTMLElement).getByText("13.0")).toBeInTheDocument();
     }
-    expect(body[0].textContent).toContain("O-HIGH");
-    expect(body[1].textContent).toContain("O-LOW");
+    expect(body[0]).toHaveAttribute("title", "O-HIGH");
+    expect(body[1]).toHaveAttribute("title", "O-LOW");
   });
 
   // 12.94, 12.94 and 13.0 average to 12.96, which reads "13.0". Round each score first
@@ -413,6 +558,111 @@ describe("OpportunityLandscape stored versus displayed score", () => {
 
     const tile = screen.getByText("Avg Opportunity Score").parentElement;
     expect(tile?.textContent).toContain("13.0");
+  });
+});
+
+describe("OpportunityLandscape advances column", () => {
+  beforeEach(() => {
+    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+    harness.state.focusedSubject = null;
+  });
+
+  it("shows the objective an outcome advances, in the table view", () => {
+    renderWith([
+      {
+        id: "O-101",
+        statement: "Minimize time spent syncing secrets",
+        importance: 9,
+        satisfaction: 2,
+        opportunity_score: 16,
+        trace: [{ field: "method", key: "abc123", text: "Cut release time in half" }],
+      },
+    ]);
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.getByText(/Advances Cut release time in half \(method\)/i)).toBeInTheDocument();
+  });
+
+  it("says plainly that an unlinked outcome advances nothing yet", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.getAllByText("Advances nothing yet").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the frozen text of a reworded vision as drift evidence", () => {
+    renderWith([
+      {
+        id: "O-101",
+        statement: "Minimize time spent syncing secrets",
+        importance: 9,
+        satisfaction: 2,
+        opportunity_score: 16,
+        trace: [{ field: "method", key: "old-key", text: "Old objective wording" }],
+      },
+    ]);
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.getByText(/Old objective wording \(method\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/new objective/i)).toBeNull();
+  });
+});
+
+describe("OpportunityLandscape motion preference", () => {
+  function stubMotion(reduced: boolean) {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: reduced && query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    }));
+  }
+
+  beforeEach(() => {
+    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+    harness.state.focusedSubject = null;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("pulses the underserved ring when motion is allowed", () => {
+    stubMotion(false);
+    const { container } = render(<OpportunityLandscape />);
+
+    expect(container.querySelectorAll("animate").length).toBeGreaterThan(0);
+  });
+
+  it("keeps a still ring and no animation when motion is reduced", () => {
+    stubMotion(true);
+    const { container } = render(<OpportunityLandscape />);
+
+    expect(container.querySelectorAll("animate")).toHaveLength(0);
+    expect(container.querySelectorAll('circle[opacity="0.4"]').length).toBeGreaterThan(0);
+  });
+
+  it("does not move the nodes when the pulse is removed", () => {
+    stubMotion(false);
+    const moving = render(<OpportunityLandscape />);
+    const positions = Array.from(moving.container.querySelectorAll("circle"), (circle) =>
+      `${circle.getAttribute("cx")},${circle.getAttribute("cy")}`,
+    );
+    moving.unmount();
+
+    stubMotion(true);
+    const still = render(<OpportunityLandscape />);
+    const stillPositions = Array.from(still.container.querySelectorAll("circle"), (circle) =>
+      `${circle.getAttribute("cx")},${circle.getAttribute("cy")}`,
+    );
+
+    expect(stillPositions).toEqual(positions);
   });
 });
 
@@ -439,6 +689,62 @@ describe("OpportunityLandscape score rendering", () => {
     expect(tile?.textContent).toContain("12.5");
   });
 
+  // One unscored record must not drag the headline down as if it were a zero.
+  // 16 and an unrated outcome average to 16.0, not 8.0, and the caption names
+  // the split so the number can be explained from the screen.
+  it("averages only the stored scores and names how many scored", () => {
+    renderWith([
+      {
+        id: "O-SCORED",
+        statement: "Minimize the time to sync a secret",
+        importance: 9,
+        satisfaction: 2,
+        opportunity_score: 12,
+      },
+      {
+        id: "O-UNSCORED",
+        statement: "Minimize the time to answer a ticket",
+        importance: 5,
+        satisfaction: 5,
+        opportunity_score: null,
+      },
+    ]);
+    render(<OpportunityLandscape />);
+
+    const tile = screen.getByText("Avg Opportunity Score").parentElement;
+    expect(tile?.textContent).toContain("12.0");
+    expect(tile?.textContent).not.toContain("6.0");
+    expect(tile?.textContent).toContain("1 scored · 1 not scored");
+  });
+
+  // With nothing scored there is no mean. The tile says so in words rather than
+  // printing a fabricated 0.0, NaN, or N/A that reads as a number.
+  it("says Not scored when no outcome carries a score, with no numeric delta", () => {
+    renderWith([
+      {
+        id: "O-UNSCORED",
+        statement: "Minimize the time to answer a ticket",
+        importance: 5,
+        satisfaction: 5,
+        opportunity_score: null,
+      },
+    ]);
+    render(<OpportunityLandscape />);
+
+    const tile = screen.getByText("Avg Opportunity Score").parentElement;
+    expect(within(tile as HTMLElement).getByText("Not scored")).toBeInTheDocument();
+    expect(tile?.textContent).not.toContain("0.0");
+    expect(tile?.textContent).not.toContain("NaN");
+    expect(tile?.textContent).not.toContain("scored ·");
+  });
+
+  it("shows the scored caption the same string a screen reader reads", () => {
+    render(<OpportunityLandscape />);
+
+    const tile = screen.getByText("Avg Opportunity Score").parentElement;
+    expect(tile?.textContent).toContain("2 scored · 0 not scored");
+  });
+
   // An outcome the sidecar never scored shows "—" and "Not scored" in the table,
   // never a fabricated "0.0" / "NORMAL".
   it("shows an unscored outcome as — and Not scored in the table rather than as a zero", () => {
@@ -461,7 +767,9 @@ describe("OpportunityLandscape score rendering", () => {
     fireEvent.click(screen.getByText("📋 Table View"));
 
     const row = screen.getByRole("row", { name: /minimize unanswered support tickets/i });
-    expect(within(row).getByText("—")).toBeInTheDocument();
+    // Both the Opp. Score and the Backed by columns say — for an unscored row;
+    // neither invents a zero or a confidence level.
+    expect(within(row).getAllByText("—")).toHaveLength(2);
     expect(within(row).getByText("Not scored")).toBeInTheDocument();
   });
 
@@ -482,12 +790,108 @@ describe("OpportunityLandscape score rendering", () => {
 
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
-    expect(rows[0].textContent).toContain("O-HIGH");
-    expect(rows[1].textContent).toContain("O-LOW");
-    expect(rows[2].textContent).toContain("O-UNC");
+    expect(rows[0]).toHaveAttribute("title", "O-HIGH");
+    expect(rows[1]).toHaveAttribute("title", "O-LOW");
+    expect(rows[2]).toHaveAttribute("title", "O-UNC");
     expect(within(rows[2]).getByText("Not scored")).toBeInTheDocument();
     expect(within(rows[0]).getByText("16.0")).toBeInTheDocument();
     expect(within(rows[0]).getByText("UNDERSERVED")).toBeInTheDocument();
+  });
+
+  it("backs each scored row with the same confidence reading the card shows", () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        ...mockCanvasData,
+        outcomes: [
+          {
+            id: "O-VERIFIED",
+            statement: "Verified outcome",
+            importance: 9,
+            satisfaction: 2,
+            opportunity_score: 16,
+            claim_check: {
+              asked: ["How often?"],
+              answers: ["Every week."],
+              skips: [],
+              verified: true,
+            },
+          },
+          {
+            id: "O-GUESSED",
+            statement: "Guessed outcome",
+            importance: 8,
+            satisfaction: 7,
+            opportunity_score: 9,
+          },
+        ],
+      },
+    } as unknown as CanvasState;
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    const verified = screen.getByRole("row", { name: /verified outcome/i });
+    const guessed = screen.getByRole("row", { name: /guessed outcome/i });
+
+    expect(within(verified).getByText("Verified")).toBeInTheDocument();
+    // A bare number is a hypothesis, and the table says so rather than leaving
+    // the column blank or letting it read like the verified row.
+    expect(within(guessed).getByText("Hypothesis")).toBeInTheDocument();
+  });
+
+  // The matrix draws a point only for an outcome the store actually scored. An
+  // unscored outcome used to be placed at (5,5) with a computed fallback score.
+  it("plots no point for an unscored outcome", () => {
+    renderWith([
+      { id: "O-SCORED", statement: "Scored outcome", importance: 9, satisfaction: 2, opportunity_score: 16 },
+      { id: "O-UNSCORED", statement: "Unscored outcome", importance: null, satisfaction: null, opportunity_score: null },
+    ]);
+    const { container } = render(<OpportunityLandscape />);
+
+    const nodes = container.querySelectorAll(".matrix-node");
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]).toHaveAccessibleName(/^O-SCORED,/);
+    // The summary counts only the plotted points, so it cannot claim two.
+    expect(container.querySelector("#opportunity-map-desc")?.textContent).toMatch(/^1 outcomes,/);
+  });
+
+  it("lists unscored outcomes below the matrix with a Score me action", () => {
+    renderWith([
+      { id: "O-SCORED", statement: "Scored outcome", importance: 9, satisfaction: 2, opportunity_score: 16 },
+      { id: "O-UNSCORED", statement: "Minimize the time to answer a ticket", importance: null, satisfaction: null, opportunity_score: null },
+    ]);
+    render(<OpportunityLandscape />);
+
+    const list = screen.getByRole("region", { name: "Not scored outcomes" });
+    expect(within(list).getByText("Not scored (1)")).toBeInTheDocument();
+    expect(within(list).getByText("Minimize the time to answer a ticket")).toHaveAttribute(
+      "title",
+      "O-UNSCORED",
+    );
+    expect(within(list).queryByText("O-UNSCORED")).toBeNull();
+    expect(within(list).getByRole("button", { name: "Score me" })).toBeInTheDocument();
+  });
+
+  it("opens the score form when Score me is pressed, without inventing a rating", () => {
+    harness.state.focusSubject.mockClear();
+    renderWith([
+      { id: "O-SCORED", statement: "Scored outcome", importance: 9, satisfaction: 2, opportunity_score: 16 },
+      { id: "O-UNSCORED", statement: "Minimize the time to answer a ticket", importance: null, satisfaction: null, opportunity_score: null },
+    ]);
+    render(<OpportunityLandscape />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Score me" }));
+
+    // The scoring affordance opens for that outcome, and nothing is written:
+    // opening the form is not a score.
+    expect(screen.getByRole("button", { name: "Save scores" })).toBeInTheDocument();
+    expect(harness.state.focusSubject).toHaveBeenCalledWith("outcome", "O-UNSCORED");
+    expect(harness.state.updateOutcome).not.toHaveBeenCalled();
+  });
+
+  it("hides the Not scored list when every outcome carries a score", () => {
+    render(<OpportunityLandscape />);
+    expect(screen.queryByRole("region", { name: "Not scored outcomes" })).toBeNull();
   });
 });
 
@@ -516,11 +920,28 @@ describe("OpportunityLandscape underserved boundary", () => {
     return inside;
   }
 
-  it("renders the underserved polygon derived from the score formula", () => {
+  it("renders the underserved polygon sampled from the score formula", () => {
     const { container } = render(<OpportunityLandscape />);
     const polygon = container.querySelector("polygon");
     expect(polygon).not.toBeNull();
-    expect(polygon?.getAttribute("points")).toBe("40,20 40,180 480,40 480,20");
+    // Every boundary vertex sits on `importance = (10 + satisfaction) / 2`, the
+    // solution of `2 × importance − satisfaction = 10` for importance, so the
+    // drawn zone cannot drift from `isUnderserved(opportunityScore(...))`.
+    const vertices = (polygon?.getAttribute("points") ?? "")
+      .split(" ")
+      .map((pair) => pair.split(",").map(Number));
+    const boundary = vertices.slice(1, -1); // drop the two top-of-plot corners
+    expect(boundary.length).toBe(11);
+    boundary.forEach(([x, y], step) => {
+      const satisfaction = (step / (boundary.length - 1)) * 10;
+      expect(x).toBeCloseTo(plotX(satisfaction), 3);
+      expect(y).toBeCloseTo(plotY(Math.min(underservedBoundaryImportance(satisfaction), 10)), 3);
+    });
+    // The fixed four-point polygon this replaced used to end at (480,40); the
+    // sampled path now closes the region across the whole satisfaction domain.
+    expect(polygon?.getAttribute("points")).toBe(
+      "40,20 40,180 84,166 128,152 172,138 216,124 260,110 304,96 348,82 392,68 436,54 480,40 480,20",
+    );
   });
 
   it("keeps the underserved zone label truthful", () => {
@@ -556,6 +977,18 @@ describe("OpportunityLandscape underserved boundary", () => {
     expect(pointInPolygon(plotX(8), plotY(3), points)).toBe(false);
   });
 
+  // The shaded region is a half-plane above `importance = (10 + satisfaction) / 2`,
+  // so a pair straddling that line at one satisfaction must land on opposite
+  // sides. At satisfaction 8.6 the boundary is importance 9.3.
+  it("straddles the boundary at a fixed satisfaction", () => {
+    const { container } = render(<OpportunityLandscape />);
+    const points = container.querySelector("polygon")!.getAttribute("points")!;
+    expect(pointInPolygon(plotX(8.6), plotY(9.4), points)).toBe(true);
+    expect(pointInPolygon(plotX(8.6), plotY(9.2), points)).toBe(false);
+    expect(isUnderservedPoint(9.4, 8.6)).toBe(true);
+    expect(isUnderservedPoint(9.2, 8.6)).toBe(false);
+  });
+
   it("offers the decision brief in the header", () => {
     harness.state.openPanel.mockClear();
     render(<OpportunityLandscape />);
@@ -565,13 +998,185 @@ describe("OpportunityLandscape underserved boundary", () => {
     expect(harness.state.openPanel).toHaveBeenCalledWith("brief");
   });
 
-  it("refuses to brief an empty canvas, and says why", () => {
+  it("offers no brief or share on an empty canvas", () => {
     harness.state.canvasState = { kind: "empty", data: null } as unknown as CanvasState;
 
     render(<OpportunityLandscape />);
 
-    const action = screen.getByRole("button", { name: "Export brief" });
-    expect(action).toBeDisabled();
-    expect(action).toHaveAttribute("title", "Nothing to brief yet");
+    expect(screen.queryByRole("button", { name: "Export brief" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Capture an outcome" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Capture an outcome" }));
+    expect(harness.state.openPanel).toHaveBeenCalledWith("capture");
+  });
+
+  it("renders the Band and Sample columns in the table view", () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        ...mockCanvasData,
+        outcomes: [
+          {
+            id: "O-201",
+            statement: "Minimize time spent syncing secrets",
+            importance: 8,
+            satisfaction: 4,
+            opportunity_score: 12,
+            score_method: "survey",
+            importance_n: 40,
+            satisfaction_n: 40,
+            opportunity_low: 10.5,
+            opportunity_high: 13.5,
+          },
+        ],
+      },
+    } as unknown as CanvasState;
+
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.getByText("Band")).toBeInTheDocument();
+    expect(screen.getByText("10.5–13.5")).toBeInTheDocument();
+    expect(screen.getByText("n=40 (survey)")).toBeInTheDocument();
+  });
+
+  it("ranks a measured need above a thin higher point estimate", () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        ...mockCanvasData,
+        outcomes: [
+          {
+            id: "O-THIN",
+            statement: "Minimize the risk of a thin high guess",
+            importance: 9,
+            satisfaction: 3,
+            opportunity_score: 15,
+            score_method: "estimate",
+          },
+          {
+            id: "O-MEASURED",
+            statement: "Minimize the risk of a measured need",
+            importance: 8,
+            satisfaction: 5,
+            opportunity_score: 11,
+            score_method: "survey",
+            importance_n: 40,
+            satisfaction_n: 40,
+            opportunity_low: 10,
+            opportunity_high: 12,
+          },
+        ],
+      },
+    } as unknown as CanvasState;
+
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    const rows = screen.getAllByRole("row");
+    // Row 0 is the header; the measured need must come before the thin guess.
+    expect(rows[1]).toHaveTextContent("Minimize the risk of a measured need");
+    expect(rows[2]).toHaveTextContent("Minimize the risk of a thin high guess");
+  });
+});
+
+describe("OpportunityLandscape M2-14 advisory chip", () => {
+  beforeEach(() => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [{ id: "JOB-1", name: "Deploy Service" }],
+        steps: [],
+        outcomes: [
+          {
+            id: "O-MEASURED",
+            statement: "Minimize time spent syncing secrets",
+            importance: 9,
+            satisfaction: 2,
+            opportunity_score: 16,
+            score_method: "survey",
+            importance_n: 40,
+            satisfaction_n: 40,
+          },
+          {
+            id: "O-THIN",
+            statement: "Minimize risk of configuration drift",
+            importance: 8,
+            satisfaction: 7,
+            opportunity_score: 9,
+            score_method: "survey",
+            importance_n: 4,
+            satisfaction_n: 4,
+          },
+          {
+            id: "O-ESTIMATE",
+            statement: "Minimize the cost of rollbacks",
+            importance: 7,
+            satisfaction: 3,
+            opportunity_score: 11,
+            score_method: "estimate",
+          },
+        ],
+        source: "seed" as const,
+      },
+    } as unknown as CanvasState;
+  });
+
+  it("marks exactly the outcomes the shared advisory flags, never the estimate", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    // The thin survey row is flagged; the measured row and the estimate are not.
+    expect(screen.getByTestId("advisory-O-THIN")).toBeInTheDocument();
+    expect(screen.queryByTestId("advisory-O-MEASURED")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("advisory-O-ESTIMATE")).not.toBeInTheDocument();
+  });
+
+  it("puts the advisory sentence in the chip's title so it is readable on hover", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    const chip = screen.getByTestId("advisory-O-THIN");
+    expect(chip.getAttribute("title")).toContain("below the advisory threshold");
+    expect(chip.getAttribute("title")).toContain("4");
+  });
+});
+
+describe("OpportunityPlot highlight", () => {
+  const outcomes = mockCanvasData.outcomes;
+
+  it("marks exactly the highlighted outcome and no other", () => {
+    const { container } = render(
+      <OpportunityPlot
+        outcomes={outcomes}
+        selectedOutcomeId={null}
+        highlightedOutcomeId="O-101"
+        onSelectOutcome={() => {}}
+        onHoverOutcome={() => {}}
+        activeOutcome={null}
+        compact
+      />,
+    );
+
+    const highlighted = container.querySelectorAll(".matrix-node--highlighted");
+    expect(highlighted).toHaveLength(1);
+    expect(highlighted[0]).toHaveAttribute("data-highlighted", "true");
+    expect(highlighted[0]).toHaveAccessibleName(/^O-101,/);
+  });
+
+  it("marks nothing when no outcome is highlighted", () => {
+    const { container } = render(
+      <OpportunityPlot
+        outcomes={outcomes}
+        selectedOutcomeId={null}
+        onSelectOutcome={() => {}}
+        onHoverOutcome={() => {}}
+        activeOutcome={null}
+        compact
+      />,
+    );
+
+    expect(container.querySelectorAll(".matrix-node--highlighted")).toHaveLength(0);
   });
 });

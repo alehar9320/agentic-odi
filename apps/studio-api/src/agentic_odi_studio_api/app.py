@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from agentic_odi_core import ODIService
+from agentic_odi_core import ODIService, configure_logging
 from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.funnel import count_launch, start_session
 from agentic_odi_core.messages import CAPABILITIES
@@ -20,6 +24,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from agentic_odi_studio_api.studio.approvals import ApprovalRegistry
 from agentic_odi_studio_api.studio.connectors import ConnectorService
@@ -31,7 +37,10 @@ from agentic_odi_studio_api.studio.errors import (
 )
 from agentic_odi_studio_api.studio.marketplace import StudioMarketplace
 from agentic_odi_studio_api.studio.memory import StudioMemory
+from agentic_odi_studio_api.studio.paths import issue_token, load_token
 from agentic_odi_studio_api.studio.router import router as studio_router
+from agentic_odi_studio_api.studio.settings import StudioSettings
+from agentic_odi_studio_api.studio.sharing import ShareService
 
 CORS_ORIGINS = [
     "tauri://localhost",
@@ -43,6 +52,151 @@ CORS_ORIGINS = [
 ]
 
 DEFAULT_BACKEND = "local"
+
+CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data:; "
+    "connect-src 'self' http://localhost:5173 http://127.0.0.1:5173 "
+    "http://localhost:8100 http://127.0.0.1:8100 ws://localhost:5173; "
+    "font-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+#: The one document that has to stay self-contained. `/offline.html` is served
+#: from the service worker's cache when there is no network at all (#546), so its
+#: theme script and styles cannot become separate files without a request that
+#: would fail too. Those exact blocks are named by hash instead: a hash admits
+#: that markup and nothing else, so the policy still refuses inline script and
+#: inline style everywhere a reply could be injected.
+OFFLINE_DOCUMENT = "offline.html"
+_INLINE_BLOCK = re.compile(
+    r"<(script|style)\b[^>]*>(?P<body>.*?)</\1>",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def offline_inline_hashes(spa_dist: Path) -> list[str]:
+    """CSP source expressions for the offline document's inline blocks."""
+    try:
+        markup = (spa_dist / OFFLINE_DOCUMENT).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    hashes = []
+    for match in _INLINE_BLOCK.finditer(markup):
+        digest = hashlib.sha256(match.group("body").encode("utf-8")).digest()
+        hashes.append("'sha256-" + base64.b64encode(digest).decode("ascii") + "'")
+    return hashes
+
+
+def content_security_policy(spa_dist: Path | None = None) -> str:
+    """``CSP_POLICY``, plus the hashes the offline document needs.
+
+    The hashes go into both ``script-src`` and ``style-src``: the browser checks
+    the directive that matches the element, not the file the element came from,
+    and the offline document has one block of each.
+    """
+    hashes = offline_inline_hashes(SPA_DIST if spa_dist is None else spa_dist)
+    if not hashes:
+        return CSP_POLICY
+    allowance = " " + " ".join(hashes)
+    return CSP_POLICY.replace("script-src 'self';", f"script-src 'self'{allowance};").replace(
+        "style-src 'self';", f"style-src 'self'{allowance};"
+    )
+
+
+class CSPMiddleware:
+    """Attach a strict Content-Security-Policy to every HTTP response.
+
+    The policy refuses inline script, eval, and wildcard script sources so a
+    prompt-injected reply cannot execute in the served shell or the Tauri
+    window. Localhost origins are the development-only exception for the Vite
+    dev server and the sidecar itself; production serves from 'self'.
+    """
+
+    def __init__(self, app: ASGIApp, policy: str) -> None:
+        self.app = app
+        self.policy = policy
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_csp(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                if "content-security-policy" not in headers:
+                    headers.append("content-security-policy", self.policy)
+            await send(message)
+
+        await self.app(scope, receive, send_with_csp)
+
+
+def _is_public_share_read(method: str, path: str) -> bool:
+    """Return True iff the request is an unauthenticated GET/HEAD to /api/share/{token}.
+
+    The token segment must be a single path component (no additional slashes).
+    """
+    if method.upper() not in {"GET", "HEAD"}:
+        return False
+    prefix = "/api/share/"
+    if not path.startswith(prefix):
+        return False
+    token = path.removeprefix(prefix)
+    return bool(token) and "/" not in token
+
+
+class _AuthMiddleware:
+    """Require a per-install bearer token on every ``/api`` route.
+
+    ``/health`` stays open for the deploy's readiness probe, and the static
+    shell assets are served unauthenticated. Unauthenticated ``GET`` and
+    ``HEAD`` requests to ``/api/share/{token}`` are permitted so shared
+    artifact links work for external recipients.
+    """
+
+    def __init__(self, app: ASGIApp, token: str) -> None:
+        self.app = app
+        self.token = token
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        method = scope.get("method", "").upper()
+        headers = dict(scope.get("headers", []))
+        auth = headers.get(b"authorization", b"").decode("latin-1")
+        if path == "/health" or path.startswith("/assets"):
+            await self.app(scope, receive, send)
+            return
+        if _is_public_share_read(method, path):
+            await self.app(scope, receive, send)
+            return
+        if path.startswith("/api"):
+            expected = f"Bearer {self.token}"
+            if not auth or not hmac.compare_digest(auth, expected):
+                from agentic_odi_core.remote import StudioError, StudioErrorCode
+
+                error = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="The Studio token was refused.",
+                    suggestion="Check the Studio token (AGENTIC_ODI_STUDIO_TOKEN) and try again.",
+                    retryable=False,
+                )
+                response = JSONResponse(
+                    {"error": error.model_dump(mode="json")},
+                    status_code=401,
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
 
 #: Seconds of quiet between passive checkpoints. A passive checkpoint never
 #: waits on a reader, so it is safe to run on a timer; it keeps the write-ahead
@@ -95,7 +249,15 @@ def create_app(
     connectors: ConnectorService | None = None,
     memory: StudioMemory | None = None,
     marketplace: StudioMarketplace | None = None,
+    settings: StudioSettings | None = None,
+    sharing: ShareService | None = None,
 ) -> FastAPI:
+    # The sidecar is started two ways: ``python -m agentic_odi_studio_api.main``
+    # and uvicorn's factory (``scripts/dev.py``). This call is what makes both
+    # paths log the same way; it is idempotent, so a process that took the first
+    # path does not log twice.
+    configure_logging()
+    owns_store = repo is None
     # A damaged file must not reach the person as a traceback. The store is
     # gated on open; when it fails, the app still starts and answers with the
     # failure page until the file is restored. The file itself is never touched.
@@ -113,7 +275,7 @@ def create_app(
 
     if memory is None:
         try:
-            memory = StudioMemory()
+            memory = StudioMemory(import_legacy=owns_store)
         except StoreCorrupt as exc:
             # The conversation history is a second database. Damage there is
             # reported the same way; the process keeps running on an empty,
@@ -169,8 +331,17 @@ def create_app(
     resolved_marketplace = marketplace or StudioMarketplace()
     app.state.marketplace = resolved_marketplace
     app.state.connectors = connectors or ConnectorService(marketplace=resolved_marketplace)
+    # ``memory`` may be an *empty* store, so test for None rather than truth.
+    # The conversation history is its own database; handing it the intent store's
+    # repository would put both in one file.
     app.state.memory = resolved_memory
+    app.state.settings = settings or StudioSettings()
+    # Sharing is a read-only window on one artifact; the service owns the store
+    # the tokens are written to.
+    app.state.sharing = sharing or ShareService(service, resolved_memory)
     app.state.approvals = approvals
+    app.state.studio_token = load_token() or issue_token()
+    app.add_middleware(_AuthMiddleware, token=app.state.studio_token)
     app.state.boot_error = _boot_failure_error(boot_error) if boot_error else None
     app.state.db_integrity = "corrupt" if boot_error else getattr(repo, "integrity", "unknown")
 
@@ -200,6 +371,7 @@ def create_app(
     # so the request id is assigned before the boot check reads it.
     app.middleware("http")(_refuse_when_boot_failed)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(CSPMiddleware, policy=content_security_policy())
     register_error_handlers(app)
 
     @app.get("/health")
