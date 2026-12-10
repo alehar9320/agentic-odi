@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NOTES_PROMPT, StudioRuntimeProvider } from "../../assistant/StudioRuntime";
@@ -77,37 +77,31 @@ describe("SuggestionPills starters", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it("renders the starters as cards in a list, not pills", () => {
+  it("renders the starters as compact pills in a list with data-tour", () => {
     renderPills();
 
     const list = screen.getByRole("list");
     expect(list).toHaveClass("composer__starters");
-    expect(document.querySelector(".composer__pills")).toBeNull();
+    expect(list).toHaveAttribute("data-tour", "starters");
     expect(list.querySelectorAll("li")).toHaveLength(3);
+    expect(screen.queryByText("Produces")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Where to focus" })).toBeNull();
   });
 
-  it("keeps the landscape action outside the card list", () => {
+  it("hides starter pills once a conversation has messages", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({ messages: [{ id: "m-1", parentId: null, role: "user", content: "Hi" }] }),
+    );
     renderPills();
 
-    const list = screen.getByRole("list");
-    const landscape = screen.getByRole("button", { name: "Where to focus" });
-    expect(list.contains(landscape)).toBe(false);
+    expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("names each card with its title and artifact line, not the title alone", () => {
+  it("names each pill with its title and accessible example", () => {
     renderPills();
 
-    const card = screen.getByRole("button", { name: new RegExp(FIRST_STARTER) });
-    expect(card).toHaveAccessibleName(/Turn 40 interview notes into one bet/);
-    expect(card).toHaveAccessibleName(/One outcome · its score · the evidence still missing/);
-    expect(card.querySelector("button, a")).toBeNull();
-  });
-
-  it("labels the artifact preview as an example of what comes back", () => {
-    renderPills();
-
-    const card = screen.getByRole("button", { name: new RegExp(FIRST_STARTER) });
-    expect(within(card).getByText("Produces")).toBeInTheDocument();
-    expect(card).toHaveAccessibleName(/Example: One outcome/);
+    const pill = screen.getByRole("button", { name: new RegExp(FIRST_STARTER) });
+    expect(pill).toHaveAccessibleName(/Turn 40 interview notes into one bet/);
+    expect(pill).toHaveAccessibleName(/Example: One outcome/);
   });
 });

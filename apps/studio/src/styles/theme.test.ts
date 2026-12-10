@@ -18,24 +18,6 @@ function readBlock(selector: string): string {
   return themeCss.slice(open + 1, themeCss.indexOf("}", open));
 }
 
-/**
- * The body of the `@media (max-width: 390px)` block that carries `selector`.
- *
- * The stylesheet holds more than one phone block — the bar's palette control
- * has its own — so a bare `match` takes whichever comes first. Picking the
- * block by a rule it has to hold keeps a guard pointed at the right one when
- * another 390px block lands above it.
- */
-function phoneBlock(selector: string): string {
-  const blocks = Array.from(
-    themeCss.matchAll(/@media \(max-width: 390px\)\s*\{([\s\S]*?)\n\}/g),
-    (match) => match[1],
-  );
-  const body = blocks.find((block) => block.includes(selector));
-  expect(body, `no 390px block carries ${selector}`).toBeDefined();
-  return body!;
-}
-
 function colorTokens(body: string): Record<string, string> {
   return Object.fromEntries(
     Array.from(body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;/g), (match) => [
@@ -85,6 +67,7 @@ describe("reduced transparency", () => {
       ".suggestion-modal",
       ".catchup-summary",
       ".studio-metric",
+      ".composer__shell",
     ]) {
       expect(block, `${selector} keeps its blur`).toContain(selector);
     }
@@ -174,32 +157,6 @@ describe("composer focus ring", () => {
   });
 });
 
-describe("starter cards", () => {
-  it("fills a starter card from the surface token in both themes", () => {
-    // A white alpha is invisible over the light page, so the card would read as
-    // an outline with no fill (#601). The surface token is defined per theme.
-    expect(readBlock(".suggestion {")).toMatch(/background:\s*var\(--surface\)/);
-    expect(themeCss).toMatch(
-      /\.suggestion:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--surface-hover\)/,
-    );
-  });
-
-  it("gives a phone one full-width starter per line", () => {
-    // The row is a grid: one column below 720px, three above it. The 390px block
-    // then lets the card fill that column rather than stopping at its 260px cap.
-    expect(themeCss).toMatch(/\.composer__starters\s*\{[^}]*grid-template-columns:\s*1fr/);
-    expect(themeCss).toMatch(
-      /@media \(min-width: 720px\)\s*\{\s*\.composer__starters\s*\{[^}]*grid-template-columns:\s*repeat\(3, 1fr\)/,
-    );
-
-    const phone = phoneBlock(".composer__starters .suggestion--card");
-    expect(phone).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*width:\s*100%/);
-    expect(phone).toMatch(/\.composer__starters \.suggestion--card\s*\{[^}]*max-width:\s*none/);
-    // The row's class was renamed; a rule naming the old one is silently dead.
-    expect(themeCss).not.toContain(".composer__pills");
-  });
-});
-
 describe("selection and caret", () => {
   it("carries the accent into selection and the caret", () => {
     expect(themeCss).toMatch(
@@ -281,5 +238,69 @@ describe("banner docks", () => {
     expect(themeCss).toMatch(
       /\.studio-app:not\(:has\(\.banner-dock--top:not\(\.banner-dock--empty\)\)\)\s+\.shell__center\s*>\s*\.bar\s*\{\s*margin-top:\s*4px;/,
     );
+  });
+});
+
+describe("mobile first-impression layout", () => {
+  const mobileBlockStart = themeCss.indexOf("/* Mobile first-impression layout */");
+
+  it("removes double horizontal padding and nested scroll on the empty welcome stage at <=640px", () => {
+    expect(
+      mobileBlockStart,
+      "missing /* Mobile first-impression layout */ section",
+    ).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    expect(block).toContain("@media (max-width: 640px)");
+    expect(block).toContain(".chat--empty .chat__scroll");
+    expect(block).toContain("padding: 0 var(--space-4)");
+    expect(block).toContain(".chat--empty .chat__welcome");
+    expect(block).toContain("overflow-y: visible");
+    expect(block).toContain("padding: var(--space-4) 0 calc(20px + env(safe-area-inset-bottom, 0px))");
+  });
+
+  it("tightens hero vertical reservation on mobile so the composer sits comfortably above the fold", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    expect(block).toContain(".hero__line");
+    expect(block).toContain("min-height: 0");
+  });
+
+  it("uses a two-row composer card with a non-collapsing input on mobile", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 3600);
+    expect(block).toContain(".composer__shell");
+    expect(block).toContain("flex-direction: column");
+    expect(block).toContain("align-items: stretch");
+    expect(block).toContain(".composer__input");
+    expect(block).toContain("min-height: 48px");
+    expect(block).toContain(".composer__actions");
+    expect(block).toContain("justify-content: flex-end");
+  });
+
+  it("renders starter suggestions as a single-row horizontal snap-scroll rail on mobile", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 4600);
+    expect(block).toContain(".composer__starters");
+    expect(block).toContain("flex-wrap: nowrap");
+    expect(block).toContain("overflow-x: auto");
+    expect(block).toContain("scroll-snap-type: x proximity");
+    expect(block).toContain(".suggestion--pill");
+    expect(block).toContain("white-space: nowrap");
+  });
+
+  it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {
+    const start390 = themeCss.indexOf("@media (max-width: 390px) {\n  /* Mobile palette sheet");
+    const legacyBlock = themeCss.match(/@media \(max-width: 390px\) \{[\s\S]*?\.suggestion\s*\{[^}]*width:\s*100%/);
+    expect(legacyBlock).toBeNull();
+    expect(start390).toBeGreaterThanOrEqual(0);
+  });
+
+  it("keeps ShellBar touch-friendly and prevents brand wrapping on narrow phones", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 5200);
+    expect(block).toContain(".bar--minimal");
+    expect(block).toContain("env(safe-area-inset-top, 0px)");
+    expect(block).toContain(".bar__brand");
+    expect(block).toContain("white-space: nowrap");
   });
 });
