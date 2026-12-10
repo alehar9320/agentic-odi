@@ -85,3 +85,22 @@
   font-size: 0.72rem;
   font-weight: 600;
 }
+
+.mainstage__bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.mainstage__find {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mainstage__search {
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-raised);
+}

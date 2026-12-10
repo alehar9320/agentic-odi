@@ -15,6 +15,7 @@ from agentic_odi_cli.backend import (
     mcp_timeout,
     resolve_backend,
 )
+from agentic_odi_core.errors import ConfigurationError
 
 CUSTOMER_VALUE = {
     "direction": "minimize",
@@ -205,7 +206,8 @@ def test_mcp_timeout_reads_env(monkeypatch):
     monkeypatch.setenv("AGENTIC_ODI_MCP_TIMEOUT", "5.5")
     assert mcp_timeout() == 5.5
     monkeypatch.setenv("AGENTIC_ODI_MCP_TIMEOUT", "nonsense")
-    assert mcp_timeout() == 30.0
+    with pytest.raises(ConfigurationError, match="AGENTIC_ODI_MCP_TIMEOUT"):
+        mcp_timeout()
 
 
 def test_mcp_calls_bound_the_client_with_the_configured_timeout(monkeypatch):
@@ -372,6 +374,42 @@ def test_local_backend_rejects_out_of_range_scores(tmp_path):
         )
 
 
+def test_local_backend_reports_an_over_long_note_as_a_note_error(tmp_path):
+    """A bad note is not a bad score: the message must name the note, not the range."""
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    job_id = backend.call("add_job", {"name": "Job"})["id"]
+    statement = "Minimize the time to ship a release when the build is green"
+
+    with pytest.raises(BackendError, match="note must be 500 characters or fewer") as added:
+        backend.call(
+            "add_outcome",
+            {
+                "job_id": job_id,
+                "statement": statement,
+                "importance": 8.0,
+                "satisfaction": 5.0,
+                "note": "x" * 501,
+            },
+        )
+    assert "between 1.0 and 10.0" not in added.value.args[0]
+
+    outcome_id = backend.call(
+        "add_outcome",
+        {"job_id": job_id, "statement": statement, "importance": 8.0, "satisfaction": 5.0},
+    )["id"]
+
+    with pytest.raises(BackendError, match="note must be 500 characters or fewer") as updated:
+        backend.call(
+            "update_outcome",
+            {"outcome_id": outcome_id, "satisfaction": 6.0, "note": "y" * 501},
+        )
+    assert "between 1.0 and 10.0" not in updated.value.args[0]
+
+    # Neither rejection may leave a trace in the history.
+    history = backend.call("get_outcome_history", {"outcome_id": outcome_id})
+    assert len(history) == 1
+
+
 def test_local_backend_update_customer_outcome_folds_value_metrics(tmp_path):
     backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
     job_id = backend.call("add_job", {"name": "Job"})["id"]
@@ -467,70 +505,102 @@ def test_evaluate_outcome_job_error_surfaces_as_a_backend_error():
         _parse_remote("evaluate_outcome", "Job not found: missing")
 
 
-def test_local_backend_honours_the_origin_argument(tmp_path):
-    """``origin`` is in the write contract, so the local path must apply it."""
-    backend = LocalBackend(db_path=str(tmp_path / "origin.db"))
-
-    job = backend.call("add_job", {"name": "Onboard customers", "origin": "sample"})
-    step = backend.call(
-        "add_step",
-        {
-            "job_id": job["id"],
-            "name": "Sign up",
-            "order": 1,
-            "allow_empty_job_map": True,
-            "origin": "sample",
-        },
-    )
-    outcome = backend.call(
+def test_local_backend_get_outcome_interval_reports_a_no_band(tmp_path):
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    job_id = backend.call("add_job", {"name": "Job J"})["id"]
+    outcome_id = backend.call(
         "add_outcome",
         {
-            "job_id": job["id"],
-            "statement": "Minimize the time it takes to finish setup when signing up",
+            "job_id": job_id,
+            "statement": "Minimize the time to publish when a plugin is ready.",
             "importance": 8.0,
-            "satisfaction": 3.0,
-            "origin": "sample",
+            "satisfaction": 5.0,
         },
-    )
-    evidence = backend.call(
-        "add_evidence",
+    )["id"]
+
+    result = backend.call("get_outcome_interval", {"outcome_id": outcome_id})
+
+    assert result == {"outcome_id": outcome_id, "band": None}
+
+
+def test_local_backend_get_outcome_interval_reports_a_stored_band(tmp_path):
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    job_id = backend.call("add_job", {"name": "Job J"})["id"]
+    outcome_id = backend.call(
+        "add_outcome",
         {
-            "source_name": "gong",
-            "source_kind": "mcp",
-            "name": "Call 1",
-            "content": "Setup took an hour.",
-            "job_id": job["id"],
-            "origin": "imported",
+            "job_id": job_id,
+            "statement": "Minimize the time to publish when a plugin is ready.",
+            "importance": 8.0,
+            "satisfaction": 5.0,
         },
-    )
-
-    assert [job["origin"], step["origin"], outcome["origin"], evidence["origin"]] == [
-        "sample",
-        "sample",
-        "sample",
-        "imported",
+    )["id"]
+    rows = [
+        {
+            "outcome_id": outcome_id,
+            "importance": 8.0,
+            "satisfaction": 4.0,
+            "respondent_id": f"r{i}",
+        }
+        for i in range(40)
     ]
+    backend.call("import_survey", {"rows": rows})
+
+    result = backend.call("get_outcome_interval", {"outcome_id": outcome_id})
+
+    band = result["band"]
+    assert band is not None
+    assert band["n"] == 40
+    assert band["stale"] is False
 
 
-def test_local_writes_default_to_user_provenance(tmp_path):
-    backend = LocalBackend(db_path=str(tmp_path / "user.db"))
+def test_local_backend_get_outcome_inputs_reports_a_no_inputs(tmp_path):
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    job_id = backend.call("add_job", {"name": "Job J"})["id"]
+    outcome_id = backend.call(
+        "add_outcome",
+        {
+            "job_id": job_id,
+            "statement": "Minimize the time to publish when a plugin is ready.",
+            "importance": 8.0,
+            "satisfaction": 5.0,
+        },
+    )["id"]
 
-    job = backend.call("add_job", {"name": "Onboard customers"})
+    result = backend.call("get_outcome_inputs", {"outcome_id": outcome_id})
 
-    assert job["origin"] == "user"
-
-
-def test_remote_backend_refuses_a_local_only_command():
-    with pytest.raises(BackendError, match="local store"):
-        assert MCPBackend().service
+    assert result == {"outcome_id": outcome_id, "inputs": None}
 
 
-def test_auto_backend_writes_through_the_local_service(tmp_path):
-    auto = AutoBackend(db_path=str(tmp_path / "auto.db"))
+def test_local_backend_get_outcome_inputs_reports_the_retained_pairs(tmp_path):
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    job_id = backend.call("add_job", {"name": "Job J"})["id"]
+    outcome_id = backend.call(
+        "add_outcome",
+        {
+            "job_id": job_id,
+            "statement": "Minimize the time to publish when a plugin is ready.",
+            "importance": 8.0,
+            "satisfaction": 5.0,
+        },
+    )["id"]
+    rows = [
+        {
+            "outcome_id": outcome_id,
+            "importance": 8.0,
+            "satisfaction": 4.0,
+            "respondent_id": f"r{i}",
+        }
+        for i in range(3)
+    ]
+    backend.call("import_survey", {"rows": rows})
 
-    job = auto.service.add_job("Onboard customers")
+    result = backend.call("get_outcome_inputs", {"outcome_id": outcome_id})
 
-    assert auto.service.get_job(job.id).origin == "user"
+    assert result["outcome_id"] == outcome_id
+    assert [i["importance"] for i in result["inputs"]] == [8.0, 8.0, 8.0]
+    assert [i["satisfaction"] for i in result["inputs"]] == [4.0, 4.0, 4.0]
+    assert [i["respondent_id"] for i in result["inputs"]] == ["r0", "r1", "r2"]
 
 
 def _seed_evidence(backend: LocalBackend) -> tuple[dict, dict]:

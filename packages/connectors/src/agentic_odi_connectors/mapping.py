@@ -33,8 +33,19 @@ class EvidenceDraft(BaseModel):
     job_id: str | None = None
     step_id: str | None = None
     outcome_id: str | None = None
-    #: Where the row came from; kept in step with ``core.Evidence.origin``.
-    origin: Literal["user", "demo", "sample", "imported"] = "user"
+    impact: Literal["high", "medium", "low"] = Field(
+        "medium",
+        description=(
+            "How much this evidence moves the outcome score; mirrors JPD's insights impact rating"
+        ),
+    )
+    confidence: Literal["verified", "claimed"] = Field(
+        "claimed",
+        description=(
+            "Whether the record was confirmed by the person (verified) or "
+            "asserted without confirmation (claimed)"
+        ),
+    )
     discriminator: str | None = Field(
         None, description="Stable key of the source record (call id, page id, message ts)"
     )

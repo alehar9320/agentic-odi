@@ -202,11 +202,19 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
     "domain": (
         "models",
         "evaluation",
+        "autocomplete",
         "mapping",
         "corpus",
+        "alternatives",
+        "transcript",
+        "extraction",
+        "similarity",
+        "spine_extraction",
+        "spine_similarity",
         "schedule",
         "traceability",
         "freshness",
+        "stats",
     ),
     "persistence": (
         "repository",
@@ -217,6 +225,8 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "factory",
         "integrity",
         "recovery",
+        "migrations",
+        "paths",
     ),
     "methodology": (
         "services",
@@ -225,9 +235,23 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "router",
         "messages",
         "steve_jobs",
+        "review",
+        "spine",
+        "spine_stages",
         "demo",
+        "survey",
+        "trust",
     ),
-    "contract": ("contract", "errors", "remote", "schema", "connection", "consent"),
+    "contract": (
+        "contract",
+        "errors",
+        "remote",
+        "schema",
+        "connection",
+        "consent",
+        "logging",
+        "settings",
+    ),
 }
 
 CORE_PACKAGE = "agentic_odi_core"

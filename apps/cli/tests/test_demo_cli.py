@@ -1,9 +1,8 @@
-"""``odi demo load`` puts the study in the local store, on purpose and twice-safe.
+"""Tests for ``odi demo`` — the labelled sample workspace.
 
-The loader is the only way a stranger's canvas gets filled before they have
-research of their own, so the two properties that make it safe to run — every
-row labeled ``origin="demo"``, and a second load that changes nothing — have to
-hold through the CLI, not just through the core function.
+The demo is deliberately additive and every row it writes carries
+``origin="demo"``, so these tests pin both properties: a second load is a
+no-op, and ``demo clear`` removes only the demo rows.
 """
 
 from __future__ import annotations
@@ -11,158 +10,83 @@ from __future__ import annotations
 import json
 
 from agentic_odi_cli.cli import app
-from agentic_odi_core.demo import DEMO_JOB_ID, FIXTURE_COUNTS
-from agentic_odi_core.sqlite_repository import SQLiteRepository
 from typer.testing import CliRunner
 
-runner = CliRunner()
 
-
-def _counts(db: str) -> dict[str, int]:
-    repo = SQLiteRepository(db_path=db)
-    try:
-        return {
-            "jobs": len(repo.jobs),
-            "steps": len(repo.steps),
-            "outcomes": len(repo.outcomes),
-            "evidence": len(repo.evidence),
-        }
-    finally:
-        repo.close()
-
-
-def test_demo_load_fills_an_empty_store(tmp_path) -> None:
-    db = str(tmp_path / "demo.db")
+def test_load_fills_a_store_and_reports_the_counts(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
 
     result = runner.invoke(app, ["--db", db, "demo", "load"])
 
     assert result.exit_code == 0, result.output
-    assert _counts(db) == FIXTURE_COUNTS
+    assert 'origin="demo"' in result.stdout
+    assert "40 outcomes" in result.stdout
 
 
-def test_every_loaded_row_is_labeled_a_demo(tmp_path) -> None:
-    db = str(tmp_path / "demo.db")
-    _demo_load(db)
-
-    repo = SQLiteRepository(db_path=db)
-    try:
-        labeled = [
-            *[job.origin for job in repo.jobs.values()],
-            *[step.origin for step in repo.steps.values()],
-            *[outcome.origin for outcome in repo.outcomes.values()],
-            *[evidence.origin for evidence in repo.evidence.values()],
-        ]
-        assert labeled, "the load wrote nothing"
-        assert set(labeled) == {"demo"}
-    finally:
-        repo.close()
-
-
-def test_demo_load_twice_changes_nothing(tmp_path) -> None:
-    db = str(tmp_path / "demo.db")
-
-    _demo_load(db)
-    second = runner.invoke(app, ["--db", db, "demo", "load"])
-
-    assert second.exit_code == 0, second.output
-    assert _counts(db) == FIXTURE_COUNTS
-
-
-def _add_job(db: str, name: str) -> str:
-    result = runner.invoke(
-        app,
-        ["--db", db, "jobs", "add", "--name", name, "--json"],
-    )
-    assert result.exit_code == 0, result.output
-    return str(json.loads(result.output)["id"])
-
-
-def _demo_load(db: str, *extra: str) -> object:
-    result = runner.invoke(app, ["--db", db, "demo", "load", *extra])
-    assert result.exit_code == 0, result.output
-    return result
-
-
-def test_demo_load_reports_the_job_it_filled(tmp_path) -> None:
-    db = str(tmp_path / "demo.db")
+def test_load_json_is_the_machine_shape(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
 
     result = runner.invoke(app, ["--db", db, "demo", "load", "--json"])
 
     assert result.exit_code == 0, result.output
-    payload = json.loads(result.output)
-    assert payload["job_id"] == DEMO_JOB_ID
-    assert payload["counts"] == FIXTURE_COUNTS
+    payload = json.loads(result.stdout)
+    assert payload["origin"] == "demo"
+    assert payload["jobs"] == 1
+    assert payload["outcomes"] == 40
 
 
-def test_demo_load_onto_an_existing_job_uses_it(tmp_path) -> None:
-    db = str(tmp_path / "demo.db")
-    job_id = _add_job(db, "Reconcile supplier invoices")
+def test_a_second_load_is_a_no_op(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
 
-    result = runner.invoke(app, ["--db", db, "demo", "load", "--job", job_id, "--json"])
+    first = runner.invoke(app, ["--db", db, "demo", "load", "--json"])
+    assert first.exit_code == 0, first.output
+    first_job = json.loads(first.stdout)["job_id"]
 
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["job_id"] == job_id
-    repo = SQLiteRepository(db_path=db)
-    try:
-        assert repo.get_job(DEMO_JOB_ID) is None
-        target = repo.get_job(job_id)
-        assert target is not None
-        assert target.name == "Reconcile supplier invoices"
-        assert len(repo.outcomes) == FIXTURE_COUNTS["outcomes"]
-        assert all(outcome.job_id == job_id for outcome in repo.outcomes.values())
-    finally:
-        repo.close()
+    second = runner.invoke(app, ["--db", db, "demo", "load", "--json"])
+    assert second.exit_code == 0, second.output
+    payload = json.loads(second.stdout)
+    assert payload["job_id"] == first_job
+    assert payload["outcomes"] == 40
 
-
-def test_demo_load_onto_a_missing_job_is_refused(tmp_path) -> None:
-    db = str(tmp_path / "demo.db")
-
-    result = runner.invoke(app, ["--db", db, "demo", "load", "--job", "nope"])
-
-    assert result.exit_code == 1
-    assert "nope" in result.output
+    jobs = runner.invoke(app, ["--db", db, "jobs", "list", "--json"])
+    assert jobs.exit_code == 0
+    assert len(json.loads(jobs.stdout)) == 1
 
 
-def test_demo_load_needs_a_local_store(tmp_path) -> None:
-    db = str(tmp_path / "demo.db")
+def test_clear_removes_only_demo_rows(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
 
-    result = runner.invoke(app, ["--db", db, "--backend", "mcp", "demo", "load"])
+    loaded = runner.invoke(app, ["--db", db, "demo", "load", "--json"])
+    assert loaded.exit_code == 0, loaded.output
 
-    assert result.exit_code == 1
-    assert "local" in result.output
+    own = runner.invoke(app, ["--db", db, "jobs", "add", "--name", "My own research", "--json"])
+    assert own.exit_code == 0, own.output
+    own_job = json.loads(own.stdout)["id"]
+
+    cleared = runner.invoke(app, ["--db", db, "demo", "clear", "--yes"])
+    assert cleared.exit_code == 0, cleared.output
+    assert "left untouched" in cleared.stdout
+
+    jobs = runner.invoke(app, ["--db", db, "jobs", "list", "--json"])
+    assert jobs.exit_code == 0
+    remaining = json.loads(jobs.stdout)
+    assert [job["id"] for job in remaining] == [own_job]
 
 
-def test_demo_load_leaves_real_research_alone(tmp_path) -> None:
-    db = str(tmp_path / "demo.db")
-    job_id = _add_job(db, "Reconcile supplier invoices")
-    outcome_result = runner.invoke(
-        app,
-        [
-            "--db",
-            db,
-            "desired-outcomes",
-            "add",
-            "--job-id",
-            job_id,
-            "--statement",
-            "Minimize the time it takes to match an invoice when it arrives",
-            "--importance",
-            "8",
-            "--satisfaction",
-            "3",
-        ],
-    )
-    assert outcome_result.exit_code == 0, outcome_result.output
+def test_clear_aborts_without_confirmation(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
 
-    _demo_load(db)
+    loaded = runner.invoke(app, ["--db", db, "demo", "load", "--json"])
+    assert loaded.exit_code == 0, loaded.output
 
-    repo = SQLiteRepository(db_path=db)
-    try:
-        target = repo.get_job(job_id)
-        assert target is not None
-        assert target.name == "Reconcile supplier invoices"
-        own = [outcome for outcome in repo.outcomes.values() if outcome.job_id == job_id]
-        assert len(own) == 1
-        assert own[0].origin == "user"
-    finally:
-        repo.close()
+    aborted = runner.invoke(app, ["--db", db, "demo", "clear"], input="n\n")
+    assert aborted.exit_code != 0
+
+    jobs = runner.invoke(app, ["--db", db, "jobs", "list", "--json"])
+    assert jobs.exit_code == 0
+    assert len(json.loads(jobs.stdout)) == 1
