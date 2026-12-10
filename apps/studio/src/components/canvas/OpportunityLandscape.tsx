@@ -568,6 +568,9 @@ export function OpportunityLandscape() {
           </div>
         </section>
       )}
+      <Tabs.Content value="matrix" forceMount hidden />
+      <Tabs.Content value="cards" forceMount hidden />
+      <Tabs.Content value="table" forceMount hidden />
       </section>
     </Tabs.Root>
   );
