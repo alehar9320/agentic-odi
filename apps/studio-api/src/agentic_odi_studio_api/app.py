@@ -183,6 +183,7 @@ class _AuthMiddleware:
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
                 from agentic_odi_studio_api.studio.errors import StudioError, StudioErrorCode
+
                 request_id = scope.get("state", {}).get("request_id", "")
                 error = StudioError(
                     code=StudioErrorCode.UNAUTHORIZED,
