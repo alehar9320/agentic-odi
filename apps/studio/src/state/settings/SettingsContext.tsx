@@ -113,7 +113,7 @@ const SettingsContext = createContext<{
   settings: StudioConfig;
   saveSettings: (config: StudioConfig) => void;
   theme: StudioTheme;
-  setTheme: (theme: StudioTheme) => void;
+  setTheme: (theme: StudioTheme | undefined) => void;
 } | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
@@ -130,8 +130,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const setTheme = useCallback((next: StudioTheme) => {
-    saveSettings({ ...settings, theme: next });
+  const setTheme = useCallback((next: StudioTheme | undefined) => {
+    const nextConfig = { ...settings };
+    if (next === undefined) {
+      delete nextConfig.theme;
+    } else {
+      nextConfig.theme = next;
+    }
+    saveSettings(nextConfig);
   }, [settings, saveSettings]);
 
   // The theme lives on <html> so every surface, portal, and native control
