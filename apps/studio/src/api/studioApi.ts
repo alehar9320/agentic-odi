@@ -70,12 +70,21 @@ export class StudioApiError extends Error {
   }
 }
 
+let workerHasNoSidecar = false;
+
+export function resetSidecarPresenceForTests(): void {
+  workerHasNoSidecar = false;
+}
+
 /** Network or sidecar-proxy failures are transport failures; application errors are not. */
 export function isTransportFailure(error: unknown): boolean {
   if (error instanceof StudioApiError) {
     // A Worker-generated failure says so with `origin: "proxy"`; a sidecar's
     // own structured 502 keeps `fromSidecar` and stays an application error.
     if (error.error.origin === "proxy") {
+      if (error.error.retryable === false) {
+        workerHasNoSidecar = true;
+      }
       return true;
     }
     return (
@@ -858,6 +867,11 @@ export async function streamChat(
   onEvent: ChatEventHandler,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (workerHasNoSidecar && !request.base_url.trim()) {
+    const bff = await getStudioBff();
+    await bff.chat.stream(request, onEvent, signal);
+    return;
+  }
   try {
     const response = await fetch(apiUrl("/api/chat"), {
       method: "POST",

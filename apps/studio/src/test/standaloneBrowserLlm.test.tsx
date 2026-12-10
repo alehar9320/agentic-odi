@@ -73,12 +73,12 @@ describe("standalone web experience without sidecar", () => {
       (event) => events.push(event),
     );
 
-    const tokens = events
-      .filter((e) => e.event === "token")
+    const deltas = events
+      .filter((e) => e.event === "delta")
       .map((e) => (e.data as { text: string }).text)
       .join("");
-    expect(tokens).toBe("Prioritize underserved outcomes.");
-    expect(events.some((e) => e.event === "done")).toBe(true);
+    expect(deltas).toBe("Prioritize underserved outcomes.");
+    expect(events.some((e) => e.event === "message")).toBe(true);
     expect(destroy).toHaveBeenCalledOnce();
   });
 });

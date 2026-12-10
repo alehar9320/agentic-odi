@@ -2451,6 +2451,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             void refreshConnectors();
             break;
           }
+          case "tier": {
+            // Additive routing-tier metadata from ChatOrchestrator; no-op for now
+            // so clients that ignore it remain unaffected.
+            break;
+          }
           case "error": {
             terminal = true;
             failure = readStudioError(event.data.error);

@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { detectBrowserModel, streamBrowserModelPrompt } from "./browserModel";
+import {
+  detectBrowserModel,
+  streamBrowserModelPrompt,
+  warmBrowserModel,
+} from "./browserModel";
 
 describe("browserModel", () => {
   afterEach(() => {
@@ -104,5 +108,69 @@ describe("browserModel", () => {
       }),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(destroy).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes downloading from downloadable", async () => {
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue("downloading"),
+      create: vi.fn(),
+    };
+    expect(await detectBrowserModel()).toBe("downloading");
+  });
+
+  it("warms downloadable model with monitor progress and destroys session", async () => {
+    const destroy = vi.fn();
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue("downloadable"),
+      create: vi.fn().mockImplementation(async (opts?: { monitor?: (m: unknown) => void }) => {
+        const listeners: Array<(e: { loaded: number; total: number }) => void> = [];
+        opts?.monitor?.({
+          addEventListener: (_type: string, fn: (e: { loaded: number; total: number }) => void) => {
+            listeners.push(fn);
+          },
+        });
+        for (const fn of listeners) {
+          fn({ loaded: 50, total: 100 });
+          fn({ loaded: 100, total: 100 });
+        }
+        return { promptStreaming: async function* () {}, destroy };
+      }),
+    };
+
+    const progress: number[] = [];
+    const result = await warmBrowserModel((fraction) => progress.push(fraction));
+    expect(result).toBe("available");
+    expect(progress).toEqual([0.5, 1]);
+    expect(destroy).toHaveBeenCalledOnce();
+  });
+
+  it("forwards conversation history in initialPrompts and falls back to prompt() if promptStreaming is absent", async () => {
+    const create = vi.fn().mockResolvedValue({
+      prompt: vi.fn().mockResolvedValue("Single shot reply"),
+      destroy: vi.fn(),
+    });
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue("available"),
+      create,
+    };
+
+    const deltas: string[] = [];
+    const full = await streamBrowserModelPrompt({
+      systemPrompt: "ODI guide",
+      history: [{ role: "user", content: "Prior question" }],
+      prompt: "Follow up",
+      onDelta: (d) => deltas.push(d),
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        initialPrompts: [
+          { role: "system", content: "ODI guide" },
+          { role: "user", content: "Prior question" },
+        ],
+      }),
+    );
+    expect(deltas).toEqual(["Single shot reply"]);
+    expect(full).toBe("Single shot reply");
   });
 });
