@@ -306,7 +306,7 @@ _ECOSYSTEM_JS_LIBS = frozenset(
         "vue.js",
     }
 )
-_URL_RE = re.compile(r"(?:https?:)?//\S+")
+_URL_RE = re.compile(r"(?:https?:)?//[^\s)\]>]+")
 _NUMBERED_ROW_RE = re.compile(r"(?m)^\s*\d+[.)]\s+\S")
 _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 
