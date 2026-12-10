@@ -25,6 +25,18 @@
   src: url("/fonts/source-serif-4-latin-600.woff2") format("woff2");
 }
 
+@property --composer-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@property --composer-sheen-x {
+  syntax: "<percentage>";
+  initial-value: 12%;
+  inherits: false;
+}
+
 :root {
   color-scheme: dark;
   --bg: #0a0b0e;
@@ -189,6 +201,32 @@
   .caret {
     animation: none;
     opacity: 1;
+  }
+
+  .composer__shell,
+  .composer__shell::before {
+    animation: none;
+    transform: none;
+  }
+
+  .composer__shell::before {
+    opacity: 0;
+  }
+
+  .composer__shell[data-state="thinking"],
+  .composer__shell[data-state="streaming"] {
+    border-color: rgba(139, 140, 248, 0.42);
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.10), 0 14px 34px rgba(0, 0, 0, 0.28);
+  }
+
+  .composer__shell[data-state="approval"] {
+    border-color: rgba(240, 179, 74, 0.48);
+    box-shadow: 0 0 0 2px rgba(240, 179, 74, 0.10), 0 14px 34px rgba(0, 0, 0, 0.28);
+  }
+
+  .composer__shell[data-state="dictating"] {
+    border-color: rgba(248, 113, 113, 0.48);
+    box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.10), 0 14px 34px rgba(0, 0, 0, 0.28);
   }
 }
 
@@ -1353,8 +1391,11 @@ a {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
-  transition: border-color var(--motion-base) ease, box-shadow var(--motion-base) ease,
-    background-color var(--motion-base) ease;
+  transition:
+    border-color var(--motion-slow) var(--ease-out),
+    box-shadow var(--motion-slow) var(--ease-out),
+    background-color var(--motion-base) ease,
+    transform var(--motion-slow) var(--ease-out);
 }
 
 /* Precision 1.5px spectral border via mask-composite so the pill radius stays razor-clean. */
@@ -1381,7 +1422,7 @@ a {
   mask-composite: exclude;
   opacity: var(--aura-border-rest);
   pointer-events: none;
-  transition: opacity var(--motion-base) var(--ease-out);
+  transition: opacity var(--motion-slow) var(--ease-out);
 }
 
 @supports (background: conic-gradient(in oklch, red, blue)) {
@@ -1416,6 +1457,158 @@ a {
   transform: scale(0.97);
   transition: opacity var(--motion-slow) var(--ease-out), transform var(--motion-slow) var(--ease-out);
   pointer-events: none;
+}
+
+.composer__shell[data-state="thinking"] {
+  border-color: rgba(139, 140, 248, 0.22);
+  box-shadow:
+    0 10px 30px -8px rgba(99, 102, 241, 0.18),
+    0 14px 34px rgba(0, 0, 0, 0.28);
+}
+
+.composer__shell[data-state="thinking"]::before {
+  opacity: 1;
+  background: conic-gradient(
+    from var(--composer-angle),
+    var(--line) 0deg,
+    var(--line) 230deg,
+    rgba(139, 140, 248, 0.25) 285deg,
+    rgba(165, 180, 252, 0.72) 325deg,
+    rgba(139, 140, 248, 0.20) 350deg,
+    var(--line) 360deg
+  );
+  animation: composer-orbit calc(var(--motion-loop) * 3.5) linear infinite;
+}
+
+html.theme-light .composer__shell[data-state="thinking"] {
+  border-color: rgba(79, 70, 229, 0.24);
+  box-shadow:
+    0 10px 28px -8px rgba(79, 70, 229, 0.14),
+    0 10px 28px rgba(15, 23, 42, 0.06);
+}
+
+html.theme-light .composer__shell[data-state="thinking"]::before {
+  background: conic-gradient(
+    from var(--composer-angle),
+    var(--line) 0deg,
+    var(--line) 230deg,
+    rgba(79, 70, 229, 0.22) 285deg,
+    rgba(79, 70, 229, 0.68) 325deg,
+    rgba(79, 70, 229, 0.18) 350deg,
+    var(--line) 360deg
+  );
+}
+
+.composer__shell[data-state="streaming"] {
+  border-color: rgba(139, 140, 248, 0.24);
+  transform: translateY(-1px);
+  box-shadow:
+    0 0 0 1px rgba(139, 140, 248, 0.08),
+    0 16px 38px -8px rgba(99, 102, 241, 0.22),
+    0 16px 36px rgba(0, 0, 0, 0.34);
+}
+
+.composer__shell[data-state="streaming"]::before {
+  opacity: 1;
+  background: radial-gradient(
+    180px 44px at var(--composer-sheen-x) 0%,
+    rgba(199, 210, 254, 0.78),
+    rgba(139, 140, 248, 0.16) 55%,
+    transparent 100%
+  );
+  animation: composer-sheen calc(var(--motion-loop) * 2.2) var(--ease-in-out) infinite;
+}
+
+html.theme-light .composer__shell[data-state="streaming"] {
+  border-color: rgba(79, 70, 229, 0.26);
+  box-shadow:
+    0 0 0 1px rgba(79, 70, 229, 0.07),
+    0 14px 32px -8px rgba(79, 70, 229, 0.16),
+    0 10px 26px rgba(15, 23, 42, 0.07);
+}
+
+html.theme-light .composer__shell[data-state="streaming"]::before {
+  background: radial-gradient(
+    180px 44px at var(--composer-sheen-x) 0%,
+    rgba(79, 70, 229, 0.72),
+    rgba(79, 70, 229, 0.14) 55%,
+    transparent 100%
+  );
+}
+
+.composer__shell[data-state="approval"] {
+  animation: composer-breath-amber calc(var(--motion-loop) * 2) var(--ease-in-out) infinite;
+}
+
+html.theme-light .composer__shell[data-state="approval"] {
+  border-color: rgba(154, 74, 6, 0.34);
+}
+
+.composer__shell[data-state="dictating"] {
+  animation: composer-breath-dictating calc(var(--motion-loop) * 1.4) var(--ease-in-out) infinite;
+}
+
+html.theme-light .composer__shell[data-state="dictating"] {
+  border-color: rgba(185, 28, 28, 0.34);
+}
+
+.composer__shell[data-state="offline"] {
+  border-color: rgba(240, 179, 74, 0.32);
+  box-shadow:
+    0 0 0 1px rgba(240, 179, 74, 0.08),
+    0 14px 34px rgba(0, 0, 0, 0.28);
+}
+
+html.theme-light .composer__shell[data-state="offline"] {
+  border-color: rgba(154, 74, 6, 0.34);
+  box-shadow:
+    0 0 0 1px rgba(154, 74, 6, 0.08),
+    0 10px 28px rgba(15, 23, 42, 0.06);
+}
+
+@keyframes composer-orbit {
+  from { --composer-angle: 0deg; }
+  to { --composer-angle: 360deg; }
+}
+
+@keyframes composer-sheen {
+  0% { --composer-sheen-x: 12%; }
+  50% { --composer-sheen-x: 88%; }
+  100% { --composer-sheen-x: 12%; }
+}
+
+@keyframes composer-breath-amber {
+  0%, 100% {
+    border-color: rgba(240, 179, 74, 0.28);
+    box-shadow:
+      0 0 0 1px rgba(240, 179, 74, 0.06),
+      0 10px 26px -6px rgba(240, 179, 74, 0.12),
+      0 14px 34px rgba(0, 0, 0, 0.28);
+  }
+  50% {
+    border-color: rgba(240, 179, 74, 0.48);
+    box-shadow:
+      0 0 0 3px rgba(240, 179, 74, 0.09),
+      0 12px 32px -4px rgba(240, 179, 74, 0.20),
+      0 14px 34px rgba(0, 0, 0, 0.28);
+  }
+}
+
+@keyframes composer-breath-dictating {
+  0%, 100% {
+    border-color: rgba(248, 113, 113, 0.28);
+    box-shadow:
+      0 0 0 1px rgba(248, 113, 113, 0.07),
+      0 10px 26px -6px rgba(248, 113, 113, 0.12),
+      0 14px 34px rgba(0, 0, 0, 0.28);
+  }
+  50% {
+    border-color: rgba(248, 113, 113, 0.48);
+    box-shadow:
+      0 0 0 3px rgba(248, 113, 113, 0.10),
+      0 12px 30px -4px rgba(248, 113, 113, 0.20),
+      0 14px 34px rgba(0, 0, 0, 0.28);
+  }
 }
 
 .composer__shell:focus-within {
@@ -7279,8 +7472,14 @@ details[open] summary {
 }
 
 .composer[data-dragging="true"] .composer__shell {
+  animation: none;
+  transform: none;
   border-color: rgba(139, 140, 248, 0.6);
   box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12), 0 14px 34px rgba(0, 0, 0, 0.3);
+}
+
+.composer[data-dragging="true"] .composer__shell::before {
+  opacity: 0;
 }
 
 .composer__drop-hint {

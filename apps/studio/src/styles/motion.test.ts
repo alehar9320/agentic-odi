@@ -36,6 +36,10 @@ const ALLOWED_LOOPS = [
   "aura-drift-b",
   "aura-drift-c",
   "aura-spin",
+  "composer-orbit",
+  "composer-sheen",
+  "composer-breath-amber",
+  "composer-breath-dictating",
 ];
 
 describe("motion scale", () => {
