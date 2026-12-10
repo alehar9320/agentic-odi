@@ -6,9 +6,13 @@ import type { BannerKind } from "./types";
 const ALL_KINDS: BannerKind[] = [
   "sidecar-down",
   "model-offline",
+  "offline",
+  "app-update-ready",
   "update-available",
   "update-ready",
   "write-rejected",
+  "storage-full",
+  "model-key-unsaved",
   "info",
   "success",
   "error",
@@ -29,6 +33,14 @@ describe("BANNER_CATALOG", () => {
     }
   });
 
+  it("warns about an unsaved model key without blocking the studio", () => {
+    const entry = BANNER_CATALOG["model-key-unsaved"];
+    expect(entry.severity).toBe("warning");
+    expect(entry.life).toBe("persistent");
+    expect(entry.dock).toBe("top");
+    expect(entry.dismissible).toBe(true);
+  });
+
   it("treats the sidecar being down as a critical, persistent, top strip", () => {
     const entry = BANNER_CATALOG["sidecar-down"];
     expect(entry.severity).toBe("critical");
@@ -44,11 +56,47 @@ describe("BANNER_CATALOG", () => {
     expect(entry.dismissible).toBe(false);
   });
 
+  it("names what still works when the browser is offline, without claiming sync", () => {
+    const entry = BANNER_CATALOG["offline"];
+    expect(entry.severity).toBe("info");
+    expect(entry.life).toBe("persistent");
+    expect(entry.dock).toBe("top");
+    // A persistent banner with no key would dedupe by kind only; the copy has to
+    // name the device-local work and must not promise a sync that #306 owns.
+    expect(`${entry.title} ${entry.body}`).toMatch(/offline/i);
+    expect(`${entry.title} ${entry.body}`).toMatch(/device|here/i);
+    expect(`${entry.title} ${entry.body}`).not.toMatch(/sync/i);
+  });
+
   it("keeps the toast kinds transient and in the corner", () => {
     for (const kind of ["info", "success", "error"] as const) {
       expect(BANNER_CATALOG[kind].life).toBe("transient");
       expect(BANNER_CATALOG[kind].dock).toBe("corner");
     }
+  });
+
+  it("offers a transient corner refresh, never a forced one, when a new web build is staged", () => {
+    const entry = BANNER_CATALOG["app-update-ready"];
+    expect(entry.severity).toBe("info");
+    expect(entry.life).toBe("transient");
+    expect(entry.dock).toBe("corner");
+    expect(entry.durationMs).toBe(8000);
+    expect(entry.actions?.[0]).toMatchObject({
+      label: "Refresh",
+      action: "reload-app",
+    });
+  });
+
+  it("offers a transient corner restart when a desktop update is ready", () => {
+    const entry = BANNER_CATALOG["update-ready"];
+    expect(entry.severity).toBe("info");
+    expect(entry.life).toBe("transient");
+    expect(entry.dock).toBe("corner");
+    expect(entry.durationMs).toBe(8000);
+    expect(entry.actions?.[0]).toMatchObject({
+      label: "Restart",
+      action: "restart",
+    });
   });
 });
 

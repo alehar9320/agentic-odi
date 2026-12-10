@@ -1,12 +1,16 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CanvasData } from "../../types";
 import { buildRecords, type RecordKind, type RecordRow } from "../../lib/records";
 import { RecordDetail } from "./RecordDetail";
 import { RecordsPanel } from "./RecordsPanel";
+import { UNSCORED_LABEL } from "../../lib/odi";
 
-const studio = vi.hoisted(() => ({ canvas: null as CanvasData | null }));
+const studio = vi.hoisted(() => ({
+  canvas: null as CanvasData | null,
+  updateOutcome: vi.fn(),
+}));
 
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => studio,
@@ -41,6 +45,8 @@ function renderDetail(overrides: Partial<CanvasData>, kind: RecordKind) {
 
 beforeEach(() => {
   studio.canvas = null;
+  studio.updateOutcome.mockReset();
+  studio.updateOutcome.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -156,7 +162,7 @@ describe("RecordDetail stored fields", () => {
     );
     const values = Array.from(container.querySelectorAll("dd")).map((node) => node.textContent);
     expect(values).toContain("—");
-    expect(values).toContain("unscored");
+    expect(values).toContain(UNSCORED_LABEL);
     expect(container.textContent).not.toMatch(/Unknown|N\/A|TODO|undefined/);
   });
 
@@ -185,7 +191,7 @@ describe("RecordDetail stored fields", () => {
 describe("RecordDetail parents", () => {
   // A parent that exists in the lens is a way to narrow it; one that does not is just a
   // string the record happens to hold.
-  it("offers a parent that exists in the lens as a filter", () => {
+  it("offers a parent that exists in the lens as a filter, labelled and titled by id", () => {
     const { onFilter } = renderDetail(
       {
         jobs: [{ id: "J-1", name: "Activation" }],
@@ -193,17 +199,21 @@ describe("RecordDetail parents", () => {
       },
       "outcome",
     );
-    fireEvent.click(screen.getByRole("button", { name: /J-1/ }));
+    const parentButton = screen.getByRole("button", { name: /Jobs Activation/ });
+    expect(parentButton).toHaveAttribute("title", "J-1");
+    fireEvent.click(parentButton);
     expect(onFilter).toHaveBeenCalledWith("J-1");
   });
 
-  it("renders a parent that is not in the lens as text, not a button", () => {
+  it("renders a parent that is not in the lens as an em dash titled by id, not a button", () => {
     const { container, onFilter } = renderDetail(
       { outcomes: [{ id: "O-1", job_id: "J-9", statement: "Reach first value" }] },
       "outcome",
     );
     expect(screen.queryByRole("button", { name: /J-9/ })).toBeNull();
-    expect(container.textContent).toContain("J-9");
+    const absent = container.querySelector(".records__parent--absent");
+    expect(absent).toHaveAttribute("title", "J-9");
+    expect(absent?.textContent).toBe("—");
     expect(onFilter).not.toHaveBeenCalled();
   });
 
@@ -258,6 +268,103 @@ describe("RecordDetail copy id", () => {
   });
 });
 
+describe("RecordDetail editing an outcome's two estimates", () => {
+  const outcome = {
+    id: "O-1",
+    statement: "Reach first value in a day",
+    importance: 8,
+    satisfaction: 4,
+    opportunity_score: 12.3,
+  };
+
+  it("offers number inputs for an outcome and none for an evidence record", () => {
+    renderDetail({ outcomes: [outcome] }, "outcome");
+    expect(screen.getByLabelText("Importance (1–10)")).toHaveAttribute("type", "number");
+    expect(screen.getByLabelText("Satisfaction (1–10)")).toHaveAttribute("type", "number");
+
+    cleanup();
+    renderDetail({ evidence: [{ id: "E-1", name: "Call with Acme" }] }, "evidence");
+    expect(screen.queryByLabelText("Importance (1–10)")).toBeNull();
+    expect(screen.queryByLabelText("Satisfaction (1–10)")).toBeNull();
+  });
+
+  it("keeps Save disabled until a value changes", () => {
+    renderDetail({ outcomes: [outcome] }, "outcome");
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Importance (1–10)"), { target: { value: "6" } });
+    expect(save).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText("Importance (1–10)"), { target: { value: "8" } });
+    expect(save).toBeDisabled();
+  });
+
+  it("calls the mutation once with clamped integers", async () => {
+    renderDetail({ outcomes: [outcome] }, "outcome");
+    fireEvent.change(screen.getByLabelText("Importance (1–10)"), { target: { value: "42" } });
+    fireEvent.change(screen.getByLabelText("Satisfaction (1–10)"), { target: { value: "0" } });
+
+    fireEvent.submit(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(studio.updateOutcome).toHaveBeenCalledWith("O-1", { importance: 10, satisfaction: 1 }),
+    );
+    expect(studio.updateOutcome).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the sidecar's message and keeps the typed values when the save rejects", async () => {
+    studio.updateOutcome.mockRejectedValue({
+      code: "internal",
+      message: "The outcome could not be saved.",
+      suggestion: "Try again in a moment.",
+      retryable: true,
+    });
+    renderDetail({ outcomes: [outcome] }, "outcome");
+    fireEvent.change(screen.getByLabelText("Importance (1–10)"), { target: { value: "6" } });
+    fireEvent.submit(screen.getByRole("button", { name: "Save" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The outcome could not be saved.");
+    expect(alert).toHaveTextContent("Try again in a moment.");
+    expect(screen.getByLabelText("Importance (1–10)")).toHaveValue(6);
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  // While the refreshed record is on its way the old score stays and says it is
+  // being recomputed. The new number is never guessed here.
+  it("keeps the old score and appends recomputing while the save is in flight", async () => {
+    let resolveSave: () => void = () => {};
+    studio.updateOutcome.mockImplementation(
+      () => new Promise<void>((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
+    renderDetail({ outcomes: [outcome] }, "outcome");
+    fireEvent.change(screen.getByLabelText("Importance (1–10)"), { target: { value: "6" } });
+    fireEvent.submit(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(screen.getByText("12.3 recomputing")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveSave();
+    });
+    expect(screen.getByText("12.3")).toBeInTheDocument();
+  });
+
+  // The score is the sidecar's. With no score on the record the detail says so,
+  // and it never derives a number from the two estimates it was handed.
+  it("shows unscored for a null score and never computes one", () => {
+    const { container } = renderDetail(
+      { outcomes: [{ id: "O-1", importance: 8, satisfaction: 4, opportunity_score: null }] },
+      "outcome",
+    );
+    expect(container.textContent).toContain(UNSCORED_LABEL);
+    expect(container.textContent).not.toContain("12");
+  });
+});
+
 describe("opening a record in the lens", () => {
   const sample = canvas({
     jobs: [
@@ -308,7 +415,7 @@ describe("opening a record in the lens", () => {
   it("narrowing to a parent hides the rows that are not its, and clearing brings them back", () => {
     render(<RecordsPanel />);
     fireEvent.click(screen.getByRole("button", { name: "Reach first value" }));
-    fireEvent.click(screen.getByRole("button", { name: /J-1/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Jobs Activation/ }));
 
     expect(screen.queryByRole("button", { name: "Keep them" })).toBeNull();
     expect(screen.getByRole("button", { name: "Activation" })).toBeInTheDocument();

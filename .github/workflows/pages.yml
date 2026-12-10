@@ -3,12 +3,16 @@ name: Pages
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '0 */2 * * *'
   workflow_dispatch:
 
 # Publishing needs `pages: write` and an OIDC token so the deploy can be
 # attributed to this workflow run.
 permissions:
   contents: read
+  pull-requests: read
+  issues: read
   pages: write
   id-token: write
 
@@ -34,15 +38,18 @@ jobs:
         run: uv run --directory website pytest tests/
 
       # Fail fast if any critical source file is missing before we build.
-      # A deleted website/index.html or build script must never let a
-      # broken site reach GitHub Pages.
+      # These are the inputs build_site.py renders the landing page from; the
+      # generated website/index.html is no longer committed, so the built-site
+      # check below is what guards the output.
       - name: Verify critical source files exist
         run: |
           for f in \
             .github/workflows/pages.yml \
             website/tools/build_site.py \
-            website/index.html \
-            website/tests/test_pages_deploy.py; do
+            website/tests/test_pages_deploy.py \
+            website/templates/landing.html \
+            website/templates/base.html \
+            website/content/landing.json; do
             [ -s "$f" ] || { echo "::error::Missing or empty critical file: $f"; exit 1; }
           done
           echo "OK: critical source files present"
@@ -51,6 +58,29 @@ jobs:
       # built here rather than copied. This produces the artifact that goes live.
       - name: Build site
         run: uv run python website/tools/build_site.py --out _site
+
+      - name: Build maintainer factory view
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p _site/factory
+          cp factory/index.html _site/factory/index.html
+          if ! uv run python scripts/factory_queue.py --live --limit 200 --out _site/factory/factory-queue.json; then
+            echo "::warning::factory_queue.py --live failed; writing degraded fallback payload"
+            cat <<'JSON' > _site/factory/factory-queue.json
+          {
+            "schema_version": "factory-queue-v1",
+            "generated_at": "",
+            "repo": "alehar9320/agentic-odi",
+            "total_open_prs": 0,
+            "error": "Live GitHub queue fetch failed during Pages build; retry workflow or run locally.",
+            "top_3": [],
+            "more": [],
+            "buckets": {},
+            "velocity": {}
+          }
+          JSON
+          fi
 
       # Refuse to upload an empty or broken artifact. A missing index.html or
       # 404.html means the build produced nothing usable; stop before deploy.

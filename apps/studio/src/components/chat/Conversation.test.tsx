@@ -1,7 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useAui } from "@assistant-ui/react";
 
+import { createAttachmentAdapter } from "../../assistant/attachments";
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import { formatClockTime } from "../../lib/relativeTime";
 import type { ChatMessage } from "../../types";
 import { catalogManifest } from "../../ui/catalog";
 import { parseUiSpec, type UiNode } from "../../ui/protocol";
@@ -15,13 +18,17 @@ const harness = vi.hoisted(() => ({
     toolActivity: [] as unknown[],
     offlineReplyFor: null as string | null,
     openPanel: vi.fn<(panel: string) => void>(),
+    openDetail: vi.fn<(panel: string, subject?: { kind: string; id: string }) => void>(),
+    canvasState: { kind: "ready", data: null } as unknown,
     canvas: null,
+    displayName: "",
     regenerateFrom: vi.fn(),
     editFrom: vi.fn(),
     switchBranch: vi.fn(),
     respondToApproval: vi.fn(),
     stopStreaming: vi.fn(),
     sendMessage: vi.fn<(text: string) => Promise<void>>(),
+    dismissFailedTurn: vi.fn<(messageId: string | null) => void>(),
   },
 }));
 
@@ -65,6 +72,17 @@ function renderTurn(messages: ChatMessage[]) {
     </StudioRuntimeProvider>,
   );
 }
+
+// The clamp reads real layout, which jsdom does not compute. Each test that
+// stubs it registers the way back here, so no later test inherits a fake height.
+let restoreLayout: (() => void) | null = null;
+
+afterEach(() => {
+  restoreLayout?.();
+  restoreLayout = null;
+  delete (harness.state as Record<string, unknown>).conversationId;
+  delete (harness.state as Record<string, unknown>).openConversation;
+});
 
 describe("Conversation", () => {
   it("renders prose and surfaces in the agent's order", () => {
@@ -312,12 +330,9 @@ describe("Conversation offline context", () => {
       },
     ]);
 
-    const chips = container.querySelectorAll("button.message__tag");
+    const chips = container.querySelectorAll("span.message__tag");
     expect(chips).toHaveLength(1);
-    expect(chips[0]).toHaveTextContent("Local draft, no model connected");
-
-    fireEvent.click(chips[0] as HTMLButtonElement);
-    expect(harness.state.openPanel).toHaveBeenCalledWith("settings");
+    expect(chips[0]).toHaveTextContent("Built-in assistant");
 
     harness.state.offlineReplyFor = null;
     harness.state.openPanel.mockClear();
@@ -422,5 +437,520 @@ describe("Conversation failures", () => {
     fireEvent.click(retry);
 
     expect(harness.state.sendMessage).toHaveBeenCalledWith("list the jobs");
+  });
+
+  it("offers a Delete on a failed send that names the failed reply (#405)", () => {
+    harness.state.dismissFailedTurn = vi.fn<(messageId: string | null) => void>();
+    const { container } = renderTurn([
+      { id: "m-1", parentId: null, role: "user", content: "list the jobs" },
+      {
+        id: "m-2",
+        parentId: "m-1",
+        role: "assistant",
+        content: "",
+        parts: [],
+        error: {
+          code: "internal",
+          message: "The assistant stopped before answering.",
+          suggestion: "Try again — your question is still here.",
+          retryable: true,
+        },
+        retryText: "list the jobs",
+      },
+    ]);
+
+    const del = screen.getByRole("button", { name: /delete/i });
+    fireEvent.click(del);
+
+    // The control asks the store to forget this reply, by id — not a blanket clear.
+    expect(harness.state.dismissFailedTurn).toHaveBeenCalledWith("m-2");
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  });
+  it("clamps a pasted document behind a keyboard-reachable Show more (#696)", () => {
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 400,
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => 128,
+    });
+    // Both stubs shadow jsdom's Element getters; deleting the own properties on
+    // HTMLElement.prototype puts the real measurement back for later tests.
+    restoreLayout = () => {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight;
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+    };
+
+    const paste = Array.from({ length: 30 }, (_, index) => `Line ${index + 1} of a pasted doc`).join(
+      "\n",
+    );
+    renderTurn([{ id: "m-1", parentId: null, role: "user", content: paste }]);
+
+    const bubble = document.querySelector(".message__bubble") as HTMLElement;
+    expect(bubble).toHaveClass("is-clamped");
+
+    const more = screen.getByRole("button", { name: "Show more" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(more);
+
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(bubble).not.toHaveClass("is-clamped");
+    // Clamping is presentation: the whole message is still the message, so Copy
+    // (which reads the turn, not the bubble) copies all of it.
+    expect(bubble.textContent).toContain("Line 30 of a pasted doc");
+    expect(screen.getByRole("button", { name: "Copy message" })).toBeInTheDocument();
+
+  });
+
+  it("leaves a short message alone, with no control to expand (#696)", () => {
+    renderTurn([{ id: "m-1", parentId: null, role: "user", content: "Short question." }]);
+
+    expect(document.querySelector(".message__bubble")).not.toHaveClass("is-clamped");
+    expect(screen.queryByRole("button", { name: /show more/i })).toBeNull();
+  });
+
+});
+
+describe("transcript day dividers (#694 D14)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("puts one separator between calendar days and none inside a day", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 9, 22, 9, 0));
+    try {
+      renderTurn([
+        {
+          id: "u-1",
+          parentId: null,
+          role: "user",
+          content: "Before midnight",
+          createdAt: new Date(2026, 9, 21, 23, 50).toISOString(),
+        },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "Still the same evening",
+          createdAt: new Date(2026, 9, 21, 23, 55).toISOString(),
+        },
+        {
+          id: "u-2",
+          parentId: "a-1",
+          role: "user",
+          content: "After midnight",
+          createdAt: new Date(2026, 9, 22, 0, 10).toISOString(),
+        },
+      ]);
+
+      const separators = screen.getAllByRole("separator");
+      expect(separators).toHaveLength(1);
+      expect(separators[0]).toHaveAttribute("aria-label", "Today");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("separates nothing when a thread stays inside one day", () => {
+    renderTurn([
+      {
+        id: "u-1",
+        parentId: null,
+        role: "user",
+        content: "Morning",
+        createdAt: new Date(2026, 8, 3, 9, 0).toISOString(),
+      },
+      {
+        id: "a-1",
+        parentId: "u-1",
+        role: "assistant",
+        content: "Afternoon",
+        createdAt: new Date(2026, 8, 3, 15, 0).toISOString(),
+      },
+    ]);
+
+    expect(screen.queryAllByRole("separator")).toHaveLength(0);
+  });
+});
+
+describe("message timestamps (#694 D15)", () => {
+  it("keeps the exact time off the page until the message is asked for", () => {
+    const at = new Date(2026, 9, 22, 9, 30).toISOString();
+    const clock = formatClockTime(at);
+
+    renderTurn([
+      { id: "u-1", parentId: null, role: "user", content: "A question", createdAt: at },
+      { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer", createdAt: at },
+    ]);
+
+    const times = Array.from(document.querySelectorAll("time.message__time")) as HTMLTimeElement[];
+    expect(times).toHaveLength(2);
+    for (const time of times) {
+      expect(time).toHaveAttribute("datetime", at);
+      expect(time.textContent).toBe(clock);
+      // It lives with the actions, which the stylesheet only reveals on hover
+      // or focus, so it is never on the page at rest.
+      expect(time.closest(".message__actions")).not.toBeNull();
+    }
+
+    expect(screen.getByRole("group", { name: `Reply actions, ${clock}` })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: `Message actions, ${clock}` })).toBeInTheDocument();
+  });
+});
+
+describe("turn anatomy (#737)", () => {
+  it("names your own turn and draws your initial", () => {
+    harness.state.displayName = "Ada Lovelace";
+    renderTurn([
+      {
+        id: "u-1",
+        parentId: null,
+        role: "user",
+        content: "A question",
+        createdAt: new Date(2026, 9, 22, 9, 30).toISOString(),
+      },
+    ]);
+
+    expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
+    const initial = document.querySelector(".message__avatar--user");
+    expect(initial).not.toBeNull();
+    expect(initial?.textContent).toBe("A");
+  });
+
+  it("says 'You' rather than inventing a name nobody gave", () => {
+    harness.state.displayName = "";
+    renderTurn([{ id: "u-1", parentId: null, role: "user", content: "A question" }]);
+
+    expect(screen.getByText("You")).toBeInTheDocument();
+    expect(document.querySelector(".message__avatar--user")?.textContent).toBe("Y");
+  });
+
+  it("renders no time element at all when a restored turn has none", () => {
+    harness.state.displayName = "Ada";
+    renderTurn([
+      { id: "u-1", parentId: null, role: "user", content: "A question" },
+      { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+    ]);
+
+    expect(document.querySelectorAll("time.message__time")).toHaveLength(0);
+  });
+
+  it("opens a finding's breakdown without sending a message", () => {
+    harness.state.openDetail.mockClear();
+    harness.state.sendMessage.mockClear();
+
+    renderTurn([
+      {
+        id: "m-1",
+        parentId: null,
+        role: "assistant",
+        content: "",
+        parts: [
+          {
+            kind: "ui",
+            id: "ui-1",
+            node: nodeOf({
+              type: "finding-card",
+              props: {
+                headline: "Waiting on IT approval",
+                detail: "The drop-off is internal waiting.",
+                metric: { label: "Drop-off at Step 2", value: "34%" },
+                actions: [
+                  {
+                    kind: "detail",
+                    label: "View breakdown",
+                    target: { panel: "jobmap", subject: { kind: "step", id: "S-2" } },
+                    tone: "primary",
+                  },
+                ],
+              },
+            }),
+          },
+        ],
+      },
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "View breakdown" }));
+
+    expect(harness.state.openDetail).toHaveBeenCalledWith("jobmap", {
+      kind: "step",
+      id: "S-2",
+    });
+    expect(harness.state.sendMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("message roots are MessagePrimitive.Root (#994)", () => {
+  it("renders each turn through the primitive, as an article with its own id", () => {
+    const { container } = renderTurn([
+      { id: "u-1", parentId: null, role: "user", content: "A question" },
+      { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+    ]);
+
+    // The primitive stamps `data-message-id` on the root it renders, so the
+    // three message roots are the primitive's, not a hand-written wrapper.
+    const roots = Array.from(container.querySelectorAll(".conversation > .message"));
+    expect(roots.map((root) => root.getAttribute("data-message-id"))).toEqual(["u-1", "a-1"]);
+    for (const root of roots) {
+      expect(root.tagName).toBe("ARTICLE");
+    }
+    expect(roots[0]).toHaveClass("message--user");
+    expect(roots[1]).toHaveClass("message--assistant");
+    expect(container.querySelectorAll("article.message").length).toBe(
+      container.querySelectorAll(".message").length,
+    );
+  });
+
+  it("keeps the notice turn an article too", () => {
+    harness.state.messages = [
+      { id: "s-1", parentId: null, role: "system", content: "A notice" },
+    ];
+    render(
+      <StudioRuntimeProvider>
+        <Conversation />
+      </StudioRuntimeProvider>,
+    );
+
+    const notice = document.querySelector(".message--notice") as HTMLElement;
+    expect(notice.tagName).toBe("ARTICLE");
+    expect(notice.getAttribute("data-message-id")).toBe("s-1");
+  });
+
+  it("opens the reply overflow menu and exports the ODI message as Markdown", async () => {
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    let capturedBlob: Blob | null = null;
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn((blob: Blob) => {
+        capturedBlob = blob;
+        return "blob:odi-reply";
+      }),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      renderTurn([
+        { id: "u-1", parentId: null, role: "user", content: "Which bet next?" },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "Start with secret propagation.",
+          parts: [
+            { text: "Start with secret propagation.", kind: "text" },
+            { kind: "ui", id: "ui-1", node: outcomeCard() },
+          ],
+        },
+      ]);
+
+      const trigger = screen.getByRole("button", { name: "More reply actions" });
+      fireEvent.keyDown(trigger, { key: "Enter" });
+
+      const item = await screen.findByRole("menuitem", { name: "Export Markdown" });
+      fireEvent.click(item);
+
+      await waitFor(() => expect(capturedBlob).not.toBeNull());
+      expect(clickSpy).toHaveBeenCalledOnce();
+      const text = await capturedBlob!.text();
+      expect(text).toContain("# Agentic ODI reply");
+      expect(text).toContain("Start with secret propagation.");
+      expect(text).toContain('"type": "outcome-card"');
+    } finally {
+      clickSpy.mockRestore();
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalCreateObjectUrl,
+      });
+      Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalRevokeObjectUrl,
+      });
+    }
+  });
+
+  it("exports a reply whose parts are claims only, with no text part", async () => {
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    let capturedBlob: Blob | null = null;
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn((blob: Blob) => {
+        capturedBlob = blob;
+        return "blob:odi-claims-reply";
+      }),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      renderTurn([
+        { id: "u-1", parentId: null, role: "user", content: "Which bet next?" },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "",
+          parts: [
+            {
+              kind: "claims",
+              content: "Start with [secret propagation](c-1).",
+              claims: [
+                {
+                  index: 0,
+                  text: "Start with secret propagation.",
+                  status: "cited",
+                  evidence: [{ id: "c-1", name: "Interview 4", source_name: "interview" }],
+                },
+              ],
+            },
+          ],
+        },
+      ]);
+
+      const trigger = screen.getByRole("button", { name: "More reply actions" });
+      fireEvent.keyDown(trigger, { key: "Enter" });
+
+      const item = await screen.findByRole("menuitem", { name: "Export Markdown" });
+      expect(item).toBeEnabled();
+      fireEvent.click(item);
+
+      await waitFor(() => expect(capturedBlob).not.toBeNull());
+      expect(clickSpy).toHaveBeenCalledOnce();
+      const text = await capturedBlob!.text();
+      expect(text).toContain("# Agentic ODI reply");
+      expect(text).toContain("Start with secret propagation.");
+    } finally {
+      clickSpy.mockRestore();
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalCreateObjectUrl,
+      });
+      Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalRevokeObjectUrl,
+      });
+    }
+  });
+
+  it("exposes refetchThread to threads.reloadMainThread when conversationId and openConversation exist", async () => {
+    const openConversation = vi.fn(async () => {});
+    Object.assign(harness.state, {
+      conversationId: "conv-9",
+      openConversation,
+    });
+    harness.state.messages = [{ id: "u-1", parentId: null, role: "user", content: "Hello" }];
+
+    let refetchCapability = false;
+    let reloadFn: (() => Promise<void>) | null = null;
+    function Probe() {
+      const aui = useAui();
+      refetchCapability = aui.thread().getState().capabilities.refetchThread;
+      reloadFn = () => aui.threads().reloadMainThread();
+      return null;
+    }
+
+    render(
+      <StudioRuntimeProvider>
+        <Probe />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(refetchCapability).toBe(true);
+    await reloadFn!();
+    expect(openConversation).toHaveBeenCalledWith("conv-9");
+  });
+
+  it("never refetches the thread mid-reply, so a running answer is not aborted", async () => {
+    const openConversation = vi.fn(async () => {});
+    Object.assign(harness.state, {
+      conversationId: "conv-9",
+      openConversation,
+      streaming: true,
+    });
+    harness.state.messages = [{ id: "u-1", parentId: null, role: "user", content: "Hello" }];
+
+    let reloadFn: (() => Promise<void>) | null = null;
+    function Probe() {
+      const aui = useAui();
+      reloadFn = () => aui.threads().reloadMainThread();
+      return null;
+    }
+
+    try {
+      render(
+        <StudioRuntimeProvider>
+          <Probe />
+        </StudioRuntimeProvider>,
+      );
+
+      await reloadFn!();
+      expect(openConversation).not.toHaveBeenCalled();
+    } finally {
+      harness.state.streaming = false;
+    }
+  });
+
+  it("renders sent user attachments and prepared thumbnails through AttachmentPrimitive (#859)", async () => {
+    const adapter = createAttachmentAdapter();
+    const image = new File(["png"], "wireframe.png", { type: "image/png" });
+    const gen = adapter.add({ file: image });
+    let pendingId = "";
+    if (Symbol.asyncIterator in gen) {
+      for await (const state of gen) {
+        pendingId = state.id;
+      }
+    }
+
+    const { container } = renderTurn([
+      {
+        id: "u-att-1",
+        parentId: null,
+        role: "user",
+        content: "See attached",
+        attachments: [
+          {
+            id: pendingId,
+            name: "wireframe.png",
+            contentType: "image/png",
+            size: image.size,
+          },
+          {
+            id: "restored-only",
+            name: "restored.md",
+            contentType: "text/markdown",
+            size: 1200,
+          },
+        ],
+      },
+    ]);
+
+    const chips = container.querySelectorAll(".message--user .attachment-chip");
+    expect(chips).toHaveLength(2);
+    expect(chips[0]?.textContent).toContain("wireframe.png");
+    expect(chips[0]?.querySelector("img.attachment-chip__thumb")).not.toBeNull();
+    expect(chips[1]?.textContent).toContain("restored.md");
+    expect(chips[1]?.querySelector("img.attachment-chip__thumb")).toBeNull();
   });
 });

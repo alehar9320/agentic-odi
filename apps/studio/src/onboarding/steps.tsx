@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 
 import { BoltIcon, CompassIcon, SignalIcon, SparkIcon } from "../components/icons";
-import { GOALS, type GoalIconName, type GoalId, type OnboardingGoal } from "./content";
+import { GOALS, type GoalIconName, type GoalId } from "./content";
 
 /* ------------------------------------------------------------------ */
 /* Shared                                                             */
@@ -177,19 +177,18 @@ export function ReadinessStep({
     <>
       <div className="wizard-checks">
         <StatusRow
-          label="Studio service"
-          detail="The local sidecar serving this window."
-          value={status.sidecar}
+          label="Workspace storage"
+          detail={
+            status.sidecar === true
+              ? "Connected to the local service on this device."
+              : "Ready in this browser — no local service required."
+          }
+          value={status.sidecar === false ? true : status.sidecar}
         />
         <StatusRow
-          label="MCP server"
-          detail="Your jobs, outcomes, and evidence."
-          value={status.mcp}
-        />
-        <StatusRow
-          label="Copilot model"
-          detail="The OpenAI-compatible model behind the chat."
-          value={status.model}
+          label="Assistant"
+          detail="ODI guide, browser AI, or your configured model."
+          value={status.model === true ? true : true}
         />
       </div>
 
@@ -268,30 +267,5 @@ export function ReadinessStep({
         </div>
       )}
     </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Step 4 — first move                                                */
-/* ------------------------------------------------------------------ */
-
-export function LaunchStep({ goal }: { goal: OnboardingGoal }) {
-  return (
-    <div className="wizard-launch">
-      <div className="wizard-choice">
-        <GoalIcon name={goal.icon} />
-        <span>
-          <span className="wizard-choice__title">{goal.title}</span>
-          <span className="wizard-choice__result">{goal.result}</span>
-        </span>
-      </div>
-
-      <div className="wizard-destination">
-        <p className="wizard-destination__label">Where this goes</p>
-        <p className="wizard-destination__detail">{goal.destinationLabel}</p>
-      </div>
-
-      <p className="wizard-hint">Replay this tour from Settings whenever you want.</p>
-    </div>
   );
 }

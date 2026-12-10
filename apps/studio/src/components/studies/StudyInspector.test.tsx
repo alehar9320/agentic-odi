@@ -1,0 +1,332 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { CanvasData, Signal, Study } from "../../types";
+import { StudyInspector } from "./StudyInspector";
+
+const api = vi.hoisted(() => ({
+  fetchStudies: vi.fn<() => Promise<unknown>>(),
+  fetchSignals: vi.fn<() => Promise<unknown>>(),
+}));
+
+vi.mock("../../api/studioApi", () => ({
+  fetchStudies: api.fetchStudies,
+  fetchSignals: api.fetchSignals,
+  asStudioError: (error: unknown) => ({
+    code: "unknown",
+    message: (error as Error).message ?? "Something went wrong.",
+  }),
+}));
+
+const harness = vi.hoisted(() => ({
+  state: {
+    canvasState: { kind: "ready", data: null as unknown },
+    settings: { mcp_url: "http://localhost:8000/mcp" },
+  },
+}));
+
+vi.mock("../../state/StudioContext", () => ({
+  useStudio: () => harness.state,
+}));
+
+const STUDY: Study = {
+  id: "STUDY-1",
+  job_id: "JOB-1",
+  name: "Reconciliation sweep",
+  wave: 1,
+  status: "fielding",
+  opened_at: "2026-11-01T10:00:00Z",
+  closed_at: null,
+  method_notes: "Five interviews, remote.",
+};
+
+const CANVAS: CanvasData = {
+  jobs: [{ id: "JOB-1", name: "Reconcile accounts" }],
+  steps: [],
+  outcomes: [
+    {
+      id: "O-1",
+      job_id: "JOB-1",
+      study_id: "STUDY-1",
+      statement: "Minimize the time to reconcile",
+      importance: 9,
+      satisfaction: 2,
+      opportunity_score: 16,
+    },
+    {
+      id: "O-2",
+      job_id: "JOB-1",
+      study_id: "STUDY-1",
+      statement: "Minimize the risk of a stale balance",
+      importance: 8,
+      satisfaction: 4,
+      opportunity_score: null,
+    },
+    {
+      id: "O-3",
+      job_id: "JOB-1",
+      study_id: null,
+      statement: "An outcome from before studies",
+      importance: 5,
+      satisfaction: 5,
+      opportunity_score: 5,
+    },
+  ],
+  evidence: [
+    {
+      id: "E-1",
+      name: "Interview quote",
+      content: "Reconciliation takes two weeks",
+      outcome_id: "O-1",
+    },
+  ],
+  source: "seed",
+};
+
+function signal(overrides: Partial<Signal> & Pick<Signal, "id" | "created_at">): Signal {
+  return {
+    kind: "outcome_scored",
+    title: overrides.id,
+    severity: "info",
+    suppressed: false,
+    fingerprint: overrides.id,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  api.fetchStudies.mockReset();
+  api.fetchStudies.mockResolvedValue([STUDY]);
+  api.fetchSignals.mockReset();
+  api.fetchSignals.mockResolvedValue([]);
+  harness.state.canvasState = { kind: "ready", data: CANVAS };
+});
+
+describe("StudyInspector", () => {
+  it("shows the study's stored fields and only its own outcomes", async () => {
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+
+    expect(screen.getByText("Reconciliation sweep · Wave 1")).toBeInTheDocument();
+    expect(screen.getByText("fielding")).toBeInTheDocument();
+    expect(screen.getByText("Five interviews, remote.")).toBeInTheDocument();
+
+    const outcomes = screen.getByLabelText("Measured outcomes");
+    expect(within(outcomes).getByText("Minimize the time to reconcile")).toBeInTheDocument();
+    expect(within(outcomes).getByText("Minimize the risk of a stale balance")).toBeInTheDocument();
+    // The outcome with no study_id belongs to no wave and must not appear.
+    expect(within(outcomes).queryByText("An outcome from before studies")).not.toBeInTheDocument();
+  });
+
+  it("links each outcome to its matching evidence", async () => {
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+
+    expect(screen.getByText("Interview quote")).toBeInTheDocument();
+    expect(screen.getByText("Reconciliation takes two weeks")).toBeInTheDocument();
+  });
+
+  it("renders Not recorded for an unscored outcome instead of a fake zero", async () => {
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+
+    const outcomes = screen.getByLabelText("Measured outcomes");
+    const unscored = within(outcomes).getByText("Minimize the risk of a stale balance").closest("li");
+    expect(unscored).not.toBeNull();
+    expect(within(unscored as HTMLElement).getByText("Not scored")).toBeInTheDocument();
+  });
+
+  it("shows an explicit empty state when the wave has no outcomes", async () => {
+    api.fetchStudies.mockResolvedValue([{ ...STUDY, id: "STUDY-EMPTY", name: "Empty wave" }]);
+    harness.state.canvasState = { kind: "ready", data: { jobs: [], steps: [], outcomes: [], source: "seed" } };
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+    expect(screen.getByText("No outcomes recorded for this wave yet.")).toBeInTheDocument();
+  });
+
+  it("shows an explicit empty state when no study has been opened", async () => {
+    api.fetchStudies.mockResolvedValue([]);
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+    expect(
+      screen.getByText("No studies opened yet — open a study pass to inspect a wave here."),
+    ).toBeInTheDocument();
+  });
+
+  it("switches the inspected wave when another study is chosen", async () => {
+    const second: Study = {
+      ...STUDY,
+      id: "STUDY-2",
+      name: "Follow-up sweep",
+      wave: 2,
+      status: "closed",
+      closed_at: "2026-11-10T12:00:00Z",
+    };
+    api.fetchStudies.mockResolvedValue([STUDY, second]);
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+    expect(screen.getByLabelText("Study Reconciliation sweep")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Follow-up sweep · Wave 2" }));
+
+    expect(screen.getByLabelText("Study Follow-up sweep")).toBeInTheDocument();
+    expect(screen.getByText("closed")).toBeInTheDocument();
+  });
+});
+
+describe("StudyInspector activity timeline (#1148)", () => {
+  it("shows the study's markers and only its own signals, in stored time order", async () => {
+    api.fetchSignals.mockResolvedValue([
+      // A signal about one of this wave's outcomes.
+      signal({
+        id: "S-O1",
+        kind: "outcome_scored",
+        title: "Outcome scored",
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-02T10:00:00Z",
+      }),
+      // A signal about evidence linked to one of this wave's outcomes.
+      signal({
+        id: "S-E1",
+        kind: "evidence_ingested",
+        title: "Evidence ingested",
+        subject_kind: "evidence",
+        subject_id: "E-1",
+        created_at: "2026-11-03T10:00:00Z",
+      }),
+      // An unrelated outcome (no study) must not appear.
+      signal({
+        id: "S-OTHER",
+        title: "Unrelated outcome",
+        subject_kind: "outcome",
+        subject_id: "O-3",
+        created_at: "2026-11-01T09:00:00Z",
+      }),
+      // A job-subject signal is not part of a wave's history.
+      signal({
+        id: "S-JOB",
+        kind: "job_added",
+        title: "Job added",
+        subject_kind: "job",
+        subject_id: "JOB-1",
+        created_at: "2026-11-01T09:30:00Z",
+      }),
+    ]);
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    const labels = within(timeline)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+
+    // Opened (11-01 10:00) → outcome signal (11-02) → evidence signal (11-03).
+    expect(labels).toEqual([
+      expect.stringContaining("Study opened"),
+      expect.stringContaining("Outcome scored"),
+      expect.stringContaining("Evidence ingested"),
+    ]);
+    expect(within(timeline).queryByText("Unrelated outcome")).not.toBeInTheDocument();
+    expect(within(timeline).queryByText("Job added")).not.toBeInTheDocument();
+    expect(within(timeline).queryByText("No signal history recorded for this wave.")).not.toBeInTheDocument();
+  });
+
+  it("breaks equal timestamps by signal id for a deterministic order", async () => {
+    api.fetchSignals.mockResolvedValue([
+      signal({
+        id: "S-B",
+        title: "Signal B",
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-02T10:00:00Z",
+      }),
+      signal({
+        id: "S-A",
+        title: "Signal A",
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-02T10:00:00Z",
+      }),
+    ]);
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    const labels = within(timeline)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+
+    expect(labels).toEqual([
+      expect.stringContaining("Study opened"),
+      expect.stringContaining("Signal A"),
+      expect.stringContaining("Signal B"),
+    ]);
+  });
+
+  it("omits a missing closed_at and says so when an open wave has no recorded activity", async () => {
+    // Default STUDY is open (closed_at: null) and fetchSignals resolves to [].
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    expect(within(timeline).getByText("Study opened")).toBeInTheDocument();
+    expect(within(timeline).queryByText("Study closed")).not.toBeInTheDocument();
+    expect(within(timeline).getByText("No signal history recorded for this wave.")).toBeInTheDocument();
+  });
+
+  it("includes the stored closed_at marker for a closed wave", async () => {
+    const closed: Study = {
+      ...STUDY,
+      id: "STUDY-CLOSED",
+      name: "Closed sweep",
+      status: "closed",
+      closed_at: "2026-11-10T12:00:00Z",
+    };
+    api.fetchStudies.mockResolvedValue([closed]);
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Closed sweep");
+    const labels = within(timeline)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+
+    expect(labels).toEqual([
+      expect.stringContaining("Study opened"),
+      expect.stringContaining("Study closed"),
+    ]);
+  });
+
+  it("reports an unreadable signal feed without inventing rows", async () => {
+    api.fetchSignals.mockRejectedValue(new Error("feed down"));
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalled());
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    expect(within(timeline).getByText("Signal history could not be read.")).toBeInTheDocument();
+    // The stored opened marker still shows; no "not recorded" claim is made.
+    expect(within(timeline).getByText("Study opened")).toBeInTheDocument();
+    expect(
+      within(timeline).queryByText("No signal history recorded for this wave."),
+    ).not.toBeInTheDocument();
+  });
+});

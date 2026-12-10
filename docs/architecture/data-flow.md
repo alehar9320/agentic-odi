@@ -52,9 +52,9 @@ The detail is below; this is the shape the rest of the document explains.
 
 | Layer | Owns | Persists |
 |---|---|---|
-| `packages/core` | `Job`, `Step`, `Outcome`, `CustomerOutcome`, `Signal`, `ODIService`, repository protocol | SQLite event log + snapshots |
+| `packages/core` | `Job`, `Step`, `Outcome`, `CustomerOutcome`, `Signal`, `Conversation`, `Message`, `Observation`, `Brief`, `ODIService`, repository protocol | SQLite event log + snapshots |
 | `apps/mcp-server` | MCP tool adapters over `ODIService` | `build_repository()` selects SQLite in production and in-memory for `AGENTIC_ODI_DB=:memory:` |
-| `apps/studio-api` | Studio API, canvas projection, chat tool loop, conversation history, PM memory | Via the same repository when the local backend is active; conversations and memory in `~/.agentic-odi/studio.db` |
+| `apps/studio-api` | Studio API, canvas projection, chat tool loop, conversation history, PM memory | The same repository for the canvas, the brief and the agent-written observations; the Studio's own thread and memory panel in `~/.agentic-odi/studio.db`; the provider key in the profile directory's `studio-secrets.json` (`0600`) |
 | `packages/connectors` | Connector protocol, presets, record mapping | Shared `connectors.json` registry; ingested batches land in an in-process sink |
 | `apps/studio` | Presentation state, the visible conversation path, optimistic canvas updates; the conversation runtime is assistant-ui | IndexedDB (`agentic-odi-studio`) plus named `localStorage` keys — see Storage facts below |
 | `apps/cli` | Terminal rendering, local/remote backend selection | SQLite directly for `local`, no local writes for `mcp` |
@@ -70,8 +70,9 @@ reports the app's `localStorage` keys with their byte sizes.
 Three constraints shape what it is allowed to say:
 
 - `database` is imported from `apps/studio/src/bff/store/indexedDbStore.ts`, not
-  restated there — the name has one source of truth. A memory store reports
-  `null` and `persistent: false`, because nothing in it survives the tab.
+  restated there — the name is defined once in
+  `apps/studio/src/bff/store/migrations.ts` and re-exported. A memory store
+  reports `null` and `persistent: false`, because nothing in it survives the tab.
 - `lastWrite` is derived. The `meta` store holds only a sequence counter, so no
   write time is recorded anywhere to read; the selector takes the newest
   `updated_at` across jobs, steps, outcomes, observations, and conversations,
@@ -85,6 +86,30 @@ No stored value is ever read. `studio.settings` holds the LLM key (see
 and stops there. `APP_STORAGE_KEYS` and `APP_STORAGE_PREFIXES` are that
 inventory, and a test fails when a writer uses a `studio.*` or `agentic-odi.*`
 key that the inventory does not cover.
+
+A full origin is a fourth fact, and it changes the write path rather than the
+inventory. `apps/studio/src/bff/store/storageFull.ts` wraps every store write;
+the first `QuotaExceededError` (or the Firefox `NS_ERROR_DOM_QUOTA_REACHED`)
+becomes one `StorageFullError`, and the guard pauses every later write before it
+reaches IndexedDB. Reads are not routed through the guard, so the work already
+stored stays readable and exportable, and the Studio raises one `storage-full`
+notice whose only action is Export. Nothing is cleared to make room, and a quota
+failure is never retried on a timer — the pause clears when the person frees
+space or takes the work with them.
+
+## Runtime facts
+
+`apps/studio/src/bridge/runtime.ts` answers "which host am I in?" from one pure
+`detectRuntime(env)`, with `runtimeFacts()` as the only impure edge. The answer is
+`{host, install, originClass, apiTransport, offlineShell, platform, version,
+label}`: host is `desktop` (Tauri) or `browser`; install is `installed` or `tab`;
+origin class is `loopback` or `remote`; transport is `sidecar-direct` for the
+desktop app and `same-origin` for a page. `isInstalled()` and `isTauri()` feed it,
+and `isInstalled()` no longer depends on a pending install prompt.
+
+Settings → About and the diagnostics bundle (`app.runtime`) read the same facts,
+so they cannot disagree; the bundle carries no hostname or key. Host decides the
+API base only — nothing reads model availability from it.
 
 ## Write Paths
 
@@ -107,7 +132,12 @@ MCP client / Studio MCP mode / CLI --backend mcp
   -> configured Repository
 ```
 
-`apps/mcp-server` builds its repository once at import time with `build_repository()`. Production uses SQLite; tests set `AGENTIC_ODI_DB=:memory:` (the root test suite does this in `tests/conftest.py`).
+`apps/mcp-server` builds its repository in `main()` through the composition root `configure()`, not at import: importing the module has no side effects. Production uses SQLite; tests call `configure(InMemoryRepository())` and never depend on import order.
+
+The thread, the observations and the brief are on that contract too —
+`list_conversations`, `get_conversation`, `list_observations` and
+`get_brief`/`save_brief` — and are persisted as events, so a caller that holds
+the ODI service reads them without opening the Studio's own `studio.db`.
 
 ### Studio API
 
@@ -129,7 +159,27 @@ apps/studio SPA
 apps/studio SPA
   -> POST /api/models
   -> probes.list_models -> OpenAI-compatible LLM (model ids)
+
+apps/studio SPA
+  -> /api/conversations*, /api/memory/observations*
+  -> StudioMemory -> ~/.agentic-odi/studio.db   (the Studio's own thread and panel)
+
+apps/studio SPA
+  -> GET|PUT /api/brief, GET|POST /api/observations
+  -> ODIService -> Repository (append-only event log; `BRIEF_SAVED`,
+     `OBSERVATION_CREATED`)
+
+apps/studio SPA
+  -> POST /api/settings {api_key}
+  -> StudioSettings -> <profile>/studio.json (0600)   (no LLM, no repository)
+  -> SecretStore    -> <profile>/studio-secrets.json (0600)   (the key, write-only)
 ```
+
+`<profile>` is the directory `config_dir()` resolves (`XDG_CONFIG_HOME` or
+`~/.config`, then `agentic-odi`), the same one `profile_path` returns for every
+other per-install file, so settings and the secret store are never split across
+two directories.
+
 
 `/api/models` is read-only discovery for the composer's picker. It answers the
 SPA rather than the browser because the model server may only be reachable from
@@ -137,8 +187,52 @@ the sidecar's host and is not necessarily CORS-open. A refused connection is
 returned as `error` beside an empty list, not as a 5xx: an unreachable model
 server is a normal state the picker explains.
 
-The studio memory is a separate SQLite file, not an ODI repository. It never
-feeds the canvas; it only supplies bounded context to the next chat turn.
+The Studio's own thread and memory panel are still its SQLite store, not the ODI
+log: `/api/conversations*` and `/api/memory/observations*` read `studio.db`, and
+moving that store onto the log is follow-up #81. The brief and the observations
+written through `/api/observations` do live on the log, beside the canvas
+events. Pointing `AGENTIC_ODI_STUDIO_DB` at a fresh file imports the default
+`studio.db` into it once and renames the old file `studio.db.imported` rather
+than deleting it. Storing or restoring a turn never touches the LLM.
+
+Settings are the exception: the provider key is written to `studio-secrets.json` in
+the install's profile directory instead of the event log, because a secret has no
+place in an append-only stream that other readers can open. The non-secret
+connection fields sit beside it in `studio.json`, and
+`AGENTIC_ODI_STUDIO_SETTINGS` moves that file only — the secret store stays
+in the profile directory. `GET /api/settings` answers with `has_api_key`
+and a mask (`sk-…4f2a`), never the value, and a chat turn left without a key
+gets the stored one substituted server-side.
+
+### Schema migrations
+
+A schema change is a new numbered migration, never an edit to an old one. Both
+stores run the same ledger, `agentic_odi_core.migrations`: an ordered tuple of
+`Migration(version, description, apply)` steps, `PRAGMA user_version` as the
+record of what has run, and a runner that applies every step newer than the
+stored version in one transaction and writes the new version in that same
+transaction. A crash leaves the file at its previous version, not
+half-migrated, and a database already at the target version is a no-op.
+`odi.db` uses `migrations.MIGRATIONS`; `studio.db` uses
+`studio.memory.STUDIO_MIGRATIONS`. `tests/scripts/test_migrations_registry.py`
+fails when the current version is raised without a registered step, and
+`packages/core/tests/test_migrations.py` opens a pre-change fixture and asserts
+its rows survive.
+
+A store written by a newer build is refused on open rather than migrated down:
+`IntentStore` raises `SchemaVersionError` (a `StoreError`, so the HTTP mapping
+keeps it at 500) naming the stored version, the version this build supports, and
+`odi update`. The gate runs before the `journal_mode=WAL` pragma, because that
+pragma rewrites the file header and a refusal must leave the file byte-for-byte
+unchanged. `SchemaVersionError` is distinct from `StoreCorrupt` and
+`MigrationError`, so a surface can say "upgrade this build" rather than "your
+data is broken".
+
+This replaced an older shape where each store compared `PRAGMA table_info`
+against a column list on every open and ran `ALTER TABLE` for each missing one.
+That could only express an additive column, and it left no record of what had
+already run. Only additive steps live in the ledger today; the first destructive
+migration (a backfill, a table rebuild, a dropped column) is its own change.
 
 ### Store open and close
 
@@ -218,13 +312,42 @@ The SPA owns the visible path; the sidecar owns the record. Turns persist with
 ```text
 GET   /api/conversations                       -> every thread, last touch first
 GET   /api/conversations/latest                -> thread + turns (resume)
+POST  /api/conversations                       -> start a thread
+GET   /api/conversations/{id}/messages         -> ordered turns
 GET   /api/conversations/{id}/tree             -> branch tree + head
-PATCH /api/conversations/{id} {"head_id"}      -> record the visible branch
+PATCH /api/conversations/{id}                  -> rename, or record the visible head
+DELETE /api/conversations/{id}                 -> drop the thread and its turns
 ```
+
+A reload restores the exact thread: the same ids, the same parents, and the
+same ordered `parts`, including every `ui` spec that was rendered. The SPA
+re-validates a stored spec on read and degrades an unknown one to the
+`unsupported` card instead of crashing, and a branch that was still running when
+the tab died is restored as declined, not pending. The ODI log records the
+same records as `CONVERSATION_CREATED`, `MESSAGE_APPENDED`,
+`OBSERVATION_CREATED` and `BRIEF_SAVED` events.
 
 A conversation written before ids existed has none, so the tree endpoint
 synthesises a linear chain and old threads still open. `apps/studio` never
 invents a branch the sidecar cannot reproduce.
+
+### What the agent learned
+
+`Observation` is the memory primitive: `text` (≤ 300 chars), a `category`, and a
+`status` of `proposed`, `confirmed`, or `dismissed`, with provenance back to the
+conversation and the message it came from. The `remember` tool can only write a
+proposal — the agent never confirms its own memory — and a `memory` SSE frame
+carries the whole observation so the panel updates without a refresh.
+
+`StudioMemory.memory_context()` puts every confirmed fact into the prompt
+beside at most ten proposals, so a dismissed one is gone from context in this
+session and the next, while still being readable in the log for the person who
+wants to see what was thrown away.
+
+A delete removes the thread and its turns in one transaction, and an unknown
+id answers 404 rather than a silent success. The SPA asks before it sends the
+request and clears the stage when the thread it was reading is the one that
+went.
 
 ## Read Paths
 
@@ -239,17 +362,51 @@ Desired outcomes come back ranked by opportunity score (highest first, unscored
 last) unless a caller asks for insertion order. The Studio canvas falls back to
 the demo seed only in `mcp` mode when MCP is unreachable or returns no jobs. `local` mode returns exactly what is in the local database, including an empty canvas.
 
+An outcome's score history reads the same way in both modes. `fetchOutcomeHistory`
+and `fetchOutcomeInterval` go through the Studio API's `withLocal` seam: the
+sidecar answers when it is reachable, and a browser-only Studio falls back to the
+local BFF. The local BFF keeps one `ScoreSnapshot` per accepted score change in
+the `score_snapshots` IndexedDB store — `addOutcome` writes one, an
+`updateOutcome` that moves importance or satisfaction writes one more carrying
+its note, and a statement-only edit writes none — so a card can show how a score
+moved and the reason recorded with it without a server. `fetchOutcomeInterval`
+returns the no-band value locally: a browser records no survey band, and
+inventing one would be a lie.
+
+The sidecar's HTTP surface is described by one generated contract.
+`apps/studio/openapi.json` is produced from the running FastAPI app by
+`uv run python -m agentic_odi_studio_api.openapi --write`, and the SPA's
+`src/api/schema.d.ts` is generated from it by `npm run gen:api-types`. Neither is
+edited by hand: CI runs the `--check` form in the `docs` job (a required input to
+`CI green`), so a route the app serves and the contract does not describe fails
+the build. The SPA fallback (`/{full_path:path}`) is registered only when a built
+Studio is on disk and is therefore left out of the generated file, so the same
+checkout produces the same contract with or without `npm run build`.
+
+The generated types are load-bearing, not decorative.
+`apps/studio/src/api/contract.ts` asserts that the hand-written interfaces in
+`apps/studio/src/types.ts` satisfy the server's declared models
+(`Observation`, `Conversation`, `ConversationSummary`). A required field the
+server renames or removes fails `npm run typecheck`, which the `studio` CI job
+runs; `contract.ts` emits no JavaScript. The remaining gap is the 77 of 97 operations
+that still answer with an open object (no `response_model`); the ceiling for
+that count lives in `apps/studio-api/tests/test_openapi_contract.py` and may only
+go down.
+
 ## Configuration
 
 | Variable | Used by | Default |
 |---|---|---|
 | `AGENTIC_ODI_DB` | core SQLite repository | `~/.agentic-odi/odi.db` |
+| `AGENTIC_ODI_WORKSPACE` | core SQLite repository — stamps every conversation, turn, observation, and brief | `local` |
+| `AGENTIC_ODI_DEVICE_ID` | core SQLite repository — otherwise the id created once at `~/.agentic-odi/device_id` (`0600`) | that generated id |
 | `AGENTIC_ODI_BACKEND` | CLI, Studio API | `local` |
 | `AGENTIC_ODI_MCP_URL` | CLI, Studio defaults | `http://localhost:8000/mcp` |
 | `AGENTIC_ODI_MCP_TIMEOUT` | CLI MCP client calls | `30` seconds |
 | `AGENTIC_ODI_MCP_KEEPALIVE` | MCP session keepalive interval | `15` seconds (`0` disables) |
 | `AGENTIC_ODI_STUDIO_DB` | Studio API memory | `~/.agentic-odi/studio.db` |
 | `AGENTIC_ODI_BACKUP_DIR` | core recovery, boot failure message | `~/.agentic-odi/backups` |
+| `AGENTIC_ODI_BACKUP_KEEP` | core recovery retention, applied after a verified backup | `14` |
 | `AGENTIC_ODI_CHECKPOINT_SECONDS` | Studio API idle checkpoint interval | `60` seconds (`0` disables) |
 | `AGENTIC_ODI_CONNECTORS_CONFIG` | connectors registry (CLI, Studio, MCP) | `~/.config/agentic-odi/connectors.json` |
 | `AGENTIC_ODI_CONNECTOR_TIMEOUT` | connector health/ingest calls | `30` seconds |
@@ -258,6 +415,43 @@ the demo seed only in `mcp` mode when MCP is unreachable or returns no jobs. `lo
 | `AGENTIC_ODI_BASE_URL` | CLI chat, Studio chat | `http://localhost:8001/v1` |
 | `AGENTIC_ODI_MODEL` | CLI chat, Studio chat | `local-tools-model` |
 | `AGENTIC_ODI_API_KEY` | CLI chat, Studio chat | `local` |
+
+## Endpoint reachability
+
+A model endpoint configured on loopback or a private address (Ollama, LM Studio)
+is only reachable from a page served from that same device. `endpointReachability`
+in `apps/studio/src/lib/modelEndpoint.ts` compares the endpoint's host with the
+page's origin (`window.location.hostname`):
+
+- endpoint on a private host, page on the device → **reachable**
+- endpoint on a private host, page hosted elsewhere → **device-only**: the hosted
+  page cannot reach the person's machine, so `endpoint-model` is reported
+  unavailable with the reason to use the desktop app or open the Studio on this
+  device
+- sidecar proxy and public hosts → **reachable** from either
+
+The capability probe and the bar's model chip both read this, so a person is told
+why a local model cannot be reached from this page instead of being shown a generic
+offline state.
+
+### One probe at a time, and a breaker for a dead endpoint (#536)
+
+Every connection probe — the scheduled one and the person's "Check now" — runs
+through one breaker in `apps/studio/src/state/probeBreaker.ts`. It holds two
+guarantees:
+
+- **Single flight.** A probe already on the wire is joined, never duplicated, so a
+  slow failure cannot land after a fresher success and overwrite it.
+- **A circuit breaker.** Three transport failures open it, and a probe then costs
+  nothing until a half-open probe is allowed 60 s later; that probe closing the
+  breaker on success or reopening it on failure. A refusal a retry cannot clear — a
+  rejected key (401/403), a missing model — parks it as `degraded` instead of
+  retrying forever as though the network were flaky.
+
+While the breaker is open the bar shows a "Retrying in N min" countdown instead of
+a spinner, because nothing is being probed. A person asking resets the breaker and
+the cadence: the endpoint they just edited is not the one that kept failing.
+
 
 ## Trust Boundaries
 
@@ -286,6 +480,19 @@ MCP tool result (text)
   produces a readable message. Write routes no longer wrap their result in
   `{"ok": true, "result": ...}`: a success is the object, a delete is
   `{"deleted": id}`.
+- **Who produced the failure.** The hosted Worker builds its own failures from
+  one factory, and that body carries `origin: "proxy"`. The SPA treats any
+  body with that marker as transport — it falls back to the local BFF, the
+  same as a dropped connection — while a sidecar's own structured 502 stays an
+  application error the person can read. A static host that answers an `/api`
+  route with the SPA shell (`200 text/html`) is transport too, so the SPA
+  rejects a non-JSON payload before trusting it as an answer.
+- **The same envelope over MCP.** A failing tool returns
+  `{"error": StudioError, "message": "Error: …"}` as its text: the code,
+  retryability, detail, suggestion, and request id travel as data, and the
+  sentence stays for a client that only reads prose. `parse_tool_result` tries
+  that JSON first and falls back to the prose forms, so a server predating the
+  envelope is still understood.
 - **One terminal chat event.** Every `/api/chat` stream ends with exactly one
   `message` or one `error`. A recoverable tool error stays a tool result the
   model can read, but it is reported as `status: "error"` and counted. A fatal

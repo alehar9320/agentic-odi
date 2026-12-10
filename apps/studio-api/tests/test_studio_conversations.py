@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
 from agentic_odi_core import InMemoryRepository
 from agentic_odi_studio_api.app import create_app
 from agentic_odi_studio_api.studio.claims import (
@@ -11,7 +12,11 @@ from agentic_odi_studio_api.studio.claims import (
     EvidenceSnapshot,
     split_claims,
 )
-from agentic_odi_studio_api.studio.memory import StudioMemory
+from agentic_odi_studio_api.studio.memory import (
+    MAX_CONVERSATIONS,
+    ConversationNotFoundError,
+    StudioMemory,
+)
 from fastapi.testclient import TestClient
 
 
@@ -154,6 +159,83 @@ def test_the_conversation_list_keeps_the_fields_a_switcher_needs() -> None:
     assert listed[branch.id].head_id == "m-3"
 
 
+def test_the_conversation_list_returns_the_recent_threads_newest_first(tmp_path) -> None:
+    path = tmp_path / "studio.db"
+    memory = StudioMemory(path)
+    older = memory.create_conversation("First question")
+    newer = memory.create_conversation("Second question")
+    memory.close()
+
+    connection = sqlite3.connect(path)
+    with connection:
+        connection.execute(
+            "UPDATE conversations SET updated_at = ? WHERE id = ?",
+            ("2026-02-01T00:00:00+00:00", older.id),
+        )
+        connection.execute(
+            "UPDATE conversations SET updated_at = ? WHERE id = ?",
+            ("2026-02-09T00:00:00+00:00", newer.id),
+        )
+    connection.close()
+
+    client = TestClient(create_app(repo=InMemoryRepository(), memory=StudioMemory(path)))
+    listed = client.get("/api/conversations").json()["conversations"]
+
+    assert [item["id"] for item in listed] == [newer.id, older.id]
+    # The title is derived from the first question; nothing here carries prose.
+    assert listed[0]["title"] == "Second question"
+
+
+def test_the_conversation_list_caps_at_twenty_and_keeps_the_newest(tmp_path) -> None:
+    path = tmp_path / "studio.db"
+    memory = StudioMemory(path)
+    ids = [memory.create_conversation(f"Thread {index}").id for index in range(25)]
+    memory.close()
+
+    connection = sqlite3.connect(path)
+    with connection:
+        for index, conversation_id in enumerate(ids):
+            # Ascending timestamps, so the newest thread is unambiguous.
+            stamp = f"2026-02-{index + 1:02d}T00:00:00+00:00"
+            connection.execute(
+                "UPDATE conversations SET updated_at = ? WHERE id = ?",
+                (stamp, conversation_id),
+            )
+    connection.close()
+
+    client = TestClient(create_app(repo=InMemoryRepository(), memory=StudioMemory(path)))
+    listed = client.get("/api/conversations").json()["conversations"]
+
+    assert len(listed) == MAX_CONVERSATIONS
+    # Newest first: the most recently touched is kept, the oldest five are not.
+    assert [item["id"] for item in listed] == list(reversed(ids))[:MAX_CONVERSATIONS]
+
+
+def test_the_conversation_list_carries_no_turn_bodies() -> None:
+    memory = _memory()
+    conversation = memory.create_conversation()
+    memory.append_turn(conversation.id, "user", "First question.", "m-1", None)
+    memory.append_turn(conversation.id, "assistant", "An answer nobody should see.", "m-2", "m-1")
+    client = TestClient(create_app(repo=InMemoryRepository(), memory=memory))
+
+    body = client.get("/api/conversations").json()
+    item = body["conversations"][0]
+
+    # The summary is metadata and a count; the prose stays behind the tree route.
+    assert set(item) == {
+        "id",
+        "title",
+        "created_at",
+        "updated_at",
+        "head_id",
+        "turn_count",
+    }
+    # No turn bodies ride along: only the title, derived from the first question.
+    assert "content" not in item
+    assert "turns" not in item
+    assert "nobody should see" not in client.get("/api/conversations").text
+
+
 def test_the_tree_endpoint_returns_messages_and_the_head() -> None:
     memory = _memory()
     conversation = memory.create_conversation()
@@ -204,6 +286,48 @@ def test_patching_an_unknown_conversation_is_a_404() -> None:
     response = client.patch("/api/conversations/missing", json={"head_id": "m-1"})
 
     assert response.status_code == 404
+
+
+def test_deleting_a_conversation_takes_its_turns_with_it() -> None:
+    memory = _memory()
+    kept = memory.create_conversation("Keep me")
+    doomed = memory.create_conversation("Delete me")
+    memory.append_turn(doomed.id, "user", "list jobs", "m-1", None)
+    memory.append_turn(doomed.id, "assistant", "here they are", "m-2", "m-1")
+
+    memory.delete_conversation(doomed.id)
+
+    assert [row.id for row in memory.list_conversations()] == [kept.id]
+    assert memory.get_conversation(doomed.id) is None
+    with pytest.raises(ConversationNotFoundError):
+        memory.list_turns(doomed.id)
+    assert memory._connection.execute("SELECT COUNT(*) FROM turns").fetchone()[0] == 0
+
+
+def test_deleting_an_unknown_conversation_is_a_not_found() -> None:
+    memory = _memory()
+
+    with pytest.raises(ConversationNotFoundError):
+        memory.delete_conversation("missing")
+
+
+def test_the_delete_route_removes_the_thread_and_reports_an_unknown_one() -> None:
+    memory = _memory()
+    conversation = memory.create_conversation()
+    memory.append_turn(conversation.id, "user", "list jobs", "m-1", None)
+    app = create_app(repo=InMemoryRepository(), memory=memory)
+    client = TestClient(app)
+
+    response = client.delete(f"/api/conversations/{conversation.id}")
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert memory.get_conversation(conversation.id) is None
+    assert client.get(f"/api/conversations/{conversation.id}/tree").status_code == 404
+
+    missing = client.delete("/api/conversations/missing")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "not_found"
 
 
 def test_renaming_a_conversation_keeps_the_selected_branch() -> None:
