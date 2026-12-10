@@ -33,6 +33,7 @@ from agentic_odi_core import (
     OutcomeProposal,
     OutcomeStatementError,
     ProposalStatus,
+    Segment,
     SegmentNotFoundError,
     StepNotFoundError,
     ToolName,
@@ -1284,7 +1285,7 @@ async def get_segments(
     ]
 
 
-@router.post("/segment_market", response_model=list[dict[str, Any]])
+@router.post("/segment_market", response_model=list[Segment])
 async def post_segment_market(
     request: Request,
     job_id: str | None = Query(None),

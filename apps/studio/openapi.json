@@ -2248,6 +2248,127 @@
         "title": "ScheduleWorkRequest",
         "type": "object"
       },
+      "Segment": {
+        "description": "A group of people plus the functional job they are trying to do.\n\nThe unit of analysis is the outcome: ``outcome_ids`` is the evidence, and\n``verdict`` is derived from it, never typed in. ``verdict`` is ``None`` when\nan outcome in the group has no score, because a segment cannot be classified\nfrom partial evidence. No demographic attribute appears here by design.",
+        "properties": {
+          "computed_at_event_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The store revision this segment was derived from. None when it was derived before the field existed, which reads as unknown, not fresh.",
+            "title": "Computed At Event Id"
+          },
+          "confidence": {
+            "description": "How much evidence supports this",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Job this segment is scoped to",
+            "title": "Job Id"
+          },
+          "job_statement": {
+            "description": "The functional job in their words",
+            "title": "Job Statement",
+            "type": "string"
+          },
+          "name": {
+            "description": "Human label, e.g. \"Platform engineers, secrets rotation\"",
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome_ids": {
+            "description": "The evidence for this segment",
+            "items": {
+              "type": "string"
+            },
+            "title": "Outcome Ids",
+            "type": "array"
+          },
+          "people": {
+            "description": "The group, in the person's words when they are recorded",
+            "title": "People",
+            "type": "string"
+          },
+          "people_inferred": {
+            "default": false,
+            "description": "True when `people` was derived from the outcomes, not supplied",
+            "title": "People Inferred",
+            "type": "boolean"
+          },
+          "rationale": {
+            "description": "Why this verdict, naming the outcomes behind it",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Computed at read time, never stored: whether the store has moved on since computed_at_event_id. None when no read has labelled it yet.",
+            "title": "Stale"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SegmentVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Derived from the outcomes; None means not enough signal"
+          }
+        },
+        "required": [
+          "name",
+          "people",
+          "job_statement",
+          "rationale",
+          "confidence"
+        ],
+        "title": "Segment",
+        "type": "object"
+      },
+      "SegmentVerdict": {
+        "description": "Stage 5's verdict on a group of people, computed from their outcomes.",
+        "enum": [
+          "underserved",
+          "overserved",
+          "appropriately_served"
+        ],
+        "title": "SegmentVerdict",
+        "type": "string"
+      },
       "SettingsResponse": {
         "description": "The sidecar's non-secret settings, plus whether a key is set.",
         "properties": {
@@ -6910,6 +7031,73 @@
           }
         },
         "summary": "Post Trigger Scheduled Work"
+      }
+    },
+    "/api/segment_market": {
+      "post": {
+        "description": "Trigger segmentation for the given job (or all jobs if not specified).\n\nThis is a test-only endpoint to enable visual regression tests for the\nsegments view. In production, segmentation is driven by the agent.",
+        "operationId": "post_segment_market_api_segment_market_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Segment"
+                  },
+                  "title": "Response Post Segment Market Api Segment Market Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Segment Market"
       }
     },
     "/api/segments": {
