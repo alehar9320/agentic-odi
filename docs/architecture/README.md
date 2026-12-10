@@ -92,6 +92,7 @@ graph BT
     agentic_odi_cli["apps/cli — Typer CLI, local or MCP backend"]
 
     agentic_odi_mcp_server --> agentic_odi_core
+    agentic_odi_mcp_server --> agentic_odi_connectors
     agentic_odi_studio_api --> agentic_odi_core
     agentic_odi_studio_api --> agentic_odi_connectors
     agentic_odi_cli --> agentic_odi_core
@@ -145,10 +146,10 @@ persistence group, which may not call the service door":
 
 | Group | Modules | Rule |
 |---|---|---|
-| **domain** | `models.py`, `evaluation.py`, `mapping.py`, `corpus.py`, `schedule.py`, `traceability.py`, `freshness.py` | The vocabulary: what a job, an outcome, a segment, a score *is*. `freshness.py` says whether a derived verdict was computed from the store's current revision, so a stale one never reads as today's answer. `traceability.py` reads the links an outcome carries and reports the three failures — orphans, unfunded objectives, drift. May import domain and `errors.py`; must not import persistence, methodology, or the rest of contract. |
-| **persistence** | `repository.py`, `sqlite_repository.py`, `intent_store.py`, `events.py`, `funnel.py`, `factory.py`, `integrity.py`, `recovery.py` | Stores what the other groups decide, and keeps the file it stores in readable — `integrity.py` gates a boot on a damaged store, `recovery.py` names the backup to restore, `funnel.py` appends the five onboarding counters to the same log and reads them back. May import domain and `errors.py`; **must not import methodology** — the one rule a test enforces (`test_persistence_imports_no_methodology` in `tests/test_architecture.py`). |
+| **domain** | `models.py`, `evaluation.py`, `autocomplete.py`, `mapping.py`, `corpus.py`, `transcript.py`, `extraction.py`, `similarity.py`, `schedule.py`, `traceability.py`, `freshness.py` | The vocabulary: what a job, an outcome, a segment, a score *is*. `autocomplete.py` predicts the next ODI sentence from the journey stage and the stored names, with no model call, so the Studio and CLI ghost text share one rule engine. `freshness.py` says whether a derived verdict was computed from the store's current revision, so a stale one never reads as today's answer. `extraction.py` proposes outcome candidates from one quote through a swappable extractor, and `similarity.py` is the normaliser both sides of that comparison use. `traceability.py` reads the links an outcome carries and reports the three failures — orphans, unfunded objectives, drift. May import domain and `errors.py`; must not import persistence, methodology, or the rest of contract. |
+| **persistence** | `repository.py`, `sqlite_repository.py`, `intent_store.py`, `events.py`, `funnel.py`, `factory.py`, `integrity.py`, `recovery.py`, `migrations.py`, `paths.py` | Stores what the other groups decide, and keeps the file it stores in readable — `integrity.py` gates a boot on a damaged store, `recovery.py` names the backup to restore, `migrations.py` is the numbered schema ledger both SQLite files run, `funnel.py` appends the five onboarding counters to the same log and reads them back, `paths.py` is the one place the two database files are resolved, so the CLI, the Studio sidecar, and the recovery helpers all agree on where they live. May import domain and `errors.py`; **must not import methodology** — the one rule a test enforces (`test_persistence_imports_no_methodology` in `tests/test_architecture.py`). |
 | **methodology** | `services.py`, `segmentation.py`, `strategy.py`, `router.py`, `messages.py`, `steve_jobs.py` | The ODI stages and the LLM path. `services.py` owns the service door every caller enters through; may import domain, persistence, and contract. |
-| **contract** | `contract.py`, `errors.py`, `remote.py`, `schema.py`, `connection.py`, `consent.py` | The MCP wire protocol, enforced against the live registry by `tests/contract/test_mcp_contract.py`. May be imported by anything; imports no persistence and no methodology. |
+| **contract** | `contract.py`, `errors.py`, `remote.py`, `schema.py`, `connection.py`, `consent.py`, `logging.py`, `settings.py` | The MCP wire protocol, enforced against the live registry by `tests/contract/test_mcp_contract.py`. May be imported by anything; imports no persistence and no methodology. `logging.py` is the one logging configuration every entrypoint calls; it is here because anything may import it and it imports nothing from the package. `settings.py` declares every `AGENTIC_ODI_*` variable once, as a field with an alias, and fails fast on a value it cannot parse; `docs/reference/configuration.md` is its register. |
 
 `errors.py` is the exception hierarchy the whole package raises, so it is the one
 module any group may import.
@@ -166,9 +167,22 @@ module belongs to no group, which is how the table above would rot.
 
 - `SQLiteRepository` is the production default for the CLI, MCP server, and Studio API.
 - The default database is `~/.agentic-odi/odi.db`, overridable with `AGENTIC_ODI_DB`.
-- Studio conversation history and PM memory use a separate SQLite database,
-  `~/.agentic-odi/studio.db`, overridable with `AGENTIC_ODI_STUDIO_DB`. They are
-  sidecar-local and never enter the ODI repository or the MCP contract.
+- The Studio's own thread and memory panel live in `~/.agentic-odi/studio.db`,
+  overridable with `AGENTIC_ODI_STUDIO_DB`. Pointing that variable at a fresh
+  file imports the default `studio.db` into it once and renames the old file
+  `studio.db.imported` rather than deleting it.
+- The brief and the observations written through `/api/observations` are events
+  on the ODI log (`BRIEF_SAVED`, `OBSERVATION_CREATED`), so they replay with the
+  rest of the domain instead of living beside it.
+- The provider key is the one thing the sidecar keeps out of the event log: it
+  lives in `studio-secrets.json` in the install's profile directory
+  (`config_dir()`, `0600`), beside the non-secret connection fields in
+  `studio.json` (also `0600`, moved by `AGENTIC_ODI_STUDIO_SETTINGS`), and the
+  SPA only ever receives a mask.
+- Every event carries a `workspace_id` (`AGENTIC_ODI_WORKSPACE`, default `local`)
+  and threads carry a real `device_id`, created once at `~/.agentic-odi/device_id`
+  or set with `AGENTIC_ODI_DEVICE_ID`. Sync is deliberately not implemented; the
+  data is only made durable and portable in format.
 - `build_repository()` chooses SQLite by default and `InMemoryRepository` when `AGENTIC_ODI_DB=:memory:`, which is what tests use.
 - The CLI selects its backend with `--backend local|mcp` or `AGENTIC_ODI_BACKEND`.
 - The Studio API selects `local` (direct service calls) or `mcp` (passthrough) with `AGENTIC_ODI_BACKEND` or `create_app(backend=...)`.
@@ -201,7 +215,12 @@ branch is still visible:
   branch unless it is listed in `.github/pr-guardrails/deletion-allowlist.yml`;
   refuses a diff that deletes more than `max_deletions` lines or changes more
   than `max_changed_files` files, excluding regenerated files. Thresholds live
-  in `.github/pr-guardrails/config.yml`.
+  in `.github/pr-guardrails/config.yml`. A replacement the issue itself calls
+  for - code that must go, rather than a revert - is approved by name in
+  `.github/pr-guardrails/diff-budget-exceptions.yml`: an entry binds one head
+  branch to a larger ceiling and names the issue and the reason, so the default
+  stays deny for every other pull request and the raised budget is visible in
+  the check annotations.
 - **body-truth** (warns; the fenced JSON diff summary blocks): compares
   natural-language file/test claims and the machine-readable block against the
   real diff.
@@ -214,15 +233,16 @@ Unit tests are in `tests/scripts/test_pr_guards.py`.
 Repository rulesets `main-requires-ci-green` (id `25356329`) and `protect-main`
 (id `25656413`) both target `~DEFAULT_BRANCH`, are `active`, and set
 `current_user_can_bypass: never`. The first requires the `CI green` and
-`PR guardrails` status checks (`strict_required_status_checks_policy: false`,
-`do_not_enforce_on_create: false`); the second adds `deletion`,
+`PR guardrails` status checks with `strict_required_status_checks_policy: true`
+and the merge queue enabled; the second adds `deletion`,
 `non_fast_forward`, and `pull_request` with `required_approving_review_count: 0`
 and `require_extra_approval_for_unattributed_changes: true`. A ruleset cannot
 require a label, so `ai-merge-safe` is a gate of the merge path, not of
 `main`: `scripts/pr_ai_authorize.py` refuses `ai-merge-authorized` without it.
+The guardrail threshold is `max_behind: 10` in `.github/pr-guardrails/config.yml`.
 Rulesets are repository settings, not files; change them with `gh api` and record
 the decision in
-[ADR 0007](adr/0007-branch-protection-enforces-checks-not-labels.md). The names
+[ADR 0012](adr/0012-require-current-branches-and-queue-merges.md). The names
 these documents claim are checked against the workflow job names by
 `tests/test_adr_index.py`.
 
@@ -244,6 +264,7 @@ Start here, then take the one that answers your question.
 | [Studio banners](banners.md) | The Studio's unified notice system. |
 | [Reuse first](reuse.md) | The ladder an agent walks before writing new code, its bounds, and the ledger a copy-in must appear in. |
 | [Vendor alley](vendor.md) | What may be copied into `src/vendor`, and how the boundary is enforced. |
+| [assistant-ui guidelines](assistant-ui-guidelines.md) | How assistant-ui primitives, external-store adapters, and registry Elements are adapted into the Studio. |
 | [Testing](testing.md) | Test layout, commands, and what each suite is responsible for. |
 | [Agent assignment](../agents.md) | Which agents can take an issue, how a claim is recorded, and what expires. |
 | [Decisions (ADRs)](adr/README.md) | Why the architecture looks the way it does. |

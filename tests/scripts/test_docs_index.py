@@ -51,9 +51,9 @@ def test_collect_guides_finds_all_front_matter(tmp_path: Path) -> None:
     finally:
         docs_index.DOCS_DIR = original_docs_dir
 
-    assert len(guides) == 4
+    assert len(guides) == 5
     slugs = {g["slug"] for g in guides}
-    assert slugs == {"guide-one", "guide-two", "quick-start", "mcp"}
+    assert slugs == {"guide-one", "guide-two", "quick-start", "mcp", "odi-schema"}
     for guide in guides:
         assert "title" in guide
         assert "blurb" in guide
@@ -105,9 +105,9 @@ def test_collect_guides_excludes_superpowers(tmp_path: Path) -> None:
     finally:
         docs_index.DOCS_DIR = original_docs_dir
 
-    assert len(guides) == 3
+    assert len(guides) == 4
     slugs = {g["slug"] for g in guides}
-    assert slugs == {"guide", "quick-start", "mcp"}
+    assert slugs == {"guide", "quick-start", "mcp", "odi-schema"}
     assert guides[0]["slug"] == "guide"
 
 
@@ -384,9 +384,9 @@ def test_slug_defaults_to_filename(tmp_path: Path) -> None:
     finally:
         docs_index.DOCS_DIR = original_docs_dir
 
-    assert len(guides) == 3
+    assert len(guides) == 4
     slugs = {g["slug"] for g in guides}
-    assert slugs == {"my-guide", "quick-start", "mcp"}
+    assert slugs == {"my-guide", "quick-start", "mcp", "odi-schema"}
     assert guides[0]["slug"] == "my-guide"
 
 
@@ -471,3 +471,171 @@ def test_write_is_byte_stable_across_two_runs(tmp_path: Path) -> None:
 
 def test_the_committed_readme_matches_a_fresh_render() -> None:
     assert docs_index.check(ROOT) == []
+
+
+# --- test-map block (#1047) ---
+
+
+def _test_map(tmp_path: Path, body: str = "") -> Path:
+    """A ``docs/reference/test-map.md`` fixture, plus the README the map needs.
+
+    ``write`` and ``check`` also refresh the README-based blocks, so the fixture
+    carries a README whose packages block is already current.
+    """
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{docs_index.BEGIN.format(name='packages')}\n"
+        f"{docs_index.render_packages(tmp_path)}\n"
+        f"{docs_index.END.format(name='packages')}\n",
+        encoding="utf-8",
+    )
+    path = tmp_path / "docs" / "reference" / "test-map.md"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        f"# Test map\n\n{docs_index.BEGIN.format(name='test-map')}\n"
+        f"{body}\n{docs_index.END.format(name='test-map')}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_a_new_test_file_becomes_a_row(tmp_path: Path) -> None:
+    """A test file added to a covered tree appears after ``--write``."""
+    tests_dir = tmp_path / "packages" / "core" / "tests"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "test_new_thing.py").write_text(
+        '"""The new thing, described by its own docstring."""\n', encoding="utf-8"
+    )
+    path = _test_map(tmp_path)
+
+    assert docs_index.write(tmp_path) == ["docs/reference/test-map.md"]
+    body = path.read_text(encoding="utf-8")
+    assert (
+        "| `packages/core/tests/test_new_thing.py` | The new thing, described by its own docstring. |"
+        in body
+    )
+
+
+def test_a_test_file_without_a_description_still_appears(tmp_path: Path) -> None:
+    """A file with no docstring is a named row with an em dash, not a gap."""
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "test_undocumented.py").write_text("x = 1\n", encoding="utf-8")
+    path = _test_map(tmp_path)
+
+    docs_index.write(tmp_path)
+    body = path.read_text(encoding="utf-8")
+    assert "| `tests/test_undocumented.py` | — |" in body
+
+
+def test_a_typescript_test_is_described_by_its_leading_comment(tmp_path: Path) -> None:
+    """A ``/// <reference>`` directive is skipped for the comment that describes."""
+    src = tmp_path / "apps" / "studio" / "src" / "lib"
+    src.mkdir(parents=True)
+    (src / "thing.test.ts").write_text(
+        '/// <reference types="node" />\n'
+        "/**\n * The thing's rules, in its own words.\n */\n"
+        "import { it } from 'vitest';\n",
+        encoding="utf-8",
+    )
+    path = _test_map(tmp_path)
+
+    docs_index.write(tmp_path)
+    body = path.read_text(encoding="utf-8")
+    assert "| `apps/studio/src/lib/thing.test.ts` | The thing's rules, in its own words. |" in body
+
+
+def test_check_names_the_stale_test_map(tmp_path: Path) -> None:
+    """``--check`` fails and names the file when the map is stale."""
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "test_late.py").write_text('"""A test added after the map."""\n', encoding="utf-8")
+    _test_map(tmp_path, "| Path | Covers |\n|---|---|\n")
+
+    issues = docs_index.check(tmp_path)
+    assert "docs/reference/test-map.md is stale; run scripts/docs_index.py --write" in issues
+
+
+def test_the_committed_test_map_matches_a_fresh_render() -> None:
+    assert docs_index.check(ROOT) == []
+
+
+# --- cli-downloads block (#1044) ---
+
+
+def _cli_downloads_fixture(tmp_path: Path) -> tuple[Path, Path]:
+    """A README.md fixture with cli-downloads markers, plus a manifest."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "1.2.3" }\n', encoding="utf-8")
+    # Also add a dummy packages block so expected() doesn't fail
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{docs_index.BEGIN.format(name='packages')}\n"
+        "| Path | Distribution | Description |\n|---|---|---|\n"
+        f"{docs_index.END.format(name='packages')}\n"
+        f"{docs_index.BEGIN.format(name='cli-downloads')}\nplaceholder\n"
+        f"{docs_index.END.format(name='cli-downloads')}\n",
+        encoding="utf-8",
+    )
+    return readme, manifest
+
+
+def test_cli_downloads_renders_four_badges_with_manifest_version(tmp_path: Path) -> None:
+    """render_cli_downloads emits four badges, all carrying the manifest version."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "1.2.3" }\n', encoding="utf-8")
+
+    rendered = docs_index.render_cli_downloads(tmp_path)
+    lines = rendered.strip().split("\n")
+    assert len(lines) == 4
+    for line in lines:
+        assert "odi_1.2.3_" in line
+    # Order is load-bearing: Linux, macOS Arm, macOS Intel, Windows
+    assert "linux_x86_64.tar.gz" in lines[0]
+    assert "macos_arm64.tar.gz" in lines[1]
+    assert "macos_x86_64.tar.gz" in lines[2]
+    assert "windows_x86_64.zip" in lines[3]
+    # Badge text, colour, logo, style preserved
+    assert "style=for-the-badge" in lines[0]
+    assert "logo=linux" in lines[0]
+    assert "logo=apple" in lines[1]
+    assert "logo=apple" in lines[2]
+    assert "logo=windows" in lines[3]
+
+
+def test_cli_downloads_write_is_byte_stable(tmp_path: Path) -> None:
+    """Two --write runs produce no second diff."""
+    readme, _ = _cli_downloads_fixture(tmp_path)
+
+    assert docs_index.write(tmp_path) == ["README.md"]
+    first = readme.read_text(encoding="utf-8")
+
+    assert docs_index.write(tmp_path) == []
+    assert readme.read_text(encoding="utf-8") == first
+
+
+def test_cli_downloads_check_names_readme_when_stale(tmp_path: Path) -> None:
+    """--check fails and names README.md when the badge version is stale."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "2.0.0" }\n', encoding="utf-8")
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{docs_index.BEGIN.format(name='packages')}\n"
+        "| Path | Distribution | Description |\n|---|---|---|\n"
+        f"{docs_index.END.format(name='packages')}\n"
+        f"{docs_index.BEGIN.format(name='cli-downloads')}\n"
+        "[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_1.0.0_linux_x86_64.tar.gz)\n"
+        f"{docs_index.END.format(name='cli-downloads')}\n",
+        encoding="utf-8",
+    )
+
+    issues = docs_index.check(tmp_path)
+    assert any("cli-downloads" in issue for issue in issues)
+
+
+def test_manifest_version_reads_from_release_please_manifest(tmp_path: Path) -> None:
+    """_manifest_version reads the version from the manifest JSON."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "3.2.1" }\n', encoding="utf-8")
+
+    assert docs_index._manifest_version(tmp_path) == "3.2.1"

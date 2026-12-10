@@ -1,0 +1,8 @@
+{
+  "capability": "`defineMcpToolkit`",
+  "group": "tools-and-toolkits",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "It would let tool presentation follow MCP metadata. Only worth it if the MCP server starts publishing per-tool display hints."
+}
