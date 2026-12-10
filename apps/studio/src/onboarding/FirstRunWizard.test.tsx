@@ -201,7 +201,8 @@ describe("FirstRunWizard", () => {
     expect(screen.getByRole("img", { name: "Opportunity map" })).toBeInTheDocument();
     // The sample outcome is named in the scene and marked as sample data.
     expect(screen.getByText("Sample")).toBeInTheDocument();
-    expect(screen.getByText(SAMPLE_OUTCOME_ID)).toBeInTheDocument();
+    // The plot names the outcome by its statement; the raw id stays in the label.
+    expect(screen.queryByText(SAMPLE_OUTCOME_ID)).toBeNull();
 
     const highlighted = document.querySelectorAll(".matrix-node--highlighted");
     expect(highlighted).toHaveLength(1);

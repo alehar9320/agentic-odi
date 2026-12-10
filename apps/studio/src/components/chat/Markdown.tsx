@@ -1,9 +1,15 @@
 import { createElement } from "react";
 import type { ComponentPropsWithoutRef, ElementType, JSX, ReactNode } from "react";
+import {
+  memoizeMarkdownComponents,
+  useIsMarkdownCodeBlock,
+  type MarkdownTextPrimitiveProps,
+} from "@assistant-ui/react-markdown";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { hideMarkers } from "../../assistant/claims";
+import { CodeHeader } from "../../vendor/components/assistant/code-header";
 
 /**
  * Markdown rendering, owned by `react-markdown` + `remark-gfm`.
@@ -57,8 +63,15 @@ function MarkdownTable({ node, children, ...rest }: TagProps<"table">) {
   );
 }
 
-/** The one class vocabulary every markdown surface renders through. */
-export const mdComponents: Components = {
+/** Distinguishes inline `code` from fenced code blocks inside `MarkdownTextPrimitive`. */
+function MarkdownCode({ node, className, ...props }: TagProps<"code">) {
+  void node;
+  const isCodeBlock = useIsMarkdownCodeBlock();
+  const variant = isCodeBlock ? "md-code md-code--block" : "md-code md-code--inline";
+  return <code className={className ? `${variant} ${className}` : variant} {...props} />;
+}
+
+const baseComponents = {
   p: mdElement("p", "md-paragraph"),
   h1: mdElement("h1", "md-heading"),
   h2: mdElement("h2", "md-heading"),
@@ -68,13 +81,30 @@ export const mdComponents: Components = {
   h6: mdElement("h6", "md-heading"),
   ul: mdElement("ul", "md-list"),
   ol: mdElement("ol", "md-list"),
-  code: mdElement("code", "md-code"),
   pre: mdElement("pre", "md-pre"),
   blockquote: mdElement("blockquote", "md-quote"),
   hr: mdElement("hr", "md-rule"),
   table: MarkdownTable,
   a: MarkdownLink,
 };
+
+/** The one class vocabulary every markdown surface renders through. */
+export const mdComponents: Components = {
+  ...baseComponents,
+  code: mdElement("code", "md-code"),
+};
+
+/**
+ * Memoized component map for `MarkdownTextPrimitive`, adding `CodeHeader` and
+ * inline-vs-block code separation so streaming prose does not re-parse settled
+ * blocks.
+ */
+export const mdPrimitiveComponents: NonNullable<MarkdownTextPrimitiveProps["components"]> =
+  memoizeMarkdownComponents({
+    ...baseComponents,
+    code: MarkdownCode,
+    CodeHeader,
+  });
 
 export const mdRemarkPlugins = [remarkGfm];
 
@@ -83,6 +113,11 @@ export const mdRemarkPlugins = [remarkGfm];
  * has to remember it: a claim marker is syntax, never prose.
  */
 export function Markdown({ source }: { source: string }): ReactNode {
+  // An empty part is not a paragraph. Rendering one leaves an empty paragraph
+  // in the transcript, which reads as a blank reply.
+  if (!source.trim()) {
+    return null;
+  }
   return (
     <div className="md">
       <ReactMarkdown remarkPlugins={mdRemarkPlugins} components={mdComponents}>

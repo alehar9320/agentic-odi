@@ -1,0 +1,8 @@
+{
+  "capability": "Realtime voice (`createVoiceSession`, `OpenAIRealtimeVoiceAdapter`, `useVoiceState`/`useVoiceVolume`/`useVoiceControls`)",
+  "group": "generative-ui-and-mcp-apps",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Needs an audio provider, a cost, and even WebKit support in Tauri. #413 (dictation) covered the realistic need first."
+}

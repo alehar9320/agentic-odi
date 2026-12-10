@@ -20,14 +20,26 @@ vi.mock("../state/StudioContext", () => ({
     closeCustomize: vi.fn(),
     streaming: false,
     stopStreaming: vi.fn(),
+    // The shell's document-title effect reads where you are (#695 D18).
+    conversationId: null,
+    conversations: [],
+    messages: [],
+    unreadSignalCount: 0,
   }),
 }));
-// The children keep one control each, so the tab order asserted below is the
-// shell's order rather than a fixture that happens to be empty.
-vi.mock("../components/layout/StudioBar", () => ({
-  StudioBar: () => (
+vi.mock("../components/layout/LeftDrawer", () => ({
+  LeftDrawer: () => (
+    <aside aria-label="Studio navigation">
+      <nav aria-label="Your work">
+        <button type="button">Open inbox</button>
+      </nav>
+    </aside>
+  ),
+}));
+vi.mock("../components/layout/ShellBar", () => ({
+  ShellBar: () => (
     <header aria-label="Studio bar">
-      <button type="button">Notifications</button>
+      <button type="button">Show details panel</button>
     </header>
   ),
 }));
@@ -41,11 +53,7 @@ vi.mock("../components/chat/ChatStage", () => ({
   ),
 }));
 vi.mock("../components/workspace/WorkbenchRail", () => ({
-  WorkbenchRail: () => (
-    <nav aria-label="Your work">
-      <button type="button">Open inbox</button>
-    </nav>
-  ),
+  WorkbenchRail: () => null,
 }));
 vi.mock("../components/workspace/WorkspacePanel", () => ({ WorkspacePanel: () => null }));
 vi.mock("../components/customize/CustomizePage", () => ({ CustomizePage: () => null }));
@@ -54,8 +62,10 @@ vi.mock("../components/customize/ConnectorSuggestionModal", () => ({
 }));
 vi.mock("../components/ChangelogModal", () => ({ ChangelogModal: () => null }));
 vi.mock("../updater", () => ({
-  UpdateBanner: () => null,
   UpdateProvider: ({ children }: { children: React.ReactNode }) => children,
+  useUpdateServiceOptional: () => null,
+  useUpdateSnapshotOptional: () => null,
+  indicatorView: () => null,
 }));
 vi.mock("../onboarding", () => ({
   FirstRunWizard: () => null,
@@ -127,19 +137,19 @@ describe("studio shell landmarks", () => {
     expect(screen.getByRole("navigation", { name: "Your work" })).toBeInTheDocument();
   });
 
-  it("walks the tab path in order: skip link, top bar, rail, transcript", () => {
+  it("walks the tab path in order: skip link, drawer nav, shell bar, transcript", () => {
     render(<StudioShell />);
 
     const order = focusableWithin(document.body);
     const skip = screen.getByRole("link", { name: /skip to conversation/i });
-    const bell = screen.getByRole("button", { name: "Notifications" });
     const rail = screen.getByRole("button", { name: "Open inbox" });
+    const details = screen.getByRole("button", { name: "Show details panel" });
     const composer = screen.getByRole("textbox", { name: "Message the studio" });
 
     expect(order[0]).toBe(skip);
-    expect(order.indexOf(bell)).toBeGreaterThan(0);
-    expect(order.indexOf(rail)).toBeGreaterThan(order.indexOf(bell));
-    expect(order.indexOf(composer)).toBeGreaterThan(order.indexOf(rail));
+    expect(order.indexOf(rail)).toBeGreaterThan(0);
+    expect(order.indexOf(details)).toBeGreaterThan(order.indexOf(rail));
+    expect(order.indexOf(composer)).toBeGreaterThan(order.indexOf(details));
   });
 });
 
