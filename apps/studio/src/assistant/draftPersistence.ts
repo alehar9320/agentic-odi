@@ -100,9 +100,12 @@ export function writeSavedDraft(
   writeAllDrafts(drafts);
 }
 
-export function clearSavedDraft(conversationId: string | null | undefined): void {
+export function clearSavedDraft(
+  conversationId: string | null | undefined,
+  now: number = Date.now(),
+): void {
   const slot = draftSlotKey(conversationId);
-  const drafts = readAllDrafts(Date.now());
+  const drafts = readAllDrafts(now);
   if (!(slot in drafts)) {
     return;
   }
