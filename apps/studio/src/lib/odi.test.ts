@@ -139,6 +139,9 @@ describe("opportunityScore against packages/core's fixture", () => {
       expect(score, `${row.importance}/${row.satisfaction}`).toBeCloseTo(row.score, 5);
       expect(isUnderserved(score), `${row.importance}/${row.satisfaction}`).toBe(row.underserved);
     }
+  });
+});
+
 describe("scoreMismatch", () => {
   it("flags a stored score that no longer matches its inputs", () => {
     // 8.6 / 4.9 produce 12.3, not the 14.0 the record holds.
