@@ -35,7 +35,7 @@ describe("draftPersistence", () => {
     expect(readSavedDraft(null, now)).toBeNull();
     expect(readSavedDraft("c-1", now)?.text).toBe("Follow-up on O-1");
 
-    clearSavedDraft("c-1");
+    clearSavedDraft("c-1", now);
     expect(readSavedDraft("c-1", now)).toBeNull();
   });
 

@@ -42,8 +42,8 @@ import {
   SparkIcon,
   SunIcon,
   TrashIcon,
+  HomeIcon,
 } from "../icons";
-import { OdiMascot } from "../OdiMascot";
 import { ProfileMenu } from "../profile/ProfileMenu";
 import { StatusDot } from "../status/StatusDot";
 import { WorkbenchRail } from "../workspace/WorkbenchRail";
@@ -160,6 +160,8 @@ export function LeftDrawer({
   // disabled control there would strand the person in it.
   const nothingToLeave =
     messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
+
+  const isOnHome = nothingToLeave;
 
   // Refresh conversations when opening the drawer after it was closed.
   useEffect(() => {
@@ -396,17 +398,17 @@ export function LeftDrawer({
       <div className="drawer__head">
         <button
           type="button"
-          className="brand brand--home"
+          className={`brand brand--home${isOnHome ? " is-active" : ""}`}
           onClick={goHome}
           aria-label={`${PRODUCT_NAME}, go to home`}
+          aria-current={isOnHome ? "page" : undefined}
           aria-haspopup={streaming ? "dialog" : undefined}
           aria-expanded={streaming ? askOpen : undefined}
           title="Home"
         >
           <span className="brand__mark" aria-hidden="true">
-            <OdiMascot size={32} />
+            <HomeIcon size={18} filled={isOnHome} />
           </span>
-          <span className="brand__wordmark">{PRODUCT_NAME}</span>
         </button>
 
         <button
