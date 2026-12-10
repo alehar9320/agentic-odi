@@ -275,4 +275,22 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain(".composer__actions");
     expect(block).toContain("justify-content: flex-end");
   });
+
+  it("renders starter suggestions as a single-row horizontal snap-scroll rail on mobile", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 4600);
+    expect(block).toContain(".composer__starters");
+    expect(block).toContain("flex-wrap: nowrap");
+    expect(block).toContain("overflow-x: auto");
+    expect(block).toContain("scroll-snap-type: x proximity");
+    expect(block).toContain(".suggestion--pill");
+    expect(block).toContain("white-space: nowrap");
+  });
+
+  it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {
+    const start390 = themeCss.indexOf("@media (max-width: 390px) {\n  /* Mobile palette sheet");
+    const legacyBlock = themeCss.match(/@media \(max-width: 390px\) \{[\s\S]*?\.suggestion\s*\{[^}]*width:\s*100%/);
+    expect(legacyBlock).toBeNull();
+    expect(start390).toBeGreaterThanOrEqual(0);
+  });
 });

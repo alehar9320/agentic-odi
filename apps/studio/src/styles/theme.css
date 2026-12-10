@@ -1290,20 +1290,7 @@ a {
   }
 }
 
-/* On a phone the starter pills stack in one full-width column so nothing
-   wraps or overflows past the screen edge. */
 @media (max-width: 390px) {
-  .composer__pills {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .suggestion {
-    flex: 1 1 100%;
-    max-width: none;
-    width: 100%;
-  }
-
   /* Mobile palette sheet: full-height overlay */
   .palette {
     position: fixed;
@@ -4011,6 +3998,44 @@ button.message__tag:hover {
   .composer__send {
     width: 40px;
     height: 40px;
+  }
+
+  .composer__starters {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: var(--space-2);
+    margin: 10px calc(var(--space-4) * -1) 0;
+    padding: 2px var(--space-4) 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .composer__starters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .composer__starters > li {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
+
+  .suggestion--pill {
+    width: auto;
+    max-width: none;
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 7px 13px;
+    white-space: nowrap;
+  }
+
+  .suggestion--pill .suggestion__title {
+    display: inline;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+    white-space: nowrap;
   }
 }
 
