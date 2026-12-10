@@ -239,3 +239,28 @@ describe("banner docks", () => {
     );
   });
 });
+
+describe("mobile first-impression layout", () => {
+  const mobileBlockStart = themeCss.indexOf("/* Mobile first-impression layout */");
+
+  it("removes double horizontal padding and nested scroll on the empty welcome stage at <=640px", () => {
+    expect(
+      mobileBlockStart,
+      "missing /* Mobile first-impression layout */ section",
+    ).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    expect(block).toContain("@media (max-width: 640px)");
+    expect(block).toContain(".chat--empty .chat__scroll");
+    expect(block).toContain("padding: 0 var(--space-4)");
+    expect(block).toContain(".chat--empty .chat__welcome");
+    expect(block).toContain("overflow-y: visible");
+    expect(block).toContain("padding: var(--space-4) 0 calc(20px + env(safe-area-inset-bottom, 0px))");
+  });
+
+  it("tightens hero vertical reservation on mobile so the composer sits comfortably above the fold", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    expect(block).toContain(".hero__line");
+    expect(block).toContain("min-height: 0");
+  });
+});

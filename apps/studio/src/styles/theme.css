@@ -3943,6 +3943,40 @@ button.message__tag:hover {
   }
 }
 
+/* Mobile first-impression layout */
+@media (max-width: 640px) {
+  .chat--empty .chat__scroll {
+    padding: 0 var(--space-4);
+    scrollbar-gutter: auto;
+  }
+
+  .chat--empty .chat__welcome {
+    padding: var(--space-4) 0 calc(20px + env(safe-area-inset-bottom, 0px));
+    overflow-y: visible;
+  }
+
+  .chat__welcome-inner {
+    gap: 20px;
+  }
+
+  .hero {
+    gap: var(--space-2);
+  }
+
+  .hero__line {
+    min-height: 0;
+    font-size: clamp(1.375rem, 6vw, 1.75rem);
+    line-height: 1.2;
+    max-width: 20ch;
+  }
+
+  .hero__sub {
+    font-size: var(--text-base);
+    line-height: 1.45;
+    max-width: 34ch;
+  }
+}
+
 /* StudioContext holds this class for one theme change only, so the tokens
    cross-fade for one fast step instead of snapping. Reduced motion collapses
    the token, so the class never animates for a reader who asked for less. */
