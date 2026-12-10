@@ -69,12 +69,16 @@ def _seeded_app() -> tuple:
     segment = service.segment_market()[0]
     strategy = service.propose_strategy()
 
-    return app, token, {
-        "outcome": first.id,
-        "segment": segment.id,
-        "strategy": strategy.id,
-        "evidence": evidence.id,
-    }
+    return (
+        app,
+        token,
+        {
+            "outcome": first.id,
+            "segment": segment.id,
+            "strategy": strategy.id,
+            "evidence": evidence.id,
+        },
+    )
 
 
 def _authenticated_client_for_app(app, token: str) -> TestClient:
@@ -177,7 +181,9 @@ def test_unauthenticated_share_write_endpoints_require_auth() -> None:
     unauth_client = _unauthenticated_client_for_app(app)
 
     # POST /api/share (mint)
-    response = unauth_client.post("/api/share", json={"artifact_kind": "outcome", "artifact_id": "x"})
+    response = unauth_client.post(
+        "/api/share", json={"artifact_kind": "outcome", "artifact_id": "x"}
+    )
     assert response.status_code == 401
     body = response.json()
     assert body["error"]["code"] == "unauthorized"

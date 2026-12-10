@@ -22,7 +22,7 @@ export function draftSlotKey(conversationId: string | null | undefined): string 
   return conversationId?.trim() || "new";
 }
 
-function readAllDrafts(now: number): StoredDraftRecord {
+function readAllDrafts(now: number, dropExpired = true): StoredDraftRecord {
   try {
     const raw = window.localStorage.getItem(STUDIO_DRAFTS_KEY);
     if (!raw) {
@@ -45,7 +45,7 @@ function readAllDrafts(now: number): StoredDraftRecord {
         continue;
       }
       const ts = new Date(savedAt).getTime();
-      if (Number.isNaN(ts) || now - ts > DRAFT_TTL_MS) {
+      if (Number.isNaN(ts) || (dropExpired && now - ts > DRAFT_TTL_MS)) {
         continue;
       }
       out[slot] = { text: text.slice(0, MAX_DRAFT_CHARS), savedAt };
@@ -100,9 +100,14 @@ export function writeSavedDraft(
   writeAllDrafts(drafts);
 }
 
-export function clearSavedDraft(conversationId: string | null | undefined): void {
+export function clearSavedDraft(
+  conversationId: string | null | undefined,
+  now: number = Date.now(),
+): void {
   const slot = draftSlotKey(conversationId);
-  const drafts = readAllDrafts(Date.now());
+  // Clearing must work even for drafts past the TTL: reading with the TTL
+  // filter applied would hide the slot and leave the persisted entry behind.
+  const drafts = readAllDrafts(now, false);
   if (!(slot in drafts)) {
     return;
   }
