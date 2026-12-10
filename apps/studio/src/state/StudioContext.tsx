@@ -1324,7 +1324,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const saveThesis = useCallback((thesis: Omit<Thesis, "id" | "created_at">) => {
     const saved: Thesis = {
       ...thesis,
-      id: `THESIS-${newId().slice(0, 8)}`,
+      id: `THESIS-${newId().split("-").join("")}`,
       created_at: new Date().toISOString(),
     };
     setTheses((prev) => {
