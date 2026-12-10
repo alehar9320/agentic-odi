@@ -231,6 +231,14 @@ export function ChatStage({
     <BlockedReasonNote capability="endpoint-model" />
   ) : null;
 
+  const auraBackdrop = (
+    <div className="chat__aura" aria-hidden="true">
+      <div className="chat__aura-orb chat__aura-orb--indigo" />
+      <div className="chat__aura-orb chat__aura-orb--sky" />
+      <div className="chat__aura-orb chat__aura-orb--violet" />
+    </div>
+  );
+
   // One assistant-ui thread frame for both states: the Element owns the root,
   // the viewport, and the footer the composer docks into, so an empty stage and
   // a running thread share the same layout instead of two hand-built ones.
@@ -240,6 +248,7 @@ export function ChatStage({
         empty
         className="chat--empty"
         aria-label="Studio conversation"
+        backdrop={auraBackdrop}
         welcome={
           <>
             {/* Hold the hero until boot has looked for a stored thread, so a
@@ -266,6 +275,7 @@ export function ChatStage({
   return (
     <ThreadElement
       aria-label="Studio conversation"
+      backdrop={auraBackdrop}
       header={
         <>
           {/* Outside the viewport, so the toolbar is never clipped by the scroll

@@ -62,8 +62,10 @@ vi.mock("../components/customize/ConnectorSuggestionModal", () => ({
 }));
 vi.mock("../components/ChangelogModal", () => ({ ChangelogModal: () => null }));
 vi.mock("../updater", () => ({
-  UpdateBanner: () => null,
   UpdateProvider: ({ children }: { children: React.ReactNode }) => children,
+  useUpdateServiceOptional: () => null,
+  useUpdateSnapshotOptional: () => null,
+  indicatorView: () => null,
 }));
 vi.mock("../onboarding", () => ({
   FirstRunWizard: () => null,

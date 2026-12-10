@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
 from pr_guards import (
     GuardConfig,
     budget_exception,
@@ -664,7 +665,7 @@ def test_the_default_config_documents_the_thresholds() -> None:
 
     assert config["max_deletions"] == 1000
     assert config["max_changed_files"] >= 1
-    assert config["max_behind"] == 50
+    assert config["max_behind"] == 10
     assert config["tolerance"] == 0.20
     assert "uv.lock" in config["generated_exclusions"]
 
@@ -697,6 +698,10 @@ def test_the_allowlist_only_approves_reviewed_deletions() -> None:
         },
         497: {"tests/scripts/test_roadmap_check.py"},
         1101: {".qoder/worktrees/*"},
+        1410: {
+            "apps/studio/src/updater/UpdateBanner.test.tsx",
+            "apps/studio/src/updater/UpdateBanner.tsx",
+        },
     }
     assert all(entry["reason"] for entry in allowlist)
 
@@ -792,3 +797,37 @@ def test_the_warning_comment_is_removed_when_warnings_are_fixed() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
     assert "--method DELETE" in workflow
+
+
+def test_diff_summary_round_trips_through_body_truth(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    import pr_guards
+
+    monkeypatch.setattr(
+        pr_guards, "_compute_diff_metrics", lambda _base, _cfg, _head="HEAD": (4, 2, 35)
+    )
+    code = pr_guards.main(["diff-summary", "--base-ref", "origin/main"])
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload == {
+        "changed_files": 4,
+        "tests_added": 2,
+        "net_lines": 35,
+        "simulated": [],
+        "breaking": [],
+    }
+    body = f"## Summary\n\n```json\n{json.dumps(payload)}\n```\n"
+    result = check_body_truth(
+        body,
+        "chore: test",
+        changed_files=4,
+        tests_added=2,
+        net_lines=35,
+        changed_paths=[],
+        base_paths=[],
+        config=GuardConfig(),
+    )
+    assert result.errors == []
