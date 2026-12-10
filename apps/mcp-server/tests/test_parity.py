@@ -17,9 +17,7 @@ async def _new_job(client) -> str:
 
 
 @pytest.mark.asyncio
-async def test_step_and_outcome_get_update_delete(
-    mcp,
-):
+async def test_step_and_outcome_get_update_delete():
     async with Client(mcp) as client:
         job_id = await _new_job(client)
         await client.call_tool(
@@ -72,9 +70,7 @@ async def test_step_and_outcome_get_update_delete(
 
 
 @pytest.mark.asyncio
-async def test_update_customer_outcome_replaces_value_metrics(
-    mcp,
-):
+async def test_update_customer_outcome_replaces_value_metrics():
     async with Client(mcp) as client:
         job_id = await _new_job(client)
         cv = {
@@ -119,9 +115,7 @@ async def test_update_customer_outcome_replaces_value_metrics(
 
 
 @pytest.mark.asyncio
-async def test_update_outcome_out_of_range_returns_error_string(
-    mcp,
-):
+async def test_update_outcome_out_of_range_returns_error_string():
     async with Client(mcp) as client:
         job_id = await _new_job(client)
         out = await client.call_tool(
@@ -142,9 +136,7 @@ async def test_update_outcome_out_of_range_returns_error_string(
 
 
 @pytest.mark.asyncio
-async def test_evaluate_outcome_reports_a_missing_job_as_an_error_string(
-    mcp,
-):
+async def test_evaluate_outcome_reports_a_missing_job_as_an_error_string():
     async with Client(mcp) as client:
         res = await client.call_tool(
             "evaluate_outcome",
@@ -167,7 +159,7 @@ async def test_evaluate_outcome_reports_a_missing_job_as_an_error_string(
         ("Make it better", False),
     ],
 )
-async def test_evaluate_outcome_round_trips_as_json(mcp, statement: str, expected_valid: bool):
+async def test_evaluate_outcome_round_trips_as_json(statement: str, expected_valid: bool):
     async with Client(mcp) as client:
         res = await client.call_tool("evaluate_outcome", {"statement": statement})
 
@@ -180,9 +172,7 @@ async def test_evaluate_outcome_round_trips_as_json(mcp, statement: str, expecte
 
 
 @pytest.mark.asyncio
-async def test_promote_evidence_reports_a_missing_evidence_id(
-    mcp,
-):
+async def test_promote_evidence_reports_a_missing_evidence_id():
     async with Client(mcp) as client:
         res = await client.call_tool(
             "promote_evidence", {"evidence_id": "EV-MISSING", "target": "job"}
@@ -196,9 +186,7 @@ async def test_promote_evidence_reports_a_missing_evidence_id(
 
 
 @pytest.mark.asyncio
-async def test_promote_evidence_rejects_an_unknown_target(
-    mcp,
-):
+async def test_promote_evidence_rejects_an_unknown_target():
     async with Client(mcp) as client:
         added = await client.call_tool(
             "add_evidence",

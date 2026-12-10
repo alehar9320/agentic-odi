@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 from agentic_odi_core.contract import TOOL_SPECS
 
-# The factory builds the repository from AGENTIC_ODI_DB when it is called.
+# The server builds its repository at import time from AGENTIC_ODI_DB.
 os.environ.setdefault("AGENTIC_ODI_DB", ":memory:")
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,11 +38,11 @@ import client as agent_client  # noqa: E402
 
 @pytest.fixture
 def server(tmp_path, monkeypatch):
-    """A server on its own SQLite file, built by the factory.
+    """A server on its own SQLite file, configured explicitly.
 
     Importing ``mcp_server`` builds no store, so the fixture loads a private
-    copy of the module and calls ``create_server()``: the shared module the rest
-    of the suite imports keeps its own binding.
+    copy of the module and calls ``configure()``: the shared module the rest of
+    the suite imports keeps its own binding.
     """
     db = str(tmp_path / "integration.db")
     monkeypatch.setenv("AGENTIC_ODI_DB", db)
@@ -53,8 +53,8 @@ def server(tmp_path, monkeypatch):
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    server = module.create_server()
-    yield server
+    module.configure()
+    yield module
     module.shutdown_store()
 
 
@@ -70,7 +70,7 @@ def _load_generator():
 async def test_the_client_discovers_the_live_tool_surface(server) -> None:
     from fastmcp import Client
 
-    async with Client(server) as client:
+    async with Client(server.mcp) as client:
         names = await agent_client.tool_names(client)
 
     assert set(names) == set(TOOL_SPECS), "the example client sees a different tool surface"
@@ -80,7 +80,7 @@ async def test_the_client_discovers_the_live_tool_surface(server) -> None:
 async def test_an_empty_workspace_reads_as_nothing_not_an_error(server) -> None:
     from fastmcp import Client
 
-    async with Client(server) as client:
+    async with Client(server.mcp) as client:
         jobs = await agent_client.read_all_jobs(client, page_size=2)
 
     assert jobs == [], "a fresh workspace must report no jobs, not an error"
@@ -90,7 +90,7 @@ async def test_an_empty_workspace_reads_as_nothing_not_an_error(server) -> None:
 async def test_the_pagination_loop_terminates_on_a_short_page(server) -> None:
     from fastmcp import Client
 
-    async with Client(server) as client:
+    async with Client(server.mcp) as client:
         # Five jobs with a page size of two forces the short-page stop condition.
         for index in range(5):
             await client.call_tool("add_job", {"name": f"Job {index}"})
@@ -104,7 +104,7 @@ async def test_the_pagination_loop_terminates_on_a_short_page(server) -> None:
 async def test_an_unscored_outcome_reports_nothing_yet(server) -> None:
     from fastmcp import Client
 
-    async with Client(server) as client:
+    async with Client(server.mcp) as client:
         created = agent_client._json(
             await client.call_tool("add_job", {"name": "Onboard customers"})
         )
@@ -143,7 +143,7 @@ async def test_an_unscored_outcome_reports_nothing_yet(server) -> None:
 async def test_the_evaluate_tool_reports_a_verdict(server) -> None:
     from fastmcp import Client
 
-    async with Client(server) as client:
+    async with Client(server.mcp) as client:
         verdict = await agent_client.evaluate_statement(
             client, "Minimize the time it takes to onboard when a customer signs up."
         )
@@ -156,7 +156,7 @@ async def test_the_evaluate_tool_reports_a_verdict(server) -> None:
 async def test_a_refused_write_changes_nothing_and_an_approved_one_lands(server) -> None:
     from fastmcp import Client
 
-    async with Client(server) as client:
+    async with Client(server.mcp) as client:
         write = agent_client.propose("add_job", {"name": "Onboard customers"})
 
         refused = await agent_client.write_with_consent(client, write, approved=False)

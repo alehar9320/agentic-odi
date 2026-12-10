@@ -30,9 +30,7 @@ def _claim_check() -> dict:
 
 
 @pytest.mark.asyncio
-async def test_get_jobs_lists_created_jobs(
-    mcp,
-):
+async def test_get_jobs_lists_created_jobs():
     async with Client(mcp) as client:
         # Create multiple jobs
         job_names = ["Job One", "Job Two"]
@@ -54,9 +52,7 @@ async def test_get_jobs_lists_created_jobs(
 
 
 @pytest.mark.asyncio
-async def test_get_job_success_returns_matching_job(
-    mcp,
-):
+async def test_get_job_success_returns_matching_job():
     async with Client(mcp) as client:
         create_res = await client.call_tool(
             "add_job",
@@ -76,9 +72,7 @@ async def test_get_job_success_returns_matching_job(
 
 
 @pytest.mark.asyncio
-async def test_get_job_not_found_returns_error_message(
-    mcp,
-):
+async def test_get_job_not_found_returns_error_message():
     async with Client(mcp) as client:
         random_id = str(uuid4())
         res = await client.call_tool("get_job", {"job_id": random_id})
@@ -88,9 +82,7 @@ async def test_get_job_not_found_returns_error_message(
 
 
 @pytest.mark.asyncio
-async def test_add_outcome_job_not_found_returns_error(
-    mcp,
-):
+async def test_add_outcome_job_not_found_returns_error():
     async with Client(mcp) as client:
         random_id = str(uuid4())
         res = await client.call_tool(
@@ -108,9 +100,7 @@ async def test_add_outcome_job_not_found_returns_error(
 
 
 @pytest.mark.asyncio
-async def test_get_job_map_job_not_found_returns_error(
-    mcp,
-):
+async def test_get_job_map_job_not_found_returns_error():
     async with Client(mcp) as client:
         random_id = str(uuid4())
         res = await client.call_tool("get_job_map", {"job_id": random_id})
@@ -120,9 +110,7 @@ async def test_get_job_map_job_not_found_returns_error(
 
 
 @pytest.mark.asyncio
-async def test_get_outcomes_job_not_found_returns_error(
-    mcp,
-):
+async def test_get_outcomes_job_not_found_returns_error():
     async with Client(mcp) as client:
         random_id = str(uuid4())
         res = await client.call_tool("get_outcomes", {"job_id": random_id})
@@ -132,9 +120,7 @@ async def test_get_outcomes_job_not_found_returns_error(
 
 
 @pytest.mark.asyncio
-async def test_add_outcome_requires_both_scores(
-    mcp,
-):
+async def test_add_outcome_requires_both_scores():
     async with Client(mcp) as client:
         # First create a job
         create_res = await client.call_tool("add_job", {"name": "Job", "description": "Desc"})
@@ -163,9 +149,7 @@ async def test_add_outcome_requires_both_scores(
 
 
 @pytest.mark.asyncio
-async def test_add_outcome_description_puts_three_questions_before_the_score(
-    mcp,
-):
+async def test_add_outcome_description_puts_three_questions_before_the_score():
     #: The docstring below the tool is what the model reads before it decides to
     #: call it, so the interview requirement has to be in it, not only in the gate.
     async with Client(mcp) as client:
@@ -176,9 +160,7 @@ async def test_add_outcome_description_puts_three_questions_before_the_score(
 
 
 @pytest.mark.asyncio
-async def test_add_outcome_refuses_a_score_without_a_claim_check(
-    mcp,
-):
+async def test_add_outcome_refuses_a_score_without_a_claim_check():
     async with Client(mcp) as client:
         create_res = await client.call_tool("add_job", {"name": "Job", "description": "Desc"})
         job_id = _extract_id(create_res.content[0].text)
@@ -205,9 +187,7 @@ async def test_add_outcome_refuses_a_score_without_a_claim_check(
 
 
 @pytest.mark.asyncio
-async def test_add_outcome_accepts_an_unscored_outcome(
-    mcp,
-):
+async def test_add_outcome_accepts_an_unscored_outcome():
     async with Client(mcp) as client:
         create_res = await client.call_tool("add_job", {"name": "Job", "description": "Desc"})
         job_id = _extract_id(create_res.content[0].text)
@@ -225,9 +205,7 @@ async def test_add_outcome_accepts_an_unscored_outcome(
 
 
 @pytest.mark.asyncio
-async def test_add_outcome_rejects_a_vague_statement_with_the_fix(
-    mcp,
-):
+async def test_add_outcome_rejects_a_vague_statement_with_the_fix():
     async with Client(mcp) as client:
         create_res = await client.call_tool("add_job", {"name": "Job", "description": "Desc"})
         job_id = _extract_id(create_res.content[0].text)
@@ -250,9 +228,7 @@ async def test_add_outcome_rejects_a_vague_statement_with_the_fix(
 
 
 @pytest.mark.asyncio
-async def test_get_odi_framework_guidelines_includes_expected_sections(
-    mcp,
-):
+async def test_get_odi_framework_guidelines_includes_expected_sections():
     async with Client(mcp) as client:
         res = await client.call_tool("get_odi_framework_guidelines", {})
         text = res.content[0].text
@@ -267,9 +243,7 @@ async def test_get_odi_framework_guidelines_includes_expected_sections(
 
 
 @pytest.mark.asyncio
-async def test_add_step_accepts_the_eight_job_map_stages(
-    mcp,
-):
+async def test_add_step_accepts_the_eight_job_map_stages():
     async with Client(mcp) as client:
         created = await client.call_tool("add_job", {"name": "Deploy a service"})
         job_id = _extract_id(created.content[0].text)
@@ -307,9 +281,7 @@ async def test_add_step_accepts_the_eight_job_map_stages(
 
 
 @pytest.mark.asyncio
-async def test_add_step_rejects_an_order_outside_the_job_map(
-    mcp,
-):
+async def test_add_step_rejects_an_order_outside_the_job_map():
     async with Client(mcp) as client:
         created = await client.call_tool("add_job", {"name": "Deploy a service"})
         job_id = _extract_id(created.content[0].text)
@@ -342,9 +314,7 @@ def _failure_payload(text: str) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_add_outcome_reports_a_missing_job_with_a_code(
-    mcp,
-):
+async def test_add_outcome_reports_a_missing_job_with_a_code():
     async with Client(mcp) as client:
         random_id = str(uuid4())
         res = await client.call_tool(
@@ -358,9 +328,7 @@ async def test_add_outcome_reports_a_missing_job_with_a_code(
 
 
 @pytest.mark.asyncio
-async def test_a_refused_score_range_carries_the_range_code(
-    mcp,
-):
+async def test_a_refused_score_range_carries_the_range_code():
     async with Client(mcp) as client:
         created = await client.call_tool("add_job", {"name": "Deploy a service"})
         job_id = _extract_id(created.content[0].text)
@@ -385,9 +353,7 @@ async def test_a_refused_score_range_carries_the_range_code(
 
 
 @pytest.mark.asyncio
-async def test_a_successful_tool_returns_no_envelope(
-    mcp,
-):
+async def test_a_successful_tool_returns_no_envelope():
     async with Client(mcp) as client:
         res = await client.call_tool(
             "add_job", {"name": "Music", "description": "Listen on the go"}
@@ -397,7 +363,7 @@ async def test_a_successful_tool_returns_no_envelope(
 
 
 @pytest.mark.asyncio
-async def test_add_evidence_records_impact_and_confidence(mcp):
+async def test_add_evidence_records_impact_and_confidence():
     async with Client(mcp) as client:
         create_res = await client.call_tool("add_job", {"name": "Job", "description": "Desc"})
         job_id = _extract_id(create_res.content[0].text)
@@ -424,7 +390,7 @@ async def test_add_evidence_records_impact_and_confidence(mcp):
 
 
 @pytest.mark.asyncio
-async def test_add_evidence_applies_defaults_for_impact_and_confidence(mcp):
+async def test_add_evidence_applies_defaults_for_impact_and_confidence():
     async with Client(mcp) as client:
         create_res = await client.call_tool("add_job", {"name": "Job", "description": "Desc"})
         job_id = _extract_id(create_res.content[0].text)

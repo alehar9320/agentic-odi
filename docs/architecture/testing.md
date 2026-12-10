@@ -63,10 +63,11 @@ floor — and wrote the XML report, because pytest-cov merges the per-worker dat
 files.
 
 One real order dependency surfaced when the suite first ran distributed, and it
-was fixed rather than pinned to one worker: the live-registry contract tests depended on `test_mcp_contract.py` having built a store in the
-same process. `tests/contract/conftest.py` now installs a store through
-`create_server()` for every test in that directory, so the dependency no longer
-rests on collection order or worker assignment.
+was fixed rather than pinned to one worker: the live-registry contract tests
+depended on `test_mcp_contract.py` having called `mcp_server.configure()` in the
+same process. `tests/contract/conftest.py` now names a store for every test in
+that directory, so the dependency no longer rests on collection order or worker
+assignment.
 
 Distributed runs also exposed a same-second backup-ordering bug: `recovery`
 ranked `odi-<stamp>.db` above its own `odi-<stamp>-1.db` sibling when the two
@@ -193,7 +194,7 @@ Checks that span the workspace rather than one distribution:
 ## Isolation Rules
 
 - Use `InMemoryRepository` in tests. `create_app(InMemoryRepository())` keeps the Studio API off the real `~/.agentic-odi/odi.db`.
-- The MCP server builds no store at import. `main()` calls `create_server()`; a test calls `create_server(InMemoryRepository())` in an autouse fixture and reaches tools through `Client(mcp)` without HTTP.
+- The MCP server builds no store at import. `main()` calls `configure()`; a test calls `configure(InMemoryRepository())` in an autouse fixture and reaches tools through `Client(mcp)` without HTTP.
 - Async tests use `@pytest.mark.asyncio` (strict mode).
 
 ## Coverage

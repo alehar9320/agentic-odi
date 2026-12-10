@@ -37,4 +37,4 @@ decisions.
 | [0009](0009-ai-merge-gate-reads-the-check-suite.md) | The AI merge gate reads the check suite, not the commit status | accepted |
 | [0010](0010-pre-pr-gate-covers-required-ci-jobs.md) | The pre-PR gate accounts for every required CI job | accepted |
 | [0011](0011-identity-seam.md) | Every local record carries a workspace and an author now | proposed |
-| [0012](0012-build-the-store-in-the-entry-point.md) | Build the store in the entry point, not at import | accepted |
+| [0012](0012-require-current-branches-and-queue-merges.md) | Require current branches and queue merges | accepted |

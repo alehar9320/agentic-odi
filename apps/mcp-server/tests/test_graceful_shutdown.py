@@ -7,22 +7,19 @@ from collections.abc import Generator
 from typing import Any
 
 import pytest
-from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_mcp_server import mcp_server
 
 
 @pytest.fixture(autouse=True)
-def isolate_store() -> Generator[None, Any, None]:
-    """Start each test as if no store had been built yet, and leave none behind."""
-    previous = mcp_server._active_store
-    mcp_server._active_store = None
+def reset_shutdown_state() -> Generator[None, Any, None]:
+    """Allow each test to drive the shutdown path from a clean slate."""
+    mcp_server._shutdown_complete = False
     yield
-    mcp_server._active_store = previous
+    mcp_server._shutdown_complete = False
 
 
-class _RecordingRepo(InMemoryRepository):
+class _RecordingRepo:
     def __init__(self) -> None:
-        super().__init__()
         self.commits = 0
         self.closes = 0
 
@@ -33,16 +30,10 @@ class _RecordingRepo(InMemoryRepository):
         self.closes += 1
 
 
-class _FailingRepo(_RecordingRepo):
-    def commit(self) -> None:
-        raise RuntimeError("commit failed")
-
-
 @pytest.fixture
-def recorder() -> _RecordingRepo:
-    """A counted store, installed as this process's store by the factory."""
+def recorder(monkeypatch: pytest.MonkeyPatch) -> _RecordingRepo:
     repo = _RecordingRepo()
-    mcp_server.create_server(repository=repo)
+    monkeypatch.setattr(mcp_server, "_repo", repo)
     return repo
 
 
@@ -62,23 +53,20 @@ def test_shutdown_store_is_idempotent(recorder: _RecordingRepo) -> None:
     assert recorder.closes == 1
 
 
-def test_shutdown_store_closes_even_when_commit_fails() -> None:
+def test_shutdown_store_closes_even_when_commit_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _FailingRepo(_RecordingRepo):
+        def commit(self) -> None:
+            raise RuntimeError("commit failed")
+
     repo = _FailingRepo()
-    mcp_server.create_server(repository=repo)
+    monkeypatch.setattr(mcp_server, "_repo", repo)
 
     with pytest.raises(RuntimeError, match="commit failed"):
         mcp_server.shutdown_store()
 
     assert repo.closes == 1
-
-
-def test_shutdown_store_is_a_noop_before_create_server() -> None:
-    mcp_server.shutdown_store()
-
-
-def test_a_tool_call_before_create_server_reports_no_store() -> None:
-    with pytest.raises(RuntimeError, match="no store is built"):
-        mcp_server.get_jobs()
 
 
 def test_setup_graceful_shutdown_installs_handlers() -> None:
@@ -136,9 +124,7 @@ def test_signal_handler_chains_to_the_previous_handler(
 
 @pytest.mark.asyncio
 async def test_lifespan_closes_the_store_on_exit(recorder: _RecordingRepo) -> None:
-    server = mcp_server.create_server(repository=recorder)
-
-    async with mcp_server._lifespan(server):
+    async with mcp_server._lifespan(mcp_server.mcp):
         assert recorder.closes == 0
 
     assert recorder.commits == 1
@@ -146,6 +132,8 @@ async def test_lifespan_closes_the_store_on_exit(recorder: _RecordingRepo) -> No
 
 
 def test_in_memory_repository_commit_and_close_are_no_ops() -> None:
+    from agentic_odi_core.repository import InMemoryRepository
+
     repo = InMemoryRepository()
     repo.commit()
     repo.close()

@@ -5,6 +5,7 @@ import { formatOpportunityScore } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import type { Evidence, Outcome, Signal, StudioError, Study } from "../../types";
 import { FailurePanel } from "../FailurePanel";
+import { StudyComparison } from "./StudyComparison";
 
 /**
  * A read-only inspector for one study wave (#1147).
@@ -246,6 +247,7 @@ export function StudyInspector() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [signals, setSignals] = useState<Signal[]>([]);
   const [signalsError, setSignalsError] = useState<StudioError | null>(null);
+  const [mode, setMode] = useState<"inspect" | "compare">("inspect");
 
   useEffect(() => {
     let cancelled = false;
@@ -301,6 +303,31 @@ export function StudyInspector() {
       ) : null}
 
       {studies.length > 1 ? (
+        <div className="chips" role="group" aria-label="Inspector mode">
+          <button
+            type="button"
+            className={`chip${mode === "inspect" ? " is-on" : ""}`}
+            aria-pressed={mode === "inspect"}
+            onClick={() => setMode("inspect")}
+          >
+            Inspect
+          </button>
+          <button
+            type="button"
+            className={`chip${mode === "compare" ? " is-on" : ""}`}
+            aria-pressed={mode === "compare"}
+            onClick={() => setMode("compare")}
+          >
+            Compare waves
+          </button>
+        </div>
+      ) : null}
+
+      {mode === "compare" && studies.length > 1 ? (
+        <StudyComparison studies={studies} outcomes={outcomes} />
+      ) : null}
+
+      {mode === "inspect" && studies.length > 1 ? (
         <div className="chips" role="group" aria-label="Studies">
           {studies.map((study) => (
             <button
@@ -316,7 +343,7 @@ export function StudyInspector() {
         </div>
       ) : null}
 
-      {selected ? (
+      {mode === "inspect" && selected ? (
         <StudyDetail
           study={selected}
           outcomes={outcomes}

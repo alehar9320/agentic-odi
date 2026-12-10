@@ -18,18 +18,18 @@ import re
 
 import pytest
 
-# A file-backed store so the reopen step is meaningful. Set before the factory
-# runs, because `build_repository()` reads AGENTIC_ODI_DB when it is called.
+# A file-backed store so the reopen step is meaningful. Set before importing the
+# server, which builds its repository at import time from AGENTIC_ODI_DB.
 _STORE_PATH = os.environ.setdefault("AGENTIC_ODI_DB", ":memory:")
 
 
 @pytest.fixture
 def server(tmp_path, monkeypatch):
-    """A server on its own SQLite file, built by the factory.
+    """A server on its own SQLite file, configured explicitly.
 
     Importing ``mcp_server`` builds no store, so the fixture loads a private
-    copy of the module and calls ``create_server()``: the shared module the rest
-    of the suite imports keeps its own binding.
+    copy of the module and calls ``configure()``: the shared module the rest of
+    the suite imports keeps its own binding.
     """
     db = str(tmp_path / "e2e.db")
     monkeypatch.setenv("AGENTIC_ODI_DB", db)
@@ -48,8 +48,8 @@ def server(tmp_path, monkeypatch):
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    server = module.create_server()
-    yield server, db
+    module.configure()
+    yield module, db
     module.shutdown_store()
 
 
@@ -70,9 +70,9 @@ def _id_of(payload: str) -> str:
 async def test_one_quote_travels_the_whole_spine_and_survives_a_reopen(server) -> None:
     from fastmcp import Client
 
-    live_server, db = server
+    mcp_server, db = server
 
-    async with Client(live_server) as client:
+    async with Client(mcp_server.mcp) as client:
         job_id = _id_of(
             (await client.call_tool("add_job", {"name": "Onboard customers"})).content[0].text
         )

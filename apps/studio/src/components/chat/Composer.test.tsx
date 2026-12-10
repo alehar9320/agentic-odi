@@ -369,3 +369,31 @@ describe("Composer keyboard focus", () => {
     expect(document.activeElement).toBe(stop);
   });
 });
+
+describe("Composer visual state", () => {
+  const baseProps = {
+    value: "",
+    onChange: () => {},
+    onSubmit: () => {},
+    onCommand: () => {},
+    streaming: false,
+    onStop: () => {},
+    inputRef: createRef<HTMLTextAreaElement>(),
+  };
+
+  it("sets data-state=idle at rest, streaming while active, and offline when unhealthy", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext({ connectorSuggestions: [] }));
+    const { rerender } = render(<Composer {...baseProps} />);
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("idle");
+
+    rerender(<Composer {...baseProps} streaming={true} />);
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("streaming");
+
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({ connectorSuggestions: [], llmHealth: { healthy: false, message: "offline" } }),
+    );
+    rerender(<Composer {...baseProps} streaming={false} />);
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("offline");
+  });
+});
+
