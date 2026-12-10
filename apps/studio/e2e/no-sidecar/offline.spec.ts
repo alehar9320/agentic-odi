@@ -30,12 +30,14 @@ const APP = "/?flags=firstRunWizard:off";
  * the install finished would be answered by the network, not the shell.
  */
 async function openStudioWithWorker(page: import("@playwright/test").Page) {
-  await page.goto(APP);
+  await page.goto(APP, { waitUntil: "load" });
+  await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(async () => {
     const registration = await navigator.serviceWorker.getRegistration();
     return Boolean(registration?.active && navigator.serviceWorker.controller);
   });
-  await page.reload();
+  await page.reload({ waitUntil: "load" });
+  await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   // The update listener attaches on `load`; wait for it so a test that stages a
   // new build cannot fire `updatefound` before the page is listening.
@@ -155,12 +157,12 @@ test.describe("a new build waits for a person", () => {
       await registration?.update();
     });
 
-    const offer = banners(page).filter({ hasText: /a new version of the studio is ready/i });
+    const offer = banners(page).filter({ hasText: /update ready/i });
     await expect(offer).toBeVisible();
     // One offer, never a loop.
     await expect(offer).toHaveCount(1);
 
     // The page did not reload on its own: the offer is still the old document.
-    await expect(page.getByRole("button", { name: "Reload for the new version" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
   });
 });
