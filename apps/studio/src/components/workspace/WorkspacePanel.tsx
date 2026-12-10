@@ -283,7 +283,6 @@ export function WorkspacePanel({
     canvas,
     conversations = [],
     conversationId = null,
-    detail,
     memory = [],
     segments = [],
   } = useStudio();

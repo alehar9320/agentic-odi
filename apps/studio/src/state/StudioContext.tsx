@@ -1868,6 +1868,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [setupOpen, closeSetup, regions.openStageView],
   );
 
+  const openPanel = openStageView;
+
   const updateUserProfile = useCallback(
     (patch: Partial<UserProfile>) => {
       const next: UserProfile = { ...userProfile, ...patch };
@@ -1907,7 +1909,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     regions.closeDetail();
   }, [regions.closeStageView, regions.closeDetail]);
 
-  const openPanel = openStageView;
 
   /**
    * Point the studio at a subject and persist it, so a reload can resume on
