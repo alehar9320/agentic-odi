@@ -66,11 +66,11 @@ describe("selectBanners", () => {
   it("caps a dock's visible set and counts the rest as overflow", () => {
     let state = EMPTY_BANNER_STATE;
     for (const kind of [
-      "write-rejected",
-      "offline",
       "app-update-ready",
       "update-available",
       "update-ready",
+      "info",
+      "success",
     ] as const) {
       state = raiseBanner(state, { kind });
     }
@@ -82,11 +82,10 @@ describe("selectBanners", () => {
   it("caps each dock on its own, so top strips never hide corner notices", () => {
     let state = EMPTY_BANNER_STATE;
     for (const kind of [
-      "write-rejected",
       "offline",
-      "app-update-ready",
-      "update-available",
-      "update-ready",
+      "write-rejected",
+      "storage-full",
+      "model-key-unsaved",
     ] as const) {
       state = raiseBanner(state, { kind });
     }
@@ -99,10 +98,10 @@ describe("selectBanners", () => {
   it("keeps the critical banners visible when a success banner would displace them", () => {
     let state = EMPTY_BANNER_STATE;
     for (const kind of [
-      "update-ready",
-      "update-available",
       "offline",
+      "model-key-unsaved",
       "write-rejected",
+      "storage-full",
       "app-update-ready",
     ] as const) {
       state = raiseBanner(state, { kind });
@@ -110,7 +109,7 @@ describe("selectBanners", () => {
     const { visible, overflow } = selectBanners(state, 3);
     const kinds = visible.map((banner) => banner.kind);
     expect(kinds).toContain("write-rejected");
-    expect(kinds).not.toContain("update-ready");
-    expect(overflow).toBe(2);
+    expect(kinds).not.toContain("offline");
+    expect(overflow).toBe(1);
   });
 });

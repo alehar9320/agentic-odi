@@ -26,6 +26,7 @@ const studio = vi.hoisted(() => ({
   canvasState: { kind: "ready", data: null } as unknown,
   memory: [] as Observation[],
   memoryLoading: false,
+  messages: [] as { id: string; role: string; content: string }[],
   segments: [] as Segment[],
   segmentsError: null as unknown,
   signals: [] as unknown[],
