@@ -1,0 +1,8 @@
+{
+  "capability": "`elements-conversation-search` (`ConversationSearch`)",
+  "group": "copy-in-elements",
+  "status": "Adopted",
+  "file": "apps/studio/src/vendor/components/assistant/conversation-search.tsx",
+  "delivered": "#1377",
+  "notes": "Vendored `ConversationSearch` Element in `ChatStage.tsx` / `ConversationSearchBar.tsx` with match counter, snippet preview, tick rail, and reduced-motion scroll to `[data-message-id]`."
+}

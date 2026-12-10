@@ -1,0 +1,8 @@
+{
+  "capability": "`useAssistantTransportRuntime`",
+  "group": "runtime-store-and-adapters",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "The sidecar owns the wire (SSE + approvals). This would be a second transport."
+}

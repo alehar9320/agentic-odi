@@ -7,13 +7,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const studioDir = path.resolve(__dirname, '..');
 
 const packages = [
-  '@playwright/test@1.64.1',
+  '@playwright/test@1.65.1',
   'playwright@1.64.1',
-  '@vitest/browser-playwright@^4.1.12',
+  '@vitest/browser-playwright@^5.1.1',
   'vitest-browser-react@^2.3.0',
-  'chromatic@^18.13.3',
-  '@chromatic-com/vitest@^1.0.1',
-  '@tauri-apps/cli@^2.12.3',
+  'chromatic@^18.15.0',
+  '@chromatic-com/vitest@^1.0.4',
+  '@tauri-apps/cli@^2.12.6',
 ];
 
 const args = ['install', '--no-save', ...packages];

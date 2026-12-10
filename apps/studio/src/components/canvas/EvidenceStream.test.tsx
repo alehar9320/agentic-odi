@@ -116,7 +116,7 @@ describe("EvidenceStream", () => {
     renderWith(undefined, { canvasState: { kind: "loading", data: null } });
 
     expect(screen.queryByText(/No evidence captured yet/)).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent(/loading evidence/i);
+    expect((screen.getByRole("status")).textContent).toMatch(/loading evidence/i);
     expect(screen.queryByRole("listitem")).toBeNull();
   });
 
@@ -128,7 +128,7 @@ describe("EvidenceStream", () => {
     });
 
     expect(screen.queryByText(/No evidence captured yet/)).toBeNull();
-    expect(screen.getByRole("alert")).toHaveTextContent(/could not reach the MCP server/);
+    expect((screen.getByRole("alert")).textContent).toMatch(/could not reach the MCP server/);
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     expect(refreshCanvas).toHaveBeenCalled();
   });
@@ -140,7 +140,7 @@ describe("EvidenceStream", () => {
     });
 
     expect(screen.getByRole("listitem", { name: /Call with Ada/ })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(/could not reach the MCP server/);
+    expect((screen.getByRole("alert")).textContent).toMatch(/could not reach the MCP server/);
     expect(screen.getByText(/Saved copy on this device/)).toBeInTheDocument();
     expect(screen.queryByText(/No evidence captured yet/)).toBeNull();
   });
@@ -270,9 +270,127 @@ describe("EvidenceStream", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
+  it("shows the supported outcome statement instead of the id", () => {
+    const itemWithOutcome = { ...evidence[0], outcome_id: "o-1" };
+    vi.mocked(useStudio).mockReturnValue({
+      openPanel,
+      canvasState: {
+        kind: "ready",
+        data: {
+          jobs: [
+            { id: "j1", name: "Ship safely" },
+            { id: "j2", name: "Recover fast" },
+          ],
+          steps: [],
+          outcomes: [{ id: "o-1", statement: "Get to first value" }],
+          evidence: [itemWithOutcome],
+          source: "local",
+        },
+      },
+      promoteEvidence: vi.fn().mockResolvedValue(undefined),
+    } as unknown as StudioContextValue);
+    render(<EvidenceStream />);
+
+    expect(screen.getByText(/Supports/)).toBeInTheDocument();
+    const b = screen.getByText("Get to first value");
+    expect(b).toHaveAttribute("title", "o-1");
+    expect(screen.queryByText("o-1")).toBeNull();
+  });
+
+  it("captions an outcome it cannot name instead of printing its id", () => {
+    renderWith([{ ...evidence[0], outcome_id: "o-9" }]);
+
+    expect(screen.getByText("an outcome")).toHaveAttribute("title", "o-9");
+    expect(screen.queryByText("o-9")).toBeNull();
+  });
+
+  it("captions a supported outcome whose statement is blank", () => {
+    vi.mocked(useStudio).mockReturnValue({
+      openPanel,
+      canvasState: {
+        kind: "ready",
+        data: {
+          jobs: [],
+          steps: [],
+          outcomes: [{ id: "o-1", statement: "   " }],
+          evidence: [{ ...evidence[0], outcome_id: "o-1" }],
+          source: "local",
+        },
+      },
+      promoteEvidence: vi.fn().mockResolvedValue(undefined),
+    } as unknown as StudioContextValue);
+    render(<EvidenceStream />);
+
+    expect(screen.getByText("an outcome")).toHaveAttribute("title", "o-1");
+    expect(screen.queryByText("o-1")).toBeNull();
+  });
+
+  it("captions a job it cannot name instead of printing its id", () => {
+    vi.mocked(useStudio).mockReturnValue({
+      openPanel,
+      canvasState: {
+        kind: "ready",
+        data: {
+          jobs: [{ id: "j1" }],
+          steps: [],
+          outcomes: [],
+          evidence: [evidence[0]],
+          source: "local",
+        },
+      },
+      promoteEvidence: vi.fn().mockResolvedValue(undefined),
+    } as unknown as StudioContextValue);
+    render(<EvidenceStream />);
+
+    expect(screen.getByText("Linked to a job")).toHaveAttribute("title", "j1");
+    expect(screen.queryByText(/Linked to j1/)).toBeNull();
+  });
+
   it("does not invent a link for a record captured by hand", () => {
     renderWith([evidence[2]]);
 
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("announces the new position after a keyboard move", () => {
+    renderWith();
+
+    fireEvent.keyDown(screen.getByRole("listitem", { name: /Call with Ada/ }), {
+      key: "ArrowDown",
+    });
+
+    expect(screen.getByText("Call with Ada moved to position 2 of 3.")).toBeInTheDocument();
+  });
+
+  it("announces the boundary instead of moving", () => {
+    renderWith();
+
+    // ArrowUp on first item should announce boundary
+    fireEvent.keyDown(screen.getByRole("listitem", { name: /Call with Ada/ }), {
+      key: "ArrowUp",
+    });
+
+    expect(screen.getByText("Already first.")).toBeInTheDocument();
+
+    // ArrowDown on last item should announce boundary
+    fireEvent.keyDown(screen.getByRole("listitem", { name: /Support ticket/ }), {
+      key: "ArrowDown",
+    });
+
+    expect(screen.getByText("Already last.")).toBeInTheDocument();
+  });
+
+  it("does not announce when the move is a no-op drop", () => {
+    renderWith();
+
+    const first = screen.getByRole("listitem", { name: /Call with Ada/ });
+    // Drag and drop on itself should be a no-op
+    fireEvent.dragStart(first);
+    fireEvent.dragOver(first);
+    fireEvent.drop(first);
+
+    // No announcement should be made
+    expect(screen.queryByText(/moved to position/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/already (first|last)/i)).not.toBeInTheDocument();
   });
 });

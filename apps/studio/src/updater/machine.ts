@@ -237,6 +237,44 @@ export function bannerView(snapshot: UpdateSnapshot): BannerView | null {
   }
 }
 
+export type IndicatorKind = "ready" | "installing" | "error";
+
+export interface IndicatorView {
+  kind: IndicatorKind;
+  version: string;
+  pendingInstall: boolean;
+  error: string | null;
+}
+
+/**
+ * What the discrete top-right bell should show, if anything.
+ *
+ * Background downloads stay silent; dismissing the corner toast does not hide
+ * the bell so the user can still apply the update later.
+ */
+export function indicatorView(snapshot: UpdateSnapshot): IndicatorView | null {
+  const update = snapshot.available;
+  if (!update || snapshot.phase === "unsupported") {
+    return null;
+  }
+  if (update.version === snapshot.skippedVersion) {
+    return null;
+  }
+  if (
+    snapshot.phase !== "ready" &&
+    snapshot.phase !== "installing" &&
+    snapshot.phase !== "error"
+  ) {
+    return null;
+  }
+  return {
+    kind: snapshot.phase,
+    version: update.version,
+    pendingInstall: snapshot.pendingInstall,
+    error: snapshot.phase === "error" ? snapshot.error : null,
+  };
+}
+
 /** True when the primary action should restart (rather than install first). */
 export function canRestartNow(snapshot: UpdateSnapshot): boolean {
   return snapshot.phase === "ready" && snapshot.installed;
@@ -253,14 +291,14 @@ function relativeElapsed(at: number, now: number): string {
     return "just now";
   }
   if (elapsed < HOUR) {
-    const minutes = Math.round(elapsed / MINUTE);
+    const minutes = Math.floor(elapsed / MINUTE);
     return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
   }
   if (elapsed < DAY) {
-    const hours = Math.round(elapsed / HOUR);
+    const hours = Math.floor(elapsed / HOUR);
     return `${hours} hour${hours === 1 ? "" : "s"} ago`;
   }
-  const days = Math.round(elapsed / DAY);
+  const days = Math.floor(elapsed / DAY);
   return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
