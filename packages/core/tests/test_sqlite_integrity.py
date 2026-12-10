@@ -536,15 +536,18 @@ def _aged_backup(folder, name: str, age_seconds: int, *, now: float) -> None:
 def test_prune_keeps_the_newest_n(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("AGENTIC_ODI_BACKUP_KEEP", raising=False)
     backups = tmp_path / "backups"
-    now = time.time()
+    # Pin the clock: the backup ages below are minutes apart, so using wall-clock
+    # time would straddle midnight when the suite runs just after UTC 00:00 and
+    # the per-day protection would keep an extra file.
+    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
     names = [f"odi-2026010{i}T000000Z.db" for i in range(10)]
     names += [f"odi-2026011{i}T000000Z.db" for i in range(10)]
     for index, name in enumerate(names):
-        _aged_backup(backups, name, age_seconds=(len(names) - index) * 60, now=now)
+        _aged_backup(backups, name, age_seconds=(len(names) - index) * 60, now=now.timestamp())
     newest_five = {path.name for path in sorted(backups.glob("odi-*.db"))[-5:]}
 
     removed = recovery.prune_backups(
-        "/home/me/.agentic-odi/odi.db", keep=5, directory=backups, now=datetime.now(timezone.utc)
+        "/home/me/.agentic-odi/odi.db", keep=5, directory=backups, now=now
     )
 
     remaining = {path.name for path in backups.glob("odi-*.db")}
@@ -589,6 +592,25 @@ def test_prune_does_not_delete_the_backup_it_just_wrote(tmp_path, monkeypatch) -
 
     assert written.exists()
     assert [path.name for path in backups.glob("odi-*.db")] == [written.name]
+
+
+def test_a_same_tick_pair_keeps_the_file_with_the_collision_suffix(tmp_path) -> None:
+    # Two backups can share a modification time on a filesystem with a coarse
+    # clock, and then the filename is the only thing left to order them. The
+    # suffixed name is the later write, so a keep=1 prune must keep it.
+    backups = tmp_path / "backups"
+    now = time.time()
+    _aged_backup(backups, "odi-20260101T000000Z.db", age_seconds=0, now=now)
+    _aged_backup(backups, "odi-20260101T000000Z-1.db", age_seconds=0, now=now)
+
+    newest = recovery.latest_backup("/home/me/.agentic-odi/odi.db", directory=backups)
+
+    assert newest is not None
+    assert newest.name == "odi-20260101T000000Z-1.db"
+    recovery.prune_backups(
+        "/home/me/.agentic-odi/odi.db", keep=1, directory=backups, now=datetime.now(timezone.utc)
+    )
+    assert [path.name for path in backups.glob("odi-*.db")] == ["odi-20260101T000000Z-1.db"]
 
 
 def test_a_zero_keep_falls_back_to_the_default(tmp_path, monkeypatch) -> None:

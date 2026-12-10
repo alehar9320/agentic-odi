@@ -8,6 +8,8 @@ import { ChatStage } from "./ChatStage";
 const harness = vi.hoisted(() => ({
   state: {
     messages: [] as unknown[],
+    threadRestoring: false,
+    restoreFailed: false,
     streaming: false,
     thinkingPhase: null as string | null,
     toolActivity: [] as unknown[],
@@ -30,6 +32,10 @@ const harness = vi.hoisted(() => ({
     settings: { base_url: "http://llm", api_key: "k", model_name: "m", mcp_url: "http://mcp" },
     mcpReachable: true,
     llmHealth: { healthy: true, message: "ok" },
+    hostPolicyReason: null as null | {
+      sentence: string;
+      action: { label: string; kind: "add-model" };
+    },
     connectorSuggestions: [] as string[],
     presets: [] as unknown[],
     dismissConnectorSuggestion: vi.fn(),
@@ -71,10 +77,109 @@ const FAILED_TURN: ChatMessage[] = [
 describe("ChatStage", () => {
   afterEach(() => {
     harness.state.messages = [];
+    harness.state.threadRestoring = false;
+    harness.state.restoreFailed = false;
     harness.state.streaming = false;
     harness.state.brief = null;
     harness.state.canvas = null;
+    harness.state.hostPolicyReason = null;
     vi.restoreAllMocks();
+  });
+
+  it("holds the hero until boot has looked for a stored thread (#695 D17)", () => {
+    harness.state.threadRestoring = true;
+
+    const { container } = render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    // The stage is there, but the invitation is not — a reload with a thread
+    // must never paint home and then swap it out.
+    expect(container.querySelector(".chat--empty")).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: /what do you want to win/i })).toBeNull();
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("names a model endpoint the page's policy refused, beside the composer", () => {
+    // #1295: with no model, the chat still has its local surfaces — but the
+    // reason the provider is unreachable is the page's own policy, and that is
+    // what the note says.
+    harness.state.hostPolicyReason = {
+      sentence:
+        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+      action: { label: "Use a supported provider", kind: "add-model" },
+    };
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.getByText(/approved model providers/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use a supported provider" })).toBeInTheDocument();
+  });
+
+  it("paints home once with a quiet line when a restore fails (#695 D17)", () => {
+    harness.state.threadRestoring = false;
+    harness.state.restoreFailed = true;
+
+    const { container } = render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: /what do you want to win/i }),
+    ).toBeInTheDocument();
+    const note = container.querySelector(".chat__restore-note");
+    expect(note).toHaveTextContent("could not be reopened");
+  });
+
+  it("shows no restore note when the restore was clean (#695 D17)", () => {
+    harness.state.threadRestoring = false;
+    harness.state.restoreFailed = false;
+
+    const { container } = render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(container.querySelector(".chat__restore-note")).toBeNull();
+  });
+
+  it("hides shortcut hint and model picker on an empty stage with an online model, and discloses them on typing", () => {
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.queryByText(/for commands/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Choose a model/i })).toBeNull();
+
+    const composer = screen.getByRole("textbox", { name: /message the studio/i });
+    fireEvent.change(composer, { target: { value: "Our onboarding" } });
+
+    expect(screen.getByText(/for commands/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Choose a model/i })).toBeInTheDocument();
+  });
+
+  it("keeps the offline Local guidance indicator visible on an empty stage", () => {
+    harness.state.llmHealth = { healthy: false, message: "offline" };
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.getByText("Local guidance")).toBeInTheDocument();
+    expect(screen.queryByText(/for commands/i)).toBeNull();
   });
 
   it("shows a jump-to-latest control when the viewport is detached during a run", async () => {

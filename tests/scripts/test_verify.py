@@ -22,6 +22,14 @@ def test_map_files_to_targets_mixed():
     assert targets["studio"] is True
 
 
+def test_map_files_to_targets_packaging_is_mapped_to_root_suite():
+    # A spec edit changes the shipped binary and nothing else; the root suite is
+    # the closest target, and the path must never read as unmapped.
+    targets = verify.map_files_to_targets(["packaging/pyinstaller/odi.spec"])
+    assert targets["unmapped"] == set()
+    assert targets["tests_root"] is True
+
+
 def test_map_files_to_targets_unmapped_raises_error_case():
     targets = verify.map_files_to_targets(["Makefile"])
     assert targets["unmapped"] == {"Makefile"}
@@ -35,5 +43,15 @@ def test_map_files_to_targets_docs_are_mapped():
 
 def test_map_files_to_targets_agent_docs_are_mapped():
     targets = verify.map_files_to_targets([".agents/workflows/test.md"])
+    assert targets["unmapped"] == set()
+    assert targets["tests_root"] is True
+
+
+def test_map_files_to_targets_release_surface_files_are_mapped():
+    # A release PR that only touches these files must still select a suite; the
+    # version contract lives in tests/scripts/test_version_sync.py.
+    targets = verify.map_files_to_targets(
+        ["release-please-config.json", ".release-please-manifest.json", "wrangler.jsonc"]
+    )
     assert targets["unmapped"] == set()
     assert targets["tests_root"] is True

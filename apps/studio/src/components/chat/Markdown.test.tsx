@@ -1,7 +1,15 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import {
+  AssistantRuntimeProvider,
+  MessagePrimitive,
+  ThreadPrimitive,
+  useExternalStoreRuntime,
+  type ThreadMessageLike,
+} from "@assistant-ui/react";
+import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 
-import { Markdown } from "./Markdown";
+import { Markdown, mdPrimitiveComponents, mdRemarkPlugins } from "./Markdown";
 
 describe("Markdown structure", () => {
   it("renders bold, italic and inline code", () => {
@@ -158,5 +166,58 @@ describe("Markdown sanitisation", () => {
 
     expect(container.textContent).not.toContain("[[");
     expect(container.textContent).toContain("Three stalled.");
+  });
+});
+
+function PrimitiveMarkdownHarness({ text }: { text: string }) {
+  const messages: ThreadMessageLike[] = [
+    { id: "m-1", role: "assistant", content: [{ type: "text", text }] },
+  ];
+  const runtime = useExternalStoreRuntime({
+    messages,
+    convertMessage: (message) => message,
+    onNew: async () => {},
+  });
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <ThreadPrimitive.Messages
+        components={{
+          UserMessage: () => null,
+          AssistantMessage: () => (
+            <MessagePrimitive.Root>
+              <MessagePrimitive.Parts
+                components={{
+                  Text: () => (
+                    <MarkdownTextPrimitive
+                      className="md"
+                      smooth={false}
+                      remarkPlugins={mdRemarkPlugins}
+                      components={mdPrimitiveComponents}
+                    />
+                  ),
+                }}
+              />
+            </MessagePrimitive.Root>
+          ),
+        }}
+      />
+    </AssistantRuntimeProvider>
+  );
+}
+
+describe("mdPrimitiveComponents inside MarkdownTextPrimitive", () => {
+  it("renders CodeHeader above fenced blocks and separates inline vs block code classes", () => {
+    const { container } = render(
+      <PrimitiveMarkdownHarness text={"Use `inlineVar` here.\n\n```python\nprint(42)\n```"} />,
+    );
+
+    expect(container.querySelector(".md-code-header__lang")?.textContent).toBe("python");
+    expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+
+    const codes = Array.from(container.querySelectorAll("code"));
+    expect(codes[0]).toHaveClass("md-code", "md-code--inline");
+    expect(codes[0]).not.toHaveClass("md-code--block");
+    expect(codes[1]).toHaveClass("md-code", "md-code--block");
+    expect(codes[1]).not.toHaveClass("md-code--inline");
   });
 });
