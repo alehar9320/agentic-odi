@@ -40,8 +40,10 @@ function Dock({
 }) {
   // The top dock is a page strip that only exists when there is a strip to
   // hold. With nothing to show it collapses through CSS (see
-  // `.banner-dock--top.banner-dock--empty`), so the empty viewport never
-  // leaves a banner-shaped gap at the top of the window. The viewport stays
+  // `.banner-dock--top.banner-dock--empty`, plus the list-box reset on
+  // `.banner-dock` — the viewport is an `<ol>`, whose user-agent margins would
+  // otherwise survive the collapse), so the empty viewport never leaves a
+  // banner-shaped gap at the top of the window. The viewport stays
   // registered with Radix either way, which is what the corner dock's toasts
   // portal into. The overflow row rides along with the dock that owns it.
   const empty = dock === "top" && banners.length === 0 && overflow === 0;
