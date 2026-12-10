@@ -1,0 +1,235 @@
+<!DOCTYPE html> <html lang="en"><head><meta charset="utf-8"> <meta name="viewport" content="width=device-width, initial-scale=1"> <title>External Connectors (MCP Ingest)</title> <meta name="description" content="The registry, the presets, and the protocol."> <meta name="color-scheme" content="dark light"> <meta name="theme-color" content="#0a0b0e"> <meta property="og:type" content="website"> <meta property="og:site_name" content="Agentic ODI"> <meta property="og:title" content="External Connectors (MCP Ingest)"> <meta property="og:description" content="The registry, the presets, and the protocol."> <meta property="og:url" content="https://alehar9320.github.io/agentic-odi/docs/connectors/index.html"> <meta property="og:image" content="https://alehar9320.github.io/agentic-odi/og/docs-connectors.png"> <meta property="og:image:alt" content="External Connectors (MCP Ingest) — Agentic ODI"> <meta name="twitter:card" content="summary_large_image"> <meta name="twitter:title" content="External Connectors (MCP Ingest)"> <meta name="twitter:description" content="The registry, the presets, and the protocol."> <meta name="twitter:image" content="https://alehar9320.github.io/agentic-odi/og/docs-connectors.png"> <link rel="canonical" href="https://alehar9320.github.io/agentic-odi/docs/connectors/index.html"><script src="../../assets/theme.js"></script><link rel="stylesheet" href="../../assets/tokens.css"> <link rel="stylesheet" href="../../assets/style.css"> <link rel="icon" type="image/svg+xml" href="../../assets/favicon.svg"> <link rel="icon" type="image/png" href="../../assets/favicon.png" sizes="32x32"> <link rel="sitemap" type="application/xml" href="https://alehar9320.github.io/agentic-odi/sitemap.xml"></head><body><a class="skip-link" href="#main">Skip to content</a> <header class="site-header"><div class="site-header__inner"><a class="brand" href="https://alehar9320.github.io/agentic-odi/"> <img src="../../assets/mark.svg" alt="" width="24" height="24" aria-hidden="true"> <span class="brand__name">Agentic&nbsp;ODI</span> </a> <nav class="site-nav" aria-label="Primary"><a href="https://alehar9320.github.io/agentic-odi/#studio">The&nbsp;Studio</a> <a href="https://alehar9320.github.io/agentic-odi/#how">How&nbsp;it&nbsp;works</a> <a href="https://alehar9320.github.io/agentic-odi/docs/">Docs</a></nav><div class="site-header__actions"><button
+        class="theme-toggle"
+        type="button"
+        aria-label="Switch to the light theme"
+        title="Switch theme"
+      > <svg class="theme-toggle__sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"> <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"></circle> <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path> </svg> <svg class="theme-toggle__moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"> <path d="M20 14.2A8.4 8.4 0 0 1 9.8 4a8.5 8.5 0 1 0 10.2 10.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path> </svg> </button> <button class="site-search" type="button" data-search-open aria-label="Search the docs (Control K)">
+        Search <kbd>Ctrl K</kbd> </button> <a class="btn btn--primary btn--sm" href="https://alehar9320.github.io/agentic-odi/#run">Run it in 60 seconds</a></div></div></header><main id="main"><div class="doc"><aside class="doc__nav" aria-label="Documentation"><a class="doc__back" href="https://alehar9320.github.io/agentic-odi/">← Agentic ODI</a> <div class="doc__group"><p class="doc__group-title">Get started</p><ul class="doc__list"><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/quick-start/">Quick start</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/installation/">Installation</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/studio/">The Living Studio</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/local-llm/">Local LLM Backend</a></li></ul></div><div class="doc__group"><p class="doc__group-title">Build</p><ul class="doc__list"><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/method/">The Method, Stage by Stage</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/cli/">CLI Reference</a></li><li><a class="doc__link is-current"
+             href="https://alehar9320.github.io/agentic-odi/docs/connectors/">Connectors</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/mcp/">MCP tool reference</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/odi-schema/">The ODI schema</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/architecture/">Architecture</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/test-map/">Test map</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/observability/">Observability</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/interviews/">Interviews</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/scoring/">Scoring</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/decision/">Decisions</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/integration/">Integrate an Agent</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/spine/">The ODI Spine</a></li></ul></div><div class="doc__group"><p class="doc__group-title">Operate</p><ul class="doc__list"><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/deployment/">Deployment</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/development/">Development</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/assistant-ui-ledger/">The assistant-ui ledger</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/agents/">Agent Assignment</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/roadmap/">Roadmap</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/superpowers/">Superpowers</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/configuration/">Configuration</a></li></ul></div></aside><article class="doc__body"><header class="doc__head"><p class="eyebrow">Build</p><h1 class="doc__title">External Connectors (MCP Ingest)</h1><p class="lead">The registry, the presets, and the protocol.</p></header><div class="prose"><p>Connectors are named integrations stored in <code>~/.config/agentic-odi/connectors.json</code>
+(or a path you pass with <code>--config</code> / <code>AGENTIC_ODI_CONNECTORS_CONFIG</code>). The first kind is
+<code>mcp</code>: Agentic ODI acts as an MCP <strong>client</strong> and pulls catalog, resources, and
+optional tool results from an external MCP <strong>server</strong>.</p><h2 id="presets">Presets<a class="heading-anchor" href="#presets" aria-label="Copy link to this section" title="Copy link">#</a></h2><p>The fastest way to connect is a preset. <code>connectors catalog</code> lists every
+built-in preset, grouped by the capability area it serves:</p><pre class="highlight"><code class="language-bash">python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>catalog<span class="w">                          </span><span class="c1"># all presets</span>
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>catalog<span class="w"> </span>--area<span class="w"> </span>strategy-alignment
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>catalog<span class="w"> </span>--json
+</code></pre><table aria-labelledby="presets"><thead><tr><th scope="col">Capability area (<code>--area</code>)</th><th scope="col">Presets</th></tr></thead><tbody><tr><td>Voice of customer &amp; qualitative research (<code>voice-of-customer</code>)</td><td><code>notion</code>, <code>gong</code>, <code>fireflies</code>, <code>intercom</code>, <code>confluence</code></td></tr><tr><td>Quantitative data &amp; opportunity scoring (<code>quantitative-data</code>)</td><td><code>posthog</code>, <code>amplitude</code>, <code>mixpanel</code></td></tr><tr><td>Market &amp; competitive intelligence (<code>market-intelligence</code>)</td><td><code>exa</code>, <code>tavily</code></td></tr><tr><td>Product strategy &amp; backlog alignment (<code>strategy-alignment</code>)</td><td><code>linear</code>, <code>github</code>, <code>jira</code>, <code>miro</code>, <code>figma</code>, <code>composio</code></td></tr><tr><td>Strategy &amp; knowledge management output (<code>knowledge-output</code>)</td><td><code>context7</code>, <code>slack</code></td></tr></tbody></table><p><code>docs/connectors-catalog.json</code> is the catalog as JSON, committed so a drift shows
+up in review. <code>packages/connectors/tests/test_catalog.py</code> fails when it stops
+matching the code; regenerate it after adding or editing a preset:</p><pre class="highlight"><code class="language-bash">uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>catalog<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>docs/connectors-catalog.json
+</code></pre><p>Register one with <code>--preset</code>; <code>--name</code> defaults to the preset id:</p><pre class="highlight"><code class="language-bash"><span class="c1"># Token-based preset: export the variable it needs first</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">GITHUB_PERSONAL_ACCESS_TOKEN</span><span class="o">=</span>ghp_...
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>add<span class="w"> </span>mcp<span class="w"> </span>--preset<span class="w"> </span>github
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>health<span class="w"> </span>--name<span class="w"> </span>github
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>ingest<span class="w"> </span>--name<span class="w"> </span>github
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>list-presets<span class="w">   </span><span class="c1"># markdown table of built-in presets</span>
+
+<span class="c1"># OAuth-based preset: the browser consent flow starts on first use</span>
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>add<span class="w"> </span>mcp<span class="w"> </span>--preset<span class="w"> </span>notion
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>add<span class="w"> </span>mcp<span class="w"> </span>--preset<span class="w"> </span>composio
+</code></pre><p>Credentials never enter the registry. Presets that use API keys store <code>${VAR}</code>
+placeholders that are resolved from the environment when a connection is
+opened, and <code>connectors health</code> names any variable that is missing. <code>--url</code>
+overrides the endpoint (self-hosted or proxied deployments) and <code>--tool</code> still
+selects which tools to call during ingest.</p><p>Custom servers keep working the same way:</p><pre class="highlight"><code class="language-bash">python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>add<span class="w"> </span>mcp<span class="w"> </span>--name<span class="w"> </span>internal<span class="w"> </span>--url<span class="w"> </span>https://mcp.internal.example/mcp<span class="w"> </span>--tool<span class="w"> </span>latest_quote
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>list
+</code></pre><p>Omit <code>--name</code> from <code>connectors health</code> to check every configured connector in
+one pass. It prints a markdown table of connector, status, and latency, names
+the error for each unreachable connector, and exits non-zero if any failed —
+so it can gate a deployment.</p><blockquote><p>[!NOTE]
+Presets cover MCP servers with a hosted endpoint. Servers you run yourself
+(Snowflake, BigQuery, Google Drive, Brave Search, and similar) are added with
+an explicit <code>--url</code>. The catalog lives in
+<code>packages/connectors/src/agentic_odi_connectors/catalog.py</code>.</p></blockquote><blockquote><p>[!NOTE]
+OAuth tokens are cached in memory for the life of one CLI process, so an OAuth
+preset may ask for consent again on the next <code>connectors health</code> or
+<code>connectors ingest</code>. Prefer a token-based preset where the server offers one.</p></blockquote><blockquote><p>[!NOTE]
+<strong>Composio is optional, and the CLI is fail-open.</strong> Health and ingest are
+per-connector, so a missing, unreachable, or rate-limited Composio endpoint
+reports unhealthy for <code>composio</code> only and never blocks another connector, the
+<code>connectors health</code> table, or any default flow. Adding the <code>composio</code> preset
+changes behavior for no workspace that does not configure it. If Composio is
+down or runs out, keep using the other connectors and the AI flow; it is
+designed to keep working.</p></blockquote><h2 id="adding-composio-as-an-integration">Adding Composio as an integration<a class="heading-anchor" href="#adding-composio-as-an-integration" aria-label="Copy link to this section" title="Copy link">#</a></h2><p>Composio is a managed MCP hub for 1000+ apps (GitHub, Slack, Linear, Notion,
+Jira, ...). It is wired up like any other preset, and it is <strong>optional</strong>:
+nothing in the CLI or the default flow requires it. Composio documents two
+connection modes, and this guide covers both without adding a dependency.</p><h3 id="shared-endpoint-recommended-for-most-teams">Shared endpoint (recommended for most teams)<a class="heading-anchor" href="#shared-endpoint-recommended-for-most-teams" aria-label="Copy link to this section" title="Copy link">#</a></h3><p><code>https://connect.composio.dev/mcp</code> is Composio's hosted MCP URL for an MCP
+client that authorizes in the browser. The preset carries that static URL and
+<code>auth: &quot;oauth&quot;</code>, with no credential in the registry:</p><p>Composio exposes two MCP entry points, and they are not interchangeable. The
+preset covers the first; the second is registered by hand.</p><h3 id="1-composio-connect-the-preset-shared-oauth-url">1. Composio Connect — the preset (shared OAuth URL)<a class="heading-anchor" href="#1-composio-connect-the-preset-shared-oauth-url" aria-label="Copy link to this section" title="Copy link">#</a></h3><p>For a client that wants Composio's shared endpoint, the URL is static and
+OAuth handles app consent in the browser on first use. This is what the
+<code>composio</code> preset encodes:</p><pre class="highlight"><code class="language-bash"><span class="c1"># Register the preset; the browser consent flow starts on the first health/ingest call</span>
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>add<span class="w"> </span>mcp<span class="w"> </span>--preset<span class="w"> </span>composio
+
+<span class="c1"># Check it independently; a down or rate-limited endpoint reports unhealthy</span>
+<span class="c1"># for composio only</span>
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>health<span class="w"> </span>--name<span class="w"> </span>composio
+
+<span class="c1"># Ingest is per-connector and opt-in; another connector's ingest is unaffected</span>
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>ingest<span class="w"> </span>--name<span class="w"> </span>composio<span class="w"> </span>--job-id<span class="w"> </span>job_123
+</code></pre><p>Source: Composio's <em>Composio Connect</em> page documents
+<code>https://connect.composio.dev/mcp</code> as the shared MCP URL, and says &quot;If you are
+building an application, start with the SDK Quickstart or create a session MCP
+endpoint instead.&quot; That is why the preset keeps <code>auth=&quot;oauth&quot;</code> and a static
+URL: for Composio Connect, that URL is correct.</p><p>A generic MCP client that cannot run the browser consent flow can send
+Composio's consumer key header instead. The <code>${VAR}</code> placeholder is resolved
+from the environment when a connection is opened, so the key never enters the
+registry:</p><pre class="highlight"><code class="language-bash"><span class="nb">export</span><span class="w"> </span><span class="nv">COMPOSIO_CONSUMER_KEY</span><span class="o">=</span>your-consumer-key
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>add<span class="w"> </span>mcp<span class="w"> </span>--name<span class="w"> </span>composio<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--url<span class="w"> </span>https://connect.composio.dev/mcp<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--header<span class="w"> </span><span class="s2">"x-consumer-api-key=</span><span class="si">${</span><span class="nv">COMPOSIO_CONSUMER_KEY</span><span class="si">}</span><span class="s2">"</span>
+</code></pre><h3 id="session-scoped-mcp-per-user-toolkits-no-static-url">Session-scoped MCP — per-user toolkits (no static URL)<a class="heading-anchor" href="#session-scoped-mcp-per-user-toolkits-no-static-url" aria-label="Copy link to this section" title="Copy link">#</a></h3><p>When each person needs their own toolkits and connected accounts, Composio
+issues a session-scoped MCP URL. There is no static per-user URL to hardcode:
+create a session with the Composio API, then read <code>session.mcp.url</code> and
+<code>session.mcp.headers</code> from the response. From Composio's <em>Using sessions via
+MCP</em> and the <em>Create a new tool router session</em> API reference:</p><pre class="highlight"><code class="language-bash"><span class="c1"># 1. Create a session (scoped project API key; opt into MCP with mcp: true).</span>
+<span class="c1">#    POST https://backend.composio.dev/api/v3.1/tool_router/session</span>
+<span class="c1">#    header: x-api-key: $COMPOSIO_API_KEY</span>
+<span class="c1">#    -&gt; the response carries session.mcp.url and session.mcp.headers</span>
+curl<span class="w"> </span>-sS<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>https://backend.composio.dev/api/v3.1/tool_router/session<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-H<span class="w"> </span><span class="s2">"x-api-key: </span><span class="si">${</span><span class="nv">COMPOSIO_API_KEY</span><span class="si">}</span><span class="s2">"</span><span class="w"> </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"user_id": "user-123", "mcp": true}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.mcp.url'</span>
+
+<span class="c1"># 2. Register the session endpoint the response returned. Do NOT construct this</span>
+<span class="c1">#    URL from a server id, and do NOT paste the session URL into the catalog —</span>
+<span class="c1">#    it is per-session and short-lived. The header carries the API key as a</span>
+<span class="c1">#    ${VAR} placeholder, so the registry never stores the token.</span>
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>add<span class="w"> </span>mcp<span class="w"> </span>--name<span class="w"> </span>composio-session<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--url<span class="w"> </span><span class="s2">"&lt;session.mcp.url&gt;"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--header<span class="w"> </span><span class="s2">"X-API-Key=\${COMPOSIO_API_KEY}"</span>
+
+python<span class="w"> </span>-m<span class="w"> </span>agentic_odi_cli<span class="w"> </span>connectors<span class="w"> </span>health<span class="w"> </span>--name<span class="w"> </span>composio-session
+</code></pre><p>Source: Composio's <em>Using sessions via MCP</em> guide and the v3.1
+<em>Create a new tool router session</em> reference. The guide says to read the URL and
+headers off <code>session.mcp</code>, and the API reference documents a session-create
+call to <code>backend.composio.dev/api/v3.1/tool_router/session</code> authenticated with
+<code>x-api-key</code>. Composio's <em>single-toolkit MCP</em> page adds: &quot;Pass an <code>x-api-key</code>
+header when connecting to Composio MCP. ... Set <code>COMPOSIO_MCP_URL</code> to the URL
+returned by the generate step, and keep <code>COMPOSIO_API_KEY</code> on the server. Don't
+construct the MCP URL from a server ID.&quot;</p><p>Because the preset is the shared OAuth endpoint and the session path is
+per-user, the two stories are consistent: the preset keeps
+<code>url=&quot;https://connect.composio.dev/mcp&quot;</code> and <code>auth=&quot;oauth&quot;</code>, while the guide
+above documents the session-scoped recipe for teams that need per-user
+toolkits. <code>--header</code> (repeatable, <code>KEY=VALUE</code>) is accepted for MCP connectors so
+the session recipe above works, and any <code>${VAR}</code> in a header is recorded in
+<code>env_vars</code> and resolved from the environment when the connection opens.</p><p>Both modes are strictly optional and fail-open. <code>connectors health</code> and
+<code>connectors ingest</code> are per-connector, so a missing, unreachable, or
+rate-limited Composio endpoint reports unhealthy for <code>composio</code> only and never
+blocks another connector, the <code>connectors health</code> table, or any default flow.
+Adding the <code>composio</code> preset changes behavior for no workspace that does not
+configure it.</p><h3 id="taking-it-to-another-project">Taking it to another project<a class="heading-anchor" href="#taking-it-to-another-project" aria-label="Copy link to this section" title="Copy link">#</a></h3><p>The preset shape lives in
+<code>packages/connectors/src/agentic_odi_connectors/catalog.py</code>. To add it to
+another project, copy the <code>composio</code> entry (id, label, area, summary, url,
+auth, docs, <code>is_recommended: false</code>), regenerate the catalog JSON, and update
+the presets table. The shared URL is static; the session URL is per user and
+comes from the API response, so copy the recipe rather than the URL. Because
+health and ingest are per-connector, a missing or unreachable Composio endpoint
+never breaks another connector or the CLI — verify that in the host project
+before shipping.</p><h2 id="ingest-behavior">Ingest behavior<a class="heading-anchor" href="#ingest-behavior" aria-label="Copy link to this section" title="Copy link">#</a></h2><p>Ingested records are normalized (<code>catalog</code>, <code>resource</code>, <code>tool_result</code>) and
+appended to the in-process ingest sink. When <code>--job-id</code>, <code>--step-id</code>, or
+<code>--outcome-id</code> is supplied, each normalized record is <strong>also</strong> mapped to an
+evidence draft and written to the ODI store as an <code>Evidence</code> record, carrying
+the source name, source kind, item type, content, URL when one is present, the
+raw payload, and the link.</p><p>Without a target id nothing enters the ODI store: the batch lives only in the
+in-process sink and is lost when the process exits.</p><p>With <code>--propose</code> (the default), each evidence draft becomes a scored,
+approvable outcome proposal instead of being written directly. The proposal
+routes the record to a job and step, extracts a candidate ODI-format outcome
+statement, suggests importance/satisfaction with confidence, and shows its
+rationale. Nothing is written to the ODI store until a human approves the
+proposal. Pass <code>--apply</code> to write outcomes directly (opt-in, destructive).</p><p>Pass <code>--dry-run</code> to fetch and normalize without writing anything: it prints the
+record count, the first normalized record, and — when <code>--job-id</code>, <code>--step-id</code>,
+or <code>--outcome-id</code> is given — how many evidence drafts the ingest would create.</p><h2 id="item-previews">Item previews<a class="heading-anchor" href="#item-previews" aria-label="Copy link to this section" title="Copy link">#</a></h2><p><code>Connector.preview(external_id)</code> returns a <code>LinkPreviewData</code> summary for one
+external item, or <code>None</code> when the connector cannot describe it. The default
+protocol implementation returns <code>None</code>, so connectors opt in without breaking
+existing kinds. A preview carries <code>title</code>, optional <code>status</code>, optional <code>url</code>,
+and the UTC <code>fetched_at</code> timestamp; it is a read-only summary ready to store on
+a <code>Link.preview</code>.</p><p><code>RestConnector</code> implements previews with a <code>GET</code> to the configured collection
+URL plus the URL-encoded item id. Query parameters on the collection URL are
+preserved. The response must be a JSON object; <code>title</code>, <code>name</code>, or <code>id</code> supplies
+the title, <code>status</code> or <code>state</code> supplies the status, and <code>url</code>, <code>html_url</code>, or
+<code>web_url</code> supplies the link. Non-success responses, non-JSON bodies, non-object
+payloads, and fetch errors return <code>None</code> rather than raising. Tests inject the
+fetcher, so preview coverage does not touch the network.</p><p>Every evidence draft is an <code>EvidenceDraft</code> model, so construction raises before
+a record that crossed a process boundary can reach the ODI store with a missing
+or mistyped field. <code>validate_evidence_draft()</code> applies the same check to a draft
+that arrives as a plain dict; the CLI path builds the model directly. Drafts
+carry a <code>discriminator</code> (the stable key of the source record) so re-ingesting
+the same source record does not create a duplicate proposal.</p><h3 id="ingest-rate-limit">Ingest rate limit<a class="heading-anchor" href="#ingest-rate-limit" aria-label="Copy link to this section" title="Copy link">#</a></h3><p>The sink admits records through a token bucket so a burst cannot grow the
+in-process buffer without bound. <code>IngestSink.append</code> asks for one token per
+record and raises <code>RateLimitExceededError</code> when the bucket is empty; the CLI
+prints that as <code>Error: Rate limit exceeded: …</code> and exits 1. An empty batch does
+not consume tokens.</p><table aria-labelledby="ingest-rate-limit"><thead><tr><th scope="col">Setting</th><th scope="col">Environment variable</th><th scope="col">Default</th></tr></thead><tbody><tr><td>Records admitted per second</td><td><code>AGENTIC_ODI_INGEST_RATE</code></td><td><code>100</code></td></tr><tr><td>Burst (max tokens held)</td><td>one second's worth</td><td><code>100</code> for the default rate</td></tr></tbody></table><p>An unset or empty <code>AGENTIC_ODI_INGEST_RATE</code> uses the default of 100. A value
+that is present but not a positive integer — <code>0</code>, <code>-1</code>, or a typo such as
+<code>1OO</code> — raises <code>ValueError</code> naming the variable, so the process does not run at
+a rate the operator did not choose. The limiter never blocks: a burst is shed
+with a typed error instead of being queued in memory, which is the failure mode
+this guard exists to prevent. Construct <code>IngestSink</code> with an explicit
+<code>RateLimiter</code> to override the rate or the burst in-process.</p><p>Additional kinds (REST, webhooks, and so on) can register against the same
+<code>Connector</code> protocol later.</p><h3 id="optional-previews">Optional previews<a class="heading-anchor" href="#optional-previews" aria-label="Copy link to this section" title="Copy link">#</a></h3><p><code>Connector.preview(external_id)</code> is a concrete method that returns
+<code>LinkPreviewData | None</code>; the default returns <code>None</code>, meaning &quot;this connector
+cannot describe the item&quot;. It is not abstract, so a connector without preview
+support inherits the default and cannot break. <code>LinkPreviewData</code> carries
+<code>title</code>, <code>status</code>, <code>url</code>, and <code>fetched_at</code>, and serializes to the keys
+<code>Link.preview</code> already holds. <code>RestConnector</code> overrides it: one request to the
+item's URL, mapped from <code>title</code>/<code>name</code>/<code>id</code>, <code>status</code>/<code>state</code>, and
+<code>url</code>/<code>html_url</code>/<code>web_url</code>. A non-2xx response, a non-object body, or a
+transport error returns <code>None</code> rather than raising.</p><h2 id="http-client-configuration">HTTP client configuration<a class="heading-anchor" href="#http-client-configuration" aria-label="Copy link to this section" title="Copy link">#</a></h2><p>Connector HTTP traffic goes through one configurable factory,
+<code>agentic_odi_connectors.new_http_client()</code>, so pool size, timeout, and retry
+behavior are predictable. Each call builds a new client with its own connection
+pool, and the caller owns it: enter it as an async context manager so the pool
+is closed when the ingest run ends.</p><pre class="highlight"><code class="language-python"><span class="kn">from</span><span class="w"> </span><span class="nn">agentic_odi_connectors</span><span class="w"> </span><span class="kn">import</span> <span class="n">new_http_client</span>
+
+<span class="k">async</span> <span class="k">with</span> <span class="n">new_http_client</span><span class="p">()</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>
+</code></pre><p>Nothing closes a client the caller forgot, so a loop that calls the factory per
+record without closing opens one pool per record. Tune it with environment
+variables:</p><table aria-labelledby="http-client-configuration"><thead><tr><th scope="col">Variable</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td><code>AGENTIC_ODI_HTTP_POOL_SIZE</code></td><td><code>10</code></td><td>Maximum open connections (and keep-alive connections)</td></tr><tr><td><code>AGENTIC_ODI_HTTP_TIMEOUT</code></td><td><code>30.0</code></td><td>Per-request timeout in seconds</td></tr><tr><td><code>AGENTIC_ODI_HTTP_RETRIES</code></td><td><code>3</code></td><td>Attempts beyond the first for connection failures and transient statuses</td></tr></tbody></table><p><code>AGENTIC_ODI_HTTP_RETRIES</code> is one budget, spent by the client for both
+connection failures and the transient statuses <code>429</code>, <code>502</code>, <code>503</code>, and <code>504</code>,
+honouring a numeric <code>Retry-After</code> (clamped to 10 seconds) and otherwise backing
+off exponentially with jitter; a <code>Retry-After</code> that is not a finite number (an
+HTTP-date, <code>NaN</code>) uses that backoff instead. A request is never sent more than
+<code>AGENTIC_ODI_HTTP_RETRIES + 1</code> times. A <code>GET</code> is retried after any connection
+failure; for a <code>POST</code>, a connection failure is retried only when it happened
+before the request was sent (<code>ConnectError</code>, <code>ConnectTimeout</code>), so a server that
+committed the write and then timed out is not sent a duplicate. That restriction
+is about connection failures only: a <code>POST</code> whose body is buffered is still
+retried on a transient status, because the upstream rejected the request rather
+than acting on it. A request with a streamed body (an async generator) is sent
+once, because httpx cannot rewind it. When the budget is spent, the last
+response is returned rather than raised, so callers keep their existing non-2xx
+handling.</p><p>An unset or empty variable uses its default. A present but invalid value — a
+typo, or a number below the minimum (1 for the pool size, 0.001 for the
+timeout, 0 for retries) — raises <code>ValueError</code> naming the variable, so a
+mistyped configuration fails loudly instead of silently behaving like the
+default.</p><p class="prose__source">Source of truth: <code>docs/connectors.md</code> &mdash; <a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/connectors.md">view on GitHub</a></p><section class="tool-doc" id="preset-reference"><h2 class="tool-doc__name" id="preset-reference-title">Preset reference</h2><p class="tool-doc__purpose">
+    Every built-in preset, read from the catalog at build time. Register one
+    with <code>connectors add mcp --preset &lt;id&gt;</code>, then check it with
+    the health endpoint shown for that preset.
+  </p><table class="tool-doc__args" aria-labelledby="preset-reference-title"><thead><tr><th scope="col">Provider</th><th scope="col">Kind</th><th scope="col">Auth</th><th scope="col">Health endpoint</th></tr></thead><tbody><tr id="preset-notion"><td><code>notion</code> <span class="preset-label">Notion</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/notion/health</code></td></tr><tr id="preset-gong"><td><code>gong</code> <span class="preset-label">Gong</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/gong/health</code></td></tr><tr id="preset-fireflies"><td><code>fireflies</code> <span class="preset-label">Fireflies.ai</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/fireflies/health</code></td></tr><tr id="preset-intercom"><td><code>intercom</code> <span class="preset-label">Intercom</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/intercom/health</code></td></tr><tr id="preset-confluence"><td><code>confluence</code> <span class="preset-label">Atlassian Confluence</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/confluence/health</code></td></tr><tr id="preset-posthog"><td><code>posthog</code> <span class="preset-label">PostHog</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/posthog/health</code></td></tr><tr id="preset-amplitude"><td><code>amplitude</code> <span class="preset-label">Amplitude</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/amplitude/health</code></td></tr><tr id="preset-mixpanel"><td><code>mixpanel</code> <span class="preset-label">Mixpanel</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/mixpanel/health</code></td></tr><tr id="preset-exa"><td><code>exa</code> <span class="preset-label">Exa</span></td><td><code>mcp</code></td><td>api key</td><td><code>POST /api/connectors/exa/health</code></td></tr><tr id="preset-tavily"><td><code>tavily</code> <span class="preset-label">Tavily</span></td><td><code>mcp</code></td><td>api key</td><td><code>POST /api/connectors/tavily/health</code></td></tr><tr id="preset-linear"><td><code>linear</code> <span class="preset-label">Linear</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/linear/health</code></td></tr><tr id="preset-github"><td><code>github</code> <span class="preset-label">GitHub</span></td><td><code>mcp</code></td><td>api key</td><td><code>POST /api/connectors/github/health</code></td></tr><tr id="preset-jira"><td><code>jira</code> <span class="preset-label">Atlassian Jira</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/jira/health</code></td></tr><tr id="preset-miro"><td><code>miro</code> <span class="preset-label">Miro</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/miro/health</code></td></tr><tr id="preset-figma"><td><code>figma</code> <span class="preset-label">Figma</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/figma/health</code></td></tr><tr id="preset-composio"><td><code>composio</code> <span class="preset-label">Composio</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/composio/health</code></td></tr><tr id="preset-slack"><td><code>slack</code> <span class="preset-label">Slack</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/slack/health</code></td></tr><tr id="preset-context7"><td><code>context7</code> <span class="preset-label">Context7</span></td><td><code>mcp</code></td><td>oauth</td><td><code>POST /api/connectors/context7/health</code></td></tr></tbody></table></section></div><nav class="doc__toc" aria-label="On this page"><p class="doc__toc-title">On this page</p><ul><li class="doc__toc-item doc__toc-item--2"><a href="#presets">Presets</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#adding-composio-as-an-integration">Adding Composio as an integration</a></li><li class="doc__toc-item doc__toc-item--3"><a href="#shared-endpoint-recommended-for-most-teams">Shared endpoint (recommended for most teams)</a></li><li class="doc__toc-item doc__toc-item--3"><a href="#1-composio-connect-the-preset-shared-oauth-url">1. Composio Connect — the preset (shared OAuth URL)</a></li><li class="doc__toc-item doc__toc-item--3"><a href="#session-scoped-mcp-per-user-toolkits-no-static-url">Session-scoped MCP — per-user toolkits (no static URL)</a></li><li class="doc__toc-item doc__toc-item--3"><a href="#taking-it-to-another-project">Taking it to another project</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#ingest-behavior">Ingest behavior</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#item-previews">Item previews</a></li><li class="doc__toc-item doc__toc-item--3"><a href="#ingest-rate-limit">Ingest rate limit</a></li><li class="doc__toc-item doc__toc-item--3"><a href="#optional-previews">Optional previews</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#http-client-configuration">HTTP client configuration</a></li></ul></nav><nav class="doc__pager" aria-label="Documentation"><a class="doc__pager-link doc__pager-link--prev" href="https://alehar9320.github.io/agentic-odi/docs/cli/"> <span class="doc__pager-label">Previous</span> <span class="doc__pager-title">CLI Reference</span> </a> <a class="doc__pager-link doc__pager-link--next" href="https://alehar9320.github.io/agentic-odi/docs/mcp/"> <span class="doc__pager-label">Next</span> <span class="doc__pager-title">MCP tool reference</span> </a></nav></article></div></main><footer class="site-footer"><div class="shell"><div class="site-footer__top"><div class="site-footer__brand"><img src="../../assets/mark.svg" alt="" width="24" height="24" aria-hidden="true"> <span class="brand__name">Agentic&nbsp;ODI</span></div><p class="site-footer__tagline">Built with outcomes, not guesses.</p></div><nav class="site-footer__nav" aria-label="Footer"><a href="https://github.com/alehar9320/agentic-odi">GitHub</a> <a href="https://github.com/alehar9320/agentic-odi/issues">Issues</a> <a href="https://alehar9320.github.io/agentic-odi/docs/">Docs</a> <a href="https://agentic-odi.alehar.workers.dev/">Hosted Studio</a> <a href="https://horizon.prefect.io/alhase/servers/agentic-odi/chat">Test chat</a></nav><p class="site-footer__legal">
+        &copy; 2026 Agentic ODI maintainers &middot; All rights reserved
+      </p><p class="site-footer__note">
+        Experimental. We don't publish dates &mdash; this page changes when the code does.
+      </p></div></footer><div class="search" data-search data-site-url="https://alehar9320.github.io/agentic-odi/"
+       data-index-url="https://alehar9320.github.io/agentic-odi/assets/search-index.json" hidden><div class="search__scrim" data-search-close></div><div class="search__panel" role="dialog" aria-modal="true" aria-label="Search the docs"><div class="search__field"><input class="search__input" type="search" placeholder="Search the docs"
+               aria-label="Search the docs" autocomplete="off" data-search-input> <button class="search__close" type="button" data-search-close aria-label="Close search">Esc</button></div><p class="search__hint" data-search-hint>Type to search every guide and reference page.</p><ul class="search__results" data-search-results></ul></div></div><script defer src="../../assets/main.js"></script></body></html>

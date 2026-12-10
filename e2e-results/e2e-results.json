@@ -1,0 +1,3452 @@
+{
+  "config": {
+    "argv": [
+      "/opt/hostedtoolcache/node/26.13.1/x64/bin/node",
+      "/home/runner/work/agentic-odi/agentic-odi/apps/studio/node_modules/.bin/playwright",
+      "test",
+      "--project=chromium",
+      "--project=mcp-backend",
+      "--reporter=list,html,json"
+    ],
+    "configFile": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/playwright.config.ts",
+    "rootDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "ci": {
+        "commitHref": "https://github.com/alehar9320/agentic-odi/commit/f7d94661c915cef102d377e0e55417023064bdee",
+        "commitHash": "f7d94661c915cef102d377e0e55417023064bdee",
+        "prHref": "https://github.com/alehar9320/agentic-odi/pull/1425",
+        "prTitle": "fix: allow unauthenticated GET /api/share/{token} and return StudioError on 401",
+        "prBaseHash": "27546b5466896705e5a0609e07abef3e91ad4744",
+        "buildHref": "https://github.com/alehar9320/agentic-odi/actions/runs/48629841476"
+      },
+      "gitCommit": {
+        "shortHash": "f7d9466",
+        "hash": "f7d94661c915cef102d377e0e55417023064bdee",
+        "subject": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744",
+        "body": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744\n",
+        "author": {
+          "name": "kilo-code-bot[bot]",
+          "email": "240665456+kilo-code-bot[bot]@users.noreply.github.com",
+          "time": 1796931299000
+        },
+        "committer": {
+          "name": "GitHub",
+          "email": "noreply@github.com",
+          "time": 1796931299000
+        },
+        "branch": "HEAD"
+      },
+      "gitDiff": "diff --git a/apps/studio-api/src/agentic_odi_studio_api/app.py b/apps/studio-api/src/agentic_odi_studio_api/app.py\nindex 5e5729e..89bfc4a 100644\n--- a/apps/studio-api/src/agentic_odi_studio_api/app.py\n+++ b/apps/studio-api/src/agentic_odi_studio_api/app.py\n@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send\n from agentic_odi_studio_api.studio.approvals import ApprovalRegistry\n from agentic_odi_studio_api.studio.connectors import ConnectorService\n from agentic_odi_studio_api.studio.errors import (\n+    REQUEST_ID_HEADER,\n     RequestIdMiddleware,\n     StudioHTTPError,\n     register_error_handlers,\n@@ -137,11 +138,27 @@ class CSPMiddleware:\n         await self.app(scope, receive, send_with_csp)\n \n \n+def _is_public_share_read(method: str, path: str) -> bool:\n+    \"\"\"Return True iff this is a GET/HEAD request to /api/share/<token>.\n+\n+    The token must be a single path segment (no slashes) so we do not\n+    accidentally open /api/shares, /api/share (no token), or nested paths.\n+    \"\"\"\n+    if method not in {\"GET\", \"HEAD\"}:\n+        return False\n+    prefix = \"/api/share/\"\n+    if not path.startswith(prefix):\n+        return False\n+    token = path.removeprefix(prefix)\n+    return bool(token) and \"/\" not in token\n+\n+\n class _AuthMiddleware:\n     \"\"\"Require a per-install bearer token on every ``/api`` route.\n \n     ``/health`` stays open for the deploy's readiness probe, and the static\n-    shell assets are served unauthenticated.\n+    shell assets are served unauthenticated. GET/HEAD /api/share/<token> is\n+    also public so share recipients can read without the owner's token.\n     \"\"\"\n \n     def __init__(self, app: ASGIApp, token: str) -> None:\n@@ -153,17 +170,31 @@ class _AuthMiddleware:\n             await self.app(scope, receive, send)\n             return\n         path = scope.get(\"path\", \"\")\n+        method = scope.get(\"method\", \"\").upper()\n         headers = dict(scope.get(\"headers\", []))\n         auth = headers.get(b\"authorization\", b\"\").decode(\"latin-1\")\n         if path == \"/health\" or path.startswith(\"/assets\"):\n             await self.app(scope, receive, send)\n             return\n+        if _is_public_share_read(method, path):\n+            await self.app(scope, receive, send)\n+            return\n         if path.startswith(\"/api\"):\n             expected = f\"Bearer {self.token}\"\n             if not auth or not hmac.compare_digest(auth, expected):\n+                from agentic_odi_studio_api.studio.errors import StudioError, StudioErrorCode\n+                request_id = scope.get(\"state\", {}).get(\"request_id\", \"\")\n+                error = StudioError(\n+                    code=StudioErrorCode.UNAUTHORIZED,\n+                    message=\"Unauthorized\",\n+                    suggestion=\"Provide a valid Authorization: Bearer <studio_token> header.\",\n+                    retryable=False,\n+                    request_id=request_id,\n+                )\n                 response = JSONResponse(\n-                    {\"error\": {\"code\": \"unauthorized\", \"message\": \"Unauthorized\"}},\n+                    {\"error\": error.model_dump(mode=\"json\")},\n                     status_code=401,\n+                    headers={REQUEST_ID_HEADER: request_id} if request_id else None,\n                 )\n                 await response(scope, receive, send)\n                 return\ndiff --git a/apps/studio-api/tests/test_studio_auth.py b/apps/studio-api/tests/test_studio_auth.py\nindex 11b26a8..8b9dd69 100644\n--- a/apps/studio-api/tests/test_studio_auth.py\n+++ b/apps/studio-api/tests/test_studio_auth.py\n@@ -2,8 +2,11 @@\n \n from __future__ import annotations\n \n-from agentic_odi_core import InMemoryRepository\n+from agentic_odi_core import InMemoryRepository, manual_claim_check\n+from agentic_odi_core.remote import StudioErrorCode\n from agentic_odi_studio_api.app import create_app\n+from agentic_odi_studio_api.studio.memory import StudioMemory\n+from agentic_odi_studio_api.studio.sharing import ShareService\n from fastapi.testclient import TestClient\n \n \n@@ -11,6 +14,26 @@ def _raw_client() -> TestClient:\n     return TestClient(create_app(InMemoryRepository()))\n \n \n+def _seeded_app() -> tuple:\n+    \"\"\"Create an app with a job, outcome, and a minted share token.\"\"\"\n+    repo = InMemoryRepository()\n+    memory = StudioMemory(\":memory:\")\n+    app = create_app(repo, backend=\"local\", memory=memory)\n+    service = app.state.service\n+    job = service.add_job(\"Rotate a leaked secret\")\n+    outcome = service.add_outcome(\n+        job.id,\n+        statement=\"Minimize the time it takes to rotate a secret when it leaks\",\n+        importance=9,\n+        satisfaction=2,\n+        claim_check=manual_claim_check(),\n+    )\n+    sharing = ShareService(service, memory)\n+    app.state.sharing = sharing\n+    minted = sharing.mint(\"outcome\", outcome.id)\n+    return app, minted.token\n+\n+\n def test_missing_token_gets_401() -> None:\n     client = _raw_client()\n     response = client.get(\"/api/config\")\n@@ -38,3 +61,94 @@ def test_valid_token_passes() -> None:\n     response = client.get(\"/api/config\")\n     assert response.status_code == 200\n     assert \"defaults\" in response.json()\n+\n+\n+# -- share endpoint: unauthenticated read --------------------------------------\n+\n+\n+def test_unauthenticated_get_share_returns_200() -> None:\n+    \"\"\"A valid share token works without the owner's bearer token.\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(f\"/api/share/{token}\")\n+    assert response.status_code == 200, response.text\n+    body = response.json()\n+    assert body[\"artifact_kind\"] == \"outcome\"\n+    assert \"artifact\" in body\n+    assert \"evidence\" in body\n+\n+\n+def test_unauthenticated_get_unknown_share_returns_404() -> None:\n+    \"\"\"An unknown share token returns 404, not 401.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share/odi_sh_unknown\")\n+    assert response.status_code == 404\n+    assert response.json()[\"error\"][\"code\"] == \"not_found\"\n+\n+\n+def test_unauthenticated_head_share_not_blocked_by_auth() -> None:\n+    \"\"\"HEAD on a valid share token is not blocked by auth (may 405 if route doesn't support HEAD).\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)\n+    response = client.head(f\"/api/share/{token}\")\n+    # The middleware permits HEAD; a 405 means the route doesn't implement HEAD,\n+    # which is a separate concern. The key is it's not 401.\n+    assert response.status_code != 401\n+\n+\n+# -- other share routes still require auth -------------------------------------\n+\n+\n+def test_unauthenticated_post_share_returns_401_with_studio_error() -> None:\n+    \"\"\"POST /api/share requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.post(\"/api/share\", json={\"artifact_kind\": \"outcome\", \"artifact_id\": \"o-1\"})\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_list_shares_returns_401_with_studio_error() -> None:\n+    \"\"\"GET /api/share (list) requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_delete_share_returns_401_with_studio_error() -> None:\n+    \"\"\"DELETE /api/share/{id} requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.delete(\"/api/share/shr_unknown\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_401_response_includes_request_id_header() -> None:\n+    \"\"\"The 401 response echoes the request id in X-Request-ID header.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)\n+    request_id = \"test-request-123\"\n+    response = client.get(\"/api/config\", headers={\"X-Request-ID\": request_id})\n+    assert response.status_code == 401\n+    assert response.headers.get(\"X-Request-ID\") == request_id\n+    error = response.json()[\"error\"]\n+    assert error[\"request_id\"] == request_id",
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "ci": {
+            "commitHref": "https://github.com/alehar9320/agentic-odi/commit/f7d94661c915cef102d377e0e55417023064bdee",
+            "commitHash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "prHref": "https://github.com/alehar9320/agentic-odi/pull/1425",
+            "prTitle": "fix: allow unauthenticated GET /api/share/{token} and return StudioError on 401",
+            "prBaseHash": "27546b5466896705e5a0609e07abef3e91ad4744",
+            "buildHref": "https://github.com/alehar9320/agentic-odi/actions/runs/48629841476"
+          },
+          "gitCommit": {
+            "shortHash": "f7d9466",
+            "hash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "subject": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744",
+            "body": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744\n",
+            "author": {
+              "name": "kilo-code-bot[bot]",
+              "email": "240665456+kilo-code-bot[bot]@users.noreply.github.com",
+              "time": 1796931299000
+            },
+            "committer": {
+              "name": "GitHub",
+              "email": "noreply@github.com",
+              "time": 1796931299000
+            },
+            "branch": "HEAD"
+          },
+          "gitDiff": "diff --git a/apps/studio-api/src/agentic_odi_studio_api/app.py b/apps/studio-api/src/agentic_odi_studio_api/app.py\nindex 5e5729e..89bfc4a 100644\n--- a/apps/studio-api/src/agentic_odi_studio_api/app.py\n+++ b/apps/studio-api/src/agentic_odi_studio_api/app.py\n@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send\n from agentic_odi_studio_api.studio.approvals import ApprovalRegistry\n from agentic_odi_studio_api.studio.connectors import ConnectorService\n from agentic_odi_studio_api.studio.errors import (\n+    REQUEST_ID_HEADER,\n     RequestIdMiddleware,\n     StudioHTTPError,\n     register_error_handlers,\n@@ -137,11 +138,27 @@ class CSPMiddleware:\n         await self.app(scope, receive, send_with_csp)\n \n \n+def _is_public_share_read(method: str, path: str) -> bool:\n+    \"\"\"Return True iff this is a GET/HEAD request to /api/share/<token>.\n+\n+    The token must be a single path segment (no slashes) so we do not\n+    accidentally open /api/shares, /api/share (no token), or nested paths.\n+    \"\"\"\n+    if method not in {\"GET\", \"HEAD\"}:\n+        return False\n+    prefix = \"/api/share/\"\n+    if not path.startswith(prefix):\n+        return False\n+    token = path.removeprefix(prefix)\n+    return bool(token) and \"/\" not in token\n+\n+\n class _AuthMiddleware:\n     \"\"\"Require a per-install bearer token on every ``/api`` route.\n \n     ``/health`` stays open for the deploy's readiness probe, and the static\n-    shell assets are served unauthenticated.\n+    shell assets are served unauthenticated. GET/HEAD /api/share/<token> is\n+    also public so share recipients can read without the owner's token.\n     \"\"\"\n \n     def __init__(self, app: ASGIApp, token: str) -> None:\n@@ -153,17 +170,31 @@ class _AuthMiddleware:\n             await self.app(scope, receive, send)\n             return\n         path = scope.get(\"path\", \"\")\n+        method = scope.get(\"method\", \"\").upper()\n         headers = dict(scope.get(\"headers\", []))\n         auth = headers.get(b\"authorization\", b\"\").decode(\"latin-1\")\n         if path == \"/health\" or path.startswith(\"/assets\"):\n             await self.app(scope, receive, send)\n             return\n+        if _is_public_share_read(method, path):\n+            await self.app(scope, receive, send)\n+            return\n         if path.startswith(\"/api\"):\n             expected = f\"Bearer {self.token}\"\n             if not auth or not hmac.compare_digest(auth, expected):\n+                from agentic_odi_studio_api.studio.errors import StudioError, StudioErrorCode\n+                request_id = scope.get(\"state\", {}).get(\"request_id\", \"\")\n+                error = StudioError(\n+                    code=StudioErrorCode.UNAUTHORIZED,\n+                    message=\"Unauthorized\",\n+                    suggestion=\"Provide a valid Authorization: Bearer <studio_token> header.\",\n+                    retryable=False,\n+                    request_id=request_id,\n+                )\n                 response = JSONResponse(\n-                    {\"error\": {\"code\": \"unauthorized\", \"message\": \"Unauthorized\"}},\n+                    {\"error\": error.model_dump(mode=\"json\")},\n                     status_code=401,\n+                    headers={REQUEST_ID_HEADER: request_id} if request_id else None,\n                 )\n                 await response(scope, receive, send)\n                 return\ndiff --git a/apps/studio-api/tests/test_studio_auth.py b/apps/studio-api/tests/test_studio_auth.py\nindex 11b26a8..8b9dd69 100644\n--- a/apps/studio-api/tests/test_studio_auth.py\n+++ b/apps/studio-api/tests/test_studio_auth.py\n@@ -2,8 +2,11 @@\n \n from __future__ import annotations\n \n-from agentic_odi_core import InMemoryRepository\n+from agentic_odi_core import InMemoryRepository, manual_claim_check\n+from agentic_odi_core.remote import StudioErrorCode\n from agentic_odi_studio_api.app import create_app\n+from agentic_odi_studio_api.studio.memory import StudioMemory\n+from agentic_odi_studio_api.studio.sharing import ShareService\n from fastapi.testclient import TestClient\n \n \n@@ -11,6 +14,26 @@ def _raw_client() -> TestClient:\n     return TestClient(create_app(InMemoryRepository()))\n \n \n+def _seeded_app() -> tuple:\n+    \"\"\"Create an app with a job, outcome, and a minted share token.\"\"\"\n+    repo = InMemoryRepository()\n+    memory = StudioMemory(\":memory:\")\n+    app = create_app(repo, backend=\"local\", memory=memory)\n+    service = app.state.service\n+    job = service.add_job(\"Rotate a leaked secret\")\n+    outcome = service.add_outcome(\n+        job.id,\n+        statement=\"Minimize the time it takes to rotate a secret when it leaks\",\n+        importance=9,\n+        satisfaction=2,\n+        claim_check=manual_claim_check(),\n+    )\n+    sharing = ShareService(service, memory)\n+    app.state.sharing = sharing\n+    minted = sharing.mint(\"outcome\", outcome.id)\n+    return app, minted.token\n+\n+\n def test_missing_token_gets_401() -> None:\n     client = _raw_client()\n     response = client.get(\"/api/config\")\n@@ -38,3 +61,94 @@ def test_valid_token_passes() -> None:\n     response = client.get(\"/api/config\")\n     assert response.status_code == 200\n     assert \"defaults\" in response.json()\n+\n+\n+# -- share endpoint: unauthenticated read --------------------------------------\n+\n+\n+def test_unauthenticated_get_share_returns_200() -> None:\n+    \"\"\"A valid share token works without the owner's bearer token.\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(f\"/api/share/{token}\")\n+    assert response.status_code == 200, response.text\n+    body = response.json()\n+    assert body[\"artifact_kind\"] == \"outcome\"\n+    assert \"artifact\" in body\n+    assert \"evidence\" in body\n+\n+\n+def test_unauthenticated_get_unknown_share_returns_404() -> None:\n+    \"\"\"An unknown share token returns 404, not 401.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share/odi_sh_unknown\")\n+    assert response.status_code == 404\n+    assert response.json()[\"error\"][\"code\"] == \"not_found\"\n+\n+\n+def test_unauthenticated_head_share_not_blocked_by_auth() -> None:\n+    \"\"\"HEAD on a valid share token is not blocked by auth (may 405 if route doesn't support HEAD).\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)\n+    response = client.head(f\"/api/share/{token}\")\n+    # The middleware permits HEAD; a 405 means the route doesn't implement HEAD,\n+    # which is a separate concern. The key is it's not 401.\n+    assert response.status_code != 401\n+\n+\n+# -- other share routes still require auth -------------------------------------\n+\n+\n+def test_unauthenticated_post_share_returns_401_with_studio_error() -> None:\n+    \"\"\"POST /api/share requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.post(\"/api/share\", json={\"artifact_kind\": \"outcome\", \"artifact_id\": \"o-1\"})\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_list_shares_returns_401_with_studio_error() -> None:\n+    \"\"\"GET /api/share (list) requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_delete_share_returns_401_with_studio_error() -> None:\n+    \"\"\"DELETE /api/share/{id} requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.delete(\"/api/share/shr_unknown\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_401_response_includes_request_id_header() -> None:\n+    \"\"\"The 401 response echoes the request id in X-Request-ID header.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)\n+    request_id = \"test-request-123\"\n+    response = client.get(\"/api/config\", headers={\"X-Request-ID\": request_id})\n+    assert response.status_code == 401\n+    assert response.headers.get(\"X-Request-ID\") == request_id\n+    error = response.json()[\"error\"]\n+    assert error[\"request_id\"] == request_id",
+          "actualWorkers": 1
+        },
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e",
+        "testIgnore": [
+          "/mcp-backend\\.spec\\.ts/",
+          "/pr-screenshots\\.spec\\.ts/",
+          "/visual\\.spec\\.ts/"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "ci": {
+            "commitHref": "https://github.com/alehar9320/agentic-odi/commit/f7d94661c915cef102d377e0e55417023064bdee",
+            "commitHash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "prHref": "https://github.com/alehar9320/agentic-odi/pull/1425",
+            "prTitle": "fix: allow unauthenticated GET /api/share/{token} and return StudioError on 401",
+            "prBaseHash": "27546b5466896705e5a0609e07abef3e91ad4744",
+            "buildHref": "https://github.com/alehar9320/agentic-odi/actions/runs/48629841476"
+          },
+          "gitCommit": {
+            "shortHash": "f7d9466",
+            "hash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "subject": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744",
+            "body": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744\n",
+            "author": {
+              "name": "kilo-code-bot[bot]",
+              "email": "240665456+kilo-code-bot[bot]@users.noreply.github.com",
+              "time": 1796931299000
+            },
+            "committer": {
+              "name": "GitHub",
+              "email": "noreply@github.com",
+              "time": 1796931299000
+            },
+            "branch": "HEAD"
+          },
+          "gitDiff": "diff --git a/apps/studio-api/src/agentic_odi_studio_api/app.py b/apps/studio-api/src/agentic_odi_studio_api/app.py\nindex 5e5729e..89bfc4a 100644\n--- a/apps/studio-api/src/agentic_odi_studio_api/app.py\n+++ b/apps/studio-api/src/agentic_odi_studio_api/app.py\n@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send\n from agentic_odi_studio_api.studio.approvals import ApprovalRegistry\n from agentic_odi_studio_api.studio.connectors import ConnectorService\n from agentic_odi_studio_api.studio.errors import (\n+    REQUEST_ID_HEADER,\n     RequestIdMiddleware,\n     StudioHTTPError,\n     register_error_handlers,\n@@ -137,11 +138,27 @@ class CSPMiddleware:\n         await self.app(scope, receive, send_with_csp)\n \n \n+def _is_public_share_read(method: str, path: str) -> bool:\n+    \"\"\"Return True iff this is a GET/HEAD request to /api/share/<token>.\n+\n+    The token must be a single path segment (no slashes) so we do not\n+    accidentally open /api/shares, /api/share (no token), or nested paths.\n+    \"\"\"\n+    if method not in {\"GET\", \"HEAD\"}:\n+        return False\n+    prefix = \"/api/share/\"\n+    if not path.startswith(prefix):\n+        return False\n+    token = path.removeprefix(prefix)\n+    return bool(token) and \"/\" not in token\n+\n+\n class _AuthMiddleware:\n     \"\"\"Require a per-install bearer token on every ``/api`` route.\n \n     ``/health`` stays open for the deploy's readiness probe, and the static\n-    shell assets are served unauthenticated.\n+    shell assets are served unauthenticated. GET/HEAD /api/share/<token> is\n+    also public so share recipients can read without the owner's token.\n     \"\"\"\n \n     def __init__(self, app: ASGIApp, token: str) -> None:\n@@ -153,17 +170,31 @@ class _AuthMiddleware:\n             await self.app(scope, receive, send)\n             return\n         path = scope.get(\"path\", \"\")\n+        method = scope.get(\"method\", \"\").upper()\n         headers = dict(scope.get(\"headers\", []))\n         auth = headers.get(b\"authorization\", b\"\").decode(\"latin-1\")\n         if path == \"/health\" or path.startswith(\"/assets\"):\n             await self.app(scope, receive, send)\n             return\n+        if _is_public_share_read(method, path):\n+            await self.app(scope, receive, send)\n+            return\n         if path.startswith(\"/api\"):\n             expected = f\"Bearer {self.token}\"\n             if not auth or not hmac.compare_digest(auth, expected):\n+                from agentic_odi_studio_api.studio.errors import StudioError, StudioErrorCode\n+                request_id = scope.get(\"state\", {}).get(\"request_id\", \"\")\n+                error = StudioError(\n+                    code=StudioErrorCode.UNAUTHORIZED,\n+                    message=\"Unauthorized\",\n+                    suggestion=\"Provide a valid Authorization: Bearer <studio_token> header.\",\n+                    retryable=False,\n+                    request_id=request_id,\n+                )\n                 response = JSONResponse(\n-                    {\"error\": {\"code\": \"unauthorized\", \"message\": \"Unauthorized\"}},\n+                    {\"error\": error.model_dump(mode=\"json\")},\n                     status_code=401,\n+                    headers={REQUEST_ID_HEADER: request_id} if request_id else None,\n                 )\n                 await response(scope, receive, send)\n                 return\ndiff --git a/apps/studio-api/tests/test_studio_auth.py b/apps/studio-api/tests/test_studio_auth.py\nindex 11b26a8..8b9dd69 100644\n--- a/apps/studio-api/tests/test_studio_auth.py\n+++ b/apps/studio-api/tests/test_studio_auth.py\n@@ -2,8 +2,11 @@\n \n from __future__ import annotations\n \n-from agentic_odi_core import InMemoryRepository\n+from agentic_odi_core import InMemoryRepository, manual_claim_check\n+from agentic_odi_core.remote import StudioErrorCode\n from agentic_odi_studio_api.app import create_app\n+from agentic_odi_studio_api.studio.memory import StudioMemory\n+from agentic_odi_studio_api.studio.sharing import ShareService\n from fastapi.testclient import TestClient\n \n \n@@ -11,6 +14,26 @@ def _raw_client() -> TestClient:\n     return TestClient(create_app(InMemoryRepository()))\n \n \n+def _seeded_app() -> tuple:\n+    \"\"\"Create an app with a job, outcome, and a minted share token.\"\"\"\n+    repo = InMemoryRepository()\n+    memory = StudioMemory(\":memory:\")\n+    app = create_app(repo, backend=\"local\", memory=memory)\n+    service = app.state.service\n+    job = service.add_job(\"Rotate a leaked secret\")\n+    outcome = service.add_outcome(\n+        job.id,\n+        statement=\"Minimize the time it takes to rotate a secret when it leaks\",\n+        importance=9,\n+        satisfaction=2,\n+        claim_check=manual_claim_check(),\n+    )\n+    sharing = ShareService(service, memory)\n+    app.state.sharing = sharing\n+    minted = sharing.mint(\"outcome\", outcome.id)\n+    return app, minted.token\n+\n+\n def test_missing_token_gets_401() -> None:\n     client = _raw_client()\n     response = client.get(\"/api/config\")\n@@ -38,3 +61,94 @@ def test_valid_token_passes() -> None:\n     response = client.get(\"/api/config\")\n     assert response.status_code == 200\n     assert \"defaults\" in response.json()\n+\n+\n+# -- share endpoint: unauthenticated read --------------------------------------\n+\n+\n+def test_unauthenticated_get_share_returns_200() -> None:\n+    \"\"\"A valid share token works without the owner's bearer token.\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(f\"/api/share/{token}\")\n+    assert response.status_code == 200, response.text\n+    body = response.json()\n+    assert body[\"artifact_kind\"] == \"outcome\"\n+    assert \"artifact\" in body\n+    assert \"evidence\" in body\n+\n+\n+def test_unauthenticated_get_unknown_share_returns_404() -> None:\n+    \"\"\"An unknown share token returns 404, not 401.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share/odi_sh_unknown\")\n+    assert response.status_code == 404\n+    assert response.json()[\"error\"][\"code\"] == \"not_found\"\n+\n+\n+def test_unauthenticated_head_share_not_blocked_by_auth() -> None:\n+    \"\"\"HEAD on a valid share token is not blocked by auth (may 405 if route doesn't support HEAD).\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)\n+    response = client.head(f\"/api/share/{token}\")\n+    # The middleware permits HEAD; a 405 means the route doesn't implement HEAD,\n+    # which is a separate concern. The key is it's not 401.\n+    assert response.status_code != 401\n+\n+\n+# -- other share routes still require auth -------------------------------------\n+\n+\n+def test_unauthenticated_post_share_returns_401_with_studio_error() -> None:\n+    \"\"\"POST /api/share requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.post(\"/api/share\", json={\"artifact_kind\": \"outcome\", \"artifact_id\": \"o-1\"})\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_list_shares_returns_401_with_studio_error() -> None:\n+    \"\"\"GET /api/share (list) requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_delete_share_returns_401_with_studio_error() -> None:\n+    \"\"\"DELETE /api/share/{id} requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.delete(\"/api/share/shr_unknown\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_401_response_includes_request_id_header() -> None:\n+    \"\"\"The 401 response echoes the request id in X-Request-ID header.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)\n+    request_id = \"test-request-123\"\n+    response = client.get(\"/api/config\", headers={\"X-Request-ID\": request_id})\n+    assert response.status_code == 401\n+    assert response.headers.get(\"X-Request-ID\") == request_id\n+    error = response.json()[\"error\"]\n+    assert error[\"request_id\"] == request_id",
+          "actualWorkers": 1
+        },
+        "id": "mcp-backend",
+        "name": "mcp-backend",
+        "testDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/mcp-backend\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "ci": {
+            "commitHref": "https://github.com/alehar9320/agentic-odi/commit/f7d94661c915cef102d377e0e55417023064bdee",
+            "commitHash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "prHref": "https://github.com/alehar9320/agentic-odi/pull/1425",
+            "prTitle": "fix: allow unauthenticated GET /api/share/{token} and return StudioError on 401",
+            "prBaseHash": "27546b5466896705e5a0609e07abef3e91ad4744",
+            "buildHref": "https://github.com/alehar9320/agentic-odi/actions/runs/48629841476"
+          },
+          "gitCommit": {
+            "shortHash": "f7d9466",
+            "hash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "subject": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744",
+            "body": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744\n",
+            "author": {
+              "name": "kilo-code-bot[bot]",
+              "email": "240665456+kilo-code-bot[bot]@users.noreply.github.com",
+              "time": 1796931299000
+            },
+            "committer": {
+              "name": "GitHub",
+              "email": "noreply@github.com",
+              "time": 1796931299000
+            },
+            "branch": "HEAD"
+          },
+          "gitDiff": "diff --git a/apps/studio-api/src/agentic_odi_studio_api/app.py b/apps/studio-api/src/agentic_odi_studio_api/app.py\nindex 5e5729e..89bfc4a 100644\n--- a/apps/studio-api/src/agentic_odi_studio_api/app.py\n+++ b/apps/studio-api/src/agentic_odi_studio_api/app.py\n@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send\n from agentic_odi_studio_api.studio.approvals import ApprovalRegistry\n from agentic_odi_studio_api.studio.connectors import ConnectorService\n from agentic_odi_studio_api.studio.errors import (\n+    REQUEST_ID_HEADER,\n     RequestIdMiddleware,\n     StudioHTTPError,\n     register_error_handlers,\n@@ -137,11 +138,27 @@ class CSPMiddleware:\n         await self.app(scope, receive, send_with_csp)\n \n \n+def _is_public_share_read(method: str, path: str) -> bool:\n+    \"\"\"Return True iff this is a GET/HEAD request to /api/share/<token>.\n+\n+    The token must be a single path segment (no slashes) so we do not\n+    accidentally open /api/shares, /api/share (no token), or nested paths.\n+    \"\"\"\n+    if method not in {\"GET\", \"HEAD\"}:\n+        return False\n+    prefix = \"/api/share/\"\n+    if not path.startswith(prefix):\n+        return False\n+    token = path.removeprefix(prefix)\n+    return bool(token) and \"/\" not in token\n+\n+\n class _AuthMiddleware:\n     \"\"\"Require a per-install bearer token on every ``/api`` route.\n \n     ``/health`` stays open for the deploy's readiness probe, and the static\n-    shell assets are served unauthenticated.\n+    shell assets are served unauthenticated. GET/HEAD /api/share/<token> is\n+    also public so share recipients can read without the owner's token.\n     \"\"\"\n \n     def __init__(self, app: ASGIApp, token: str) -> None:\n@@ -153,17 +170,31 @@ class _AuthMiddleware:\n             await self.app(scope, receive, send)\n             return\n         path = scope.get(\"path\", \"\")\n+        method = scope.get(\"method\", \"\").upper()\n         headers = dict(scope.get(\"headers\", []))\n         auth = headers.get(b\"authorization\", b\"\").decode(\"latin-1\")\n         if path == \"/health\" or path.startswith(\"/assets\"):\n             await self.app(scope, receive, send)\n             return\n+        if _is_public_share_read(method, path):\n+            await self.app(scope, receive, send)\n+            return\n         if path.startswith(\"/api\"):\n             expected = f\"Bearer {self.token}\"\n             if not auth or not hmac.compare_digest(auth, expected):\n+                from agentic_odi_studio_api.studio.errors import StudioError, StudioErrorCode\n+                request_id = scope.get(\"state\", {}).get(\"request_id\", \"\")\n+                error = StudioError(\n+                    code=StudioErrorCode.UNAUTHORIZED,\n+                    message=\"Unauthorized\",\n+                    suggestion=\"Provide a valid Authorization: Bearer <studio_token> header.\",\n+                    retryable=False,\n+                    request_id=request_id,\n+                )\n                 response = JSONResponse(\n-                    {\"error\": {\"code\": \"unauthorized\", \"message\": \"Unauthorized\"}},\n+                    {\"error\": error.model_dump(mode=\"json\")},\n                     status_code=401,\n+                    headers={REQUEST_ID_HEADER: request_id} if request_id else None,\n                 )\n                 await response(scope, receive, send)\n                 return\ndiff --git a/apps/studio-api/tests/test_studio_auth.py b/apps/studio-api/tests/test_studio_auth.py\nindex 11b26a8..8b9dd69 100644\n--- a/apps/studio-api/tests/test_studio_auth.py\n+++ b/apps/studio-api/tests/test_studio_auth.py\n@@ -2,8 +2,11 @@\n \n from __future__ import annotations\n \n-from agentic_odi_core import InMemoryRepository\n+from agentic_odi_core import InMemoryRepository, manual_claim_check\n+from agentic_odi_core.remote import StudioErrorCode\n from agentic_odi_studio_api.app import create_app\n+from agentic_odi_studio_api.studio.memory import StudioMemory\n+from agentic_odi_studio_api.studio.sharing import ShareService\n from fastapi.testclient import TestClient\n \n \n@@ -11,6 +14,26 @@ def _raw_client() -> TestClient:\n     return TestClient(create_app(InMemoryRepository()))\n \n \n+def _seeded_app() -> tuple:\n+    \"\"\"Create an app with a job, outcome, and a minted share token.\"\"\"\n+    repo = InMemoryRepository()\n+    memory = StudioMemory(\":memory:\")\n+    app = create_app(repo, backend=\"local\", memory=memory)\n+    service = app.state.service\n+    job = service.add_job(\"Rotate a leaked secret\")\n+    outcome = service.add_outcome(\n+        job.id,\n+        statement=\"Minimize the time it takes to rotate a secret when it leaks\",\n+        importance=9,\n+        satisfaction=2,\n+        claim_check=manual_claim_check(),\n+    )\n+    sharing = ShareService(service, memory)\n+    app.state.sharing = sharing\n+    minted = sharing.mint(\"outcome\", outcome.id)\n+    return app, minted.token\n+\n+\n def test_missing_token_gets_401() -> None:\n     client = _raw_client()\n     response = client.get(\"/api/config\")\n@@ -38,3 +61,94 @@ def test_valid_token_passes() -> None:\n     response = client.get(\"/api/config\")\n     assert response.status_code == 200\n     assert \"defaults\" in response.json()\n+\n+\n+# -- share endpoint: unauthenticated read --------------------------------------\n+\n+\n+def test_unauthenticated_get_share_returns_200() -> None:\n+    \"\"\"A valid share token works without the owner's bearer token.\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(f\"/api/share/{token}\")\n+    assert response.status_code == 200, response.text\n+    body = response.json()\n+    assert body[\"artifact_kind\"] == \"outcome\"\n+    assert \"artifact\" in body\n+    assert \"evidence\" in body\n+\n+\n+def test_unauthenticated_get_unknown_share_returns_404() -> None:\n+    \"\"\"An unknown share token returns 404, not 401.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share/odi_sh_unknown\")\n+    assert response.status_code == 404\n+    assert response.json()[\"error\"][\"code\"] == \"not_found\"\n+\n+\n+def test_unauthenticated_head_share_not_blocked_by_auth() -> None:\n+    \"\"\"HEAD on a valid share token is not blocked by auth (may 405 if route doesn't support HEAD).\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)\n+    response = client.head(f\"/api/share/{token}\")\n+    # The middleware permits HEAD; a 405 means the route doesn't implement HEAD,\n+    # which is a separate concern. The key is it's not 401.\n+    assert response.status_code != 401\n+\n+\n+# -- other share routes still require auth -------------------------------------\n+\n+\n+def test_unauthenticated_post_share_returns_401_with_studio_error() -> None:\n+    \"\"\"POST /api/share requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.post(\"/api/share\", json={\"artifact_kind\": \"outcome\", \"artifact_id\": \"o-1\"})\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_list_shares_returns_401_with_studio_error() -> None:\n+    \"\"\"GET /api/share (list) requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_delete_share_returns_401_with_studio_error() -> None:\n+    \"\"\"DELETE /api/share/{id} requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.delete(\"/api/share/shr_unknown\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_401_response_includes_request_id_header() -> None:\n+    \"\"\"The 401 response echoes the request id in X-Request-ID header.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)\n+    request_id = \"test-request-123\"\n+    response = client.get(\"/api/config\", headers={\"X-Request-ID\": request_id})\n+    assert response.status_code == 401\n+    assert response.headers.get(\"X-Request-ID\") == request_id\n+    error = response.json()[\"error\"]\n+    assert error[\"request_id\"] == request_id",
+          "actualWorkers": 1
+        },
+        "id": "visual",
+        "name": "visual",
+        "testDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "/visual\\.spec\\.ts/"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "ci": {
+            "commitHref": "https://github.com/alehar9320/agentic-odi/commit/f7d94661c915cef102d377e0e55417023064bdee",
+            "commitHash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "prHref": "https://github.com/alehar9320/agentic-odi/pull/1425",
+            "prTitle": "fix: allow unauthenticated GET /api/share/{token} and return StudioError on 401",
+            "prBaseHash": "27546b5466896705e5a0609e07abef3e91ad4744",
+            "buildHref": "https://github.com/alehar9320/agentic-odi/actions/runs/48629841476"
+          },
+          "gitCommit": {
+            "shortHash": "f7d9466",
+            "hash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "subject": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744",
+            "body": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744\n",
+            "author": {
+              "name": "kilo-code-bot[bot]",
+              "email": "240665456+kilo-code-bot[bot]@users.noreply.github.com",
+              "time": 1796931299000
+            },
+            "committer": {
+              "name": "GitHub",
+              "email": "noreply@github.com",
+              "time": 1796931299000
+            },
+            "branch": "HEAD"
+          },
+          "gitDiff": "diff --git a/apps/studio-api/src/agentic_odi_studio_api/app.py b/apps/studio-api/src/agentic_odi_studio_api/app.py\nindex 5e5729e..89bfc4a 100644\n--- a/apps/studio-api/src/agentic_odi_studio_api/app.py\n+++ b/apps/studio-api/src/agentic_odi_studio_api/app.py\n@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send\n from agentic_odi_studio_api.studio.approvals import ApprovalRegistry\n from agentic_odi_studio_api.studio.connectors import ConnectorService\n from agentic_odi_studio_api.studio.errors import (\n+    REQUEST_ID_HEADER,\n     RequestIdMiddleware,\n     StudioHTTPError,\n     register_error_handlers,\n@@ -137,11 +138,27 @@ class CSPMiddleware:\n         await self.app(scope, receive, send_with_csp)\n \n \n+def _is_public_share_read(method: str, path: str) -> bool:\n+    \"\"\"Return True iff this is a GET/HEAD request to /api/share/<token>.\n+\n+    The token must be a single path segment (no slashes) so we do not\n+    accidentally open /api/shares, /api/share (no token), or nested paths.\n+    \"\"\"\n+    if method not in {\"GET\", \"HEAD\"}:\n+        return False\n+    prefix = \"/api/share/\"\n+    if not path.startswith(prefix):\n+        return False\n+    token = path.removeprefix(prefix)\n+    return bool(token) and \"/\" not in token\n+\n+\n class _AuthMiddleware:\n     \"\"\"Require a per-install bearer token on every ``/api`` route.\n \n     ``/health`` stays open for the deploy's readiness probe, and the static\n-    shell assets are served unauthenticated.\n+    shell assets are served unauthenticated. GET/HEAD /api/share/<token> is\n+    also public so share recipients can read without the owner's token.\n     \"\"\"\n \n     def __init__(self, app: ASGIApp, token: str) -> None:\n@@ -153,17 +170,31 @@ class _AuthMiddleware:\n             await self.app(scope, receive, send)\n             return\n         path = scope.get(\"path\", \"\")\n+        method = scope.get(\"method\", \"\").upper()\n         headers = dict(scope.get(\"headers\", []))\n         auth = headers.get(b\"authorization\", b\"\").decode(\"latin-1\")\n         if path == \"/health\" or path.startswith(\"/assets\"):\n             await self.app(scope, receive, send)\n             return\n+        if _is_public_share_read(method, path):\n+            await self.app(scope, receive, send)\n+            return\n         if path.startswith(\"/api\"):\n             expected = f\"Bearer {self.token}\"\n             if not auth or not hmac.compare_digest(auth, expected):\n+                from agentic_odi_studio_api.studio.errors import StudioError, StudioErrorCode\n+                request_id = scope.get(\"state\", {}).get(\"request_id\", \"\")\n+                error = StudioError(\n+                    code=StudioErrorCode.UNAUTHORIZED,\n+                    message=\"Unauthorized\",\n+                    suggestion=\"Provide a valid Authorization: Bearer <studio_token> header.\",\n+                    retryable=False,\n+                    request_id=request_id,\n+                )\n                 response = JSONResponse(\n-                    {\"error\": {\"code\": \"unauthorized\", \"message\": \"Unauthorized\"}},\n+                    {\"error\": error.model_dump(mode=\"json\")},\n                     status_code=401,\n+                    headers={REQUEST_ID_HEADER: request_id} if request_id else None,\n                 )\n                 await response(scope, receive, send)\n                 return\ndiff --git a/apps/studio-api/tests/test_studio_auth.py b/apps/studio-api/tests/test_studio_auth.py\nindex 11b26a8..8b9dd69 100644\n--- a/apps/studio-api/tests/test_studio_auth.py\n+++ b/apps/studio-api/tests/test_studio_auth.py\n@@ -2,8 +2,11 @@\n \n from __future__ import annotations\n \n-from agentic_odi_core import InMemoryRepository\n+from agentic_odi_core import InMemoryRepository, manual_claim_check\n+from agentic_odi_core.remote import StudioErrorCode\n from agentic_odi_studio_api.app import create_app\n+from agentic_odi_studio_api.studio.memory import StudioMemory\n+from agentic_odi_studio_api.studio.sharing import ShareService\n from fastapi.testclient import TestClient\n \n \n@@ -11,6 +14,26 @@ def _raw_client() -> TestClient:\n     return TestClient(create_app(InMemoryRepository()))\n \n \n+def _seeded_app() -> tuple:\n+    \"\"\"Create an app with a job, outcome, and a minted share token.\"\"\"\n+    repo = InMemoryRepository()\n+    memory = StudioMemory(\":memory:\")\n+    app = create_app(repo, backend=\"local\", memory=memory)\n+    service = app.state.service\n+    job = service.add_job(\"Rotate a leaked secret\")\n+    outcome = service.add_outcome(\n+        job.id,\n+        statement=\"Minimize the time it takes to rotate a secret when it leaks\",\n+        importance=9,\n+        satisfaction=2,\n+        claim_check=manual_claim_check(),\n+    )\n+    sharing = ShareService(service, memory)\n+    app.state.sharing = sharing\n+    minted = sharing.mint(\"outcome\", outcome.id)\n+    return app, minted.token\n+\n+\n def test_missing_token_gets_401() -> None:\n     client = _raw_client()\n     response = client.get(\"/api/config\")\n@@ -38,3 +61,94 @@ def test_valid_token_passes() -> None:\n     response = client.get(\"/api/config\")\n     assert response.status_code == 200\n     assert \"defaults\" in response.json()\n+\n+\n+# -- share endpoint: unauthenticated read --------------------------------------\n+\n+\n+def test_unauthenticated_get_share_returns_200() -> None:\n+    \"\"\"A valid share token works without the owner's bearer token.\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(f\"/api/share/{token}\")\n+    assert response.status_code == 200, response.text\n+    body = response.json()\n+    assert body[\"artifact_kind\"] == \"outcome\"\n+    assert \"artifact\" in body\n+    assert \"evidence\" in body\n+\n+\n+def test_unauthenticated_get_unknown_share_returns_404() -> None:\n+    \"\"\"An unknown share token returns 404, not 401.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share/odi_sh_unknown\")\n+    assert response.status_code == 404\n+    assert response.json()[\"error\"][\"code\"] == \"not_found\"\n+\n+\n+def test_unauthenticated_head_share_not_blocked_by_auth() -> None:\n+    \"\"\"HEAD on a valid share token is not blocked by auth (may 405 if route doesn't support HEAD).\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)\n+    response = client.head(f\"/api/share/{token}\")\n+    # The middleware permits HEAD; a 405 means the route doesn't implement HEAD,\n+    # which is a separate concern. The key is it's not 401.\n+    assert response.status_code != 401\n+\n+\n+# -- other share routes still require auth -------------------------------------\n+\n+\n+def test_unauthenticated_post_share_returns_401_with_studio_error() -> None:\n+    \"\"\"POST /api/share requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.post(\"/api/share\", json={\"artifact_kind\": \"outcome\", \"artifact_id\": \"o-1\"})\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_list_shares_returns_401_with_studio_error() -> None:\n+    \"\"\"GET /api/share (list) requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_delete_share_returns_401_with_studio_error() -> None:\n+    \"\"\"DELETE /api/share/{id} requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.delete(\"/api/share/shr_unknown\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_401_response_includes_request_id_header() -> None:\n+    \"\"\"The 401 response echoes the request id in X-Request-ID header.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)\n+    request_id = \"test-request-123\"\n+    response = client.get(\"/api/config\", headers={\"X-Request-ID\": request_id})\n+    assert response.status_code == 401\n+    assert response.headers.get(\"X-Request-ID\") == request_id\n+    error = response.json()[\"error\"]\n+    assert error[\"request_id\"] == request_id",
+          "actualWorkers": 1
+        },
+        "name": "chromium",
+        "testDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e",
+        "snapshotDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e",
+        "testIgnore": [
+          {},
+          {},
+          {}
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 30000,
+        "use": {
+          "baseURL": "http://127.0.0.1:8100",
+          "extraHTTPHeaders": {
+            "Authorization": "Bearer e2e-sidecar-token"
+          },
+          "storageState": {
+            "cookies": [],
+            "origins": [
+              {
+                "origin": "http://127.0.0.1:8100",
+                "localStorage": [
+                  {
+                    "name": "studio.token",
+                    "value": "e2e-sidecar-token"
+                  }
+                ]
+              },
+              {
+                "origin": "http://127.0.0.1:8101",
+                "localStorage": [
+                  {
+                    "name": "studio.token",
+                    "value": "e2e-sidecar-token"
+                  }
+                ]
+              }
+            ]
+          },
+          "trace": "retain-on-failure",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chromium"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "ci": {
+            "commitHref": "https://github.com/alehar9320/agentic-odi/commit/f7d94661c915cef102d377e0e55417023064bdee",
+            "commitHash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "prHref": "https://github.com/alehar9320/agentic-odi/pull/1425",
+            "prTitle": "fix: allow unauthenticated GET /api/share/{token} and return StudioError on 401",
+            "prBaseHash": "27546b5466896705e5a0609e07abef3e91ad4744",
+            "buildHref": "https://github.com/alehar9320/agentic-odi/actions/runs/48629841476"
+          },
+          "gitCommit": {
+            "shortHash": "f7d9466",
+            "hash": "f7d94661c915cef102d377e0e55417023064bdee",
+            "subject": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744",
+            "body": "Merge 47092f196cc03060a5dec05ca33fb49b5e6ad7d0 into 27546b5466896705e5a0609e07abef3e91ad4744\n",
+            "author": {
+              "name": "kilo-code-bot[bot]",
+              "email": "240665456+kilo-code-bot[bot]@users.noreply.github.com",
+              "time": 1796931299000
+            },
+            "committer": {
+              "name": "GitHub",
+              "email": "noreply@github.com",
+              "time": 1796931299000
+            },
+            "branch": "HEAD"
+          },
+          "gitDiff": "diff --git a/apps/studio-api/src/agentic_odi_studio_api/app.py b/apps/studio-api/src/agentic_odi_studio_api/app.py\nindex 5e5729e..89bfc4a 100644\n--- a/apps/studio-api/src/agentic_odi_studio_api/app.py\n+++ b/apps/studio-api/src/agentic_odi_studio_api/app.py\n@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send\n from agentic_odi_studio_api.studio.approvals import ApprovalRegistry\n from agentic_odi_studio_api.studio.connectors import ConnectorService\n from agentic_odi_studio_api.studio.errors import (\n+    REQUEST_ID_HEADER,\n     RequestIdMiddleware,\n     StudioHTTPError,\n     register_error_handlers,\n@@ -137,11 +138,27 @@ class CSPMiddleware:\n         await self.app(scope, receive, send_with_csp)\n \n \n+def _is_public_share_read(method: str, path: str) -> bool:\n+    \"\"\"Return True iff this is a GET/HEAD request to /api/share/<token>.\n+\n+    The token must be a single path segment (no slashes) so we do not\n+    accidentally open /api/shares, /api/share (no token), or nested paths.\n+    \"\"\"\n+    if method not in {\"GET\", \"HEAD\"}:\n+        return False\n+    prefix = \"/api/share/\"\n+    if not path.startswith(prefix):\n+        return False\n+    token = path.removeprefix(prefix)\n+    return bool(token) and \"/\" not in token\n+\n+\n class _AuthMiddleware:\n     \"\"\"Require a per-install bearer token on every ``/api`` route.\n \n     ``/health`` stays open for the deploy's readiness probe, and the static\n-    shell assets are served unauthenticated.\n+    shell assets are served unauthenticated. GET/HEAD /api/share/<token> is\n+    also public so share recipients can read without the owner's token.\n     \"\"\"\n \n     def __init__(self, app: ASGIApp, token: str) -> None:\n@@ -153,17 +170,31 @@ class _AuthMiddleware:\n             await self.app(scope, receive, send)\n             return\n         path = scope.get(\"path\", \"\")\n+        method = scope.get(\"method\", \"\").upper()\n         headers = dict(scope.get(\"headers\", []))\n         auth = headers.get(b\"authorization\", b\"\").decode(\"latin-1\")\n         if path == \"/health\" or path.startswith(\"/assets\"):\n             await self.app(scope, receive, send)\n             return\n+        if _is_public_share_read(method, path):\n+            await self.app(scope, receive, send)\n+            return\n         if path.startswith(\"/api\"):\n             expected = f\"Bearer {self.token}\"\n             if not auth or not hmac.compare_digest(auth, expected):\n+                from agentic_odi_studio_api.studio.errors import StudioError, StudioErrorCode\n+                request_id = scope.get(\"state\", {}).get(\"request_id\", \"\")\n+                error = StudioError(\n+                    code=StudioErrorCode.UNAUTHORIZED,\n+                    message=\"Unauthorized\",\n+                    suggestion=\"Provide a valid Authorization: Bearer <studio_token> header.\",\n+                    retryable=False,\n+                    request_id=request_id,\n+                )\n                 response = JSONResponse(\n-                    {\"error\": {\"code\": \"unauthorized\", \"message\": \"Unauthorized\"}},\n+                    {\"error\": error.model_dump(mode=\"json\")},\n                     status_code=401,\n+                    headers={REQUEST_ID_HEADER: request_id} if request_id else None,\n                 )\n                 await response(scope, receive, send)\n                 return\ndiff --git a/apps/studio-api/tests/test_studio_auth.py b/apps/studio-api/tests/test_studio_auth.py\nindex 11b26a8..8b9dd69 100644\n--- a/apps/studio-api/tests/test_studio_auth.py\n+++ b/apps/studio-api/tests/test_studio_auth.py\n@@ -2,8 +2,11 @@\n \n from __future__ import annotations\n \n-from agentic_odi_core import InMemoryRepository\n+from agentic_odi_core import InMemoryRepository, manual_claim_check\n+from agentic_odi_core.remote import StudioErrorCode\n from agentic_odi_studio_api.app import create_app\n+from agentic_odi_studio_api.studio.memory import StudioMemory\n+from agentic_odi_studio_api.studio.sharing import ShareService\n from fastapi.testclient import TestClient\n \n \n@@ -11,6 +14,26 @@ def _raw_client() -> TestClient:\n     return TestClient(create_app(InMemoryRepository()))\n \n \n+def _seeded_app() -> tuple:\n+    \"\"\"Create an app with a job, outcome, and a minted share token.\"\"\"\n+    repo = InMemoryRepository()\n+    memory = StudioMemory(\":memory:\")\n+    app = create_app(repo, backend=\"local\", memory=memory)\n+    service = app.state.service\n+    job = service.add_job(\"Rotate a leaked secret\")\n+    outcome = service.add_outcome(\n+        job.id,\n+        statement=\"Minimize the time it takes to rotate a secret when it leaks\",\n+        importance=9,\n+        satisfaction=2,\n+        claim_check=manual_claim_check(),\n+    )\n+    sharing = ShareService(service, memory)\n+    app.state.sharing = sharing\n+    minted = sharing.mint(\"outcome\", outcome.id)\n+    return app, minted.token\n+\n+\n def test_missing_token_gets_401() -> None:\n     client = _raw_client()\n     response = client.get(\"/api/config\")\n@@ -38,3 +61,94 @@ def test_valid_token_passes() -> None:\n     response = client.get(\"/api/config\")\n     assert response.status_code == 200\n     assert \"defaults\" in response.json()\n+\n+\n+# -- share endpoint: unauthenticated read --------------------------------------\n+\n+\n+def test_unauthenticated_get_share_returns_200() -> None:\n+    \"\"\"A valid share token works without the owner's bearer token.\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(f\"/api/share/{token}\")\n+    assert response.status_code == 200, response.text\n+    body = response.json()\n+    assert body[\"artifact_kind\"] == \"outcome\"\n+    assert \"artifact\" in body\n+    assert \"evidence\" in body\n+\n+\n+def test_unauthenticated_get_unknown_share_returns_404() -> None:\n+    \"\"\"An unknown share token returns 404, not 401.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share/odi_sh_unknown\")\n+    assert response.status_code == 404\n+    assert response.json()[\"error\"][\"code\"] == \"not_found\"\n+\n+\n+def test_unauthenticated_head_share_not_blocked_by_auth() -> None:\n+    \"\"\"HEAD on a valid share token is not blocked by auth (may 405 if route doesn't support HEAD).\"\"\"\n+    app, token = _seeded_app()\n+    client = TestClient(app)\n+    response = client.head(f\"/api/share/{token}\")\n+    # The middleware permits HEAD; a 405 means the route doesn't implement HEAD,\n+    # which is a separate concern. The key is it's not 401.\n+    assert response.status_code != 401\n+\n+\n+# -- other share routes still require auth -------------------------------------\n+\n+\n+def test_unauthenticated_post_share_returns_401_with_studio_error() -> None:\n+    \"\"\"POST /api/share requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.post(\"/api/share\", json={\"artifact_kind\": \"outcome\", \"artifact_id\": \"o-1\"})\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_list_shares_returns_401_with_studio_error() -> None:\n+    \"\"\"GET /api/share (list) requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.get(\"/api/share\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_unauthenticated_delete_share_returns_401_with_studio_error() -> None:\n+    \"\"\"DELETE /api/share/{id} requires auth and returns a canonical StudioError.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)  # no Authorization header\n+    response = client.delete(\"/api/share/shr_unknown\")\n+    assert response.status_code == 401\n+    error = response.json()[\"error\"]\n+    assert error[\"code\"] == StudioErrorCode.UNAUTHORIZED.value\n+    assert error[\"message\"] == \"Unauthorized\"\n+    assert error[\"suggestion\"] == \"Provide a valid Authorization: Bearer <studio_token> header.\"\n+    assert error[\"retryable\"] is False\n+    assert \"request_id\" in error\n+\n+\n+def test_401_response_includes_request_id_header() -> None:\n+    \"\"\"The 401 response echoes the request id in X-Request-ID header.\"\"\"\n+    app, _ = _seeded_app()\n+    client = TestClient(app)\n+    request_id = \"test-request-123\"\n+    response = client.get(\"/api/config\", headers={\"X-Request-ID\": request_id})\n+    assert response.status_code == 401\n+    assert response.headers.get(\"X-Request-ID\") == request_id\n+    error = response.json()[\"error\"]\n+    assert error[\"request_id\"] == request_id",
+          "actualWorkers": 1
+        },
+        "name": "mcp-backend",
+        "testDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e",
+        "snapshotDir": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e",
+        "testIgnore": [],
+        "testMatch": {},
+        "timeout": 30000,
+        "use": {
+          "baseURL": "http://127.0.0.1:8101",
+          "extraHTTPHeaders": {
+            "Authorization": "Bearer e2e-sidecar-token"
+          },
+          "storageState": {
+            "cookies": [],
+            "origins": [
+              {
+                "origin": "http://127.0.0.1:8100",
+                "localStorage": [
+                  {
+                    "name": "studio.token",
+                    "value": "e2e-sidecar-token"
+                  }
+                ]
+              },
+              {
+                "origin": "http://127.0.0.1:8101",
+                "localStorage": [
+                  {
+                    "name": "studio.token",
+                    "value": "e2e-sidecar-token"
+                  }
+                ]
+              }
+            ]
+          },
+          "trace": "retain-on-failure",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "mcp-backend"
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list"
+      ],
+      [
+        "html"
+      ],
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.65.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "a11y.spec.ts",
+      "file": "a11y.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "home has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1523,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:34.303Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-e4057e9eedca2ddb0a41",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "landscape has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1350,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:38.972Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-a1749e17118afbac45b8",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "records has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1313,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:40.330Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-f534f48bb9d3a37b0cc6",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "brief has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1484,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:41.650Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-74e4ed09a9ad36f95914",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "catchup has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1498,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:43.142Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-71d739582b442387657f",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-model has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1844,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:44.653Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-dabda758b81b93866063",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-connections has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1790,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:46.504Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-f661c337c464b7436501",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-data has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2093,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:48.302Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-c67fb429c582c1877ce1",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-updates has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2110,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:50.405Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-55e4926fc9015a4bb644",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-about has no unlisted contrast pair in the dark theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1600,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:52.522Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-941e812245ed5acce40f",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "home has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1142,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:54.129Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-d71b0161afea3cadb622",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "landscape has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1298,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:55.277Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-2f24a9a329e729fd61ff",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "records has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1331,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:56.581Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-37cacf1bac4bc006a727",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "brief has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1235,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:57.918Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-2fffdf7cdc18ab338cab",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "catchup has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1253,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:36:59.158Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-5c1872ad1163e7b0729e",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-model has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2119,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:37:00.416Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-29c1913b902872e4eb61",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-connections has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2121,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:37:02.541Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-3ab9136af5f2c61aa4b2",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-data has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2102,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:37:04.668Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-f1855461a0cd4b625f2f",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-updates has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2103,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:37:06.776Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-a3a8ee6631c5e8f442d6",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "settings-about has no unlisted contrast pair in the light theme",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2082,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:37:08.884Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-f93a4881b56042699002",
+          "file": "a11y.spec.ts",
+          "line": 166,
+          "column": 5
+        },
+        {
+          "title": "every known pair still fails, so the list can only shrink",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:37:10.974Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-2b2aa3badc1439ae82e4",
+          "file": "a11y.spec.ts",
+          "line": 196,
+          "column": 1
+        },
+        {
+          "title": "the gate fails on a deliberately low-contrast class",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 733,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-10T19:37:10.996Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/runner/work/agentic-odi/agentic-odi/apps/studio/e2e/a11y.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "aa3ad05f8c0e05077efb-620e35bf2f84df4208f1",
+          "file": "a11y.spec.ts",
+          "line": 204,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "brief.spec.ts",
+      "file": "brief.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the decision brief",
+          "file": "brief.spec.ts",
+          "line": 24,
+          "column": 6,
+          "specs": [
+            {
+              "title": "opens from the landscape header",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1687,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:11.742Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "829466c8d6ab4f1bf8f6-b9365f035db90da32008",
+              "file": "brief.spec.ts",
+              "line": 25,
+              "column": 3
+            },
+            {
+              "title": "opens with the slash command, without a model",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 843,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:13.434Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "829466c8d6ab4f1bf8f6-abff335bd8abfd0f14c2",
+              "file": "brief.spec.ts",
+              "line": 41,
+              "column": 3
+            },
+            {
+              "title": "is not offered before there is anything to brief",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1119,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:14.284Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "829466c8d6ab4f1bf8f6-4f9ecf84d9de6922411c",
+              "file": "brief.spec.ts",
+              "line": 51,
+              "column": 3
+            },
+            {
+              "title": "prints the document and nothing else",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1126,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:15.408Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "829466c8d6ab4f1bf8f6-7135cf9f8919127edae4",
+              "file": "brief.spec.ts",
+              "line": 65,
+              "column": 3
+            },
+            {
+              "title": "carries an objection typed on the sheet into the document",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1151,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:16.540Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "829466c8d6ab4f1bf8f6-3b83ec00926c27a810fb",
+              "file": "brief.spec.ts",
+              "line": 91,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "capture.spec.ts",
+      "file": "capture.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "capturing an outcome",
+          "file": "capture.spec.ts",
+          "line": 13,
+          "column": 6,
+          "specs": [
+            {
+              "title": "records an outcome and shows it in the landscape",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1949,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:17.700Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0260cabe6bbf638b217-29429b20d6bde3a318f1",
+              "file": "capture.spec.ts",
+              "line": 14,
+              "column": 3
+            },
+            {
+              "title": "recomputes the opportunity score as the sliders move",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1147,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:19.658Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0260cabe6bbf638b217-d089be07e83e120c89d4",
+              "file": "capture.spec.ts",
+              "line": 42,
+              "column": 3
+            },
+            {
+              "title": "marks a low-importance outcome as appropriately served",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1160,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:20.812Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0260cabe6bbf638b217-dd6dd2887602a253ea4c",
+              "file": "capture.spec.ts",
+              "line": 64,
+              "column": 3
+            },
+            {
+              "title": "will not record an outcome without a statement",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1202,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:21.979Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a0260cabe6bbf638b217-63916a1cafff2a9c9c21",
+              "file": "capture.spec.ts",
+              "line": 77,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "chat.spec.ts",
+      "file": "chat.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the conversation",
+          "file": "chat.spec.ts",
+          "line": 20,
+          "column": 6,
+          "specs": [
+            {
+              "title": "answers a question in the transcript",
+              "ok": true,
+              "tags": [
+                "smoke"
+              ],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1004,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:23.192Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "6dac514d5d837ca37b9e-429987d877e7d1c5b485",
+              "file": "chat.spec.ts",
+              "line": 23,
+              "column": 3
+            },
+            {
+              "title": "shows the user's message alongside the reply",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 892,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:24.202Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "6dac514d5d837ca37b9e-ad3c443c850210c264dd",
+              "file": "chat.spec.ts",
+              "line": 33,
+              "column": 3
+            },
+            {
+              "title": "names the built-in assistant when no model can answer it",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 893,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:25.100Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "6dac514d5d837ca37b9e-95f9e5e96f1775396343",
+              "file": "chat.spec.ts",
+              "line": 43,
+              "column": 3
+            },
+            {
+              "title": "offers a copy button on the reply",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 907,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:25.999Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "6dac514d5d837ca37b9e-b0fcf7cff01ada7962a6",
+              "file": "chat.spec.ts",
+              "line": 54,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "first-paint.spec.ts",
+      "file": "first-paint.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the shell paints before JavaScript",
+          "file": "first-paint.spec.ts",
+          "line": 40,
+          "column": 6,
+          "specs": [
+            {
+              "title": "with JavaScript off, the shell and its spine are in the document",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 196,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:26.918Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "af92d1b6ccb537fd4efc-0c742ba228d882ddc477",
+              "file": "first-paint.spec.ts",
+              "line": 41,
+              "column": 3
+            },
+            {
+              "title": "with JavaScript off and a light system, the shell is the light token",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 177,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:27.119Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "af92d1b6ccb537fd4efc-ab704b99afa2d407f04e",
+              "file": "first-paint.spec.ts",
+              "line": 56,
+              "column": 3
+            },
+            {
+              "title": "with JavaScript off and a dark system, the shell is the dark token",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 177,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:27.302Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "af92d1b6ccb537fd4efc-5a63e0e913e8d6eb800c",
+              "file": "first-paint.spec.ts",
+              "line": 70,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "the theme is resolved before React",
+          "file": "first-paint.spec.ts",
+          "line": 83,
+          "column": 6,
+          "specs": [
+            {
+              "title": "a stored light theme wins over a dark system, without the bundle",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 204,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:27.484Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "af92d1b6ccb537fd4efc-daa1984c440263f4d1aa",
+              "file": "first-paint.spec.ts",
+              "line": 84,
+              "column": 3
+            },
+            {
+              "title": "a stored dark theme wins over a light system, without the bundle",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 212,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:27.693Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "af92d1b6ccb537fd4efc-fd6358ac23e2c490bc1f",
+              "file": "first-paint.spec.ts",
+              "line": 98,
+              "column": 3
+            },
+            {
+              "title": "nothing stored follows the system, without the bundle",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 208,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:27.911Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "af92d1b6ccb537fd4efc-52c2038d7abfdfc579d8",
+              "file": "first-paint.spec.ts",
+              "line": 110,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "the handover",
+          "file": "first-paint.spec.ts",
+          "line": 120,
+          "column": 6,
+          "specs": [
+            {
+              "title": "React removes the shell and keeps the same colour",
+              "ok": true,
+              "tags": [
+                "smoke"
+              ],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 795,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:28.125Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "af92d1b6ccb537fd4efc-c7dbf9121011059600a8",
+              "file": "first-paint.spec.ts",
+              "line": 121,
+              "column": 3
+            },
+            {
+              "title": "a light-theme user keeps the light shell across the handover",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 739,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:28.928Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "af92d1b6ccb537fd4efc-6a7bdcb2f0f16fe08e68",
+              "file": "first-paint.spec.ts",
+              "line": 140,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "first-run.spec.ts",
+      "file": "first-run.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the first-run introduction",
+          "file": "first-run.spec.ts",
+          "line": 18,
+          "column": 6,
+          "specs": [
+            {
+              "title": "asks five questions and saves the brief in the person's words",
+              "ok": true,
+              "tags": [
+                "smoke"
+              ],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1414,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:29.677Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "40642db15347ef5f5009-d46e2435c09ba0f7f01b",
+              "file": "first-run.spec.ts",
+              "line": 19,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "landscape.spec.ts",
+      "file": "landscape.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the opportunity landscape",
+          "file": "landscape.spec.ts",
+          "line": 24,
+          "column": 6,
+          "specs": [
+            {
+              "title": "reports the number of jobs and outcomes",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1156,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:31.101Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "0a661332e2d9ec285712-3b9e81f7c8ab7ac058f9",
+              "file": "landscape.spec.ts",
+              "line": 25,
+              "column": 3
+            },
+            {
+              "title": "labels an underserved outcome and a served one",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1432,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:32.263Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "0a661332e2d9ec285712-41d453a190e1ff55b346",
+              "file": "landscape.spec.ts",
+              "line": 38,
+              "column": 3
+            },
+            {
+              "title": "filters to underserved outcomes only",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1602,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:33.703Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "0a661332e2d9ec285712-377101aca9bad11467fb",
+              "file": "landscape.spec.ts",
+              "line": 55,
+              "column": 3
+            },
+            {
+              "title": "switches between the matrix, card, and table views",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1541,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:35.312Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "0a661332e2d9ec285712-4248c87609ffa538157d",
+              "file": "landscape.spec.ts",
+              "line": 73,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "motion.spec.ts",
+      "file": "motion.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "motion budget",
+          "file": "motion.spec.ts",
+          "line": 14,
+          "column": 6,
+          "specs": [
+            {
+              "title": "reduced motion collapses transitions and leaves nothing looping",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 767,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:36.863Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "472f259022e25a651642-e3944e354be93b71eb90",
+              "file": "motion.spec.ts",
+              "line": 15,
+              "column": 3
+            },
+            {
+              "title": "a banner entrance is near-instant under reduced motion and animated otherwise",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 828,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:37.636Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "472f259022e25a651642-f407b05af7e081fc0dd8",
+              "file": "motion.spec.ts",
+              "line": 49,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "no-sidecar/endpoint-csp.spec.ts",
+      "file": "no-sidecar/endpoint-csp.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "a host policy that refuses the configured provider",
+          "file": "no-sidecar/endpoint-csp.spec.ts",
+          "line": 36,
+          "column": 6,
+          "specs": [
+            {
+              "title": "names the cause in chat and in Settings, and keeps local work available",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1307,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:38.474Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "fe019d980dee91bb7aa0-3e52ed28ec3d888fbbac",
+              "file": "no-sidecar/endpoint-csp.spec.ts",
+              "line": 37,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "no-sidecar/offline.spec.ts",
+      "file": "no-sidecar/offline.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the shell opens with no network",
+          "file": "no-sidecar/offline.spec.ts",
+          "line": 60,
+          "column": 6,
+          "specs": [
+            {
+              "title": "renders the app from cache when a reload has no network",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3141,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:39.791Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a63b1e93783f71096a05-c3a4bbf1823e5d8f8a18",
+              "file": "no-sidecar/offline.spec.ts",
+              "line": 61,
+              "column": 3
+            },
+            {
+              "title": "serves the offline page only when the shell cache was evicted",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1024,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:42.938Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a63b1e93783f71096a05-9b42c50b6e88b6ccdd31",
+              "file": "no-sidecar/offline.spec.ts",
+              "line": 76,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "the API is never served from cache",
+          "file": "no-sidecar/offline.spec.ts",
+          "line": 104,
+          "column": 6,
+          "specs": [
+            {
+              "title": "reads the network online and fails fast offline",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1053,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:43.969Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a63b1e93783f71096a05-e05235205d8d44bff0a8",
+              "file": "no-sidecar/offline.spec.ts",
+              "line": 105,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "a new build waits for a person",
+          "file": "no-sidecar/offline.spec.ts",
+          "line": 137,
+          "column": 6,
+          "specs": [
+            {
+              "title": "offers one reload when a new worker is waiting, and never reloads on its own",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1307,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:45.028Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a63b1e93783f71096a05-dd9251c6b33d4527b5c5",
+              "file": "no-sidecar/offline.spec.ts",
+              "line": 138,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "shell-layout.spec.ts",
+      "file": "shell-layout.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the shell with no banners",
+          "file": "shell-layout.spec.ts",
+          "line": 12,
+          "column": 6,
+          "specs": [
+            {
+              "title": "starts at the top of the window, not below an empty banner strip",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 780,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:46.344Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "33302fc55a23d8da191b-da041eb0fb744cd036e8",
+              "file": "shell-layout.spec.ts",
+              "line": 15,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "starters.spec.ts",
+      "file": "starters.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the starters",
+          "file": "starters.spec.ts",
+          "line": 16,
+          "column": 6,
+          "specs": [
+            {
+              "title": "offers three concrete situations, in order, on an empty canvas",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 797,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:47.133Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "106298d481c96717800d-d0d0c05dcc9471a7f703",
+              "file": "starters.spec.ts",
+              "line": 17,
+              "column": 3
+            },
+            {
+              "title": "sends the first starter's prompt into the thread",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 927,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:47.936Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "106298d481c96717800d-404f74d8e08f1688f8cd",
+              "file": "starters.spec.ts",
+              "line": 32,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "workspace.spec.ts",
+      "file": "workspace.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the workspace",
+          "file": "workspace.spec.ts",
+          "line": 16,
+          "column": 6,
+          "specs": [
+            {
+              "title": "opens a view from the workbench rail",
+              "ok": true,
+              "tags": [
+                "smoke"
+              ],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1157,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:48.873Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "b163ed09f68681248ada-806f6e5dab8c94d6f20a",
+              "file": "workspace.spec.ts",
+              "line": 17,
+              "column": 3
+            },
+            {
+              "title": "marks the open view as current",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1188,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:50.037Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "b163ed09f68681248ada-9820544b0ddc491b53b2",
+              "file": "workspace.spec.ts",
+              "line": 29,
+              "column": 3
+            },
+            {
+              "title": "closes the open view",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1430,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:51.232Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "b163ed09f68681248ada-3d45e76783bf2cf45869",
+              "file": "workspace.spec.ts",
+              "line": 40,
+              "column": 3
+            },
+            {
+              "title": "closes the open view with Escape",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1191,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:52.668Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "b163ed09f68681248ada-b352f348cb515274ceb4",
+              "file": "workspace.spec.ts",
+              "line": 51,
+              "column": 3
+            },
+            {
+              "title": "says which conversation and which artifact the lens shows",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1115,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:53.865Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "b163ed09f68681248ada-3b43b983ad5ea926e18d",
+              "file": "workspace.spec.ts",
+              "line": 62,
+              "column": 3
+            },
+            {
+              "title": "switches to a sibling view from the lens header",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1435,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:54.986Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "b163ed09f68681248ada-87a48606f1c34d5d1139",
+              "file": "workspace.spec.ts",
+              "line": 77,
+              "column": 3
+            },
+            {
+              "title": "offers a way into the settings",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1146,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:56.427Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "b163ed09f68681248ada-f9c43a193638bf4216ab",
+              "file": "workspace.spec.ts",
+              "line": 97,
+              "column": 3
+            },
+            {
+              "title": "says so when no model is reachable",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "chromium",
+                  "projectName": "chromium",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 791,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:57.578Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "b163ed09f68681248ada-876a03d97990b2f782f8",
+              "file": "workspace.spec.ts",
+              "line": 113,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "mcp-backend.spec.ts",
+      "file": "mcp-backend.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "the Studio on the MCP backend",
+          "file": "mcp-backend.spec.ts",
+          "line": 23,
+          "column": 6,
+          "specs": [
+            {
+              "title": "shows the jobs the MCP server holds",
+              "ok": true,
+              "tags": [
+                "smoke"
+              ],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "mcp-backend",
+                  "projectName": "mcp-backend",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1822,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:37:58.703Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "df7ccd2192ad642f91c6-c37744b1c2198868602c",
+              "file": "mcp-backend.spec.ts",
+              "line": 35,
+              "column": 3
+            },
+            {
+              "title": "records an outcome through the MCP server",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "mcp-backend",
+                  "projectName": "mcp-backend",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1618,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:38:00.588Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "df7ccd2192ad642f91c6-ef26aeb14f1775cd1442",
+              "file": "mcp-backend.spec.ts",
+              "line": 45,
+              "column": 3
+            },
+            {
+              "title": "reports a failed write as a failure, not a success",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "mcp-backend",
+                  "projectName": "mcp-backend",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 218,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:38:02.214Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "df7ccd2192ad642f91c6-ed6d896f08d129eea47c",
+              "file": "mcp-backend.spec.ts",
+              "line": 74,
+              "column": 3
+            },
+            {
+              "title": "shows the seeded job in the job map lens",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "mcp-backend",
+                  "projectName": "mcp-backend",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1096,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-10T19:38:02.439Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "df7ccd2192ad642f91c6-d41663c84506f83d5b9b",
+              "file": "mcp-backend.spec.ts",
+              "line": 93,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-10T19:36:27.729Z",
+    "duration": 95876.008,
+    "expected": 70,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

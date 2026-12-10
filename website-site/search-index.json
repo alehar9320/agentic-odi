@@ -1,0 +1,137 @@
+[
+  {
+    "title": "Agent Assignment",
+    "url": "docs/agents/",
+    "excerpt": "Which agents take issues, how to claim one, and when a claim expires."
+  },
+  {
+    "title": "Repository Architecture",
+    "url": "docs/architecture/",
+    "excerpt": "The workspace, the data flow, and the testing strategy."
+  },
+  {
+    "title": "The assistant-ui ledger",
+    "url": "docs/assistant-ui-ledger/",
+    "excerpt": "Every assistant-ui capability, and the one honest state it is in."
+  },
+  {
+    "title": "CLI Reference",
+    "url": "docs/cli/",
+    "excerpt": "Backends, chat, entities, and scoring."
+  },
+  {
+    "title": "Configuration",
+    "url": "docs/configuration/",
+    "excerpt": "Every environment variable, its default, and the form it accepts."
+  },
+  {
+    "title": "External Connectors (MCP Ingest)",
+    "url": "docs/connectors/",
+    "excerpt": "The registry, the presets, and the protocol."
+  },
+  {
+    "title": "The decision artifact: brief, decision, bet, measure",
+    "url": "docs/decision/",
+    "excerpt": "Brief to decision to bet to measure, and the honest empty states."
+  },
+  {
+    "title": "Deployment",
+    "url": "docs/deployment/",
+    "excerpt": "The project site, the hosted server, and the Worker."
+  },
+  {
+    "title": "Development",
+    "url": "docs/development/",
+    "excerpt": "Lint, types, frontend checks, and the coverage map."
+  },
+  {
+    "title": "Everything, in one place.",
+    "url": "docs/",
+    "excerpt": "Every guide, the CLI reference, the connector catalog, and the full MCP tool reference."
+  },
+  {
+    "title": "Installation",
+    "url": "docs/installation/",
+    "excerpt": "Binaries, the installer, and updates."
+  },
+  {
+    "title": "Integrate an external agent",
+    "url": "docs/integration/",
+    "excerpt": "Connect an external agent over MCP: connect, read, write under consent, and errors."
+  },
+  {
+    "title": "Interviews: quote to candidate to outcome",
+    "url": "docs/interviews/",
+    "excerpt": "Quote to candidate to outcome: propose, review, and accept."
+  },
+  {
+    "title": "Local Tools-Capable LLM Backend",
+    "url": "docs/local-llm/",
+    "excerpt": "Running a local OpenAI-compatible model with tool calling."
+  },
+  {
+    "title": "MCP tool reference",
+    "url": "docs/mcp/",
+    "excerpt": "Every tool the server exposes."
+  },
+  {
+    "title": "The Method, Stage by Stage",
+    "url": "docs/method/",
+    "excerpt": "The eight job-map stages as a practitioner works them."
+  },
+  {
+    "title": "Observability",
+    "url": "docs/observability/",
+    "excerpt": "What a turn cost, which tool was slow, and the one logging setup."
+  },
+  {
+    "title": "The ODI schema",
+    "url": "docs/odi-schema/",
+    "excerpt": "The canonical JSON schema for every ODI entity."
+  },
+  {
+    "title": "Quick start",
+    "url": "docs/quick-start/",
+    "excerpt": "From nothing to a running studio."
+  },
+  {
+    "title": "Roadmap",
+    "url": "docs/roadmap/",
+    "excerpt": "Where to see what shipped, what is in review, and what is queued."
+  },
+  {
+    "title": "Scoring and the landscape",
+    "url": "docs/scoring/",
+    "excerpt": "The opportunity score, its basis, bands, and the landscape."
+  },
+  {
+    "title": "The ODI spine seam",
+    "url": "docs/spine/",
+    "excerpt": "Quote to candidate to outcome to score to brief to decision to bet to measure."
+  },
+  {
+    "title": "Running The Living Studio",
+    "url": "docs/studio/",
+    "excerpt": "The chat-first interface, its first run, and the desktop app."
+  },
+  {
+    "title": "Superpowers (Pi, OpenCode & Freebuff)",
+    "url": "docs/superpowers/",
+    "excerpt": "Pi, OpenCode, and Freebuff integration."
+  },
+  {
+    "title": "Test map",
+    "url": "docs/test-map/",
+    "excerpt": "Every test file and the one line it says about itself."
+  },
+  {
+    "title": "Your roadmap is a guess.",
+    "url": "",
+    "excerpt": "An MCP server that hands your agents verified customer outcomes, and the evidence behind them."
+  },
+  {
+    "title": "A job, its outcomes, and the evidence behind them.",
+    "url": "sample/",
+    "excerpt": "A read-only sample workspace: a job, its steps, scored outcomes, and the evidence behind them. Every row is labelled a sample."
+  }
+]

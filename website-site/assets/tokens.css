@@ -1,0 +1,137 @@
+/* Generated from apps/studio/src/styles/theme.css. Do not edit by hand. */
+
+:root {
+  --bg: #0a0b0e;
+  --bg-raised: #0e1014;
+  --text: #f1f2f4;
+  --muted: #a2a7b3;
+  --faint: #9096a2;
+  --accent: #8b8cf8;
+  --accent-strong: #6366f1;
+  --accent-contrast: #05060a;
+  --green: #4ade80;
+  --amber: #f0b34a;
+  --red: #f87171;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --surface: rgba(255, 255, 255, 0.03);
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --avatar-bg-neutral: rgba(255, 255, 255, 0.08);
+  --avatar-ink-neutral: #e2e8f0;
+  --avatar-border-neutral: rgba(255, 255, 255, 0.18);
+  --avatar-bg-indigo: rgba(99, 102, 241, 0.24);
+  --avatar-ink-indigo: #c7d2fe;
+  --avatar-border-indigo: rgba(129, 140, 248, 0.45);
+  --avatar-bg-emerald: rgba(16, 185, 129, 0.22);
+  --avatar-ink-emerald: #a7f3d0;
+  --avatar-border-emerald: rgba(52, 211, 153, 0.45);
+  --avatar-bg-amber: rgba(245, 158, 11, 0.22);
+  --avatar-ink-amber: #fde68a;
+  --avatar-border-amber: rgba(251, 191, 36, 0.45);
+  --avatar-bg-rose: rgba(244, 63, 94, 0.22);
+  --avatar-ink-rose: #fecdd3;
+  --avatar-border-rose: rgba(251, 113, 133, 0.45);
+  --avatar-bg-sky: rgba(14, 165, 233, 0.22);
+  --avatar-ink-sky: #bae6fd;
+  --avatar-border-sky: rgba(56, 189, 248, 0.45);
+  --scrim: rgba(11, 13, 19, 0.75);
+  --shadow-dialog: 0 24px 48px rgba(0, 0, 0, 0.6);
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --font-display: "Source Serif 4", Georgia, "Times New Roman", Times, serif;
+  --text-2xs: 0.64rem;
+  --text-xs: 0.72rem;
+  --text-sm: 0.78rem;
+  --text-base: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.15rem;
+  --text-2xl: 1.4rem;
+  --text-3xl: 1.8rem;
+  --text-4xl: 2.25rem;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+  --leading-tight: 1.15;
+  --leading-snug: 1.3;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+  --studio-text: var(--text);
+  --studio-muted: var(--muted);
+  --studio-indigo: var(--accent);
+  --studio-indigo-strong: var(--accent-strong);
+  --studio-green: var(--green);
+  --studio-amber: var(--amber);
+  --studio-red: var(--red);
+  --studio-surface: var(--surface);
+  --studio-border: var(--line);
+  --studio-radius: 12px;
+  --motion-instant: 0ms;
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 280ms;
+  --motion-loop: 1600ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.22);
+  --ease-apple-spring: var(--ease-spring);
+  --ease-apple-out: var(--ease-out);
+  --ease-tactile: var(--ease-in-out);
+}
+
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.22);
+  --ease-apple-spring: var(--ease-spring);
+  --ease-apple-out: var(--ease-out);
+  --ease-tactile: var(--ease-in-out);
+}
+
+:root {
+  --bg-sunken: #060709;
+  --accent-ink: #0a0b0e;
+  --glass: rgba(255, 255, 255, 0.045);
+  --glass-blur: blur(20px) saturate(180%);
+  --hairline: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-deep: 0 40px 120px -20px rgba(0, 0, 0, 0.85);
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-pill: 999px;
+  --w-page: 1200px;
+  --w-wide: 1440px;
+  --w-prose: 68ch;
+  --gutter: clamp(20px, 5vw, 48px);
+  --section-y: clamp(96px, 13vw, 200px);
+}
+
+:root[data-theme="light"] {
+  --bg: #f7f8fb;
+  --bg-raised: #ffffff;
+  --bg-sunken: #eef0f6;
+  --text: #12131a;
+  --muted: #555b68;
+  --faint: #6b7280;
+  --accent: #4f46e5;
+  --accent-strong: #4338ca;
+  --accent-ink: #ffffff;
+  --green: #15803d;
+  --amber: #b45309;
+  --line: rgba(18, 19, 26, 0.1);
+  --line-strong: rgba(18, 19, 26, 0.18);
+  --surface: rgba(18, 19, 26, 0.035);
+  --surface-hover: rgba(18, 19, 26, 0.07);
+  --glass: rgba(255, 255, 255, 0.72);
+  --hairline: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-deep: 0 40px 120px -20px rgba(18, 19, 26, 0.18);
+}

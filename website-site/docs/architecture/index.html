@@ -1,0 +1,194 @@
+<!DOCTYPE html> <html lang="en"><head><meta charset="utf-8"> <meta name="viewport" content="width=device-width, initial-scale=1"> <title>Repository Architecture</title> <meta name="description" content="The workspace, the data flow, and the testing strategy."> <meta name="color-scheme" content="dark light"> <meta name="theme-color" content="#0a0b0e"> <meta property="og:type" content="website"> <meta property="og:site_name" content="Agentic ODI"> <meta property="og:title" content="Repository Architecture"> <meta property="og:description" content="The workspace, the data flow, and the testing strategy."> <meta property="og:url" content="https://alehar9320.github.io/agentic-odi/docs/architecture/index.html"> <meta property="og:image" content="https://alehar9320.github.io/agentic-odi/og/docs-architecture.png"> <meta property="og:image:alt" content="Repository Architecture — Agentic ODI"> <meta name="twitter:card" content="summary_large_image"> <meta name="twitter:title" content="Repository Architecture"> <meta name="twitter:description" content="The workspace, the data flow, and the testing strategy."> <meta name="twitter:image" content="https://alehar9320.github.io/agentic-odi/og/docs-architecture.png"> <link rel="canonical" href="https://alehar9320.github.io/agentic-odi/docs/architecture/index.html"><script src="../../assets/theme.js"></script><link rel="stylesheet" href="../../assets/tokens.css"> <link rel="stylesheet" href="../../assets/style.css"> <link rel="icon" type="image/svg+xml" href="../../assets/favicon.svg"> <link rel="icon" type="image/png" href="../../assets/favicon.png" sizes="32x32"> <link rel="sitemap" type="application/xml" href="https://alehar9320.github.io/agentic-odi/sitemap.xml"></head><body><a class="skip-link" href="#main">Skip to content</a> <header class="site-header"><div class="site-header__inner"><a class="brand" href="https://alehar9320.github.io/agentic-odi/"> <img src="../../assets/mark.svg" alt="" width="24" height="24" aria-hidden="true"> <span class="brand__name">Agentic&nbsp;ODI</span> </a> <nav class="site-nav" aria-label="Primary"><a href="https://alehar9320.github.io/agentic-odi/#studio">The&nbsp;Studio</a> <a href="https://alehar9320.github.io/agentic-odi/#how">How&nbsp;it&nbsp;works</a> <a href="https://alehar9320.github.io/agentic-odi/docs/">Docs</a></nav><div class="site-header__actions"><button
+        class="theme-toggle"
+        type="button"
+        aria-label="Switch to the light theme"
+        title="Switch theme"
+      > <svg class="theme-toggle__sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"> <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"></circle> <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path> </svg> <svg class="theme-toggle__moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"> <path d="M20 14.2A8.4 8.4 0 0 1 9.8 4a8.5 8.5 0 1 0 10.2 10.2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path> </svg> </button> <button class="site-search" type="button" data-search-open aria-label="Search the docs (Control K)">
+        Search <kbd>Ctrl K</kbd> </button> <a class="btn btn--primary btn--sm" href="https://alehar9320.github.io/agentic-odi/#run">Run it in 60 seconds</a></div></div></header><main id="main"><div class="doc"><aside class="doc__nav" aria-label="Documentation"><a class="doc__back" href="https://alehar9320.github.io/agentic-odi/">← Agentic ODI</a> <div class="doc__group"><p class="doc__group-title">Get started</p><ul class="doc__list"><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/quick-start/">Quick start</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/installation/">Installation</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/studio/">The Living Studio</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/local-llm/">Local LLM Backend</a></li></ul></div><div class="doc__group"><p class="doc__group-title">Build</p><ul class="doc__list"><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/method/">The Method, Stage by Stage</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/cli/">CLI Reference</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/connectors/">Connectors</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/mcp/">MCP tool reference</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/odi-schema/">The ODI schema</a></li><li><a class="doc__link is-current"
+             href="https://alehar9320.github.io/agentic-odi/docs/architecture/">Architecture</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/test-map/">Test map</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/observability/">Observability</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/interviews/">Interviews</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/scoring/">Scoring</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/decision/">Decisions</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/integration/">Integrate an Agent</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/spine/">The ODI Spine</a></li></ul></div><div class="doc__group"><p class="doc__group-title">Operate</p><ul class="doc__list"><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/deployment/">Deployment</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/development/">Development</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/assistant-ui-ledger/">The assistant-ui ledger</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/agents/">Agent Assignment</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/roadmap/">Roadmap</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/superpowers/">Superpowers</a></li><li><a class="doc__link"
+             href="https://alehar9320.github.io/agentic-odi/docs/configuration/">Configuration</a></li></ul></div></aside><article class="doc__body"><header class="doc__head"><p class="eyebrow">Build</p><h1 class="doc__title">Repository Architecture</h1><p class="lead">The workspace, the data flow, and the testing strategy.</p></header><div class="prose"><p>Agentic ODI is a uv workspace with a single root <code>pyproject.toml</code> for shared tooling. Python distributions are imported by their stable <code>agentic_odi_*</code> package names; directory layout does not leak into imports.</p><h2 id="the-system-at-a-glance">The system at a glance<a class="heading-anchor" href="#the-system-at-a-glance" aria-label="Copy link to this section" title="Copy link">#</a></h2><p>Every process, the state it may reach, and the boundary that leaves the machine.
+The reach table behind it is <a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/trust-boundaries.md">Trust boundaries</a>; the arrows
+between workspace packages are the next section.</p><pre class="mermaid">flowchart LR
+    subgraph machine[&quot;The user&#x27;s machine&quot;]
+        CLI[&quot;CLI: agentic-odi&quot;]
+        SPA[&quot;Studio SPA: browser or Tauri webview&quot;]
+        BFF[&quot;Studio BFF: local IndexedDB (primary data path)&quot;]
+        SHELL[&quot;Tauri shell: spawns the sidecar, self-updates&quot;]
+        MCP[&quot;MCP server — :8000/mcp, loopback, unauthenticated&quot;]
+        SIDECAR[&quot;Studio API sidecar — 127.0.0.1:8100, loopback, unauthenticated&quot;]
+        ODI[(&quot;odi.db — event log + snapshots&quot;)]
+        MEM[(&quot;studio.db — conversations, PM memory&quot;)]
+        CFG[(&quot;~/.config/agentic-odi — LLM profile, connectors.json&quot;)]
+
+        CLI --&gt;|local backend| ODI
+        CLI --&gt;|&quot;--backend mcp&quot;| MCP
+        CLI --&gt; CFG
+        MCP --&gt; ODI
+        SPA --&gt;|&quot;local BFF (primary)&quot;| BFF
+        SPA -.-&gt;|&quot;optional, when reachable&quot;| SIDECAR
+        SHELL -.-&gt;|launches| SIDECAR
+        SHELL -.-&gt;|loads| SPA
+        SIDECAR --&gt; ODI
+        SIDECAR --&gt; MEM
+        SIDECAR --&gt;|&quot;backend=mcp&quot;| MCP
+        SIDECAR --&gt; CFG
+    end
+
+    subgraph outside[&quot;Crosses the trust boundary&quot;]
+        LLM[&quot;OpenAI-compatible LLM&quot;]
+        CONN[&quot;Connector endpoints: Notion, PostHog, Linear, GitHub, Exg&quot;]
+        WORKER[&quot;Cloudflare Worker — static assets + /api/* tunnel&quot;]
+        RELEASES[&quot;GitHub Releases — signed update artifacts&quot;]
+    end
+
+    SIDECAR --&gt;|chat completions| LLM
+    CLI --&gt;|chat completions| LLM
+    SIDECAR --&gt;|health, ingest| CONN
+    MCP --&gt;|as an MCP client| CONN
+    WORKER --&gt;|&quot;forwards /api/* and Authorization, never authenticates&quot;| SIDECAR
+    SPA -.-&gt;|hosted path| WORKER
+    SHELL -.-&gt;|verifies signature before staging| RELEASES
+</pre><h2 id="layout">Layout<a class="heading-anchor" href="#layout" aria-label="Copy link to this section" title="Copy link">#</a></h2><pre class="highlight"><code class="language-text">apps/
+  cli/            agentic_odi_cli         Typer CLI: local SQLite or remote MCP
+  mcp-server/     agentic_odi_mcp_server  FastMCP server over HTTP
+  studio-api/     agentic_odi_studio_api  FastAPI sidecar for the Studio SPA
+  studio/         React + TypeScript + Vite SPA and Tauri 2 shell
+                   e2e/         Browser-level Playwright suite
+packages/
+  core/           agentic_odi_core        Domain, services, repositories, contract
+  connectors/     agentic_odi_connectors  MCP client connectors and catalog
+infra/cloudflare/ Worker script; wrangler.jsonc lives at the repo root
+scripts/          Dev launcher, binary build, installer checks
+tests/            Cross-package contract and launcher tests only
+docs/             Architecture, reference material, Superpowers artifacts
+packaging/        PyInstaller spec for the CLI binary
+</code></pre><h2 id="dependency-direction">Dependency Direction<a class="heading-anchor" href="#dependency-direction" aria-label="Copy link to this section" title="Copy link">#</a></h2><p>An arrow points from the importer to the imported.</p><pre class="mermaid">graph BT
+    agentic_odi_core[&quot;packages/core — domain, ODIService, repositories, contract&quot;]
+    agentic_odi_connectors[&quot;packages/connectors — MCP and REST connectors, catalog, ingest sink&quot;]
+
+    agentic_odi_mcp_server[&quot;apps/mcp-server — FastMCP on :8000/mcp&quot;]
+    agentic_odi_studio_api[&quot;apps/studio-api — Studio sidecar on 127.0.0.1:8100&quot;]
+    agentic_odi_cli[&quot;apps/cli — Typer CLI, local or MCP backend&quot;]
+
+    agentic_odi_mcp_server --&gt; agentic_odi_core
+    agentic_odi_mcp_server --&gt; agentic_odi_connectors
+    agentic_odi_studio_api --&gt; agentic_odi_core
+    agentic_odi_studio_api --&gt; agentic_odi_connectors
+    agentic_odi_cli --&gt; agentic_odi_core
+    agentic_odi_cli --&gt; agentic_odi_connectors
+    %% agentic_odi_studio (SPA) -.-&gt;|optional runtime| agentic_odi_studio_api
+</pre><p>The Studio SPA (browser or Tauri webview) uses its local IndexedDB BFF as the
+primary data path for reads and writes. The sidecar (<code>agentic_odi_studio_api</code>)
+is optional at runtime: the SPA opens and functions with the sidecar process
+completely absent. The sidecar is consulted only for elevation capabilities —
+LLM proxy, connector ingestion, MCP passthrough, desktop shell integration, and
+update checks. This optional runtime dependency is not a compile-time import and
+is not represented as a solid arrow in the diagram above.</p><p>This picture is a contract, not an illustration. <code>tests/test_architecture.py</code>
+reads the arrows above and asserts they equal both the <code>[project] dependencies</code>
+each member declares and the imports the source actually contains, in both
+directions. Add a workspace dependency without drawing it, draw one that nothing
+imports, or import a package you never declared, and the suite names the edge and
+the file to edit. Node ids are import package names; the distribution name is the
+same with underscores replaced by hyphens.</p><p>To see the boundary move rather than sit still, read the picture's history:
+<code>git log -p -- docs/architecture/README.md</code>. Every arrow that moved for a reason
+has an <a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/adr/README.md">ADR</a> saying why, which is why the diagram lives in this
+file instead of a generated image — a change to a picture has to be reviewable as
+a change.</p><ul><li><code>packages/core</code> depends on no other workspace package.</li><li><code>packages/connectors</code> also depends on no workspace package: it defines its own
+<code>EvidenceDraft</code> rather than importing <code>core</code>'s <code>Evidence</code>. Whether that
+separation is deliberate is an open question, recorded in
+<a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/superpowers/specs/2026-10-31-architecture-critique-design.md">the architecture critique</a>.</li><li>Every runnable app may depend on <code>core</code>; none of them imports another app.</li><li>The React SPA only talks to <code>apps/studio-api</code> over <code>/api</code>; it never calls MCP or the LLM directly.</li><li>The SPA's conversation runtime is assistant-ui, bound to the Studio's own
+store in <code>apps/studio/src/assistant/</code>. That directory
+is the whole bridge: <code>convert.ts</code> maps the two message models in both
+directions, <code>StudioRuntime.tsx</code> wires the runtime callbacks, and
+<code>attachments.ts</code> extracts files in the browser. The library is presentation
+only — it holds no product state and makes no network calls of its own.</li></ul><h2 id="inside-packagescore">Inside <code>packages/core</code><a class="heading-anchor" href="#inside-packagescore" aria-label="Copy link to this section" title="Copy link">#</a></h2><p><code>packages/core</code> is one distribution that holds four groups. It is large, and the
+temptation it creates is to split it. <a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/adr/0005-core-layers-and-the-contract-split.md">ADR 0005</a>
+records why that is the wrong move today and what would make it the right one.
+What is worth doing now is naming the groups, so &quot;edit core&quot; means &quot;edit the
+persistence group, which may not call the service door&quot;:</p><table aria-labelledby="inside-packagescore"><thead><tr><th scope="col">Group</th><th scope="col">Modules</th><th scope="col">Rule</th></tr></thead><tbody><tr><td><strong>domain</strong></td><td><code>models.py</code>, <code>evaluation.py</code>, <code>autocomplete.py</code>, <code>mapping.py</code>, <code>corpus.py</code>, <code>transcript.py</code>, <code>extraction.py</code>, <code>similarity.py</code>, <code>schedule.py</code>, <code>traceability.py</code>, <code>freshness.py</code></td><td>The vocabulary: what a job, an outcome, a segment, a score <em>is</em>. <code>autocomplete.py</code> predicts the next ODI sentence from the journey stage and the stored names, with no model call, so the Studio and CLI ghost text share one rule engine. <code>freshness.py</code> says whether a derived verdict was computed from the store's current revision, so a stale one never reads as today's answer. <code>extraction.py</code> proposes outcome candidates from one quote through a swappable extractor, and <code>similarity.py</code> is the normaliser both sides of that comparison use. <code>traceability.py</code> reads the links an outcome carries and reports the three failures — orphans, unfunded objectives, drift. May import domain and <code>errors.py</code>; must not import persistence, methodology, or the rest of contract.</td></tr><tr><td><strong>persistence</strong></td><td><code>repository.py</code>, <code>sqlite_repository.py</code>, <code>intent_store.py</code>, <code>events.py</code>, <code>funnel.py</code>, <code>factory.py</code>, <code>integrity.py</code>, <code>recovery.py</code>, <code>migrations.py</code>, <code>paths.py</code></td><td>Stores what the other groups decide, and keeps the file it stores in readable — <code>integrity.py</code> gates a boot on a damaged store, <code>recovery.py</code> names the backup to restore, <code>migrations.py</code> is the numbered schema ledger both SQLite files run, <code>funnel.py</code> appends the five onboarding counters to the same log and reads them back, <code>paths.py</code> is the one place the two database files are resolved, so the CLI, the Studio sidecar, and the recovery helpers all agree on where they live. May import domain and <code>errors.py</code>; <strong>must not import methodology</strong> — the one rule a test enforces (<code>test_persistence_imports_no_methodology</code> in <code>tests/test_architecture.py</code>).</td></tr><tr><td><strong>methodology</strong></td><td><code>services.py</code>, <code>segmentation.py</code>, <code>strategy.py</code>, <code>router.py</code>, <code>messages.py</code>, <code>steve_jobs.py</code></td><td>The ODI stages and the LLM path. <code>services.py</code> owns the service door every caller enters through; may import domain, persistence, and contract.</td></tr><tr><td><strong>contract</strong></td><td><code>contract.py</code>, <code>errors.py</code>, <code>remote.py</code>, <code>schema.py</code>, <code>connection.py</code>, <code>consent.py</code>, <code>logging.py</code>, <code>settings.py</code></td><td>The MCP wire protocol, enforced against the live registry by <code>tests/contract/test_mcp_contract.py</code>. May be imported by anything; imports no persistence and no methodology. <code>logging.py</code> is the one logging configuration every entrypoint calls; it is here because anything may import it and it imports nothing from the package. <code>settings.py</code> declares every <code>AGENTIC_ODI_*</code> variable once, as a field with an alias, and fails fast on a value it cannot parse; <code>docs/reference/configuration.md</code> is its register.</td></tr></tbody></table><p><code>errors.py</code> is the exception hierarchy the whole package raises, so it is the one
+module any group may import.</p><p>Two things this does not claim. It is not a package boundary — all four groups
+share the <code>agentic_odi_core</code> namespace, and moving a file is out of scope for the
+decision it documents. And only one row is machine-checked: the
+<code>grimp</code>-based graph above reads edges <em>between</em> workspace distributions, so an
+intra-core import like <code>sqlite_repository</code> reaching into <code>services</code> is invisible
+to it. That is why the persistence rule is an AST check in the same file, and why
+<code>test_every_core_module_is_in_exactly_one_group</code> exists — it fails when a new
+module belongs to no group, which is how the table above would rot.</p><h2 id="persistence">Persistence<a class="heading-anchor" href="#persistence" aria-label="Copy link to this section" title="Copy link">#</a></h2><ul><li><code>SQLiteRepository</code> is the production default for the CLI, MCP server, and Studio API.</li><li>The default database is <code>~/.agentic-odi/odi.db</code>, overridable with <code>AGENTIC_ODI_DB</code>.</li><li>The Studio's own thread and memory panel live in <code>~/.agentic-odi/studio.db</code>,
+overridable with <code>AGENTIC_ODI_STUDIO_DB</code>. Pointing that variable at a fresh
+file imports the default <code>studio.db</code> into it once and renames the old file
+<code>studio.db.imported</code> rather than deleting it.</li><li>The brief and the observations written through <code>/api/observations</code> are events
+on the ODI log (<code>BRIEF_SAVED</code>, <code>OBSERVATION_CREATED</code>), so they replay with the
+rest of the domain instead of living beside it.</li><li>The provider key is the one thing the sidecar keeps out of the event log: it
+lives in <code>studio-secrets.json</code> in the install's profile directory
+(<code>config_dir()</code>, <code>0600</code>), beside the non-secret connection fields in
+<code>studio.json</code> (also <code>0600</code>, moved by <code>AGENTIC_ODI_STUDIO_SETTINGS</code>), and the
+SPA only ever receives a mask.</li><li>Every event carries a <code>workspace_id</code> (<code>AGENTIC_ODI_WORKSPACE</code>, default <code>local</code>)
+and threads carry a real <code>device_id</code>, created once at <code>~/.agentic-odi/device_id</code>
+or set with <code>AGENTIC_ODI_DEVICE_ID</code>. Sync is deliberately not implemented; the
+data is only made durable and portable in format.</li><li><code>build_repository()</code> chooses SQLite by default and <code>InMemoryRepository</code> when <code>AGENTIC_ODI_DB=:memory:</code>, which is what tests use.</li><li>The CLI selects its backend with <code>--backend local|mcp</code> or <code>AGENTIC_ODI_BACKEND</code>.</li><li>The Studio API selects <code>local</code> (direct service calls) or <code>mcp</code> (passthrough) with <code>AGENTIC_ODI_BACKEND</code> or <code>create_app(backend=...)</code>.</li><li>The Studio keeps the last focused subject in <code>localStorage</code> under
+<code>studio.session</code> (<code>job_id</code>, <code>step_id</code>, <code>outcome_id</code>), so a reload reopens the
+same job, step, or outcome. This is browser state, not sidecar state: there is
+no server session and nothing is shared between browsers. Evidence has no
+session slot, so focusing evidence leaves the stored context untouched.</li></ul><h2 id="mcp-contract">MCP Contract<a class="heading-anchor" href="#mcp-contract" aria-label="Copy link to this section" title="Copy link">#</a></h2><p><code>packages/core/src/agentic_odi_core/contract.py</code> owns <code>ToolName</code>, <code>ToolSpec</code>, <code>TOOL_SPECS</code>, and <code>TOOL_NAMES</code>. The live FastMCP registry is asserted against it by <code>tests/contract/test_mcp_contract.py</code>; the CLI's local handlers are checked by <code>tests/contract/test_cli_contract.py</code>. The MCP server also validates the contract against its live registry at startup and exits before serving if any tool is missing or misdeclared.</p><h2 id="entry-points">Entry Points<a class="heading-anchor" href="#entry-points" aria-label="Copy link to this section" title="Copy link">#</a></h2><table aria-labelledby="entry-points"><thead><tr><th scope="col">Command</th><th scope="col">Module</th></tr></thead><tbody><tr><td><code>agentic-odi</code></td><td><code>agentic_odi_cli.cli:app</code></td></tr><tr><td><code>agentic-odi-server</code> / <code>agentic-odi-mcp-server</code></td><td><code>agentic_odi_mcp_server.mcp_server:main</code></td></tr><tr><td><code>agentic-odi-studio-api</code></td><td><code>agentic_odi_studio_api.main:main</code></td></tr><tr><td><code>uv run python scripts/dev.py</code></td><td>Dev launcher (MCP + Studio API)</td></tr></tbody></table><h2 id="pull-request-guardrails">Pull Request Guardrails<a class="heading-anchor" href="#pull-request-guardrails" aria-label="Copy link to this section" title="Copy link">#</a></h2><p><code>.github/workflows/pr-guardrails.yml</code> runs three gates on the cumulative
+<code>base...HEAD</code> diff, so a tree-replacement commit buried in the middle of a
+branch is still visible:</p><ul><li><strong>diff-shape</strong> (blocking): refuses to delete a file that exists on the base
+branch unless it is listed in <code>.github/pr-guardrails/deletion-allowlist.yml</code>;
+refuses a diff that deletes more than <code>max_deletions</code> lines or changes more
+than <code>max_changed_files</code> files, excluding regenerated files. Thresholds live
+in <code>.github/pr-guardrails/config.yml</code>. A replacement the issue itself calls
+for - code that must go, rather than a revert - is approved by name in
+<code>.github/pr-guardrails/diff-budget-exceptions.yml</code>: an entry binds one head
+branch to a larger ceiling and names the issue and the reason, so the default
+stays deny for every other pull request and the raised budget is visible in
+the check annotations.</li><li><strong>body-truth</strong> (warns; the fenced JSON diff summary blocks): compares
+natural-language file/test claims and the machine-readable block against the
+real diff.</li><li><strong>fabrication</strong> (warns): flags new <code>TODO</code>/<code>FIXME</code>/<code>NotImplementedError</code>/stubs,
+unconditional <code>is_available</code>, hardcoded measurements, and &quot;mock&quot; returns.</li></ul><p>The logic lives in <code>scripts/pr_guards.py</code>; the YAML only gathers the diff.
+Unit tests are in <code>tests/scripts/test_pr_guards.py</code>.</p><p>Repository rulesets <code>main-requires-ci-green</code> (id <code>25356329</code>) and <code>protect-main</code>
+(id <code>25656413</code>) both target <code>~DEFAULT_BRANCH</code>, are <code>active</code>, and set
+<code>current_user_can_bypass: never</code>. The first requires the <code>CI green</code> and
+<code>PR guardrails</code> status checks with <code>strict_required_status_checks_policy: true</code>
+and the merge queue enabled; the second adds <code>deletion</code>,
+<code>non_fast_forward</code>, and <code>pull_request</code> with <code>required_approving_review_count: 0</code>
+and <code>require_extra_approval_for_unattributed_changes: true</code>. A ruleset cannot
+require a label, so <code>ai-merge-safe</code> is a gate of the merge path, not of
+<code>main</code>: <code>scripts/pr_ai_authorize.py</code> refuses <code>ai-merge-authorized</code> without it.
+The guardrail threshold is <code>max_behind: 10</code> in <code>.github/pr-guardrails/config.yml</code>.
+Rulesets are repository settings, not files; change them with <code>gh api</code> and record
+the decision in
+<a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/adr/0012-require-current-branches-and-queue-merges.md">ADR 0012</a>. The names
+these documents claim are checked against the workflow job names by
+<code>tests/test_adr_index.py</code>.</p><h2 id="documents">Documents<a class="heading-anchor" href="#documents" aria-label="Copy link to this section" title="Copy link">#</a></h2><p>Start here, then take the one that answers your question.</p><table aria-labelledby="documents"><thead><tr><th scope="col">Document</th><th scope="col">One line</th></tr></thead><tbody><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/odi-contract.md">ODI contract</a></td><td>The methodology rules — format, score, stages — and where each is enforced.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/data-flow.md">Data flow</a></td><td>How a write and a read travel from the CLI, MCP, and Studio to storage and back.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/notifications.md">The signal inbox</a></td><td>The operational surface of signals: kinds, dedupe, budget, and how each client reads them.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/signals.md">Signals</a></td><td>The design behind signals: why they are events, what they must describe, and what they do not do.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/funnel.md">The onboarding funnel</a></td><td>The five local counters that say how far a first session got, why they ride the event log, and what they refuse to claim.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/evidence-mapping.md">Evidence mapping</a></td><td>How a connector record becomes an evidence draft, and how evidence is promoted.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/consent.md">Consent and approvals</a></td><td>What the conversational agent must ask before it writes, and what is not covered.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/trust-boundaries.md">Trust boundaries</a></td><td>What each process may reach, where credentials live, and what crosses the wire.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/ui-protocol.md">The generative UI protocol</a></td><td>The closed catalog, validation on both ends, limits, and the action model.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/banners.md">Studio banners</a></td><td>The Studio's unified notice system.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/reuse.md">Reuse first</a></td><td>The ladder an agent walks before writing new code, its bounds, and the ledger a copy-in must appear in.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/vendor.md">Vendor alley</a></td><td>What may be copied into <code>src/vendor</code>, and how the boundary is enforced.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/assistant-ui-guidelines.md">assistant-ui guidelines</a></td><td>How assistant-ui primitives, external-store adapters, and registry Elements are adapted into the Studio.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/testing.md">Testing</a></td><td>Test layout, commands, and what each suite is responsible for.</td></tr><tr><td><a href="../agents/">Agent assignment</a></td><td>Which agents can take an issue, how a claim is recorded, and what expires.</td></tr><tr><td><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/adr/README.md">Decisions (ADRs)</a></td><td>Why the architecture looks the way it does.</td></tr></tbody></table><h2 id="related">Related<a class="heading-anchor" href="#related" aria-label="Copy link to this section" title="Copy link">#</a></h2><ul><li><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/data-flow.md">Data flow</a></li><li><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/banners.md">Studio banners</a></li><li><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/testing.md">Testing</a></li><li><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/adr/README.md">Decisions (ADRs)</a> — why the architecture looks the way it does</li><li><a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/superpowers/specs/2026-10-31-architecture-critique-design.md">Architecture critique, 2026-10-31</a>
+— an outside read of the whole system: what is sound, what is at risk, and what
+each finding costs to fix</li></ul><h2 id="what-this-does-not-do">What this does not do<a class="heading-anchor" href="#what-this-does-not-do" aria-label="Copy link to this section" title="Copy link">#</a></h2><p>This index describes the repository's architecture, not a deployment guide, an
+API reference, or a tutorial. It does not cover historical designs — those live
+under <code>docs/superpowers/</code> as a frozen record — and it does not promise
+capabilities that are still open issues; each document links its own gaps.</p><p class="prose__source">Source of truth: <code>docs/architecture/README.md</code> &mdash; <a href="https://github.com/alehar9320/agentic-odi/blob/main/docs/architecture/README.md">view on GitHub</a></p></div><nav class="doc__toc" aria-label="On this page"><p class="doc__toc-title">On this page</p><ul><li class="doc__toc-item doc__toc-item--2"><a href="#the-system-at-a-glance">The system at a glance</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#layout">Layout</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#dependency-direction">Dependency Direction</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#inside-packagescore">Inside packages/core</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#persistence">Persistence</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#mcp-contract">MCP Contract</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#entry-points">Entry Points</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#pull-request-guardrails">Pull Request Guardrails</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#documents">Documents</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#related">Related</a></li><li class="doc__toc-item doc__toc-item--2"><a href="#what-this-does-not-do">What this does not do</a></li></ul></nav><nav class="doc__pager" aria-label="Documentation"><a class="doc__pager-link doc__pager-link--prev" href="https://alehar9320.github.io/agentic-odi/docs/odi-schema/"> <span class="doc__pager-label">Previous</span> <span class="doc__pager-title">The ODI schema</span> </a> <a class="doc__pager-link doc__pager-link--next" href="https://alehar9320.github.io/agentic-odi/docs/test-map/"> <span class="doc__pager-label">Next</span> <span class="doc__pager-title">Test map</span> </a></nav></article></div></main><footer class="site-footer"><div class="shell"><div class="site-footer__top"><div class="site-footer__brand"><img src="../../assets/mark.svg" alt="" width="24" height="24" aria-hidden="true"> <span class="brand__name">Agentic&nbsp;ODI</span></div><p class="site-footer__tagline">Built with outcomes, not guesses.</p></div><nav class="site-footer__nav" aria-label="Footer"><a href="https://github.com/alehar9320/agentic-odi">GitHub</a> <a href="https://github.com/alehar9320/agentic-odi/issues">Issues</a> <a href="https://alehar9320.github.io/agentic-odi/docs/">Docs</a> <a href="https://agentic-odi.alehar.workers.dev/">Hosted Studio</a> <a href="https://horizon.prefect.io/alhase/servers/agentic-odi/chat">Test chat</a></nav><p class="site-footer__legal">
+        &copy; 2026 Agentic ODI maintainers &middot; All rights reserved
+      </p><p class="site-footer__note">
+        Experimental. We don't publish dates &mdash; this page changes when the code does.
+      </p></div></footer><div class="search" data-search data-site-url="https://alehar9320.github.io/agentic-odi/"
+       data-index-url="https://alehar9320.github.io/agentic-odi/assets/search-index.json" hidden><div class="search__scrim" data-search-close></div><div class="search__panel" role="dialog" aria-modal="true" aria-label="Search the docs"><div class="search__field"><input class="search__input" type="search" placeholder="Search the docs"
+               aria-label="Search the docs" autocomplete="off" data-search-input> <button class="search__close" type="button" data-search-close aria-label="Close search">Esc</button></div><p class="search__hint" data-search-hint>Type to search every guide and reference page.</p><ul class="search__results" data-search-results></ul></div></div><script defer src="../../assets/main.js"></script><script defer type="module" src="../../assets/diagrams.js"></script></body></html>
