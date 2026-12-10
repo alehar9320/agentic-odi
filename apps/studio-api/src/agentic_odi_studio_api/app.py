@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from agentic_odi_studio_api.studio.approvals import ApprovalRegistry
 from agentic_odi_studio_api.studio.connectors import ConnectorService
 from agentic_odi_studio_api.studio.errors import (
+    REQUEST_ID_HEADER,
     RequestIdMiddleware,
     StudioHTTPError,
     register_error_handlers,
@@ -137,11 +138,27 @@ class CSPMiddleware:
         await self.app(scope, receive, send_with_csp)
 
 
+def _is_public_share_read(method: str, path: str) -> bool:
+    """Return True iff this is a GET/HEAD request to /api/share/<token>.
+
+    The token must be a single path segment (no slashes) so we do not
+    accidentally open /api/shares, /api/share (no token), or nested paths.
+    """
+    if method not in {"GET", "HEAD"}:
+        return False
+    prefix = "/api/share/"
+    if not path.startswith(prefix):
+        return False
+    token = path.removeprefix(prefix)
+    return bool(token) and "/" not in token
+
+
 class _AuthMiddleware:
     """Require a per-install bearer token on every ``/api`` route.
 
     ``/health`` stays open for the deploy's readiness probe, and the static
-    shell assets are served unauthenticated.
+    shell assets are served unauthenticated. GET/HEAD /api/share/<token> is
+    also public so share recipients can read without the owner's token.
     """
 
     def __init__(self, app: ASGIApp, token: str) -> None:
@@ -153,17 +170,31 @@ class _AuthMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        method = scope.get("method", "").upper()
         headers = dict(scope.get("headers", []))
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if path == "/health" or path.startswith("/assets"):
             await self.app(scope, receive, send)
             return
+        if _is_public_share_read(method, path):
+            await self.app(scope, receive, send)
+            return
         if path.startswith("/api"):
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
+                from agentic_odi_studio_api.studio.errors import StudioError, StudioErrorCode
+                request_id = scope.get("state", {}).get("request_id", "")
+                error = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="Unauthorized",
+                    suggestion="Provide a valid Authorization: Bearer <studio_token> header.",
+                    retryable=False,
+                    request_id=request_id,
+                )
                 response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
+                    {"error": error.model_dump(mode="json")},
                     status_code=401,
+                    headers={REQUEST_ID_HEADER: request_id} if request_id else None,
                 )
                 await response(scope, receive, send)
                 return
