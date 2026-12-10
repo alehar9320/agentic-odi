@@ -9,9 +9,6 @@ import { StorageFullError, isQuotaExceededError } from "../errors";
  * before it touches the database — so nothing piles up against a quota that
  * cannot clear itself on a timer. Reads are never routed through here, so the
  * work already stored stays readable and exportable while writes are paused.
- *
- * `Reuses:` the `subscribe`/listeners shape from `updater/service.ts`, and
- * `BffError`/`isQuotaExceededError` from `bff/errors.ts`.
  */
 export class StorageWriteGuard {
   private full = false;

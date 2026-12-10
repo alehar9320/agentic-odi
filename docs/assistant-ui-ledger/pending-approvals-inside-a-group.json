@@ -1,0 +1,8 @@
+{
+  "capability": "Pending approvals inside a group",
+  "group": "reasoning-and-work",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "A pending write is a question, not history. It stays ungrouped and visible, always."
+}

@@ -6,8 +6,9 @@
  * textarea it does not render, so the composer that is on stage registers how
  * to take the caret here instead. The listener then exists once per page, not
  * once per composer, and a page with two of them still moves the caret into
- * the one the person can see.
  */
+
+import type { StudioCommand } from "./commands";
 
 export interface ComposerHandle {
   /** Put the caret in the composer's textarea. */
@@ -57,4 +58,36 @@ export function dialogOpen(): boolean {
     typeof document !== "undefined" &&
     document.querySelector('[aria-modal="true"]') !== null
   );
+}
+
+export type StudioCommandRunner = (command: StudioCommand) => void;
+
+let commandRunner: StudioCommandRunner | null = null;
+
+/**
+ * Make `runner` the one the global palette invokes. The runner lives on the
+ * stage that owns the canvas, so a view without that stage (Customize, setup)
+ * leaves the command destinations disabled instead of running them against a
+ * store the person cannot see.
+ */
+export function registerCommandRunner(runner: StudioCommandRunner): () => void {
+  commandRunner = runner;
+  return () => {
+    if (commandRunner === runner) {
+      commandRunner = null;
+    }
+  };
+}
+
+export function hasCommandRunner(): boolean {
+  return commandRunner !== null;
+}
+
+/** Returns whether a runner was registered and the command ran. */
+export function runStudioCommand(command: StudioCommand): boolean {
+  if (!commandRunner) {
+    return false;
+  }
+  commandRunner(command);
+  return true;
 }

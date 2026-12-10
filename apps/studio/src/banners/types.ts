@@ -26,6 +26,7 @@ export type BannerKind =
   | "update-ready"
   | "write-rejected"
   | "storage-full"
+  | "model-key-unsaved"
   | "info"
   | "success"
   | "error";

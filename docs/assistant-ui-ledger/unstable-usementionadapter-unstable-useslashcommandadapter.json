@@ -1,0 +1,8 @@
+{
+  "capability": "`unstable_useMentionAdapter` / `unstable_useSlashCommandAdapter`",
+  "group": "state-hooks-and-utilities",
+  "status": "Planned",
+  "file": null,
+  "delivered": "#426",
+  "notes": "Composer triggers."
+}

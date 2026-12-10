@@ -2,7 +2,9 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  UPDATE_CHECK_INTERVAL_MS,
   activateWaiting,
+  activateWaitingOnPageHide,
   dismissAppUpdate,
   initServiceWorker,
   isUpdateWaiting,
@@ -60,12 +62,24 @@ class FakeRegistration implements RegistrationLike {
   }
 }
 
+/** One `controllerchange` listener and the options it was registered with. */
+interface ContainerListener {
+  listener: () => void;
+  options?: { once?: boolean };
+}
+
 class FakeContainer implements ContainerLike {
   controller: unknown = null;
-  private readonly listeners = new Set<() => void>();
+  readonly addListenerCalls: Array<{ listener: () => void; options?: { once?: boolean } }> = [];
+  readonly listeners: ContainerListener[] = [];
 
-  addEventListener(_type: "controllerchange", listener: () => void): void {
-    this.listeners.add(listener);
+  addEventListener(
+    _type: "controllerchange",
+    listener: () => void,
+    options?: { once?: boolean },
+  ): void {
+    this.addListenerCalls.push({ listener, options });
+    this.listeners.push({ listener, options });
   }
 
   async register(): Promise<RegistrationLike> {
@@ -74,8 +88,23 @@ class FakeContainer implements ContainerLike {
 
   /** Fire the controllerchange event the browser raises once a new worker leads. */
   changed(): void {
-    for (const listener of this.listeners) {
-      listener();
+    for (const entry of [...this.listeners]) {
+      entry.listener();
+      if (entry.options?.once) {
+        this.listeners.splice(this.listeners.indexOf(entry), 1);
+      }
+    }
+  }
+
+  /**
+   * Invoke every registered listener, ignoring `once`.
+   *
+   * Models a duplicate dispatch that arrives before the browser deregisters the
+   * listener, which is what the `reloaded` flag guards.
+   */
+  dispatchAll(): void {
+    for (const entry of [...this.listeners]) {
+      entry.listener();
     }
   }
 }
@@ -101,14 +130,38 @@ describe("isUpdateWaiting", () => {
 });
 
 describe("watchForUpdates", () => {
-  it("reports a worker that is already waiting when the page loads", () => {
+  it("silently activates a worker that is already waiting at boot when online", () => {
     const registration = new FakeRegistration();
-    registration.waiting = new FakeWorker();
+    const waiting = new FakeWorker();
+    registration.waiting = waiting;
     const onUpdateReady = vi.fn();
 
-    watchForUpdates({ registration, isControlled: () => true, onUpdateReady });
+    watchForUpdates({
+      registration,
+      isControlled: () => true,
+      isOnline: () => true,
+      onUpdateReady,
+    });
 
-    expect(onUpdateReady).toHaveBeenCalledTimes(1);
+    expect(waiting.messages).toEqual([{ type: "SKIP_WAITING" }]);
+    expect(onUpdateReady).not.toHaveBeenCalled();
+  });
+
+  it("does not activate a waiting worker at boot when offline", () => {
+    const registration = new FakeRegistration();
+    const waiting = new FakeWorker();
+    registration.waiting = waiting;
+    const onUpdateReady = vi.fn();
+
+    watchForUpdates({
+      registration,
+      isControlled: () => true,
+      isOnline: () => false,
+      onUpdateReady,
+    });
+
+    expect(waiting.messages).toEqual([]);
+    expect(onUpdateReady).not.toHaveBeenCalled();
   });
 
   it("reports a worker that installs after an updatefound", () => {
@@ -126,14 +179,19 @@ describe("watchForUpdates", () => {
     registration.found();
 
     expect(onUpdateReady).toHaveBeenCalledTimes(1);
+    expect(installing.messages).toEqual([]);
   });
 
   it("reports at most once, so the offer cannot loop", () => {
     const registration = new FakeRegistration();
-    registration.waiting = new FakeWorker();
+    const installing = new FakeWorker();
     const onUpdateReady = vi.fn();
 
     watchForUpdates({ registration, isControlled: () => true, onUpdateReady });
+    registration.installing = installing;
+    registration.found();
+    registration.waiting = installing;
+    installing.become("installed");
     registration.found();
 
     expect(onUpdateReady).toHaveBeenCalledTimes(1);
@@ -206,12 +264,53 @@ describe("activateWaiting", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("does nothing when there is no waiting worker", () => {
-    const reload = vi.fn();
-    const started = activateWaiting(new FakeRegistration(), new FakeContainer(), reload);
+  it("asks the container to fire the reload listener once", () => {
+    const registration = new FakeRegistration();
+    registration.waiting = new FakeWorker();
+    const container = new FakeContainer();
 
-    expect(started).toBe(false);
-    expect(reload).not.toHaveBeenCalled();
+    activateWaiting(registration, container, vi.fn());
+
+    expect(container.listeners).toHaveLength(1);
+    expect(container.listeners[0].options).toEqual({ once: true });
+  });
+
+  it("reloads once even if the container dispatches twice", () => {
+    const registration = new FakeRegistration();
+    registration.waiting = new FakeWorker();
+    const container = new FakeContainer();
+    const reload = vi.fn();
+
+    activateWaiting(registration, container, reload);
+    container.dispatchAll();
+    container.dispatchAll();
+
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves no listener behind for a later update to fire", () => {
+    const registration = new FakeRegistration();
+    registration.waiting = new FakeWorker();
+    const container = new FakeContainer();
+    const reload = vi.fn();
+
+    activateWaiting(registration, container, reload);
+    container.changed();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    // A second update that day raises controllerchange again; the stale
+    // listener from the first reload must not be there to answer it.
+    expect(container.listeners).toHaveLength(0);
+    container.changed();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not attach a listener when nothing is waiting", () => {
+    const container = new FakeContainer();
+
+    activateWaiting(new FakeRegistration(), container, vi.fn());
+
+    expect(container.listeners).toHaveLength(0);
   });
 });
 
@@ -291,5 +390,56 @@ describe("reloadForUpdate", () => {
     container.changed();
     container.changed();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("activateWaitingOnPageHide", () => {
+  it("posts SKIP_WAITING to a waiting worker on pagehide and stops after dispose", () => {
+    const registration = new FakeRegistration();
+    const waiting = new FakeWorker();
+    registration.waiting = waiting;
+
+    const dispose = activateWaitingOnPageHide(registration, window);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(waiting.messages).toEqual([{ type: "SKIP_WAITING" }]);
+
+    dispose();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(waiting.messages).toEqual([{ type: "SKIP_WAITING" }]);
+  });
+
+  it("is a no-op when no worker is waiting", () => {
+    const registration = new FakeRegistration();
+    const dispose = activateWaitingOnPageHide(registration, window);
+    expect(() => window.dispatchEvent(new Event("pagehide"))).not.toThrow();
+    dispose();
+  });
+});
+
+describe("initServiceWorker visibility update", () => {
+  it("checks for updates on visibilitychange after the throttle window", async () => {
+    vi.useFakeTimers();
+    try {
+      const container = new FakeContainer();
+      const update = vi.fn().mockResolvedValue(undefined);
+      const registration = new FakeRegistration() as FakeRegistration & { update: () => Promise<void> };
+      registration.update = update;
+      vi.spyOn(container, "register").mockResolvedValue(registration);
+
+      const dispose = initServiceWorker(container);
+      await vi.waitFor(() => expect(container.register).toHaveBeenCalled());
+
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(update).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(UPDATE_CHECK_INTERVAL_MS);
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(update).toHaveBeenCalledTimes(1);
+
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

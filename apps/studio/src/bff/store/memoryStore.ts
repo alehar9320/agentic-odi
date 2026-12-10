@@ -1,16 +1,18 @@
-import type { Observation } from "../../types";
+import type { Observation, ScoreSnapshot } from "../../types";
 import { nowIso } from "../id";
 import { StorageWriteGuard } from "./storageFull";
 import {
   byCreated,
   bySeq,
   type DrainLease,
+  type InterviewDraft,
   type LocalStore,
   type OutboxRecord,
   type StoredConversation,
   type StoredEvidence,
   type StoredJob,
   type StoredOutcome,
+  type StoredScoreSnapshot,
   type StoredStep,
   type StoredTurn,
   type WorkspaceSnapshot,
@@ -19,18 +21,28 @@ import {
 /** Session-only fallback for browsers that deny IndexedDB. */
 export class MemoryLocalStore implements LocalStore {
   readonly durable = false;
-  private readonly guard = new StorageWriteGuard();
   private seq = 0;
   private turnId = 0;
   private readonly jobs = new Map<string, StoredJob>();
   private readonly steps = new Map<string, StoredStep>();
   private readonly outcomes = new Map<string, StoredOutcome>();
+  private readonly scoreSnapshots = new Map<string, StoredScoreSnapshot>();
   private readonly evidence = new Map<string, StoredEvidence>();
   private readonly observations = new Map<string, Observation>();
   private readonly conversations = new Map<string, StoredConversation>();
   private readonly turns: StoredTurn[] = [];
+  private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
   private lease: DrainLease | null = null;
+  private readonly guard = new StorageWriteGuard();
+
+  // A Map-backed store has no second connection to lose, so it never asks for a
+  // reload. The accessors exist to satisfy `LocalStore`.
+  readonly needsReload = false;
+
+  onVersionChange(): () => void {
+    return () => undefined;
+  }
 
   get storageFull(): boolean {
     return this.guard.storageFull;
@@ -40,21 +52,9 @@ export class MemoryLocalStore implements LocalStore {
     return this.guard.subscribe(listener);
   }
 
-  /**
-   * Run one write through the same pause the IndexedDB store uses. A Map cannot
-   * raise a quota error, but a caller that swaps one store for the other must see
-   * the same contract — including a store paused by an earlier failure.
-   */
+  /** One write, guarded so a full origin pauses every later write. */
   private write<T>(run: () => Promise<T>): Promise<T> {
     return this.guard.run(run);
-  }
-
-  // A Map-backed store has no second connection to lose, so it never asks for a
-  // reload. The accessors exist to satisfy `LocalStore`.
-  readonly needsReload = false;
-
-  onVersionChange(): () => void {
-    return () => undefined;
   }
 
   async nextSeq(): Promise<number> {
@@ -73,13 +73,13 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putJob(job: StoredJob): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.jobs.set(job.id, job);
     });
   }
 
   async deleteJob(id: string): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.jobs.delete(id);
     });
   }
@@ -95,13 +95,13 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putStep(step: StoredStep): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.steps.set(step.id, step);
     });
   }
 
   async deleteStep(id: string): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.steps.delete(id);
     });
   }
@@ -117,14 +117,37 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putOutcome(outcome: StoredOutcome): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.outcomes.set(outcome.id, outcome);
     });
   }
 
   async deleteOutcome(id: string): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.outcomes.delete(id);
+    });
+  }
+
+  async putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void> {
+    return this.write(async () => {
+      const seq = await this.nextSeq();
+      this.scoreSnapshots.set(snapshot.id, { ...snapshot, seq });
+    });
+  }
+
+  async listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]> {
+    return [...this.scoreSnapshots.values()]
+      .filter((snapshot) => !outcomeId || snapshot.outcome_id === outcomeId)
+      .sort((left, right) => left.seq - right.seq);
+  }
+
+  async deleteScoreSnapshots(outcomeId: string): Promise<void> {
+    return this.write(async () => {
+      for (const [id, snapshot] of this.scoreSnapshots) {
+        if (snapshot.outcome_id === outcomeId) {
+          this.scoreSnapshots.delete(id);
+        }
+      }
     });
   }
 
@@ -139,11 +162,15 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putEvidence(evidence: StoredEvidence): Promise<void> {
-    this.evidence.set(evidence.id, evidence);
+    return this.write(async () => {
+      this.evidence.set(evidence.id, evidence);
+    });
   }
 
   async deleteEvidence(id: string): Promise<void> {
-    this.evidence.delete(id);
+    return this.write(async () => {
+      this.evidence.delete(id);
+    });
   }
 
   async listObservations(): Promise<Observation[]> {
@@ -153,25 +180,25 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putObservation(observation: Observation): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.observations.set(observation.id, observation);
     });
   }
 
   async deleteObservation(id: string): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.observations.delete(id);
     });
   }
 
   async clearObservations(): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.observations.clear();
     });
   }
 
   async enqueueOutbox(record: OutboxRecord): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.outbox.set(record.id, record);
     });
   }
@@ -181,13 +208,13 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putOutbox(record: OutboxRecord): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.outbox.set(record.id, record);
     });
   }
 
   async deleteOutbox(id: string): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.outbox.delete(id);
     });
   }
@@ -197,7 +224,7 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async clearOutbox(): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.outbox.clear();
     });
   }
@@ -207,27 +234,33 @@ export class MemoryLocalStore implements LocalStore {
     now: number,
     ttlMs: number,
   ): Promise<DrainLease | null> {
-    if (this.lease && this.lease.holder !== holder && this.lease.expires_at > now) {
-      return this.lease;
-    }
-    this.lease = { holder, expires_at: now + ttlMs };
-    return null;
+    return this.write(async () => {
+      if (this.lease && this.lease.holder !== holder && this.lease.expires_at > now) {
+        return this.lease;
+      }
+      this.lease = { holder, expires_at: now + ttlMs };
+      return null;
+    });
   }
 
   async renewDrainLease(holder: string, now: number, ttlMs: number): Promise<boolean> {
-    if (!this.lease || this.lease.holder !== holder) {
-      return false;
-    }
-    this.lease = { holder, expires_at: now + ttlMs };
-    return true;
+    return this.write(async () => {
+      if (!this.lease || this.lease.holder !== holder) {
+        return false;
+      }
+      this.lease = { holder, expires_at: now + ttlMs };
+      return true;
+    });
   }
 
   async releaseDrainLease(holder: string): Promise<boolean> {
-    if (!this.lease || this.lease.holder !== holder) {
-      return false;
-    }
-    this.lease = null;
-    return true;
+    return this.write(async () => {
+      if (!this.lease || this.lease.holder !== holder) {
+        return false;
+      }
+      this.lease = null;
+      return true;
+    });
   }
 
   async getDrainLease(): Promise<DrainLease | null> {
@@ -245,7 +278,7 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putConversation(conversation: StoredConversation): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.conversations.set(conversation.id, conversation);
     });
   }
@@ -254,36 +287,54 @@ export class MemoryLocalStore implements LocalStore {
     id: string,
     headId: string | null,
   ): Promise<StoredConversation> {
-    const conversation = this.conversations.get(id);
-    if (!conversation) {
-      throw new Error(`Conversation ${id} not found`);
-    }
-    const now = nowIso();
-    const next: StoredConversation = {
-      ...conversation,
-      head_id: headId,
-      updated_at: now,
-    };
-    await this.write(async () => {
+    return this.write(async () => {
+      const conversation = this.conversations.get(id);
+      if (!conversation) {
+        throw new Error(`Conversation ${id} not found`);
+      }
+      const now = nowIso();
+      const next: StoredConversation = {
+        ...conversation,
+        head_id: headId,
+        updated_at: now,
+      };
       this.conversations.set(id, next);
+      return next;
     });
-    return next;
+  }
+
+  async renameConversation(id: string, title: string): Promise<StoredConversation> {
+    return this.write(async () => {
+      const conversation = this.conversations.get(id);
+      if (!conversation) {
+        throw new Error(`Conversation ${id} not found`);
+      }
+      const next: StoredConversation = {
+        ...conversation,
+        title,
+        updated_at: nowIso(),
+      };
+      this.conversations.set(id, next);
+      return next;
+    });
   }
 
   async listTurns(conversationId: string): Promise<StoredTurn[]> {
     return this.turns
       .filter((turn) => turn.conversation_id === conversationId)
-      .sort((left, right) => left.id - right.id);
+      .sort((left, right) => left.id.localeCompare(right.id));
   }
 
   async countTurns(conversationId: string): Promise<number> {
     return this.turns.filter((turn) => turn.conversation_id === conversationId).length;
   }
 
-  async appendTurn(turn: Omit<StoredTurn, "id">): Promise<StoredTurn> {
+  async appendTurn(
+    turn: Omit<StoredTurn, "id"> & { id?: string },
+  ): Promise<StoredTurn> {
     return this.write(async () => {
       this.turnId += 1;
-      const stored = { ...turn, id: this.turnId };
+      const stored = { ...turn, id: turn.id ?? String(this.turnId) };
       this.turns.push(stored);
       return stored;
     });
@@ -314,12 +365,41 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async clearTurns(conversationId: string): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       for (let index = this.turns.length - 1; index >= 0; index -= 1) {
         if (this.turns[index].conversation_id === conversationId) {
           this.turns.splice(index, 1);
         }
       }
+    });
+  }
+
+  async listInterviewDrafts(jobId?: string): Promise<InterviewDraft[]> {
+    return [...this.drafts.values()]
+      .filter((draft) => !jobId || draft.jobId === jobId)
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  }
+
+  async getInterviewDraft(id: string): Promise<InterviewDraft | undefined> {
+    return this.drafts.get(id);
+  }
+
+  async putInterviewDraft(draft: InterviewDraft): Promise<void> {
+    return this.write(async () => {
+      this.drafts.set(draft.id, draft);
+    });
+  }
+
+  async deleteInterviewDraft(id: string): Promise<void> {
+    return this.write(async () => {
+      this.drafts.delete(id);
+    });
+  }
+
+  async deleteConversation(id: string): Promise<void> {
+    return this.write(async () => {
+      this.conversations.delete(id);
+      await this.clearTurns(id);
     });
   }
 
@@ -339,11 +419,14 @@ export class MemoryLocalStore implements LocalStore {
       observations,
       conversations,
       turns: [...this.turns],
+      score_snapshots: [...this.scoreSnapshots.values()].sort(
+        (left, right) => left.seq - right.seq,
+      ),
     };
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.jobs.clear();
       for (const job of snapshot.jobs) {
         this.jobs.set(job.id, job);
@@ -370,6 +453,10 @@ export class MemoryLocalStore implements LocalStore {
       }
       this.turns.length = 0;
       this.turns.push(...snapshot.turns);
+      this.scoreSnapshots.clear();
+      for (const scoreSnapshot of snapshot.score_snapshots ?? []) {
+        this.scoreSnapshots.set(scoreSnapshot.id, scoreSnapshot);
+      }
       // A snapshot carries no queued intents, so importing drops them, matching
       // the IndexedDB store's clearAll-then-restore.
       this.outbox.clear();
@@ -379,20 +466,23 @@ export class MemoryLocalStore implements LocalStore {
         ...snapshot.jobs.map((job) => job.seq),
         ...snapshot.steps.map((step) => step.seq),
         ...snapshot.outcomes.map((outcome) => outcome.seq),
+        ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
       );
-      this.turnId = Math.max(0, ...snapshot.turns.map((turn) => turn.id ?? 0));
+      this.turnId = Math.max(0, ...snapshot.turns.map((turn) => Number(turn.id) || 0));
     });
   }
 
   async clearAll(): Promise<void> {
-    await this.write(async () => {
+    return this.write(async () => {
       this.jobs.clear();
       this.steps.clear();
       this.outcomes.clear();
+      this.scoreSnapshots.clear();
       this.evidence.clear();
       this.observations.clear();
       this.conversations.clear();
       this.turns.length = 0;
+      this.drafts.clear();
       this.outbox.clear();
       this.lease = null;
       this.seq = 0;

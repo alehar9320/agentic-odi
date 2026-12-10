@@ -1,8 +1,11 @@
 import { useEffect } from "react";
 
+import { versionLabel } from "../lib/brand";
 import { useOnlineStatus } from "../lib/onlineStatus";
 import { dismissAppUpdate, reloadForUpdate, useAppUpdate } from "../lib/swUpdate";
 import { useStudio } from "../state/StudioContext";
+import { useUpdateServiceOptional, useUpdateSnapshotOptional } from "../updater";
+import { bannerView } from "../updater/machine";
 import { useBanner } from "./BannerProvider";
 import type { BannerActionId } from "./types";
 
@@ -19,14 +22,13 @@ import type { BannerActionId } from "./types";
 export function BannerBridge() {
   const { raise, resolve } = useBanner();
   const {
-    sidecarReachable,
-    dismissedSidecarNotice,
     llmHealth,
-    storageFull,
     streaming,
+    storageFull,
   } = useStudio();
   const online = useOnlineStatus();
   const appUpdate = useAppUpdate();
+  const desktopSnapshot = useUpdateSnapshotOptional();
 
   useEffect(() => {
     // One sentence when the connection goes, resolved when it comes back. The
@@ -44,21 +46,43 @@ export function BannerBridge() {
     // streaming the offer waits, so activating the new worker cannot reload the
     // page under a reply that is still arriving.
     if (appUpdate.ready && !appUpdate.dismissed && !streaming) {
-      raise({ kind: "app-update-ready" });
+      raise({ kind: "app-update-ready", key: "app-update-ready" });
     } else {
       resolve("app-update-ready");
     }
   }, [appUpdate.ready, appUpdate.dismissed, streaming, raise, resolve]);
 
   useEffect(() => {
-    // The offline strip is the one line while the browser has no network: this
-    // strip's Recheck and Start-the-sidecar actions could not succeed anyway.
-    if (sidecarReachable === false && !dismissedSidecarNotice && online) {
-      raise({ kind: "sidecar-down" });
+    const view = desktopSnapshot ? bannerView(desktopSnapshot) : null;
+    if (view?.kind === "ready" && !streaming) {
+      raise({
+        kind: "update-ready",
+        key: "update-ready",
+        title: `${versionLabel(view.version)} ready`,
+        body: view.pendingInstall
+          ? "Updating closes and reopens Studio."
+          : "Restart to apply, or it will update next time you open Studio.",
+        actions: [
+          {
+            label: view.pendingInstall ? "Update & restart" : "Restart",
+            action: "restart",
+            tone: "primary",
+          },
+        ],
+      });
     } else {
-      resolve("sidecar-down");
+      resolve("update-ready");
     }
-  }, [sidecarReachable, dismissedSidecarNotice, online, raise, resolve]);
+  }, [desktopSnapshot, streaming, raise, resolve]);
+
+  useEffect(() => {
+    // The offline strip is the one line while the browser has no network.
+    if (!online) {
+      raise({ kind: "offline" });
+    } else {
+      resolve("offline");
+    }
+  }, [online, raise, resolve]);
 
   useEffect(() => {
     // Same reason as the sidecar strip: the offline line says what still works.
@@ -94,11 +118,11 @@ export function useBannerActionDispatcher(): {
   onDismiss: (id: string) => void;
 } {
   const { dismiss } = useBanner();
+  const updateService = useUpdateServiceOptional();
   const {
     recheckConnections,
     openSetup,
     openPanel,
-    dismissSidecarNotice,
     exportWorkspace,
     ask,
   } = useStudio();
@@ -124,8 +148,7 @@ export function useBannerActionDispatcher(): {
         break;
       case "install-update":
       case "restart":
-        // The desktop updater is not wired to banners yet. Nothing is claimed
-        // and nothing pretends to happen.
+        void updateService?.installAndRestart();
         break;
       case "reload-app":
         // Take the waiting worker and reload into the new build. This is the one
@@ -135,16 +158,13 @@ export function useBannerActionDispatcher(): {
     }
   }
 
-  function onDismiss(id: string) {
-    // Dismissing the sidecar strip is a session-long choice, not just a hidden
-    // row: it must survive the next failed probe, or the strip would return.
-    if (id === "sidecar-down") {
-      dismissSidecarNotice();
-    }
+function onDismiss(id: string) {
     // The update offer is once per page: dismissing it must not bring it back on
     // the next render, and it must never loop.
     if (id === "app-update-ready") {
       dismissAppUpdate();
+    } else if (id === "update-ready") {
+      updateService?.dismiss();
     }
     dismiss(id);
   }
