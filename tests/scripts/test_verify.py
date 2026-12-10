@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 from types import SimpleNamespace
 
+import pytest
 import verify
 
 
@@ -68,23 +69,69 @@ def test_map_files_to_targets_precommit_config_is_mapped():
     assert targets["tests_root"] is True
 
 
+class _FakePopen:
+    """A Popen double: records the timeout `run_cmd` asks communicate() for."""
+
+    seen: dict = {}
+    expire = False
+
+    def __init__(self, cmd, env=None, start_new_session=None):
+        self.cmd = cmd
+        self.pid = 4242
+        self.returncode = 0
+        _FakePopen.seen["start_new_session"] = start_new_session
+
+    def communicate(self, timeout=None):
+        _FakePopen.seen["timeout"] = timeout
+        if _FakePopen.expire:
+            raise subprocess.TimeoutExpired(self.cmd, timeout)
+        return (None, None)
+
+    def wait(self):
+        return self.returncode
+
+
+def _install_fake_popen(monkeypatch, expire: bool) -> None:
+    _FakePopen.seen = {}
+    _FakePopen.expire = expire
+    monkeypatch.setattr(verify.subprocess, "Popen", _FakePopen)
+
+
 def test_run_cmd_passes_the_budget_ceiling_as_timeout(monkeypatch):
+    _install_fake_popen(monkeypatch, expire=False)
+
+    code, _elapsed = verify.run_cmd(["true"])
+
+    assert code == 0
+    assert _FakePopen.seen["timeout"] == verify.BUDGET_CEILING_SECONDS
+    assert _FakePopen.seen["start_new_session"] is True
+
+
+def test_run_cmd_reports_a_timeout_with_124_and_kills_the_process_group(monkeypatch):
+    killed: list = []
+    _install_fake_popen(monkeypatch, expire=True)
+    monkeypatch.setattr(verify.os, "getpgid", lambda pid: pid)
+    monkeypatch.setattr(verify.os, "killpg", lambda pgid, sig: killed.append((pgid, sig)))
+
+    code, _elapsed = verify.run_cmd(["sleep", "999"])
+
+    assert code == 124
+    assert killed == [(4242, verify.signal.SIGKILL)]
+
+
+@pytest.mark.parametrize(
+    "tier,ceiling_attr",
+    [("changed", "BUDGET_CEILING_SECONDS"), ("full", "FULL_BUDGET_CEILING_SECONDS")],
+)
+def test_run_steps_applies_the_tier_ceiling(monkeypatch, tier, ceiling_attr):
     seen: dict = {}
 
-    def fake_run(cmd, env=None, timeout=None):
+    def fake_run_cmd(cmd, env=None, timeout=None):
         seen["timeout"] = timeout
-        return SimpleNamespace(returncode=0)
+        return 0, 0.0
 
-    monkeypatch.setattr(verify.subprocess, "run", fake_run)
-    code, _elapsed = verify.run_cmd(["true"])
-    assert code == 0
-    assert seen["timeout"] == verify.BUDGET_CEILING_SECONDS
+    monkeypatch.setattr(verify, "run_cmd", fake_run_cmd)
+    monkeypatch.setattr(verify, "print_coverage", lambda: None)
 
-
-def test_run_cmd_reports_a_timeout_with_124(monkeypatch):
-    def fake_run(cmd, env=None, timeout=None):
-        raise subprocess.TimeoutExpired(cmd, timeout)
-
-    monkeypatch.setattr(verify.subprocess, "run", fake_run)
-    code, _elapsed = verify.run_cmd(["sleep", "999"])
-    assert code == 124
+    assert verify._run_steps(tier, [verify.Step("x", ("true",))], None) == 0
+    assert seen["timeout"] == getattr(verify, ceiling_attr)

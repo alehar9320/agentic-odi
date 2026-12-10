@@ -18,6 +18,8 @@ work it had never looked at.
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -43,7 +45,10 @@ _RELEASE_SURFACE_FILES = frozenset(
     {"release-please-config.json", ".release-please-manifest.json", "wrangler.jsonc"}
 )
 
-BUDGET_CEILING_SECONDS = 300  # per command ceiling
+BUDGET_CEILING_SECONDS = 300  # per-command ceiling for --changed/--default
+#: The full tier runs the whole local matrix; CI's own per-job budgets for
+#: the same steps are 5-20 minutes, so its ceiling is the documented maximum.
+FULL_BUDGET_CEILING_SECONDS = 1200
 TOTAL_BUDGET_MINUTES = 30  # total including cold uv sync
 
 TIERS = ("changed", "default", "full")
@@ -126,22 +131,36 @@ class Step:
         return " ".join(self.argv)
 
 
-def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, float]:
+def run_cmd(
+    cmd: list[str],
+    env: dict[str, str] | None = None,
+    timeout: float = BUDGET_CEILING_SECONDS,
+) -> tuple[int, float]:
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
-        result = subprocess.run(cmd, env=env, timeout=BUDGET_CEILING_SECONDS)
-        elapsed = time.time() - start
-        print(f"    elapsed: {elapsed:.1f}s")
-        return result.returncode, elapsed
-    except subprocess.TimeoutExpired:
-        elapsed = time.time() - start
-        print(f"    elapsed: {elapsed:.1f}s (timeout after {BUDGET_CEILING_SECONDS}s)")
-        return 124, elapsed
-    except (subprocess.SubprocessError, OSError, ValueError) as e:
+        # A new session makes the child a process-group leader, so a timeout
+        # can kill the whole tree (uv/npm spawn the real work as children;
+        # killing only the direct child would leave them running).
+        proc = subprocess.Popen(cmd, env=env, start_new_session=True)
+    except (OSError, ValueError) as e:
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s (error: {e})")
         return 127, elapsed
+    try:
+        proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        elapsed = time.time() - start
+        print(f"    elapsed: {elapsed:.1f}s (timeout after {timeout:.0f}s)")
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except OSError:
+            pass
+        proc.wait()
+        return 124, elapsed
+    elapsed = time.time() - start
+    print(f"    elapsed: {elapsed:.1f}s")
+    return proc.returncode, elapsed
 
 
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
@@ -525,9 +544,10 @@ def _run_steps(tier: str, steps: list[Step], files: list[str] | None) -> int:
 
     failed = False
     total = len(steps)
+    ceiling = FULL_BUDGET_CEILING_SECONDS if tier == "full" else BUDGET_CEILING_SECONDS
     for index, step in enumerate(steps, start=1):
         print(f"[{index}/{total}] {step.name}")
-        code, _ = run_cmd(list(step.argv))
+        code, _ = run_cmd(list(step.argv), timeout=ceiling)
         if code != 0:
             failed = True
         print()
@@ -590,7 +610,10 @@ def verify_default(base: str = "origin/main", head: str = "HEAD") -> int:
 
 def verify_full() -> int:
     print("Tier: --full (everything CI runs on one Linux machine)")
-    print("Budget: the local matrix; per-job budgets in CI are 5-20 min")
+    print(
+        f"Budget: per-command ceiling {FULL_BUDGET_CEILING_SECONDS}s; "
+        "per-job budgets in CI are 5-20 min"
+    )
     print()
     return _run_steps("full", plan_full(), None)
 
