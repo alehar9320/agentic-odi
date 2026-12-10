@@ -316,7 +316,23 @@ variables:
 |---|---|---|
 | `AGENTIC_ODI_HTTP_POOL_SIZE` | `10` | Maximum open connections (and keep-alive connections) |
 | `AGENTIC_ODI_HTTP_TIMEOUT` | `30.0` | Per-request timeout in seconds |
-| `AGENTIC_ODI_HTTP_RETRIES` | `3` | Retries for connection-level failures |
+| `AGENTIC_ODI_HTTP_RETRIES` | `3` | Attempts beyond the first for connection failures and transient statuses |
+
+`AGENTIC_ODI_HTTP_RETRIES` is one budget, spent by the client for both
+connection failures and the transient statuses `429`, `502`, `503`, and `504`,
+honouring a numeric `Retry-After` (clamped to 10 seconds) and otherwise backing
+off exponentially with jitter; a `Retry-After` that is not a finite number (an
+HTTP-date, `NaN`) uses that backoff instead. A request is never sent more than
+`AGENTIC_ODI_HTTP_RETRIES + 1` times. A `GET` is retried after any connection
+failure; for a `POST`, a connection failure is retried only when it happened
+before the request was sent (`ConnectError`, `ConnectTimeout`), so a server that
+committed the write and then timed out is not sent a duplicate. That restriction
+is about connection failures only: a `POST` whose body is buffered is still
+retried on a transient status, because the upstream rejected the request rather
+than acting on it. A request with a streamed body (an async generator) is sent
+once, because httpx cannot rewind it. When the budget is spent, the last
+response is returned rather than raised, so callers keep their existing non-2xx
+handling.
 
 An unset or empty variable uses its default. A present but invalid value — a
 typo, or a number below the minimum (1 for the pool size, 0.001 for the

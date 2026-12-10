@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from agentic_odi_core.contract import TOOL_SPECS
+from agentic_odi_core.contract import RESOURCE_SPECS, TOOL_SPECS
 from agentic_odi_core.errors import (
     ConflictError,
     ConsentRequired,
@@ -19,17 +19,13 @@ from agentic_odi_core.errors import (
     ValidationError,
 )
 from agentic_odi_core.remote import StudioErrorCode, error_envelope, parse_tool_result
-from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import ValueOutOfRangeError
-from agentic_odi_mcp_server import mcp_server
 from agentic_odi_mcp_server.mcp_server import mcp
 from fastmcp import Client
 
-
-@pytest.fixture(autouse=True)
-def _configured() -> None:
-    """Name a store explicitly; the module no longer builds one at import."""
-    mcp_server.configure(InMemoryRepository())
+# The configured store is named once for the whole directory in conftest.py, so
+# every file that drives the live registry gets one whether or not this one ran
+# first in its worker.
 
 
 @pytest.mark.asyncio
@@ -38,6 +34,20 @@ async def test_mcp_exposes_exactly_the_contract_tools() -> None:
         tools = await client.list_tools()
 
     assert {tool.name for tool in tools} == set(TOOL_SPECS)
+
+
+@pytest.mark.asyncio
+async def test_mcp_exposes_exactly_the_contract_resources() -> None:
+    async with Client(mcp) as client:
+        resources = await client.list_resources()
+        templates = await client.list_resource_templates()
+
+    live = {str(resource.uri): resource.mime_type for resource in resources}
+    live.update({template.uri_template: template.mime_type for template in templates})
+
+    assert set(live) == {spec.uri for spec in RESOURCE_SPECS.values()}
+    for spec in RESOURCE_SPECS.values():
+        assert live[spec.uri] == spec.mime_type, spec.uri
 
 
 @pytest.mark.asyncio

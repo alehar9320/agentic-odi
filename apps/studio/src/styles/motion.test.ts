@@ -25,14 +25,39 @@ function rulesAfterTokens(): string {
   return themeCss.slice(end);
 }
 
-const DURATION_TOKEN = /--motion-(instant|fast|base|slow|loop):\s*(\d+ms|0)\s*;/g;
-const ALLOWED_LOOPS = ["dot-pulse", "caret-blink"];
+const DURATION_TOKEN =
+  /--motion-(instant|fast|base|slow|loop|ambient-a|ambient-b|aura-focus|aura-stream|dissolve):\s*(\d+ms|0)\s*;/g;
+const ALLOWED_LOOPS = [
+  "dot-pulse",
+  "caret-blink",
+  // GPU-composited ambient light-field and composer spectral border; paused
+  // outside empty/active states and collapsed to 0ms under reduced motion.
+  "aura-drift-a",
+  "aura-drift-b",
+  "aura-drift-c",
+  "aura-spin",
+  "composer-orbit",
+  "composer-sheen",
+  "composer-breath-amber",
+  "composer-breath-dictating",
+];
 
 describe("motion scale", () => {
-  it("defines the five duration tokens in :root", () => {
+  it("defines the duration tokens in :root", () => {
     const names = Array.from(tokenBlock().matchAll(DURATION_TOKEN), (m) => m[1]);
     expect(new Set(names)).toEqual(
-      new Set(["instant", "fast", "base", "slow", "loop"]),
+      new Set([
+        "instant",
+        "fast",
+        "base",
+        "slow",
+        "loop",
+        "ambient-a",
+        "ambient-b",
+        "aura-focus",
+        "aura-stream",
+        "dissolve",
+      ]),
     );
   });
 
@@ -60,16 +85,30 @@ describe("motion scale", () => {
     const block = themeCss.slice(
       themeCss.indexOf("@media (prefers-reduced-motion: reduce)"),
     );
-    for (const name of ["fast", "base", "slow", "loop"]) {
+    for (const name of [
+      "fast",
+      "base",
+      "slow",
+      "loop",
+      "ambient-a",
+      "ambient-b",
+      "aura-focus",
+      "aura-stream",
+      "dissolve",
+    ]) {
       expect(block).toContain(`--motion-${name}: 0ms;`);
     }
   });
 
-  it("loops nothing but the two functional indicators", () => {
+  it("loops nothing but the allowlisted indicators", () => {
     const loops = Array.from(
       themeCss.matchAll(/animation:\s*([\w-]+)[^;]*infinite/g),
       (m) => m[1],
     );
     expect(new Set(loops)).toEqual(new Set(ALLOWED_LOOPS));
+  });
+
+  it("pauses ambient orb animations once the thread leaves the empty state", () => {
+    expect(themeCss).toMatch(/\.chat:not\(\.chat--empty\)\s+\.chat__aura-orb\s*\{[^}]*animation-play-state:\s*paused/s);
   });
 });

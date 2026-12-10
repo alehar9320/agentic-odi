@@ -15,10 +15,20 @@ from agentic_odi_core.alternatives import (
     render_alternative_lines,
     solution_label,
 )
+from agentic_odi_core.autocomplete import (
+    AutocompleteSuggestion,
+    JourneyStage,
+    JourneyState,
+    detect_journey_stage,
+    suggest_completion,
+)
 from agentic_odi_core.connection import MCPConnectionConfig
 from agentic_odi_core.contract import (
+    RESOURCE_SPECS,
     TOOL_NAMES,
     TOOL_SPECS,
+    ResourceName,
+    ResourceSpec,
     ToolEffect,
     ToolName,
     ToolSpec,
@@ -58,6 +68,7 @@ from agentic_odi_core.evaluation import (
     evaluate_outcome_statement,
     load_score_fixture,
     n_advisory,
+    outcome_rubric,
     statement_to_dict,
 )
 from agentic_odi_core.extraction import StatementExtractor
@@ -99,6 +110,7 @@ from agentic_odi_core.models import (
     AlternativeKind,
     AlternativeLink,
     BetRecord,
+    Brief,
     BusinessImpactCategory,
     BusinessValue,
     CandidateSolution,
@@ -285,6 +297,7 @@ from agentic_odi_core.trust import (
 )
 
 __all__ = [
+    "Brief",
     "Bet",
     "BetRecord",
     "BetTracker",
@@ -344,6 +357,11 @@ __all__ = [
     "format_alternative_line",
     "render_alternative_lines",
     "solution_label",
+    "AutocompleteSuggestion",
+    "JourneyStage",
+    "JourneyState",
+    "detect_journey_stage",
+    "suggest_completion",
     "CustomerOutcomeNotFoundError",
     "CustomerValue",
     "DeltaDirection",
@@ -409,6 +427,9 @@ __all__ = [
     "ModelRouter",
     "ModelTier",
     "NotFoundError",
+    "RESOURCE_SPECS",
+    "ResourceName",
+    "ResourceSpec",
     "ODIService",
     "ODI_ASSISTANT_PROMPT",
     "ODI_FRAMEWORK_GUIDELINES",
@@ -523,6 +544,7 @@ __all__ = [
     "manual_claim_check",
     "odi_schema",
     "outcome_not_found",
+    "outcome_rubric",
     "parse_tool_result",
     "seam_inventory",
     "seam_status",
