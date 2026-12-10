@@ -1,0 +1,8 @@
+{
+  "capability": "`useAssistantContext` / `ModelContextRegistry` / `mergeModelContexts` / `useModelContextSnapshot`",
+  "group": "model-context",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Focus reaches the model as a pointer the sidecar re-reads (`apps/studio/src/lib/focus.ts`, `chat.py:_focus_context`), which is what makes the description true. The registry feeds a prompt a client authors, and `useExternalStoreRuntime` has no send path that carries it — a prototype proved `getModelContext()` returns nothing here. #425 delivered the pointer instead."
+}
