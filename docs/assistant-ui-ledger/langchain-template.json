@@ -1,0 +1,8 @@
+{
+  "capability": "`langchain` template",
+  "group": "templates",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "LangChain runtime. The sidecar owns the agent loop; a second runtime would double-write."
+}

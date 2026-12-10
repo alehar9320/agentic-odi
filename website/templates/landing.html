@@ -293,21 +293,6 @@
         {% endfor %}
       </div>
 
-<div class="run__downloads" data-reveal>
-        <h3 class="run__label">Download the desktop app</h3>
-        <div class="run__badges">
-          {% for dl in landing.run.desktop_downloads %}
-          <a href="{{ dl.url }}" class="badge" aria-label="Download {{ dl.label }}">
-            <img
-              src="https://img.shields.io/badge/{{ dl.label }}-{{ dl.message }}-{{ dl.color }}?style=for-the-badge&logo={{ dl.logo }}&logoColor=white"
-              alt="{{ dl.label }}"
-            />
-          </a>
-          {% endfor %}
-        </div>
-      </div>
-      </div>
-
       <div class="run__grid">
         <div>
           <h3 class="run__label">Point an MCP client at it</h3>
@@ -337,7 +322,7 @@
       <div class="run__downloads" data-reveal>
         <h3 class="run__label">Download a prebuilt archive</h3>
         <div class="run__download-list">
-          {% for download in landing.run.archive_downloads %}
+          {% for download in landing.run.downloads %}
           <a class="btn btn--ghost badge-link" href="{{ download.url }}" aria-label="{{ download.label }}">
             <img src="{{ download.badge_url }}" alt="{{ download.label }}">
           </a>

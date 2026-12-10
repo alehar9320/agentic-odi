@@ -54,7 +54,7 @@
     "id": "surfaces",
     "eyebrow": "The surfaces",
     "title": "The agent composes, it does not describe.",
-    "blurb": "The studio answers with a card from a closed catalog, rendered inline in the conversation. Nine shapes, each one a thing you can act on.",
+    "blurb": "The studio answers with a card from a closed catalog, rendered inline in the conversation. Ten shapes, each one a thing you can act on.",
     "cards": [
       {
         "type": "outcome-card",
@@ -204,6 +204,22 @@
             }
           ]
         }
+      },
+      {
+        "type": "finding-card",
+        "title": "Finding",
+        "blurb": "The one sentence worth opening: the claim, the impact, the measured number, and the step it happens on.",
+        "data": {
+          "kind": "key_finding",
+          "headline": "Waiting on IT approval",
+          "impact": "high",
+          "metric": {
+            "label": "Drop-off at Step 2",
+            "value": "34%"
+          },
+          "step": "Match each line",
+          "detail": "The drop-off is not confusion with the product. It is internal waiting."
+        }
       }
     ]
   },
@@ -245,37 +261,7 @@
         "code": "curl -fsSL https://github.com/alehar9320/agentic-odi/releases/latest/download/install.sh | sh\nagentic-odi --version"
       }
     ],
-    "desktop_downloads": [
-      {
-        "label": "macOS Apple Silicon",
-        "message": ".dmg",
-        "color": "1e293b",
-        "logo": "apple",
-        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/agentic-odi-darwin-aarch64.dmg"
-      },
-      {
-        "label": "macOS Intel",
-        "message": ".dmg",
-        "color": "1e293b",
-        "logo": "apple",
-        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/agentic-odi-darwin-x86_64.dmg"
-      },
-      {
-        "label": "Windows",
-        "message": ".msi",
-        "color": "0078D6",
-        "logo": "windows",
-        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/agentic-odi-windows-x86_64.msi"
-      },
-      {
-        "label": "Linux",
-        "message": ".deb  |  .AppImage",
-        "color": "1e293b",
-        "logo": "linux",
-        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/agentic-odi-linux-x86_64.deb"
-      }
-    ],
-    "archive_downloads": [
+    "downloads": [
       {
         "label": "Download Linux",
         "platform": "Linux",
