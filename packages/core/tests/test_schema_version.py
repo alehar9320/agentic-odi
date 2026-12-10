@@ -14,7 +14,13 @@ from pathlib import Path
 
 import pytest
 from agentic_odi_core import intent_store
-from agentic_odi_core.errors import MigrationError, StoreError
+from agentic_odi_core.errors import (
+    MigrationError,
+    SchemaVersionError,
+    StoreCorrupt,
+    StoreError,
+    error_status,
+)
 from agentic_odi_core.intent_store import CURRENT_SCHEMA_VERSION, IntentStore
 from agentic_odi_core.migrations import Migration
 
@@ -111,7 +117,7 @@ def test_future_version_is_refused_naming_both_versions(tmp_path: Path) -> None:
     _create_future_db(db, 99)
     before = db.read_bytes()
 
-    with pytest.raises(StoreError) as excinfo:
+    with pytest.raises(SchemaVersionError) as excinfo:
         IntentStore(str(db))
 
     message = str(excinfo.value)
@@ -119,6 +125,16 @@ def test_future_version_is_refused_naming_both_versions(tmp_path: Path) -> None:
     assert str(CURRENT_SCHEMA_VERSION) in message
     assert "odi update" in message
     assert db.read_bytes() == before, "a refusal must not mutate the file"
+
+
+def test_a_newer_store_is_distinguishable_from_a_damaged_one() -> None:
+    """The refusal must read as "upgrade this build", not "your data is broken"."""
+    err = SchemaVersionError("the store was written by a newer build")
+
+    assert isinstance(err, StoreError), "the HTTP mapping keeps it at 500"
+    assert not isinstance(err, StoreCorrupt)
+    assert not isinstance(err, MigrationError)
+    assert error_status(err) == 500
 
 
 def test_injected_later_migration_failure_rolls_everything_back(

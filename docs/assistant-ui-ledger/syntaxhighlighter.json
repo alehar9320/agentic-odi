@@ -1,0 +1,8 @@
+{
+  "capability": "`SyntaxHighlighter`",
+  "group": "markdown-rendering",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Shiki-backed highlighting. Our code blocks are plain `<pre><code>`; syntax highlighting is not a Studio need today."
+}

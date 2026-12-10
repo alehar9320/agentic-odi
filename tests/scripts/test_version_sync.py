@@ -21,6 +21,15 @@ PYPROJECTS = (
 TAURI_CONF = "apps/studio/src-tauri/tauri.conf.json"
 TAURI_CARGO = "apps/studio/src-tauri/Cargo.toml"
 STUDIO_PACKAGE_JSON = "apps/studio/package.json"
+UV_LOCK = "uv.lock"
+WORKSPACE_PACKAGES = (
+    "agentic-odi",
+    "agentic-odi-core",
+    "agentic-odi-connectors",
+    "agentic-odi-cli",
+    "agentic-odi-mcp-server",
+    "agentic-odi-studio-api",
+)
 
 _PROJECT_SECTION = re.compile(r"^\[project\]\s*$")
 _VERSION_LINE = re.compile(r'^version\s*=\s*"([^"]+)"\s*$')
@@ -201,6 +210,70 @@ def test_the_wrangler_version_line_carries_the_release_please_marker() -> None:
     )
 
     assert "x-release-please-version" in version_line
+
+
+def _parse_uv_lock(lock_path: Path) -> tuple[list[str], dict[str, str]]:
+    """Return ``([manifest].members, {package_name: version})`` from ``uv.lock``."""
+    members: list[str] = []
+    versions: dict[str, str] = {}
+    in_manifest_members = False
+    in_package = False
+    current_name: str | None = None
+    for raw in lock_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line == "[manifest]":
+            in_package = False
+            continue
+        if line == "members = [":
+            in_manifest_members = True
+            continue
+        if in_manifest_members:
+            if line == "]":
+                in_manifest_members = False
+                continue
+            match = re.match(r'^"([^"]+)",?$', line)
+            if match:
+                members.append(match.group(1))
+            continue
+        if line == "[[package]]":
+            in_package = True
+            current_name = None
+            continue
+        if line.startswith("["):
+            in_package = False
+            current_name = None
+            continue
+        if in_package:
+            name_match = re.match(r'^name\s*=\s*"([^"]+)"$', line)
+            if name_match:
+                current_name = name_match.group(1)
+                continue
+            ver_match = re.match(r'^version\s*=\s*"([^"]+)"$', line)
+            if ver_match and current_name is not None and current_name not in versions:
+                versions[current_name] = ver_match.group(1)
+    return members, versions
+
+
+def test_uv_lock_workspace_packages_are_release_please_extra_files() -> None:
+    members, _versions = _parse_uv_lock(ROOT / UV_LOCK)
+    assert set(members) == set(WORKSPACE_PACKAGES)
+
+    config = json.loads((ROOT / "release-please-config.json").read_text(encoding="utf-8"))
+    extra_files = config["packages"]["."]["extra-files"]
+    for pkg in WORKSPACE_PACKAGES:
+        expected = {
+            "type": "toml",
+            "path": UV_LOCK,
+            "jsonpath": f"$.package[?(@.name.value=='{pkg}')].version",
+        }
+        assert expected in extra_files, f"{pkg} missing from release-please extra-files for uv.lock"
+
+
+def test_uv_lock_workspace_versions_match_the_released_version() -> None:
+    released = _released_version()
+    _members, versions = _parse_uv_lock(ROOT / UV_LOCK)
+    stale = {pkg: versions.get(pkg) for pkg in WORKSPACE_PACKAGES if versions.get(pkg) != released}
+    assert stale == {}
 
 
 def test_a_drifted_worker_var_is_the_only_drift_the_script_reports(tmp_path: Path) -> None:
