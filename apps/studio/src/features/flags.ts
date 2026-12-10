@@ -12,7 +12,7 @@
  * can never silently change behaviour.
  */
 
-export type FeatureFlagName = "firstRunWizard" | "firstRunIntro";
+export type FeatureFlagName = "firstRunWizard" | "firstRunIntro" | "guidedTour";
 
 export interface FeatureFlagDefinition {
   name: FeatureFlagName;
@@ -33,6 +33,12 @@ export const FEATURE_FLAGS: Record<FeatureFlagName, FeatureFlagDefinition> = {
     description:
       "The conversational first-run introduction, in place of the five-field setup form.",
     envVar: "VITE_STUDIO_FIRST_RUN_INTRO",
+    defaultEnabled: true,
+  },
+  guidedTour: {
+    name: "guidedTour",
+    description: "Subtle first-time spotlight guide over key Studio controls.",
+    envVar: "VITE_STUDIO_GUIDED_TOUR",
     defaultEnabled: true,
   },
 };
