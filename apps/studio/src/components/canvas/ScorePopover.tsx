@@ -1,278 +1,193 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useMemo, useState } from "react";
 
-import { useStudio } from "../../state/StudioContext";
-import type { Outcome } from "../../types";
 import {
-  opportunityScore,
-  isUnderserved,
   formatOpportunityScore,
+  opportunityScore,
+  scoreMismatch,
   UNDERSERVED_THRESHOLD,
 } from "../../lib/odi";
-import { useFocusTrap } from "../../lib/useFocusTrap";
+import { useStudio } from "../../state/StudioContext";
+import type { Outcome } from "../../types";
+import { Dialog } from "@/components/ui/dialog";
 
-interface ScorePopoverProps {
-  outcome: Outcome;
-  onClose: () => void;
+const MIN_SCORE = 1;
+const MAX_SCORE = 10;
+
+function clampScore(value: number): number {
+  return Math.min(Math.max(value, MIN_SCORE), MAX_SCORE);
 }
 
-export function ScorePopover({ outcome, onClose }: ScorePopoverProps) {
-  const { updateOutcome, pushToast, canvasState } = useStudio();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(dialogRef, true);
+/** The stored score and the two inputs it was made from — what the record says,
+ * kept apart from the live draft so the mismatch notice describes the record and
+ * not the person's in-flight edit. */
+interface StoredScore {
+  importance: number;
+  satisfaction: number;
+  score: number | null;
+}
 
-  const outcomeId = outcome.id ?? "";
-  const initialImportance = outcome.importance ?? 5;
-  const initialSatisfaction = outcome.satisfaction ?? 5;
-  const storedScore = outcome.opportunity_score;
+/**
+ * The panel that shows a score, and changes the two facts it is made of.
+ *
+ * Editing happens where the arithmetic is visible: drag a slider and watch
+ * `importance + gap = opportunity` move and cross the underserved line, then
+ * save through the same `updateOutcome` the card uses and read back the value
+ * the server returned. A stored score that no longer matches its own inputs is
+ * reported, never silently repaired.
+ */
+export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: () => void }) {
+  const { updateOutcome } = useStudio();
 
-  const [importance, setImportance] = useState(initialImportance);
-  const [satisfaction, setSatisfaction] = useState(initialSatisfaction);
+  const [stored, setStored] = useState<StoredScore>({
+    importance: outcome.importance ?? 5,
+    satisfaction: outcome.satisfaction ?? 5,
+    score: outcome.opportunity_score ?? null,
+  });
+  const [importance, setImportance] = useState(stored.importance);
+  const [satisfaction, setSatisfaction] = useState(stored.satisfaction);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [serverScore, setServerScore] = useState<number | null>(null);
 
-  const computedScore = useMemo(
+  const computed = useMemo(
     () => opportunityScore(importance, satisfaction),
     [importance, satisfaction],
   );
-  const computedUnderserved = useMemo(
-    () => isUnderserved(computedScore),
-    [computedScore],
-  );
+  const gap = useMemo(() => Math.max(importance - satisfaction, 0), [importance, satisfaction]);
+  const underserved = computed > UNDERSERVED_THRESHOLD;
+  // The record's own consistency, evaluated from the record's inputs — so the
+  // notice is stable while the person drags, and clears only when a save lands.
+  const mismatch = scoreMismatch(stored.score, stored.importance, stored.satisfaction);
 
-  const scoreMismatch = useMemo(() => {
-    if (storedScore == null) {
-      return false;
-    }
-    return Math.abs(storedScore - computedScore) > 0.05;
-  }, [storedScore, computedScore]);
+  const outcomeId = outcome.id ?? "";
+  const changed = importance !== stored.importance || satisfaction !== stored.satisfaction;
+  const canSave = Boolean(outcomeId) && changed && !saving;
 
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  const handleSave = async () => {
+  async function save() {
     if (!outcomeId || saving) {
       return;
     }
     setSaving(true);
     setSaveError(null);
     try {
-      await updateOutcome(outcomeId, { importance, satisfaction });
-      const refreshed = canvasState.data?.outcomes.find((o) => o.id === outcomeId);
-      if (refreshed?.opportunity_score != null) {
-        setServerScore(refreshed.opportunity_score);
+      const result = await updateOutcome(outcomeId, { importance, satisfaction });
+      if (result === null) {
+        // The panel stays open with what was typed; the message is the reason.
+        setSaveError("Could not save scores");
+        return;
       }
-      pushToast("success", "Scores saved");
+      setStored({
+        importance,
+        satisfaction,
+        score: result.opportunity_score ?? null,
+      });
     } catch (error) {
       setSaveError((error as Error).message || "Could not save scores");
-      pushToast("error", "Could not save scores");
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleRecompute = async () => {
-    if (!outcomeId || saving) {
-      return;
-    }
-    setSaving(true);
-    setSaveError(null);
-    try {
-      await updateOutcome(outcomeId, { importance, satisfaction });
-      const refreshed = canvasState.data?.outcomes.find((o) => o.id === outcomeId);
-      if (refreshed?.opportunity_score != null) {
-        setServerScore(refreshed.opportunity_score);
-      }
-      pushToast("success", "Scores recomputed");
-    } catch (error) {
-      setSaveError((error as Error).message || "Could not recompute scores");
-      pushToast("error", "Could not recompute scores");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const hasChanges =
-    importance !== initialImportance || satisfaction !== initialSatisfaction;
+  }
 
   return (
-    <div className="score-popover-overlay fade-in">
-      <button
-        type="button"
-        className="score-popover-scrim"
-        aria-label="Close score editor"
-        tabIndex={-1}
-        onClick={onClose}
-        data-testid="score-popover-scrim"
-      />
-      <div
-        ref={dialogRef}
-        className="score-popover"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="score-popover-title"
-      >
-        <header className="score-popover__header">
-          <div>
-            <div className="score-popover__badge">EDIT SCORE</div>
-            <h2 id="score-popover-title" className="score-popover__title">
-              {outcome.statement ?? "Untitled outcome"}
-            </h2>
-            <span className="score-popover__id">{outcomeId}</span>
-          </div>
-          <button
-            type="button"
-            className="score-popover__close"
-            onClick={onClose}
-            aria-label="Close score editor"
-            data-testid="score-popover-close"
-          >
-            ✕
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+      title={outcome.statement ?? "Untitled outcome"}
+      footer={
+        <>
+          <button type="button" className="quiet-action" onClick={onClose} disabled={saving}>
+            Cancel
           </button>
-        </header>
+          <button type="button" className="button button--ghost" onClick={save} disabled={!canSave}>
+            {saving ? "Saving…" : "Save scores"}
+          </button>
+        </>
+      }
+    >
+      <div className="score-popover">
+        <p className="score-popover__id">{outcomeId}</p>
 
-        <div className="score-popover__body">
-          <div className="score-popover__assumptions">
-            <div className="score-popover__assumption">
-              <label
-                className="score-popover__slider-label"
-                htmlFor={`importance-${outcomeId}`}
-              >
-                Importance · {importance.toFixed(1)}
-              </label>
-              <input
-                id={`importance-${outcomeId}`}
-                type="range"
-                min={1}
-                max={10}
-                step={0.1}
-                value={importance}
-                onChange={(e) => setImportance(Number(e.target.value))}
-                className="score-popover__slider"
-              />
-              <input
-                type="number"
-                min={1}
-                max={10}
-                step={0.1}
-                value={importance}
-                onChange={(e) => {
-                  const value = Math.min(Math.max(Number(e.target.value), 1), 10);
-                  setImportance(value);
-                }}
-                className="score-popover__number-input"
-                aria-label="Importance"
-              />
-            </div>
-
-            <div className="score-popover__assumption">
-              <label
-                className="score-popover__slider-label"
-                htmlFor={`satisfaction-${outcomeId}`}
-              >
-                Satisfaction · {satisfaction.toFixed(1)}
-              </label>
-              <input
-                id={`satisfaction-${outcomeId}`}
-                type="range"
-                min={1}
-                max={10}
-                step={0.1}
-                value={satisfaction}
-                onChange={(e) => setSatisfaction(Number(e.target.value))}
-                className="score-popover__slider"
-              />
-              <input
-                type="number"
-                min={1}
-                max={10}
-                step={0.1}
-                value={satisfaction}
-                onChange={(e) => {
-                  const value = Math.min(Math.max(Number(e.target.value), 1), 10);
-                  setSatisfaction(value);
-                }}
-                className="score-popover__number-input"
-                aria-label="Satisfaction"
-              />
-            </div>
+        <div className="score-popover__assumptions">
+          <div className="score-popover__assumption">
+            <span className="score-popover__assumption-label">
+              Importance · {importance.toFixed(1)}
+            </span>
+            <input
+              type="range"
+              aria-label="Importance slider"
+              min={MIN_SCORE}
+              max={MAX_SCORE}
+              step={0.1}
+              value={importance}
+              onChange={(event) => setImportance(clampScore(Number(event.target.value)))}
+            />
+            <input
+              type="number"
+              aria-label="Importance"
+              min={MIN_SCORE}
+              max={MAX_SCORE}
+              step={0.1}
+              value={importance}
+              onChange={(event) => setImportance(clampScore(Number(event.target.value)))}
+            />
           </div>
 
-          <div className="score-popover__arithmetic">
-            <div className="score-popover__formula" data-testid="score-formula">
-              <span className="score-popover__importance">{importance.toFixed(1)}</span>
-              <span className="score-popover__operator">+</span>
-              <span className="score-popover__gap">
-                max({importance.toFixed(1)} − {satisfaction.toFixed(1)}, 0) ={" "}
-                {Math.max(importance - satisfaction, 0).toFixed(1)}
-              </span>
-              <span className="score-popover__equals">=</span>
-              <span
-                className={`score-popover__result ${
-                  computedUnderserved ? "score-popover__result--hot" : ""
-                }`}
-              >
-                {formatOpportunityScore(computedScore)}
-              </span>
-              <span className="score-popover__threshold">
-                {"(underserved > " + UNDERSERVED_THRESHOLD + ")"}
-              </span>
-            </div>
-
-            {scoreMismatch && (
-              <div className="score-popover__mismatch" role="status">
-                <span>⚠ Stored score differs from its inputs</span>
-                <button
-                  type="button"
-                  className="score-popover__recompute"
-                  onClick={handleRecompute}
-                  disabled={saving}
-                >
-                  {saving ? "Recomputing…" : "Recompute"}
-                </button>
-              </div>
-            )}
-
-            {saveError && (
-              <div className="score-popover__error" role="alert">
-                {saveError}
-              </div>
-            )}
-
-            {serverScore != null && serverScore !== computedScore && (
-              <div className="score-popover__server-value" role="status">
-                Server returned: <b>{formatOpportunityScore(serverScore)}</b>
-              </div>
-            )}
+          <div className="score-popover__assumption">
+            <span className="score-popover__assumption-label">
+              Satisfaction · {satisfaction.toFixed(1)}
+            </span>
+            <input
+              type="range"
+              aria-label="Satisfaction slider"
+              min={MIN_SCORE}
+              max={MAX_SCORE}
+              step={0.1}
+              value={satisfaction}
+              onChange={(event) => setSatisfaction(clampScore(Number(event.target.value)))}
+            />
+            <input
+              type="number"
+              aria-label="Satisfaction"
+              min={MIN_SCORE}
+              max={MAX_SCORE}
+              step={0.1}
+              value={satisfaction}
+              onChange={(event) => setSatisfaction(clampScore(Number(event.target.value)))}
+            />
           </div>
         </div>
 
-        <footer className="score-popover__footer">
-          <button
-            type="button"
-            className="score-popover__cancel"
-            onClick={onClose}
-            disabled={saving}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="score-popover__save"
-            onClick={handleSave}
-            disabled={saving || !hasChanges}
-          >
-            {saving ? "Saving…" : "Save scores"}
-          </button>
-        </footer>
+        <p className="score-popover__formula" data-testid="score-formula">
+          {importance.toFixed(1)} + {gap.toFixed(1)} = <b>{formatOpportunityScore(computed)}</b>
+        </p>
+        <p className="score-popover__verdict">
+          {underserved
+            ? `Underserved — above ${UNDERSERVED_THRESHOLD}`
+            : `Served — ${UNDERSERVED_THRESHOLD} or below`}
+        </p>
+
+        <p className="score-popover__stored">
+          Stored score <b>{formatOpportunityScore(stored.score)}</b>
+        </p>
+
+        {mismatch && (
+          <div className="score-popover__mismatch" role="status">
+            <p>Stored score differs from its inputs</p>
+            <button type="button" className="quiet-action" onClick={save} disabled={saving}>
+              Recompute
+            </button>
+          </div>
+        )}
+
+        {saveError && (
+          <p className="score-popover__error" role="alert">
+            {saveError}
+          </p>
+        )}
       </div>
-    </div>
+    </Dialog>
   );
 }

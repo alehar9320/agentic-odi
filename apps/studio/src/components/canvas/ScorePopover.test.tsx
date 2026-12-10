@@ -1,14 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ScorePopover } from "./ScorePopover";
-import type { CanvasState } from "../../types";
+import { opportunityScore } from "../../lib/odi";
 
 const harness = vi.hoisted(() => ({
   state: {
-    updateOutcome: vi.fn().mockResolvedValue(undefined),
-    pushToast: vi.fn(),
-    canvasState: { kind: "ready", data: { jobs: [], steps: [], outcomes: [], source: "seed" } } as CanvasState,
+    updateOutcome: vi.fn(),
   },
 }));
 
@@ -16,226 +14,140 @@ vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
 }));
 
+beforeEach(() => {
+  harness.state.updateOutcome.mockReset();
+  harness.state.updateOutcome.mockImplementation(serverRecompute);
+});
+
+// A consistent record: 8.6 + max(8.6 − 7.2, 0) = 10.0, right on the line.
 const outcome = {
   id: "O-101",
   statement: "Minimize the time to sync secrets when a deployment starts.",
-  importance: 9,
-  satisfaction: 2,
-  opportunity_score: 16,
+  importance: 8.6,
+  satisfaction: 7.2,
+  opportunity_score: 10,
 };
 
-describe("ScorePopover", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
+/** What the sidecar does with a scored write: it recomputes from the inputs. */
+function serverRecompute(
+  _id: string,
+  payload: { importance?: number; satisfaction?: number },
+) {
+  const importance = payload.importance ?? 0;
+  const satisfaction = payload.satisfaction ?? 0;
+  return Promise.resolve({
+    ...outcome,
+    importance,
+    satisfaction,
+    opportunity_score: opportunityScore(importance, satisfaction),
   });
+}
 
-  it("renders the outcome statement and ID", () => {
+describe("ScorePopover arithmetic", () => {
+  it("shows the arithmetic and crosses the line as satisfaction moves", () => {
     render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
 
-    expect(screen.getByText("Minimize the time to sync secrets when a deployment starts.")).toBeInTheDocument();
-    expect(screen.getByText("O-101")).toBeInTheDocument();
+    // 8.6 + 1.4 = 10.0 — on the line, not over it.
+    expect(screen.getByTestId("score-formula")).toHaveTextContent("8.6 + 1.4 = 10.0");
+    expect(screen.getByText(/Served — 10 or below/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.1" },
+    });
+
+    // A tenth lower: 8.6 + 1.5 = 10.1, now underserved.
+    expect(screen.getByTestId("score-formula")).toHaveTextContent("8.6 + 1.5 = 10.1");
+    expect(screen.getByText(/Underserved — above 10/)).toBeInTheDocument();
   });
 
-  it("shows initial importance and satisfaction values", () => {
+  it("clamps both inputs to the 1–10 range", () => {
     render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
 
-    expect(screen.getByLabelText("Importance")).toHaveValue(9);
-    expect(screen.getByLabelText("Satisfaction")).toHaveValue(2);
-  });
+    fireEvent.change(screen.getByLabelText("Importance"), { target: { value: "11" } });
+    expect(screen.getByLabelText("Importance")).toHaveValue(10);
 
-  it("displays live arithmetic formula with computed score", () => {
+    fireEvent.change(screen.getByLabelText("Satisfaction"), { target: { value: "0" } });
+    expect(screen.getByLabelText("Satisfaction")).toHaveValue(1);
+  });
+});
+
+describe("ScorePopover save", () => {
+  it("issues exactly one write carrying both values and shows the server's score", async () => {
     render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
 
-    expect(screen.getByText("9.0")).toBeInTheDocument();
-    expect(screen.getByText("16.0")).toBeInTheDocument();
-    // The formula gap shows the full arithmetic
-    const formula = screen.getByTestId("score-formula");
-    expect(formula).toHaveTextContent("9.0+max(9.0 − 2.0, 0) = 7.0=16.0(underserved > 10)");
-  });
+    fireEvent.change(screen.getByLabelText("Importance"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
 
-  it("updates computed score when importance changes", () => {
-    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
-
-    const importanceSlider = screen.getByRole("slider", { name: /importance/i });
-    fireEvent.change(importanceSlider, { target: { value: "8.5" } });
-
-    expect(screen.getByLabelText("Importance")).toHaveValue(8.5);
-    const formula = screen.getByTestId("score-formula");
-    expect(formula).toHaveTextContent("8.5+max(8.5 − 2.0, 0) = 6.5=15.0(underserved > 10)");
-    expect(screen.getByText("15.0")).toBeInTheDocument();
-  });
-
-  it("updates computed score when satisfaction changes", () => {
-    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
-
-    const satisfactionSlider = screen.getByRole("slider", { name: /satisfaction/i });
-    fireEvent.change(satisfactionSlider, { target: { value: "3.0" } });
-
-    expect(screen.getByLabelText("Satisfaction")).toHaveValue(3);
-    const formula = screen.getByTestId("score-formula");
-    expect(formula).toHaveTextContent("9.0+max(9.0 − 3.0, 0) = 6.0=15.0(underserved > 10)");
-    expect(screen.getByText("15.0")).toBeInTheDocument();
-  });
-
-  it("shows underserved indicator when score > 10", () => {
-    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
-
-    expect(screen.getByText("(underserved > 10)")).toBeInTheDocument();
-  });
-
-  it("hides underserved indicator when score <= 10", () => {
-    const servedOutcome = { ...outcome, importance: 5, satisfaction: 5, opportunity_score: 5 };
-    render(<ScorePopover outcome={servedOutcome} onClose={vi.fn()} />);
-
-    // The threshold text is always shown in the formula
-    const formula = screen.getByTestId("score-formula");
-    expect(formula).toHaveTextContent("5.0+max(5.0 − 5.0, 0) = 0.0=5.0(underserved > 10)");
-  });
-
-  it("shows mismatch notice when stored score differs from computed", () => {
-    const mismatchedOutcome = { ...outcome, opportunity_score: 14.0 };
-    render(<ScorePopover outcome={mismatchedOutcome} onClose={vi.fn()} />);
-
-    expect(screen.getByText("⚠ Stored score differs from its inputs")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Recompute" })).toBeInTheDocument();
-  });
-
-  it("hides mismatch notice when stored score matches computed", () => {
-    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
-
-    expect(screen.queryByText("Stored score differs from its inputs")).toBeNull();
-  });
-
-  it("calls updateOutcome with both values on save", async () => {
-    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
-
-    const importanceSlider = screen.getByRole("slider", { name: /importance/i });
-    fireEvent.change(importanceSlider, { target: { value: "8.0" } });
-
-    const saveButton = screen.getByRole("button", { name: "Save scores" });
-    fireEvent.click(saveButton);
-
-    await waitFor(() => {
+    await waitFor(() =>
       expect(harness.state.updateOutcome).toHaveBeenCalledWith("O-101", {
-        importance: 8,
-        satisfaction: 2,
-      });
-    });
-    expect(harness.state.pushToast).toHaveBeenCalledWith("success", "Scores saved");
+        importance: 9,
+        satisfaction: 7.2,
+      }),
+    );
+    expect(harness.state.updateOutcome).toHaveBeenCalledTimes(1);
+    // The displayed stored score is the response (9 + 1.8 = 10.8), not the prior 10.0.
+    // The panel is a portal to document.body, so it is read from there.
+    await waitFor(() =>
+      expect(document.querySelector(".score-popover__stored b")?.textContent).toBe("10.8"),
+    );
   });
 
-  it("disables save button when no changes made", () => {
-    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
-
-    const saveButton = screen.getByRole("button", { name: "Save scores" });
-    expect(saveButton).toBeDisabled();
-  });
-
-  it("enables save button when changes made", () => {
-    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
-
-    const importanceSlider = screen.getByRole("slider", { name: /importance/i });
-    fireEvent.change(importanceSlider, { target: { value: "8.0" } });
-
-    const saveButton = screen.getByRole("button", { name: "Save scores" });
-    expect(saveButton).not.toBeDisabled();
-  });
-
-  it("shows server value after successful save", async () => {
-    const refreshedOutcome = { ...outcome, opportunity_score: 15.5 };
-    harness.state.canvasState = {
-      kind: "ready",
-      data: { jobs: [], steps: [], outcomes: [refreshedOutcome], source: "seed" },
-    };
-
-    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
-
-    const importanceSlider = screen.getByRole("slider", { name: /importance/i });
-    fireEvent.change(importanceSlider, { target: { value: "8.0" } });
-
-    const saveButton = screen.getByRole("button", { name: "Save scores" });
-    fireEvent.click(saveButton);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Server returned:/)).toBeInTheDocument();
-    });
-  });
-
-  it("shows error message on save failure", async () => {
+  it("keeps the panel open with the prior score and a message when the write is rejected", async () => {
     harness.state.updateOutcome.mockRejectedValueOnce(new Error("Network error"));
 
     render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
 
-    const importanceSlider = screen.getByRole("slider", { name: /importance/i });
-    fireEvent.change(importanceSlider, { target: { value: "8.0" } });
+    fireEvent.change(screen.getByLabelText("Importance"), { target: { value: "9.9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
 
-    const saveButton = screen.getByRole("button", { name: "Save scores" });
-    fireEvent.click(saveButton);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Network error"));
+    // The panel is still here, the typed value is kept, and the stored score is the prior one.
+    expect(screen.getByTestId("score-formula")).toBeInTheDocument();
+    expect(screen.getByLabelText("Importance")).toHaveValue(9.9);
+    expect(screen.getByText("10.0")).toBeInTheDocument();
+  });
+});
 
-    await waitFor(() => {
-      expect(screen.getByText("Network error")).toBeInTheDocument();
-    });
-    expect(harness.state.pushToast).toHaveBeenCalledWith("error", "Could not save scores");
+describe("ScorePopover stored-versus-computed mismatch", () => {
+  // 8.6 + max(8.6 − 4.9, 0) = 12.3, but the record stores 14.0.
+  const mismatched = { ...outcome, importance: 8.6, satisfaction: 4.9, opportunity_score: 14 };
+
+  it("questions a stored score that disagrees, and writes nothing until asked", () => {
+    render(<ScorePopover outcome={mismatched} onClose={vi.fn()} />);
+
+    expect(screen.getByText("Stored score differs from its inputs")).toBeInTheDocument();
+    // Never repaired on open, on render, or on read.
+    expect(harness.state.updateOutcome).not.toHaveBeenCalled();
   });
 
-  it("calls updateOutcome on recompute and shows server value", async () => {
-    const mismatchedOutcome = { ...outcome, opportunity_score: 14.0 };
-    const refreshedOutcome = { ...outcome, opportunity_score: 15.5 };
-    harness.state.canvasState = {
-      kind: "ready",
-      data: { jobs: [], steps: [], outcomes: [refreshedOutcome], source: "seed" },
-    };
+  it("sends the current inputs when Recompute is pressed", async () => {
+    render(<ScorePopover outcome={mismatched} onClose={vi.fn()} />);
 
-    render(<ScorePopover outcome={mismatchedOutcome} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Recompute" }));
 
-    const recomputeButton = screen.getByRole("button", { name: "Recompute" });
-    fireEvent.click(recomputeButton);
-
-    await waitFor(() => {
+    await waitFor(() =>
       expect(harness.state.updateOutcome).toHaveBeenCalledWith("O-101", {
-        importance: 9,
-        satisfaction: 2,
-      });
-    });
-    expect(screen.getByText(/Server returned:/)).toBeInTheDocument();
+        importance: 8.6,
+        satisfaction: 4.9,
+      }),
+    );
+    expect(harness.state.updateOutcome).toHaveBeenCalledTimes(1);
   });
 
-  it("closes on Escape key", () => {
-    const onClose = vi.fn();
-    render(<ScorePopover outcome={outcome} onClose={onClose} />);
-
-    fireEvent.keyDown(window, { key: "Escape" });
-
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it("closes on scrim click", () => {
-    const onClose = vi.fn();
-    render(<ScorePopover outcome={outcome} onClose={onClose} />);
-
-    const scrim = screen.getByTestId("score-popover-scrim");
-    fireEvent.click(scrim);
-
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it("closes on close button click", () => {
-    const onClose = vi.fn();
-    render(<ScorePopover outcome={outcome} onClose={onClose} />);
-
-    const closeButton = screen.getByTestId("score-popover-close");
-    fireEvent.click(closeButton);
-
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it("enforces min/max bounds on number inputs", () => {
+  it("stays quiet when the stored score agrees with its inputs", () => {
     render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
 
-    const importanceInput = screen.getByLabelText("Importance");
-    fireEvent.change(importanceInput, { target: { value: "11" } });
+    expect(screen.queryByText("Stored score differs from its inputs")).toBeNull();
+  });
+});
 
-    // The input should clamp to max (10)
-    expect(screen.getByLabelText("Importance")).toHaveValue(10);
+describe("ScorePopover dismissal", () => {
+  it("closes on Escape", async () => {
+    const onClose = vi.fn();
+    render(<ScorePopover outcome={outcome} onClose={onClose} />);
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });
