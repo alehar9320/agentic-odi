@@ -20,6 +20,17 @@ describe("print stylesheet", () => {
     expect(printCss).toContain("break-inside: avoid");
   });
 
+  // The records lens is the surface a person takes to a meeting: its headings and tables
+  // print, its controls and its row-cap notice do not, and a long table repeats its header
+  // on every sheet rather than leaving page two unlabeled.
+  it("prints the records lens as tables and hides what a reader cannot press on paper", () => {
+    for (const selector of [".records__heading", ".records__table"]) {
+      expect(printCss).toContain(selector);
+    }
+    expect(printCss).toMatch(/\.records__export,\s*\.records__cap\s*\{\s*display:\s*none/);
+    expect(printCss).toMatch(/thead\s*\{[^}]*display:\s*table-header-group/);
+  });
+
   it("is loaded by the studio theme", () => {
     expect(themeCss).toContain('@import "./print.css"');
   });
@@ -47,6 +58,20 @@ describe("decision brief print", () => {
     const rules = briefRules(printCss);
     expect(rules).toContain(".brief__bar");
     expect(rules).toContain(".brief__objection");
+  });
+
+  it("keeps the document's own text out of the hiding list", () => {
+    const hiding = [...printCss.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter(([, , body]) => /display:\s*none/.test(body))
+      .map(([, selectors]) => selectors.replace(/\s+/g, " ").trim())
+      .filter((selectors) => selectors.includes("brief-printing"));
+
+    expect(hiding.length).toBeGreaterThan(0);
+    for (const selectors of hiding) {
+      // Hiding the chrome is the point; hiding a paragraph, a heading, a list
+      // or the document itself would print a paper with holes in it.
+      expect(selectors).not.toMatch(/brief__doc|\.md-/);
+    }
   });
 
   it("prints the brief dark on white and never orphans a heading or a line", () => {

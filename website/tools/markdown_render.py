@@ -33,6 +33,13 @@ _MARKDOWN.enable("strikethrough")
 _STYLE = "monokai"
 _FORMATTER = HtmlFormatter(style=_STYLE, nowrap=True)
 
+_FRONT_MATTER_RE = re.compile(r"^---\n.*?\n---\n?", re.DOTALL)
+
+
+def strip_front_matter(md: str) -> str:
+    """Remove YAML front matter from markdown if present."""
+    return _FRONT_MATTER_RE.sub("", md, count=1)
+
 
 def _highlight_code(code: str, language: str) -> str:
     """Highlight a fenced code block, falling back to plain text."""
@@ -101,6 +108,8 @@ def _heading_renderer(markdown: MarkdownIt) -> None:
             text = tokens[index + 1].content
         anchor = _unique_anchor(env, text)
         env["heading_open_anchor"] = (anchor, level)
+        # A table rendered after this heading is about it, so it borrows the name.
+        env["last_heading_anchor"] = anchor
         return f'<h{level} id="{anchor}">'
 
     def render_close(tokens: list, index: int, options, env, **kwargs) -> str:  # noqa: ANN001
@@ -127,8 +136,34 @@ def _unique_anchor(env: dict, text: str) -> str:
     return base if not count else f"{base}-{count}"
 
 
+def _table_renderer(markdown: MarkdownIt) -> None:
+    """Name a guide's tables and their columns for a reader who cannot see them.
+
+    Markdown has no caption syntax, and a maintainer's guide is the source of
+    truth — rewriting it to satisfy a structural rule would be worse than the
+    rule. So the naming comes from what the renderer already mints: the heading
+    above the table, which is exactly what a sighted reader uses to work out
+    what a table is, is attached as ``aria-labelledby``. ``scope="col"`` then
+    tells a reader which cell in each row is the row's name.
+    """
+
+    def render_table_open(tokens: list, index: int, options, env, **kwargs) -> str:  # noqa: ANN001
+        anchor = env.get("last_heading_anchor")
+        return f'<table aria-labelledby="{anchor}">' if anchor else "<table>"
+
+    def render_th_open(tokens: list, index: int, options, env, **kwargs) -> str:  # noqa: ANN001
+        style = tokens[index].attrGet("style")
+        alignment = f' style="{style}"' if style else ""
+        return f'<th scope="col"{alignment}>'
+
+    renderer: Any = markdown.renderer
+    renderer.rules["table_open"] = render_table_open
+    renderer.rules["th_open"] = render_th_open
+
+
 _fence_renderer(_MARKDOWN)
 _heading_renderer(_MARKDOWN)
+_table_renderer(_MARKDOWN)
 
 
 def slugify(text: str) -> str:
@@ -177,6 +212,33 @@ def _rewrite_links(
     return re.sub(r'href="([^"]+)"', replace, html)
 
 
+def _strip_html_comments(md: str) -> str:
+    """Drop HTML comments from a guide, leaving fenced code untouched.
+
+    Comments are invisible on GitHub, so a marker a tool writes into a guide
+    (a generated-block fence, a "do not edit" note) must not become visible
+    text on the site. Fenced code is copied through verbatim, so a comment
+    shown *as an example* inside a fence is preserved.
+    """
+    out: list[str] = []
+    in_fence = False
+    fence = ""
+    for line in md.splitlines(keepends=True):
+        stripped = line.lstrip()
+        if not in_fence and stripped[:3] in ("```", "~~~"):
+            in_fence = True
+            fence = stripped[:3]
+            out.append(line)
+            continue
+        if in_fence:
+            out.append(line)
+            if stripped.startswith(fence):
+                in_fence = False
+            continue
+        out.append(re.sub(r"<!--.*?-->", "", line, flags=re.DOTALL))
+    return "".join(out)
+
+
 def render(
     md: str,
     *,
@@ -185,7 +247,8 @@ def render(
     page_path: str | None = None,
 ) -> str:
     """A guide's prose, as HTML, with a link back to its source."""
-    html = _MARKDOWN.render(md)
+    md = strip_front_matter(md)
+    html = _MARKDOWN.render(_strip_html_comments(md))
 
     if source_path and link_map is not None and page_path is not None:
         html = _rewrite_links(
@@ -221,8 +284,8 @@ def headings(html: str) -> list[dict[str, str]]:
 
 
 def read_guide(path: Path) -> str:
-    """The raw markdown of a guide."""
-    return path.read_text(encoding="utf-8")
+    """The raw markdown of a guide, with front matter stripped."""
+    return strip_front_matter(path.read_text(encoding="utf-8"))
 
 
 def take_title(md: str) -> tuple[str, str | None]:

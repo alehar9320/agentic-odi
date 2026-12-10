@@ -21,9 +21,12 @@ export type BannerKind =
   | "sidecar-down"
   | "model-offline"
   | "offline"
+  | "app-update-ready"
   | "update-available"
   | "update-ready"
   | "write-rejected"
+  | "storage-full"
+  | "model-key-unsaved"
   | "info"
   | "success"
   | "error";
@@ -35,7 +38,9 @@ export type BannerActionId =
   | "open-capture"
   | "open-jobmap"
   | "install-update"
-  | "restart";
+  | "restart"
+  | "export-workspace"
+  | "reload-app";
 
 export interface BannerAction {
   label: string;

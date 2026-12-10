@@ -7,9 +7,12 @@ const ALL_KINDS: BannerKind[] = [
   "sidecar-down",
   "model-offline",
   "offline",
+  "app-update-ready",
   "update-available",
   "update-ready",
   "write-rejected",
+  "storage-full",
+  "model-key-unsaved",
   "info",
   "success",
   "error",
@@ -28,6 +31,14 @@ describe("BANNER_CATALOG", () => {
       expect(entry.life, kind).toMatch(/^(persistent|transient)$/);
       expect(entry.dock, kind).toMatch(/^(top|corner)$/);
     }
+  });
+
+  it("warns about an unsaved model key without blocking the studio", () => {
+    const entry = BANNER_CATALOG["model-key-unsaved"];
+    expect(entry.severity).toBe("warning");
+    expect(entry.life).toBe("persistent");
+    expect(entry.dock).toBe("top");
+    expect(entry.dismissible).toBe(true);
   });
 
   it("treats the sidecar being down as a critical, persistent, top strip", () => {
@@ -62,6 +73,30 @@ describe("BANNER_CATALOG", () => {
       expect(BANNER_CATALOG[kind].life).toBe("transient");
       expect(BANNER_CATALOG[kind].dock).toBe("corner");
     }
+  });
+
+  it("offers a transient corner refresh, never a forced one, when a new web build is staged", () => {
+    const entry = BANNER_CATALOG["app-update-ready"];
+    expect(entry.severity).toBe("info");
+    expect(entry.life).toBe("transient");
+    expect(entry.dock).toBe("corner");
+    expect(entry.durationMs).toBe(8000);
+    expect(entry.actions?.[0]).toMatchObject({
+      label: "Refresh",
+      action: "reload-app",
+    });
+  });
+
+  it("offers a transient corner restart when a desktop update is ready", () => {
+    const entry = BANNER_CATALOG["update-ready"];
+    expect(entry.severity).toBe("info");
+    expect(entry.life).toBe("transient");
+    expect(entry.dock).toBe("corner");
+    expect(entry.durationMs).toBe(8000);
+    expect(entry.actions?.[0]).toMatchObject({
+      label: "Restart",
+      action: "restart",
+    });
   });
 });
 

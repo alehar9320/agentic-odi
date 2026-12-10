@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadListItemPrimitive.Archive` / `.Unarchive`",
+  "group": "thread-list",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Needs an `archived_at` migration and an `archivedThreads` feed. Build only if real lists pass ~20 threads."
+}

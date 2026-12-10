@@ -8,6 +8,8 @@ import { ChatStage } from "./ChatStage";
 const harness = vi.hoisted(() => ({
   state: {
     messages: [] as unknown[],
+    threadRestoring: false,
+    restoreFailed: false,
     streaming: false,
     thinkingPhase: null as string | null,
     toolActivity: [] as unknown[],
@@ -25,10 +27,15 @@ const harness = vi.hoisted(() => ({
     openSetup: vi.fn(),
     setupOpen: false,
     canvas: null as unknown,
+    displayName: "",
     brief: null as unknown,
     settings: { base_url: "http://llm", api_key: "k", model_name: "m", mcp_url: "http://mcp" },
     mcpReachable: true,
     llmHealth: { healthy: true, message: "ok" },
+    hostPolicyReason: null as null | {
+      sentence: string;
+      action: { label: string; kind: "add-model" };
+    },
     connectorSuggestions: [] as string[],
     presets: [] as unknown[],
     dismissConnectorSuggestion: vi.fn(),
@@ -70,8 +77,109 @@ const FAILED_TURN: ChatMessage[] = [
 describe("ChatStage", () => {
   afterEach(() => {
     harness.state.messages = [];
+    harness.state.threadRestoring = false;
+    harness.state.restoreFailed = false;
     harness.state.streaming = false;
+    harness.state.brief = null;
+    harness.state.canvas = null;
+    harness.state.hostPolicyReason = null;
     vi.restoreAllMocks();
+  });
+
+  it("holds the hero until boot has looked for a stored thread (#695 D17)", () => {
+    harness.state.threadRestoring = true;
+
+    const { container } = render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    // The stage is there, but the invitation is not — a reload with a thread
+    // must never paint home and then swap it out.
+    expect(container.querySelector(".chat--empty")).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: /what do you want to win/i })).toBeNull();
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("names a model endpoint the page's policy refused, beside the composer", () => {
+    // #1295: with no model, the chat still has its local surfaces — but the
+    // reason the provider is unreachable is the page's own policy, and that is
+    // what the note says.
+    harness.state.hostPolicyReason = {
+      sentence:
+        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+      action: { label: "Use a supported provider", kind: "add-model" },
+    };
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.getByText(/approved model providers/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use a supported provider" })).toBeInTheDocument();
+  });
+
+  it("paints home once with a quiet line when a restore fails (#695 D17)", () => {
+    harness.state.threadRestoring = false;
+    harness.state.restoreFailed = true;
+
+    const { container } = render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: /what do you want to win/i }),
+    ).toBeInTheDocument();
+    const note = container.querySelector(".chat__restore-note");
+    expect(note).toHaveTextContent("could not be reopened");
+  });
+
+  it("shows no restore note when the restore was clean (#695 D17)", () => {
+    harness.state.threadRestoring = false;
+    harness.state.restoreFailed = false;
+
+    const { container } = render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(container.querySelector(".chat__restore-note")).toBeNull();
+  });
+
+  it("hides shortcut hint and model picker on an empty stage with an online model, and discloses them on typing", () => {
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.queryByText(/for commands/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Choose a model/i })).toBeNull();
+
+    const composer = screen.getByRole("textbox", { name: /message the studio/i });
+    fireEvent.change(composer, { target: { value: "Our onboarding" } });
+
+    expect(screen.getByText(/for commands/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Choose a model/i })).toBeInTheDocument();
+  });
+
+  it("keeps the offline Local guidance indicator visible on an empty stage", () => {
+    harness.state.llmHealth = { healthy: false, message: "offline" };
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.getByText("Local guidance")).toBeInTheDocument();
+    expect(screen.queryByText(/for commands/i)).toBeNull();
   });
 
   it("shows a jump-to-latest control when the viewport is detached during a run", async () => {
@@ -89,7 +197,7 @@ describe("ChatStage", () => {
     );
 
     const viewport = container.querySelector(".chat__scroll") as HTMLDivElement;
-    expect(screen.queryByRole("button", { name: /jump to latest/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /latest/i })).toBeNull();
     Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1200 });
     Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 400 });
     Object.defineProperty(viewport, "scrollTop", { configurable: true, value: 800, writable: true });
@@ -99,7 +207,7 @@ describe("ChatStage", () => {
     viewport.scrollTop = 200;
     fireEvent.scroll(viewport);
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /jump to latest/i })).toBeInTheDocument(),
+      expect(screen.getByRole("button", { name: /latest/i })).toBeInTheDocument(),
     );
 
     Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 1500 });
@@ -116,7 +224,7 @@ describe("ChatStage", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /jump to latest/i })).toBeInTheDocument(),
+      expect(screen.getByRole("button", { name: /latest/i })).toBeInTheDocument(),
     );
     expect(viewport.scrollTop).toBe(200);
   });
@@ -156,7 +264,7 @@ describe("ChatStage", () => {
       </StudioRuntimeProvider>,
     );
 
-    const pill = await screen.findByRole("button", { name: "2 new · Jump to latest" });
+    const pill = await screen.findByRole("button", { name: "2 new ↓" });
     expect(pill).toBeInTheDocument();
     // The polite region states the count once, in words.
     expect(screen.getByRole("status", { name: "New replies" })).toHaveTextContent("2 new messages");
@@ -195,7 +303,7 @@ describe("ChatStage", () => {
         <ChatStage />
       </StudioRuntimeProvider>,
     );
-    await screen.findByRole("button", { name: "1 new · Jump to latest" });
+    await screen.findByRole("button", { name: "1 new ↓" });
 
     harness.state.messages = [
       ...harness.state.messages,
@@ -217,7 +325,7 @@ describe("ChatStage", () => {
     );
 
     // The streamed turn is one arrival, not one per delta.
-    const pill = await screen.findByRole("button", { name: "2 new · Jump to latest" });
+    const pill = await screen.findByRole("button", { name: "2 new ↓" });
     expect(pill).toBeInTheDocument();
   });
 
@@ -253,14 +361,14 @@ describe("ChatStage", () => {
         <ChatStage />
       </StudioRuntimeProvider>,
     );
-    await screen.findByRole("button", { name: "1 new · Jump to latest" });
+    await screen.findByRole("button", { name: "1 new ↓" });
 
     // Scrolling back to the bottom hides the pill and empties the announcement.
     viewport.scrollTop = 800;
     fireEvent.scroll(viewport);
 
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: /jump to latest/i })).toBeNull(),
+      expect(screen.queryByRole("button", { name: /latest/i })).toBeNull(),
     );
     expect(screen.getByRole("status", { name: "New replies" })).toHaveTextContent("");
   });
@@ -296,12 +404,12 @@ describe("ChatStage", () => {
     Object.defineProperty(viewport, "scrollTo", { configurable: true, value: scrollTo });
     viewport.scrollTop = 200;
     fireEvent.scroll(viewport);
-    const latestButton = await screen.findByRole("button", { name: /jump to latest/i });
+    const latestButton = await screen.findByRole("button", { name: /latest/i });
 
     fireEvent.click(latestButton);
     expect(scrollTo).toHaveBeenCalledWith({ top: 1200, behavior: "smooth" });
     await waitFor(() => expect(viewport.scrollTop).toBe(800));
-    expect(screen.queryByRole("button", { name: /jump to latest/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /latest/i })).toBeNull();
   });
 
   it("returns to the live end without animating when reduced motion is preferred", async () => {
@@ -343,7 +451,7 @@ describe("ChatStage", () => {
       viewport.scrollTop = 200;
       fireEvent.scroll(viewport);
 
-      const latestButton = await screen.findByRole("button", { name: /jump to latest/i });
+      const latestButton = await screen.findByRole("button", { name: /latest/i });
       fireEvent.click(latestButton);
 
       expect(scrollTo).toHaveBeenCalledWith({ top: 1200, behavior: "auto" });
@@ -386,7 +494,7 @@ describe("ChatStage", () => {
     viewport.scrollTop = 200;
     fireEvent.scroll(viewport);
 
-    const pill = await screen.findByRole("button", { name: /jump to latest/i });
+    const pill = await screen.findByRole("button", { name: /latest/i });
     // Mounting the pill never moves focus away from where the reader was.
     expect(pill).not.toHaveFocus();
     expect(textbox).toHaveFocus();
@@ -471,5 +579,94 @@ describe("ChatStage", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(harness.state.openPanel).toHaveBeenCalledWith("brief");
+  });
+
+  describe("mainstage title bar (#737)", () => {
+    function renderWithTurn() {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      return render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+    }
+
+    it("names the inquiry in the bar above the thread", () => {
+      harness.state.brief = { product_name: "Invoice sweep" };
+      const { container } = renderWithTurn();
+
+      expect(screen.getByRole("heading", { name: "Invoice sweep" })).toBeInTheDocument();
+      expect(container.querySelector(".mainstage__bar")).not.toBeNull();
+    });
+
+    it("falls back to the job statement, then to a plain name", () => {
+      harness.state.brief = { job_statement: "Get invoices out the door" };
+      const { unmount } = renderWithTurn();
+      expect(
+        screen.getByRole("heading", { name: "Get invoices out the door" }),
+      ).toBeInTheDocument();
+      unmount();
+
+      harness.state.brief = null;
+      renderWithTurn();
+      expect(screen.getByRole("heading", { name: "This conversation" })).toBeInTheDocument();
+    });
+
+    it("flags a simulated canvas in the bar, not the transcript", () => {
+      harness.state.brief = { product_name: "Invoice sweep" };
+      harness.state.canvas = { source: "seed", jobs: [], outcomes: [] };
+      const { container } = renderWithTurn();
+
+      const chip = container.querySelector(".mainstage__provenance");
+      expect(chip).not.toBeNull();
+      expect(chip?.textContent).toBe("DEMO");
+      expect(container.querySelector(".conversation .mainstage__provenance")).toBeNull();
+    });
+
+    it("shows no provenance chip when the canvas is the person's own", () => {
+      harness.state.brief = { product_name: "Invoice sweep" };
+      harness.state.canvas = null;
+      const { container } = renderWithTurn();
+
+      expect(container.querySelector(".mainstage__provenance")).toBeNull();
+    });
+  });
+
+  describe("the assistant-ui thread frame (#993)", () => {
+    it("renders the empty stage through the Element's root and viewport", () => {
+      harness.state.messages = [];
+      const { container } = render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
+      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
+      // The hero and the composer share the Element's welcome slot, and the
+      // composer is reachable without a second frame.
+      expect(container.querySelector(".chat__welcome")).not.toBeNull();
+      expect(screen.getByRole("textbox")).toBeInTheDocument();
+    });
+
+    it("mounts one thread root and one viewport for a populated thread", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      const { container } = render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      // The old hand-built frame is gone: no second root or viewport remains.
+      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
+      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
+      expect(container.querySelector(".chat__dock")).not.toBeNull();
+    });
   });
 });
