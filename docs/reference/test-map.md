@@ -187,7 +187,10 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
+| `apps/studio/src/bff/chat/localRouter.test.ts` | — |
+| `apps/studio/src/bff/chat/orchestrator.native.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
+| `apps/studio/src/bff/chat/webLlmAdapter.test.ts` | — |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
 | `apps/studio/src/bff/index.test.ts` | The records are the caller's to show now. |
@@ -237,6 +240,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
+| `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
 | `apps/studio/src/components/chat/ModelPicker.test.tsx` | The state rides aria-selected; the visible mark is a glyph so the menu |
 | `apps/studio/src/components/chat/PendingCalls.test.tsx` | The pending-call strip (issue #390). |
