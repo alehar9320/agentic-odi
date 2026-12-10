@@ -237,6 +237,44 @@ export function bannerView(snapshot: UpdateSnapshot): BannerView | null {
   }
 }
 
+export type IndicatorKind = "ready" | "installing" | "error";
+
+export interface IndicatorView {
+  kind: IndicatorKind;
+  version: string;
+  pendingInstall: boolean;
+  error: string | null;
+}
+
+/**
+ * What the discrete top-right bell should show, if anything.
+ *
+ * Background downloads stay silent; dismissing the corner toast does not hide
+ * the bell so the user can still apply the update later.
+ */
+export function indicatorView(snapshot: UpdateSnapshot): IndicatorView | null {
+  const update = snapshot.available;
+  if (!update || snapshot.phase === "unsupported") {
+    return null;
+  }
+  if (update.version === snapshot.skippedVersion) {
+    return null;
+  }
+  if (
+    snapshot.phase !== "ready" &&
+    snapshot.phase !== "installing" &&
+    snapshot.phase !== "error"
+  ) {
+    return null;
+  }
+  return {
+    kind: snapshot.phase,
+    version: update.version,
+    pendingInstall: snapshot.pendingInstall,
+    error: snapshot.phase === "error" ? snapshot.error : null,
+  };
+}
+
 /** True when the primary action should restart (rather than install first). */
 export function canRestartNow(snapshot: UpdateSnapshot): boolean {
   return snapshot.phase === "ready" && snapshot.installed;

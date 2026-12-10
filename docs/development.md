@@ -508,7 +508,8 @@ idempotent `## AI merge act` comment that names the head commit it judged.
 ### Branch protection (enforced on `main`)
 
 A label is advisory; a status check is not. The `main-requires-ci-green`
-ruleset on `main` requires these checks, and nothing can bypass them:
+ruleset on `main` requires these checks with `strict_required_status_checks_policy: true`
+and the merge queue enabled, and nothing can bypass them:
 
 | Check / requirement | Purpose |
 |---------------------|---------|
@@ -526,11 +527,12 @@ request can therefore satisfy both checks and still not be auto-merged; what sto
 it is the missing label and the `do-not-merge` / `needs human review` labels, not
 GitHub settings.
 
+The guardrail threshold is `max_behind: 10` in `.github/pr-guardrails/config.yml`.
 Rulesets are repository settings, not files, so this cannot be enforced from the
 checkout. `tests/test_adr_index.py` checks the names the documents claim against
 the job names in `.github/workflows/ci.yml` and
 `.github/workflows/pr-guardrails.yml`, so a renamed job fails on the pull request
-that renamed it. See [ADR 0007](architecture/adr/0007-branch-protection-enforces-checks-not-labels.md)
+that renamed it. See [ADR 0012](architecture/adr/0012-require-current-branches-and-queue-merges.md)
 for the decision and the deferred `label gate` check.
 
 ## Testing

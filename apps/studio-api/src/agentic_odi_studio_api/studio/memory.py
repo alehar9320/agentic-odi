@@ -252,7 +252,6 @@ class Observation:
 
 
 @dataclass
-@dataclass
 class Thesis:
     id: str
     outcome_id: str

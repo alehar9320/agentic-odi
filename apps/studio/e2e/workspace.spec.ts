@@ -114,7 +114,7 @@ test.describe("the workspace", () => {
     await openStudio(page);
 
     // No model is reachable during the test run, so the bar says so.
-    await expect(page.getByRole("button", { name: "Local mode" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Model status: Local mode/i })).toBeVisible();
     await expect(offlineNotice(page)).toBeVisible();
   });
 });
