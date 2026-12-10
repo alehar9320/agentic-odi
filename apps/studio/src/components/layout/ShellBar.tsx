@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 
 import { PRODUCT_NAME } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
-import { PanelLeftIcon, PanelRightIcon } from "../icons";
+import { PanelLeftIcon, PanelRightIcon, HomeIcon } from "../icons";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
 
@@ -28,7 +28,16 @@ export function ShellBar({
   onToggleLeftDrawer: () => void;
   onToggleRightDrawer: () => void;
 }) {
-  const { unreadSignalCount } = useStudio();
+  const {
+    unreadSignalCount,
+    messages = [],
+    streaming = false,
+    setupOpen = false,
+    customizeOpen = false,
+    activePanel = null,
+  } = useStudio();
+  const isOnHome =
+    messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
   const showLeftToggle = !leftDrawerOpen || isMobile;
 
   return (
@@ -51,11 +60,15 @@ export function ShellBar({
             </button>
             <button
               type="button"
-              className="bar__brand"
+              className={`bar__brand${isOnHome ? " is-active" : ""}`}
               onClick={onHome}
               aria-label={`${PRODUCT_NAME}, go to home`}
+              aria-current={isOnHome ? "page" : undefined}
+              title="Home"
             >
-              {PRODUCT_NAME}
+              <span className="brand__mark" aria-hidden="true">
+                <HomeIcon size={18} filled={isOnHome} />
+              </span>
             </button>
           </>
         )}
