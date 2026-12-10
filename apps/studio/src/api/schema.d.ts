@@ -103,6 +103,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Brief */
+        get: operations["get_brief_api_brief_get"];
+        /** Put Brief */
+        put: operations["put_brief_api_brief_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/canvas": {
         parameters: {
             query?: never;
@@ -728,6 +746,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Store Observations */
+        get: operations["list_store_observations_api_observations_get"];
+        put?: never;
+        /** Create Store Observation */
+        post: operations["create_store_observation_api_observations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observations/{observation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Store Observation */
+        delete: operations["delete_store_observation_api_observations__observation_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Store Observation */
+        patch: operations["update_store_observation_api_observations__observation_id__patch"];
+        trace?: never;
+    };
     "/api/outcomes": {
         parameters: {
             query?: never;
@@ -1088,6 +1142,34 @@ export interface paths {
         get: operations["get_segments_api_segments_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Settings
+         * @description The redacted settings: whether a key is set, never the key itself.
+         */
+        get: operations["get_settings_api_settings_get"];
+        put?: never;
+        /**
+         * Post Settings
+         * @description Save the connection settings; a supplied key goes to the secret store.
+         *
+         *     The key is never written to ``studio.json``: it belongs to the write-only
+         *     store, so a settings form and the ``/settings/model-key`` route rotate the
+         *     same credential instead of two copies that can disagree.
+         */
+        post: operations["post_settings_api_settings_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1660,6 +1742,16 @@ export interface components {
             text?: string | null;
         };
         /**
+         * BriefResponse
+         * @description The standing brief, or null before anything was saved.
+         */
+        BriefResponse: {
+            /** Brief */
+            brief?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
          * BusinessImpactCategory
          * @enum {string}
          */
@@ -2215,6 +2307,8 @@ export interface components {
         };
         /** ObservationCreateRequest */
         ObservationCreateRequest: {
+            /** Category */
+            category?: string | null;
             /**
              * Confidence
              * @default 0.6
@@ -2229,11 +2323,8 @@ export interface components {
             data?: {
                 [key: string]: unknown;
             } | null;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "career" | "opportunity" | "business" | "stakeholder" | "constraint" | "evidence" | "preference";
+            /** Kind */
+            kind?: ("career" | "opportunity" | "business" | "stakeholder" | "constraint" | "evidence" | "preference") | null;
             /** Subject Id */
             subject_id?: string | null;
             /** Subject Type */
@@ -2289,6 +2380,14 @@ export interface components {
             status?: ("suggested" | "confirmed" | "dismissed") | null;
             /** Text */
             text?: string | null;
+        };
+        /** OkResponse */
+        OkResponse: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
         };
         /**
          * PromoteEvidenceRequest
@@ -2412,6 +2511,55 @@ export interface components {
             trigger_type: string;
         };
         /**
+         * SettingsResponse
+         * @description The sidecar's non-secret settings, plus whether a key is set.
+         */
+        SettingsResponse: {
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /**
+             * Has Api Key
+             * @default false
+             */
+            has_api_key: boolean;
+            /**
+             * Masked
+             * @default
+             */
+            masked: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /** Model Key */
+            model_key?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * SettingsUpdateRequest
+         * @description A partial edit of the sidecar's own settings; an omitted key is kept.
+         */
+        SettingsUpdateRequest: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Mcp Url */
+            mcp_url?: string | null;
+            /** Model */
+            model?: string | null;
+        };
+        /**
          * ShareMintResponse
          * @description The one time the raw token is shown. Only its hash is stored.
          */
@@ -2453,6 +2601,65 @@ export interface components {
              * @default
              */
             mcp_url: string;
+        };
+        /**
+         * StoreObservationCreateRequest
+         * @description A fact the studio proposes about the person, in the store's vocabulary.
+         */
+        StoreObservationCreateRequest: {
+            /**
+             * Category
+             * @default other
+             * @enum {string}
+             */
+            category: "career" | "opportunity" | "business" | "customer" | "constraint" | "decision" | "stakeholder" | "evidence" | "preference" | "other";
+            /**
+             * Confidence
+             * @default 0.5
+             */
+            confidence: number;
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed: boolean;
+            /** Conversation Id */
+            conversation_id?: string | null;
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            } | null;
+            /** Source Message Id */
+            source_message_id?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** StoreObservationListResponse */
+        StoreObservationListResponse: {
+            /** Observations */
+            observations: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** StoreObservationResponse */
+        StoreObservationResponse: {
+            /** Observation */
+            observation: {
+                [key: string]: unknown;
+            };
+        };
+        /** StoreObservationUpdateRequest */
+        StoreObservationUpdateRequest: {
+            /** Confidence */
+            confidence?: number | null;
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            } | null;
+            /** Status */
+            status?: ("proposed" | "confirmed" | "dismissed") | null;
+            /** Text */
+            text?: string | null;
         };
         /**
          * StudioBrief
@@ -2915,6 +3122,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalDecisionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_brief_api_brief_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefResponse"];
+                };
+            };
+        };
+    };
+    put_brief_api_brief_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudioBrief"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3577,13 +3837,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Consistent SQLite snapshot download. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/vnd.sqlite3": string;
                 };
             };
             /** @description Validation Error */
@@ -4340,6 +4600,125 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_store_observations_api_observations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreObservationListResponse"];
+                };
+            };
+        };
+    };
+    create_store_observation_api_observations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreObservationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreObservationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_store_observation_api_observations__observation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                observation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_store_observation_api_observations__observation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                observation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreObservationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreObservationResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5156,6 +5535,59 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_api_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
+                };
+            };
+        };
+    };
+    post_settings_api_settings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
                 };
             };
             /** @description Validation Error */

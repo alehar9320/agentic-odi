@@ -1,0 +1,8 @@
+{
+  "capability": "`ComposerPrimitive.AttachmentByIndex`",
+  "group": "composer",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "The composer renders chips through `ComposerPrimitive.Attachments`, which scopes each to its attachment; the bare by-index form stays unused."
+}

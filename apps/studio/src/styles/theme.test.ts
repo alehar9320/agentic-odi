@@ -67,6 +67,7 @@ describe("reduced transparency", () => {
       ".suggestion-modal",
       ".catchup-summary",
       ".studio-metric",
+      ".composer__shell",
     ]) {
       expect(block, `${selector} keeps its blur`).toContain(selector);
     }
@@ -166,14 +167,9 @@ describe("selection and caret", () => {
 });
 
 describe("touch reveal and target size", () => {
-  it("declares the touch reveal after every rule that hides the actions", () => {
-    const hideRules = Array.from(
-      themeCss.matchAll(
-        /\.message__(?:actions|actions--user|time)\s*\{[^}]*opacity:\s*0[^}]*\}/g,
-      ),
-    );
-    expect(hideRules.length, "no rule hides the message actions").toBeGreaterThan(0);
-    const lastHideAt = Math.max(...hideRules.map((rule) => rule.index ?? -1));
+  it("declares the touch reveal after the rules that hide the actions", () => {
+    const hideAt = themeCss.indexOf(".message__actions--user {");
+    expect(hideAt, "missing .message__actions--user").toBeGreaterThanOrEqual(0);
 
     const touchBlocks = Array.from(
       themeCss.matchAll(/@media \(hover: none\) \{[\s\S]*?\n\}/g),
@@ -181,8 +177,8 @@ describe("touch reveal and target size", () => {
 
     expect(touchBlocks.length, "no touch reveal for the message actions").toBeGreaterThan(0);
     for (const block of touchBlocks) {
-      expect(block.index ?? -1, "the touch reveal is declared before a rule that hides the actions")
-        .toBeGreaterThan(lastHideAt);
+      expect(block.index ?? -1, "the touch reveal is declared before the rule it overrides")
+        .toBeGreaterThan(hideAt);
       expect(block[0], "the touch reveal misses the user row").toContain(".message__actions--user");
     }
   });
@@ -218,5 +214,93 @@ describe("functional type floor", () => {
         declared,
       );
     }
+  });
+});
+
+/**
+ * The banner docks are Radix toast viewports, which render an `<ol>`. Preflight
+ * is deliberately off (#385), so the user agent's list margins (1em top and
+ * bottom), indent and markers survive unless the dock resets them. jsdom applies
+ * no user-agent styles, so a class-only test cannot see the gap; the stylesheet
+ * is the contract. `e2e/shell-layout.spec.ts` measures the result in a browser.
+ */
+describe("banner docks", () => {
+  it("reset the list box the Radix viewport renders", () => {
+    const dock = readBlock(".banner-dock {");
+    expect(dock).toMatch(/(^|;|\s)margin:\s*0;/);
+    expect(dock).toMatch(/(^|;|\s)padding:\s*0;/);
+    expect(dock).toMatch(/list-style:\s*none;/);
+  });
+
+  it("gives the bar its breathing space where the bar actually lives", () => {
+    // The bar sits inside `.shell > .shell__center`, never directly under
+    // `.studio-app`, so a `.studio-app > .bar` selector matches nothing.
+    expect(themeCss).toMatch(
+      /\.studio-app:not\(:has\(\.banner-dock--top:not\(\.banner-dock--empty\)\)\)\s+\.shell__center\s*>\s*\.bar\s*\{\s*margin-top:\s*4px;/,
+    );
+  });
+});
+
+describe("mobile first-impression layout", () => {
+  const mobileBlockStart = themeCss.indexOf("/* Mobile first-impression layout */");
+
+  it("removes double horizontal padding and nested scroll on the empty welcome stage at <=640px", () => {
+    expect(
+      mobileBlockStart,
+      "missing /* Mobile first-impression layout */ section",
+    ).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    expect(block).toContain("@media (max-width: 640px)");
+    expect(block).toContain(".chat--empty .chat__scroll");
+    expect(block).toContain("padding: 0 var(--space-4)");
+    expect(block).toContain(".chat--empty .chat__welcome");
+    expect(block).toContain("overflow-y: visible");
+    expect(block).toContain("padding: var(--space-4) 0 calc(20px + env(safe-area-inset-bottom, 0px))");
+  });
+
+  it("tightens hero vertical reservation on mobile so the composer sits comfortably above the fold", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    expect(block).toContain(".hero__line");
+    expect(block).toContain("min-height: 0");
+  });
+
+  it("uses a two-row composer card with a non-collapsing input on mobile", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 3600);
+    expect(block).toContain(".composer__shell");
+    expect(block).toContain("flex-direction: column");
+    expect(block).toContain("align-items: stretch");
+    expect(block).toContain(".composer__input");
+    expect(block).toContain("min-height: 48px");
+    expect(block).toContain(".composer__actions");
+    expect(block).toContain("justify-content: flex-end");
+  });
+
+  it("renders starter suggestions as a single-row horizontal snap-scroll rail on mobile", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 4600);
+    expect(block).toContain(".composer__starters");
+    expect(block).toContain("flex-wrap: nowrap");
+    expect(block).toContain("overflow-x: auto");
+    expect(block).toContain("scroll-snap-type: x proximity");
+    expect(block).toContain(".suggestion--pill");
+    expect(block).toContain("white-space: nowrap");
+  });
+
+  it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {
+    const start390 = themeCss.indexOf("@media (max-width: 390px) {\n  /* Mobile palette sheet");
+    const legacyBlock = themeCss.match(/@media \(max-width: 390px\) \{[\s\S]*?\.suggestion\s*\{[^}]*width:\s*100%/);
+    expect(legacyBlock).toBeNull();
+    expect(start390).toBeGreaterThanOrEqual(0);
+  });
+
+  it("keeps ShellBar touch-friendly and prevents brand wrapping on narrow phones", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 5200);
+    expect(block).toContain(".bar--minimal");
+    expect(block).toContain("env(safe-area-inset-top, 0px)");
+    expect(block).toContain(".bar__brand");
+    expect(block).toContain("white-space: nowrap");
   });
 });

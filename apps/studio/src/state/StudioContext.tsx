@@ -17,6 +17,13 @@ import type {
 } from "@assistant-ui/react";
 
 import { focusLabel, focusPointer } from "../lib/focus";
+import {
+  applyDensity,
+  loadUserProfile,
+  saveUserProfile,
+  type UserProfile,
+} from "../lib/profile";
+import { rememberSettingsSection } from "../components/settings/sections";
 import { useRegionState, type Detail } from "./regions";
 import {
   addConnector as apiAddConnector,
@@ -354,6 +361,10 @@ export interface StudioContextValue {
   saveSettings: (config: StudioConfig) => void;
   displayName: string;
   setDisplayName: (name: string) => void;
+  userProfile: UserProfile;
+  updateUserProfile: (patch: Partial<UserProfile>) => boolean;
+  settingsSectionRequest: { id: string; nonce: number } | null;
+  openSettingsSection: (sectionId: string) => void;
   brief: StudioBrief | null;
   saveBrief: (brief: StudioBrief) => void;
   /** True while the first-run context conversation is open. Never a modal. */
@@ -766,7 +777,16 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     dismissedSidecarNotice,
   } = useNoticesActions();
   const [displayName, setDisplayNameState] = useState<string>(loadDisplayName);
+  const [userProfile, setUserProfile] = useState<UserProfile>(loadUserProfile);
+  const [settingsSectionRequest, setSettingsSectionRequest] = useState<{
+    id: string;
+    nonce: number;
+  } | null>(null);
   const [brief, setBrief] = useState<StudioBrief | null>(loadBrief);
+
+  useEffect(() => {
+    applyDensity(userProfile.density);
+  }, [userProfile.density]);
   // The context conversation is never a gate. It opens from the stage, from a
   // hint once the studio has answered something, from /start, or from Settings.
   const [setupOpen, setSetupOpen] = useState(false);
@@ -854,6 +874,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [connectorModalDismissed, setConnectorModalDismissed] = useState(false);
   const [theses, setTheses] = useState<Thesis[]>(loadTheses);
   const abortRef = useRef<AbortController | null>(null);
+  const openRequestIdRef = useRef(0);
   /** The id of the newest turn on the wire; a steered cut-in takes it over (#410). */
   const liveTurnId = useRef<string | null>(null);
   /** The deferred connectivity probe, until the person speaks or the view unmounts. */
@@ -1094,6 +1115,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
       abortRef.current?.abort();
       abortRef.current = null;
+      openRequestIdRef.current += 1;
       setMessages([]);
       setToolActivity([]);
       setStreaming(false);
@@ -1166,8 +1188,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setCapabilities(await capabilityRegistry.statuses(settings));
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
-      /* Capability probes are advisory; a probe failure leaves the list empty. */
-      setCapabilities([]);
+      /* Capability probes are advisory (#516): a failed probe keeps the last
+         known answer and its checked-at time, so one slow tick never empties
+         the list and makes Settings imply nothing works. Before the first
+         completed probe the list stays empty with checkedAt null, which
+         deviceStatus reads as unknown, not absent. */
     }
   }, [settings]);
 
@@ -1825,6 +1850,30 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [setupOpen, closeSetup, regions.openDetail],
   );
 
+  const updateUserProfile = useCallback(
+    (patch: Partial<UserProfile>) => {
+      const next: UserProfile = { ...userProfile, ...patch };
+      const saved = saveUserProfile(next);
+      if (saved) {
+        setUserProfile(next);
+      }
+      return saved;
+    },
+    [userProfile],
+  );
+
+  const openSettingsSection = useCallback(
+    (sectionId: string) => {
+      rememberSettingsSection(sectionId);
+      setSettingsSectionRequest((prev) => ({
+        id: sectionId,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      openPanel("settings");
+    },
+    [openPanel],
+  );
+
   /**
    * Point the studio at a subject and persist it, so a reload can resume on
    * the same job, step, or outcome. Evidence has no session slot.
@@ -2402,6 +2451,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             void refreshConnectors();
             break;
           }
+          case "tier": {
+            // Additive routing-tier metadata from ChatOrchestrator; no-op for now
+            // so clients that ignore it remain unaffected.
+            break;
+          }
           case "error": {
             terminal = true;
             failure = readStudioError(event.data.error);
@@ -2756,9 +2810,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const openConversation = useCallback(
     async (targetId: string) => {
-      // Choosing a thread is a restore of its own; boot's must not overwrite it.
-      restoreAbandoned.current = true;
-      setThreadRestoring(false);
+      const requestId = ++openRequestIdRef.current;
       abortRef.current?.abort();
       abortRef.current = null;
       setStreaming(false);
@@ -2769,6 +2821,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // the branch that was visible when it was left. A conversation is never
       // opened without its turns.
       const tree = await fetchConversationTree(targetId);
+      if (openRequestIdRef.current !== requestId) {
+        return;
+      }
       setConversationId(targetId);
       setMessages(turnsToMessages(tree.messages, tree.head_id));
       void refreshConversations();
@@ -2794,6 +2849,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         return false;
       }
       if (targetId === conversationId) {
+        openRequestIdRef.current += 1;
         abortRef.current?.abort();
         abortRef.current = null;
         turnQueueRef.current?.clear();
@@ -2834,6 +2890,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
   const clearChat = useCallback(() => {
+    openRequestIdRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     // A fresh chat is also a fresh lane: follow-ups typed for the old
@@ -3235,6 +3292,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       saveSettings,
       displayName,
       setDisplayName,
+      userProfile,
+      updateUserProfile,
+      settingsSectionRequest,
+      openSettingsSection,
       brief,
       saveBrief,
       setupOpen,
@@ -3360,6 +3421,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       saveSettings,
       displayName,
       setDisplayName,
+      userProfile,
+      updateUserProfile,
+      settingsSectionRequest,
+      openSettingsSection,
       brief,
       saveBrief,
       setupOpen,

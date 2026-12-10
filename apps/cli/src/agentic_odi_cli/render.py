@@ -944,6 +944,45 @@ def render_candidate_list(items: Any, *, as_json: bool) -> str:
     )
 
 
+def render_duplicate_groups(payload: Any, *, as_json: bool) -> str:
+    """Render suggested duplicate candidate groups as a table or JSON."""
+    if as_json:
+        return _json(payload)
+    groups = payload.get("groups", []) if isinstance(payload, dict) else payload
+    if not isinstance(groups, list):
+        return str(payload)
+    return _table(
+        ("group", "candidate_ids"),
+        [
+            (str(index), ", ".join(str(candidate_id) for candidate_id in group))
+            for index, group in enumerate(groups, start=1)
+        ],
+        empty="No duplicate candidates suggested.",
+    )
+
+
+def render_candidate_merge(payload: Any, *, as_json: bool) -> str:
+    """Render a group merge: the target outcome, new evidence, merged candidates."""
+    if not isinstance(payload, dict):
+        return _json(payload) if as_json else str(payload)
+    if as_json:
+        return _json(payload)
+    outcome = payload.get("outcome") or {}
+    evidence = payload.get("evidence") or []
+    merged = payload.get("merged") or []
+    return _block(
+        [
+            ("outcome_id", outcome.get("id", "")),
+            ("statement", outcome.get("statement", "")),
+            ("evidence_added", len(evidence)),
+            (
+                "candidates_merged",
+                ", ".join(str(item.get("id", "")) for item in merged) or "none",
+            ),
+        ]
+    )
+
+
 def render_link_list(items: Any, *, as_json: bool) -> str:
     """Render links as an aligned table or JSON."""
     if not isinstance(items, list):
@@ -962,4 +1001,46 @@ def render_link_list(items: Any, *, as_json: bool) -> str:
             for item in items
         ],
         empty="No links found.",
+    )
+
+
+def render_solution(item: Any, *, as_json: bool) -> str:
+    """Render one proposed solution as a labelled block or JSON."""
+    if not isinstance(item, dict):
+        return _json(item) if as_json else str(item)
+    if as_json:
+        return _json(item)
+    return _block(
+        [
+            ("id", item.get("id", "")),
+            ("title", item.get("title", "")),
+            ("hypothesis", item.get("hypothesis", "")),
+            ("status", item.get("status", "")),
+            ("strategy_path", item.get("strategy_path") or ""),
+            ("outcome_ids", ", ".join(item.get("outcome_ids", [])) or ""),
+            ("evidence_ids", ", ".join(item.get("evidence_ids", [])) or ""),
+            ("created_at", item.get("created_at", "")),
+        ]
+    )
+
+
+def render_solution_list(items: Any, *, as_json: bool) -> str:
+    """Render proposed solutions as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "title", "status", "strategy_path", "outcomes"),
+        [
+            (
+                str(item.get("id", "")),
+                _truncate(str(item.get("title", ""))),
+                str(item.get("status", "")),
+                str(item.get("strategy_path") or ""),
+                str(len(item.get("outcome_ids", []))),
+            )
+            for item in items
+        ],
+        empty="No solutions found.",
     )
