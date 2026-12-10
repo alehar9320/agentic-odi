@@ -5,6 +5,7 @@ import "fake-indexeddb/auto";
 
 import { SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/session";
 import { queuedUserMessage } from "../assistant/queue";
+import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { getStudioBff } from "../bff/index";
 import {
   CountedStudio,
@@ -865,6 +866,79 @@ describe("StudioContext failures", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("keeps the last known capabilities when a later probe fails (#516)", async () => {
+    const known: Capability[] = [
+      {
+        id: "local-data",
+        label: "Local canvas data",
+        description: "Jobs, steps, and outcomes stored in your browser.",
+        status: "available",
+      },
+      {
+        id: "sidecar-mcp",
+        label: "Sidecar MCP",
+        description: "Runs MCP servers through the sidecar.",
+        status: "available",
+      },
+    ];
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(known);
+    try {
+      const { result } = renderHook(
+        () => {
+          const studio = useStudio();
+          const toasts = useToasts();
+          return { ...studio, toasts };
+        },
+        { wrapper: StudioProvider },
+      );
+
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(result.current.capabilities).toEqual(known);
+      const checkedAt = result.current.deviceStatus.checkedAt;
+      expect(checkedAt).not.toBeNull();
+
+      statuses.mockRejectedValue(new Error("probe exploded"));
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+
+      expect(result.current.capabilities).toEqual(known);
+      expect(result.current.deviceStatus.checkedAt).toBe(checkedAt);
+    } finally {
+      statuses.mockRestore();
+    }
+  });
+
+  it("reads unknown, not absent, when the first capability probe fails (#516)", async () => {
+    const statuses = vi
+      .spyOn(capabilityRegistry, "statuses")
+      .mockRejectedValue(new Error("probe exploded"));
+    try {
+      const { result } = renderHook(
+        () => {
+          const studio = useStudio();
+          const toasts = useToasts();
+          return { ...studio, toasts };
+        },
+        { wrapper: StudioProvider },
+      );
+
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+
+      expect(result.current.capabilities).toEqual([]);
+      expect(result.current.deviceStatus.checkedAt).toBeNull();
+      expect(result.current.deviceStatus.local).toBe("unknown");
+      expect(result.current.deviceStatus.model).toBe("unknown");
+      expect(result.current.deviceStatus.sidecar).toBe("unknown");
+    } finally {
+      statuses.mockRestore();
+    }
   });
 
   it("keeps the question and the failed turn when the stream reports an error", async () => {

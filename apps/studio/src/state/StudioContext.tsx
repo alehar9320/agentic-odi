@@ -1188,8 +1188,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setCapabilities(await capabilityRegistry.statuses(settings));
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
-      /* Capability probes are advisory; a probe failure leaves the list empty. */
-      setCapabilities([]);
+      /* Capability probes are advisory (#516): a failed probe keeps the last
+         known answer and its checked-at time, so one slow tick never empties
+         the list and makes Settings imply nothing works. Before the first
+         completed probe the list stays empty with checkedAt null, which
+         deviceStatus reads as unknown, not absent. */
     }
   }, [settings]);
 
