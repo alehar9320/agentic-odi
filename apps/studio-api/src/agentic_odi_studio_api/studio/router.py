@@ -1308,6 +1308,7 @@ async def post_segment_market(
     try:
         segments = _service(request).segment_market(job_id=job_id)
     except Exception as exc:  # noqa: BLE001
+        logging.warning("segment_market failed (%s)", type(exc).__name__)
         raise _as_http_error(exc) from exc
     return [segment.model_dump(mode="json") for segment in segments]
 

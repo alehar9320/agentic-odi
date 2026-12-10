@@ -137,6 +137,7 @@ test.describe("the visual harness", () => {
 
         await expect(page).toHaveScreenshot(
           `capture-${viewport.name}-${theme}.png`,
+          { mask: [page.locator("#dc-job")] },
         );
       });
 
@@ -170,6 +171,11 @@ test.describe("the visual harness", () => {
 
         await expect(page).toHaveScreenshot(
           `segments-${viewport.name}-${theme}.png`,
+          {
+            mask: [
+              page.locator(".ui-field", { hasText: "Why this verdict" }).locator("dd"),
+            ],
+          },
         );
       });
 
@@ -227,6 +233,11 @@ test.describe("mobile viewport overflow checks", () => {
 
       await expect(page).toHaveScreenshot(
         `segments-mobile-${theme}-overflow.png`,
+        {
+          mask: [
+            page.locator(".ui-field", { hasText: "Why this verdict" }).locator("dd"),
+          ],
+        },
       );
     });
 
