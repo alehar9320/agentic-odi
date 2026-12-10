@@ -7,6 +7,7 @@ import { registerComposer } from "../../lib/composerFocus";
 import { useStudio } from "../../state/StudioContext";
 import { ArrowUpIcon, StopIcon } from "../icons";
 import { CommandPalette, ComposerHint, ConnectorChips } from "./composerParts";
+import { deriveComposerState } from "./composerState";
 import type { PaletteItem } from "../../lib/palette";
 
 /**
@@ -170,6 +171,13 @@ export function Composer({
       <form
         className="composer__shell"
         data-streaming={streaming ? "true" : undefined}
+        data-state={deriveComposerState({
+          isRunning: streaming,
+          isDictating: false,
+          hasPendingApproval: false,
+          hasAssistantOutput: streaming,
+          isOffline: offline,
+        })}
         onSubmit={(event) => {
           event.preventDefault();
           if (canSend) {
