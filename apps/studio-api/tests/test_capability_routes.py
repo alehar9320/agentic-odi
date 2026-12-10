@@ -9,6 +9,7 @@ sides cannot drift apart again.
 from __future__ import annotations
 
 from agentic_odi_core import InMemoryRepository
+from agentic_odi_studio_api import app as app_module
 from agentic_odi_studio_api.app import create_app
 from fastapi.testclient import TestClient
 
@@ -27,6 +28,23 @@ def test_mcp_health_route_is_post_only() -> None:
     assert response.status_code == 200
     assert set(response.json()) == {"reachable"}
     assert response.json()["reachable"] is False
+
+
+def test_wrong_method_on_an_api_route_is_405_even_with_the_spa_built(tmp_path, monkeypatch) -> None:
+    # With a built shell present, the SPA catch-all must not mask a
+    # wrong-method API call as a missing page: Starlette answers 405 for a
+    # known path under another method, and the fallback keeps that promise
+    # instead of reporting every unmatched API GET as 404.
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html>studio</html>", encoding="utf-8")
+    monkeypatch.setattr(app_module, "SPA_DIST", dist)
+
+    client = TestClient(create_app(repo=InMemoryRepository()))
+
+    assert client.get("/api/health/mcp").status_code == 405
+    assert client.get("/api/definitely-not-a-route").status_code == 404
+    assert client.get("/").status_code == 200
 
 
 def test_capabilities_manifest_still_names_the_mcp_capability() -> None:
