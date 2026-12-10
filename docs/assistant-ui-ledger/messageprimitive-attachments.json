@@ -1,0 +1,8 @@
+{
+  "capability": "`MessagePrimitive.Attachments`",
+  "group": "message-and-parts",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Conversation.tsx",
+  "delivered": "#238",
+  "notes": "User turns show what was sent."
+}

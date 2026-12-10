@@ -1,0 +1,8 @@
+{
+  "capability": "`useMessageTiming`",
+  "group": "reasoning-and-work",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Tokens/second is engineering telemetry. Useful to us, not to the PM; expose it only behind a diagnostics toggle if at all."
+}

@@ -39,6 +39,7 @@ from agentic_odi_studio_api.studio.marketplace import StudioMarketplace
 from agentic_odi_studio_api.studio.memory import StudioMemory
 from agentic_odi_studio_api.studio.paths import issue_token, load_token
 from agentic_odi_studio_api.studio.router import router as studio_router
+from agentic_odi_studio_api.studio.settings import StudioSettings
 from agentic_odi_studio_api.studio.sharing import ShareService
 
 CORS_ORIGINS = [
@@ -136,11 +137,27 @@ class CSPMiddleware:
         await self.app(scope, receive, send_with_csp)
 
 
+def _is_public_share_read(method: str, path: str) -> bool:
+    """Return True iff the request is an unauthenticated GET/HEAD to /api/share/{token}.
+
+    The token segment must be a single path component (no additional slashes).
+    """
+    if method.upper() not in {"GET", "HEAD"}:
+        return False
+    prefix = "/api/share/"
+    if not path.startswith(prefix):
+        return False
+    token = path.removeprefix(prefix)
+    return bool(token) and "/" not in token
+
+
 class _AuthMiddleware:
     """Require a per-install bearer token on every ``/api`` route.
 
     ``/health`` stays open for the deploy's readiness probe, and the static
-    shell assets are served unauthenticated.
+    shell assets are served unauthenticated. Unauthenticated ``GET`` and
+    ``HEAD`` requests to ``/api/share/{token}`` are permitted so shared
+    artifact links work for external recipients.
     """
 
     def __init__(self, app: ASGIApp, token: str) -> None:
@@ -152,16 +169,28 @@ class _AuthMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        method = scope.get("method", "").upper()
         headers = dict(scope.get("headers", []))
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if path == "/health" or path.startswith("/assets"):
             await self.app(scope, receive, send)
             return
+        if _is_public_share_read(method, path):
+            await self.app(scope, receive, send)
+            return
         if path.startswith("/api"):
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
+                from agentic_odi_core.remote import StudioError, StudioErrorCode
+
+                error = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="The Studio token was refused.",
+                    suggestion="Check the Studio token (AGENTIC_ODI_STUDIO_TOKEN) and try again.",
+                    retryable=False,
+                )
                 response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
+                    {"error": error.model_dump(mode="json")},
                     status_code=401,
                 )
                 await response(scope, receive, send)
@@ -220,6 +249,7 @@ def create_app(
     connectors: ConnectorService | None = None,
     memory: StudioMemory | None = None,
     marketplace: StudioMarketplace | None = None,
+    settings: StudioSettings | None = None,
     sharing: ShareService | None = None,
 ) -> FastAPI:
     # The sidecar is started two ways: ``python -m agentic_odi_studio_api.main``
@@ -227,6 +257,7 @@ def create_app(
     # paths log the same way; it is idempotent, so a process that took the first
     # path does not log twice.
     configure_logging()
+    owns_store = repo is None
     # A damaged file must not reach the person as a traceback. The store is
     # gated on open; when it fails, the app still starts and answers with the
     # failure page until the file is restored. The file itself is never touched.
@@ -244,7 +275,7 @@ def create_app(
 
     if memory is None:
         try:
-            memory = StudioMemory()
+            memory = StudioMemory(import_legacy=owns_store)
         except StoreCorrupt as exc:
             # The conversation history is a second database. Damage there is
             # reported the same way; the process keeps running on an empty,
@@ -300,7 +331,13 @@ def create_app(
     resolved_marketplace = marketplace or StudioMarketplace()
     app.state.marketplace = resolved_marketplace
     app.state.connectors = connectors or ConnectorService(marketplace=resolved_marketplace)
+    # ``memory`` may be an *empty* store, so test for None rather than truth.
+    # The conversation history is its own database; handing it the intent store's
+    # repository would put both in one file.
     app.state.memory = resolved_memory
+    app.state.settings = settings or StudioSettings()
+    # Sharing is a read-only window on one artifact; the service owns the store
+    # the tokens are written to.
     app.state.sharing = sharing or ShareService(service, resolved_memory)
     app.state.approvals = approvals
     app.state.studio_token = load_token() or issue_token()

@@ -3,7 +3,7 @@ import type {
   ChatMessage,
   ChatStreamRequest,
   Observation,
-  ObservationKind,
+  ObservationCategory,
   Outcome,
 } from "../../types";
 import { asStudioError } from "../../api/studioApi";
@@ -14,8 +14,29 @@ import type { LocalStore } from "../store/types";
 import { LocalDataService } from "../data/localDataService";
 import { LocalMemoryService } from "../memory/localMemoryService";
 import { createSseParser, type RawSseEvent } from "../../api/sse";
+import { detectBrowserModel } from "./browserModel";
+import {
+  browserLlmRouter,
+  type BrowserLlmRouter,
+  type ResolvedRoute,
+} from "./localRouter";
 
-type Provider = "endpoint" | "deterministic";
+type Provider = "endpoint" | "browser" | "deterministic";
+
+const DETERMINISTIC_PREFIX_RE = /^(?:add\s+job|add\s+outcome|remember)\b/i;
+const DETERMINISTIC_BOARD_RE = /^(?:render|show)\b.*\b(?:board|landscape|opportunit)/i;
+
+/**
+ * Explicit imperative commands the local deterministic responder handles
+ * directly on the IndexedDB canvas, even when a prose-only local LLM is ready.
+ */
+export function isDeterministicCommand(message: string): boolean {
+  const trimmed = message.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return DETERMINISTIC_PREFIX_RE.test(trimmed) || DETERMINISTIC_BOARD_RE.test(trimmed);
+}
 
 const TOOLS = [
   {
@@ -153,20 +174,23 @@ const TOOLS = [
   },
   {
     name: "remember",
-    description: "Save an observation to local memory.",
+    description: "Propose an observation for the person to confirm.",
     parameters: {
       type: "object",
       properties: {
-        kind: {
+        category: {
           type: "string",
           enum: [
             "career",
             "opportunity",
             "business",
-            "stakeholder",
+            "customer",
             "constraint",
+            "decision",
+            "stakeholder",
             "evidence",
             "preference",
+            "other",
           ],
         },
         text: { type: "string" },
@@ -217,6 +241,7 @@ export class ChatOrchestrator {
     private readonly store: LocalStore,
     private readonly data: LocalDataService,
     private readonly memory: LocalMemoryService,
+    private readonly router: BrowserLlmRouter = browserLlmRouter,
   ) {}
 
   async stream(
@@ -224,15 +249,51 @@ export class ChatOrchestrator {
     onEvent: (event: RawSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const provider: Provider = isEndpointConfigured(request)
-      ? "endpoint"
-      : "deterministic";
+    const lastMessage = request.messages[request.messages.length - 1];
+    const userMessage =
+      lastMessage && lastMessage.role === "user" ? lastMessage : undefined;
+    const isCmd = userMessage ? isDeterministicCommand(userMessage.content) : false;
+    const hasEndpoint = isEndpointConfigured(request);
+
+    // If Chrome Built-in AI is available directly, keep router in sync even when
+    // probeIdle() was not called first (e.g. in unit tests).
+    if (!isCmd && !hasEndpoint && this.router.getSnapshot().activeTier === "deterministic") {
+      if ((await detectBrowserModel()) === "available") {
+        await this.router.probeIdle();
+      }
+    }
+
+    const route: ResolvedRoute = this.router.resolveForTurn({
+      hasEndpoint,
+      endpointModel: request.model,
+      isDeterministicCmd: isCmd,
+    });
+
+    const provider: Provider =
+      route.tier === "endpoint"
+        ? "endpoint"
+        : route.tier === "deterministic"
+          ? "deterministic"
+          : "browser";
+
     // "offline" is the sidecar's own word for an answer no model produced, so a
     // browser-only turn and a local turn are labeled the same way in the transcript.
     emit(
       {
         event: "status",
-        data: { phase: provider === "endpoint" ? "streaming" : "offline" },
+        data: { phase: provider === "deterministic" ? "offline" : "streaming" },
+      },
+      onEvent,
+    );
+    emit(
+      {
+        event: "tier",
+        data: {
+          tier: route.tier,
+          label: route.label,
+          model: route.model,
+          reason: route.reason,
+        },
       },
       onEvent,
     );
@@ -240,9 +301,6 @@ export class ChatOrchestrator {
     const conversation = await this.ensureConversation(request.conversation_id);
     emit({ event: "conversation", data: { id: conversation.id } }, onEvent);
 
-    const lastMessage = request.messages[request.messages.length - 1];
-    const userMessage =
-      lastMessage && lastMessage.role === "user" ? lastMessage : undefined;
     if (userMessage) {
       await this.memory.appendTurn(
         conversation.id,
@@ -255,7 +313,12 @@ export class ChatOrchestrator {
 
     if (provider === "endpoint") {
       await this.streamEndpoint(request, conversation, onEvent, signal);
+    } else if (provider === "browser") {
+      await this.streamBrowserModel(request, route, userMessage, conversation.id, onEvent, signal);
     } else {
+      if (!isCmd && !hasEndpoint) {
+        this.router.notifyUserPromptIntent();
+      }
       await this.streamDeterministic(userMessage, onEvent);
     }
   }
@@ -273,7 +336,86 @@ export class ChatOrchestrator {
     if (latest.conversation) {
       return latest.conversation;
     }
-    return this.memory.createConversation("New conversation");
+    return this.memory.createConversation();
+  }
+
+  private async streamBrowserModel(
+    request: ChatStreamRequest,
+    route: ResolvedRoute,
+    userMessage: ChatMessage | undefined,
+    conversationId: string,
+    onEvent: (event: RawSseEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const prompt = userMessage?.content ?? "";
+    const canvas = await this.data.fetchCanvas();
+    const workspaceSummary = [
+      `Jobs (${canvas.jobs.length}): ${canvas.jobs.map((j) => j.name).join(", ") || "none"}.`,
+      `Outcomes (${canvas.outcomes.length}): ${
+        canvas.outcomes
+          .slice(0, 10)
+          .map((o) => `${o.statement} (score=${o.opportunity_score ?? "unscored"})`)
+          .join("; ") || "none"
+      }.`,
+    ]
+      .join("\n")
+      .slice(0, 1500);
+
+    const systemPrompt = [
+      "You are the Agentic ODI assistant running locally in the user's browser.",
+      "Follow Outcome-Driven Innovation (ODI): anchor on Jobs-to-be-Done, measurable Desired Outcomes, and Opportunity Scores (Importance + max(Importance - Satisfaction, 0)).",
+      "You cannot mutate the canvas directly; if the user wants to add a job or outcome, tell them to use “add job <name>” or “add outcome <statement> importance N satisfaction N”.",
+      "Never fabricate customer quotes, scores, or outcomes. Only cite records present in the workspace:",
+      workspaceSummary,
+    ].join("\n");
+
+    const history = request.messages
+      .slice(0, -1)
+      .filter(
+        (m): m is ChatMessage & { role: "user" | "assistant" } =>
+          m.role === "user" || m.role === "assistant",
+      )
+      .slice(-8)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    let emittedAny = false;
+    try {
+      const reply = await this.router.streamLocal(route.tier, {
+        systemPrompt,
+        history,
+        prompt,
+        signal,
+        onDelta: (delta) => {
+          emittedAny = true;
+          emit({ event: "delta", data: { text: delta } }, onEvent);
+        },
+      });
+      if (!reply) {
+        emit({ event: "status", data: { phase: "offline" } }, onEvent);
+        await this.streamDeterministic(userMessage, onEvent);
+        return;
+      }
+      const assistantId = request.assistant_id ?? crypto.randomUUID();
+      const userMessageId = userMessage?.id ?? null;
+      await this.memory.appendTurn(
+        conversationId,
+        "assistant",
+        reply,
+        assistantId,
+        userMessageId,
+      );
+      emit({ event: "message", data: { content: reply } }, onEvent);
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw error;
+      }
+      if (!emittedAny) {
+        emit({ event: "status", data: { phase: "offline" } }, onEvent);
+        await this.streamDeterministic(userMessage, onEvent);
+        return;
+      }
+      emit({ event: "error", data: { error: asStudioError(error) } }, onEvent);
+    }
   }
 
   private async streamDeterministic(
@@ -398,15 +540,17 @@ export class ChatOrchestrator {
         return;
       }
       const observation = await this.memory.addObservation({
-        kind: "evidence",
+        kind: "other",
         text,
-        confirmed: true,
       });
       emit(toolEvent("remember", "running", text.slice(0, 60)), onEvent);
       emit(toolEvent("remember", "ok", JSON.stringify(observation)), onEvent);
       emit({ event: "memory", data: { observation } }, onEvent);
-      emit({ event: "delta", data: { text: "Saved to memory." } }, onEvent);
-      emit({ event: "message", data: { content: "Saved to memory." } }, onEvent);
+      emit({ event: "delta", data: { text: "Noted. Confirm it if I got it right." } }, onEvent);
+      emit(
+        { event: "message", data: { content: "Noted. Confirm it if I got it right." } },
+        onEvent,
+      );
       return;
     }
 
@@ -864,9 +1008,9 @@ export class ChatOrchestrator {
           }
           case "remember": {
             observation = await this.memory.addObservation({
-              kind: (call.argumentsObj.kind as ObservationKind) ?? "evidence",
+              kind:
+                (call.argumentsObj.category as ObservationCategory) ?? "other",
               text: String(call.argumentsObj.text ?? ""),
-              confirmed: true,
             });
             output = observation;
             break;
@@ -925,7 +1069,7 @@ export class ChatOrchestrator {
 
 interface StoredConversationLike {
   id: string;
-  title: string;
+  title: string | null;
   created_at: string;
   updated_at: string;
 }

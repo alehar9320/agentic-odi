@@ -15,6 +15,11 @@ export interface SettingsSection {
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
+    id: "settings-profile",
+    label: "Profile",
+    blurb: "Your name, photo, appearance, density, and local account status.",
+  },
+  {
     id: "settings-model",
     label: "Model",
     blurb: "The endpoint, key, and model the studio talks to.",
@@ -27,7 +32,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "settings-data",
     label: "Data",
-    blurb: "Your context, your name, and the actions that start fresh.",
+    blurb: "Your context, local storage, and the actions that start fresh.",
   },
   {
     id: "settings-updates",
@@ -41,7 +46,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
 ];
 
-export const DEFAULT_SETTINGS_SECTION = SETTINGS_SECTIONS[0].id;
+export const DEFAULT_SETTINGS_SECTION = SETTINGS_SECTIONS[1].id;
 
 /** Where the open section is remembered. Per browser, not per config. */
 export const SETTINGS_SECTION_KEY = "studio.settings.section";

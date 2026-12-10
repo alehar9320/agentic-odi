@@ -42,9 +42,13 @@ fn splash_enabled() -> bool {
     }
 }
 
-/// The splash's clock and its one-shot handover latch.
+/// The splash's clock and its one-shot handover latch. The clock starts when
+/// the splash actually becomes visible (reset in `setup`, once Tauri has
+/// created the configured windows), not when the builder state is managed —
+/// measuring from builder time would eat into the minimum display before the
+/// splash ever painted.
 struct Splash {
-    shown: Instant,
+    shown: Mutex<Instant>,
     revealed: AtomicBool,
 }
 
@@ -72,7 +76,11 @@ fn reveal(app: &tauri::AppHandle) {
 /// neither side can hang the launch on the other.
 #[tauri::command]
 fn set_complete(app: tauri::AppHandle, splash: tauri::State<'_, Splash>) {
-    let elapsed = splash.shown.elapsed();
+    let elapsed = splash
+        .shown
+        .lock()
+        .map(|shown| shown.elapsed())
+        .unwrap_or(Duration::ZERO);
     // A boot under the skip threshold means the splash barely painted; waiting
     // out the minimum would only slow a fast machine down.
     let remaining = if elapsed < SPLASH_SKIP_BELOW {
@@ -157,12 +165,17 @@ pub fn run() {
         )
         .manage(Sidecars(Mutex::new(Vec::new())))
         .manage(Splash {
-            shown: Instant::now(),
+            shown: Mutex::new(Instant::now()),
             revealed: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![set_complete])
         .setup(|app| {
             if splash_enabled() {
+                // The configured windows exist by setup time: start the
+                // minimum-display clock at actual splash visibility.
+                if let Ok(mut shown) = app.state::<Splash>().shown.lock() {
+                    *shown = Instant::now();
+                }
                 // The watchdog. If the frontend never reports — a bundle that
                 // failed to load, a renderer that crashed — the app still gets a
                 // window instead of a splash that never leaves.

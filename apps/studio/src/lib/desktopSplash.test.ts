@@ -105,27 +105,35 @@ describe("the splash page", () => {
   });
 
   it("is theme aware, resolved before first paint from the shell's own key", () => {
-    expect(page).toContain("html.theme-light");
-    expect(page).toMatch(/--bg: #0a0b0e/);
-    expect(page).toMatch(/--bg: #f5f6f8/);
-    expect(page).toContain("studio.settings");
+    // CSP is `style-src 'self'; script-src 'self'`, so both must be external
+    // same-origin files, never inline blocks the browser would refuse.
+    expect(page).not.toMatch(/<style[\s>]/);
+    expect(page).toContain('<link rel="stylesheet" href="/splash.css" />');
+    expect(page).toContain('<script src="/boot-theme.js"></script>');
+    const css = readFileSync(join(STUDIO, "public", "splash.css"), "utf8");
+    expect(css).toContain("html.theme-light");
+    expect(css).toMatch(/--bg: #0a0b0e/);
+    expect(css).toMatch(/--bg: #f5f6f8/);
+    const bootTheme = readFileSync(join(STUDIO, "public", "boot-theme.js"), "utf8");
+    expect(bootTheme).toContain("studio.settings");
   });
 
   it("asks the network for nothing but the mascot the shell already ships", () => {
     expect(page).not.toMatch(/@import/i);
     expect(page).not.toMatch(/@font-face/i);
     expect(page).not.toMatch(/https?:\/\//i);
-    // The one request is the bundled, local mascot.
+    // The requests are the same-origin theme script and the bundled mascot.
     const sources = page.match(/src="([^"]+)"/g) ?? [];
-    expect(sources).toEqual(['src="/odi-mascot-256.png"']);
+    expect(sources).toEqual(['src="/boot-theme.js"', 'src="/odi-mascot-256.png"']);
   });
 
   it("respects reduced motion and keeps the motion minimal", () => {
-    expect(page).toContain("prefers-reduced-motion: reduce");
-    const reduce = page.slice(page.indexOf("prefers-reduced-motion"));
+    const css = readFileSync(join(STUDIO, "public", "splash.css"), "utf8");
+    expect(css).toContain("prefers-reduced-motion: reduce");
+    const reduce = css.slice(css.indexOf("prefers-reduced-motion"));
     expect(reduce).toContain("animation: none");
     // Exactly two decorative animations, both retired under the media query.
-    expect(page.match(/animation: splash-/g)).toHaveLength(2);
+    expect(css.match(/animation: splash-/g)).toHaveLength(2);
   });
 
   it("is announced without trapping the keyboard", () => {

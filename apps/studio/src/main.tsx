@@ -73,6 +73,11 @@ if (!rootElement) {
 function Boot() {
   useEffect(() => {
     removeBootShell();
+    // Report at once as well as on the next frame: on macOS `main` starts
+    // hidden, and a hidden window can suspend requestAnimationFrame, which
+    // would strand the splash until its watchdog. The Rust latch makes the
+    // second report a no-op.
+    void signalSplashComplete();
     const frame = requestAnimationFrame(() => {
       void signalSplashComplete();
     });
