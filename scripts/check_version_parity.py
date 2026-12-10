@@ -37,6 +37,7 @@ STUDIO_PACKAGE_JSON = "apps/studio/package.json"
 TAURI_CONF = "apps/studio/src-tauri/tauri.conf.json"
 TAURI_CARGO = "apps/studio/src-tauri/Cargo.toml"
 WRANGLER_CONF = "wrangler.jsonc"
+README_CONF = "README.md"
 
 _PROJECT_SECTION = re.compile(r"^\[project\]\s*$")
 _VERSION_LINE = re.compile(r'^version\s*=\s*"([^"]+)"\s*$')
@@ -44,6 +45,9 @@ _BUILD_INFO_VERSION = re.compile(r'^VERSION\s*=\s*"([^"]+)"')
 # Unanchored, because the key sits inside `"vars": { ... }`, which may be
 # written on one line or spread over several.
 _WRANGLER_VERSION = re.compile(r'"RELEASE_VERSION"\s*:\s*"([^"]+)"')
+# The README's per-platform archive links name the release in the file name
+# (``odi_<version>_<os>_<arch>.tar.gz``); release-please does not bump them.
+_README_LINK_VERSION = re.compile(r"odi_(\d+\.\d+\.\d+)_(?:linux|macos|windows)")
 # The onboarding User-Agent must name the running build, so a literal version
 # here is a claim the release cannot keep true.
 CLI_SOURCE = "apps/cli/src"
@@ -99,6 +103,24 @@ def _version_on_a_line(path: Path, pattern: re.Pattern[str], what: str) -> str:
     raise AssertionError(f"no {what} in {path}")
 
 
+def _readme_version(path: Path) -> str:
+    """The one version every README download link names.
+
+    The links are badge URLs, so the version is read out of the file names
+    rather than out of a structured field. Links that disagree with each
+    other are drift no single declared value can represent, so they fail
+    here, by name.
+    """
+    versions = _README_LINK_VERSION.findall(path.read_text(encoding="utf-8"))
+    if not versions:
+        raise AssertionError(f"no download-link version in {path}")
+    if len(set(versions)) != 1:
+        raise AssertionError(
+            f"inconsistent download-link versions in {path}: {sorted(set(versions))}"
+        )
+    return versions[0]
+
+
 def released_version(root: Path) -> str:
     manifest = json.loads((root / ".release-please-manifest.json").read_text(encoding="utf-8"))
     return manifest["."]
@@ -121,6 +143,7 @@ def declared_versions(root: Path) -> list[tuple[str, str]]:
             _version_on_a_line(root / WRANGLER_CONF, _WRANGLER_VERSION, "vars.RELEASE_VERSION"),
         )
     )
+    declared.append((README_CONF, _readme_version(root / README_CONF)))
     return declared
 
 

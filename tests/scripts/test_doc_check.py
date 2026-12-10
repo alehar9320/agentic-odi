@@ -181,3 +181,17 @@ def test_the_repository_documentation_matches_the_code() -> None:
 
 def test_env_vars_are_not_invented_by_the_checker() -> None:
     assert documented_env_vars("`AGENTIC_ODI_DB` then `AGENTIC_ODI_DB`") == {"AGENTIC_ODI_DB"}
+
+
+def test_tier_bar_wording_agrees_across_the_docs() -> None:
+    # --changed opens the PR and --default gates merge review
+    # (.agents/workflows/test.md); no other doc may attach "the bar" to a
+    # different tier, or an agent will run the wrong gate and say so honestly.
+    root = Path(__file__).resolve().parents[2]
+    test_md = (root / ".agents/workflows/test.md").read_text(encoding="utf-8")
+    template = (root / ".github/pull_request_template.md").read_text(encoding="utf-8")
+    agents = (root / "AGENTS.md").read_text(encoding="utf-8")
+
+    assert "Bar for opening a PR" in test_md
+    assert "default (the bar for opening a PR)" not in template
+    assert "run the **default** tier" not in agents

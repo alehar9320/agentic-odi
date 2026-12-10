@@ -16,6 +16,11 @@ AGENT = "🤖 agent"
         ("alehar9320", "User", "slay/6538dc1a-promote-evidence", [], AGENT),
         ("alehar9320", "User", "jules/fix-the-thing", [], AGENT),
         ("alehar9320", "User", "agent/issue-753-claim", [], AGENT),
+        # Local-session agents whose branches carry their own prefix.
+        ("alehar9320", "User", "freebuff/2026-10-31-413", [], AGENT),
+        ("alehar9320", "User", "qoder/446-list-conversations", [], AGENT),
+        ("alehar9320", "User", "kilo/issue-340-evidence-dedup", [], AGENT),
+        ("alehar9320", "User", "kiro/fix-the-thing", [], AGENT),
         # Agent identity visible only in the commit, not the branch.
         (
             "alehar9320",
@@ -45,6 +50,11 @@ AGENT = "🤖 agent"
 )
 def test_classify(login, user_type, branch, commits, expected):
     assert classify(login, user_type, branch, commits) == expected
+
+
+def test_a_kilogram_identity_is_not_an_agent():
+    # Word-boundary matching: "kilo" must not fire inside "kilogram".
+    assert classify("alehar9320", "User", "fix/x", ["kilogram <k@example.com>"]) == HUMAN
 
 
 def test_a_human_branch_never_overrides_a_bot_commit():

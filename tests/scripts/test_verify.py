@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import subprocess
+from types import SimpleNamespace
+
 import verify
 
 
@@ -55,3 +58,33 @@ def test_map_files_to_targets_release_surface_files_are_mapped():
     )
     assert targets["unmapped"] == set()
     assert targets["tests_root"] is True
+
+
+def test_map_files_to_targets_precommit_config_is_mapped():
+    # The hook config pins the ruff rev the version-parity test checks against
+    # pyproject; an edit there must select the root suite, not fail unmapped.
+    targets = verify.map_files_to_targets([".pre-commit-config.yaml"])
+    assert targets["unmapped"] == set()
+    assert targets["tests_root"] is True
+
+
+def test_run_cmd_passes_the_budget_ceiling_as_timeout(monkeypatch):
+    seen: dict = {}
+
+    def fake_run(cmd, env=None, timeout=None):
+        seen["timeout"] = timeout
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+    code, _elapsed = verify.run_cmd(["true"])
+    assert code == 0
+    assert seen["timeout"] == verify.BUDGET_CEILING_SECONDS
+
+
+def test_run_cmd_reports_a_timeout_with_124(monkeypatch):
+    def fake_run(cmd, env=None, timeout=None):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+    code, _elapsed = verify.run_cmd(["sleep", "999"])
+    assert code == 124

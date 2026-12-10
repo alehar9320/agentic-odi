@@ -130,10 +130,14 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
-        result = subprocess.run(cmd, env=env)
+        result = subprocess.run(cmd, env=env, timeout=BUDGET_CEILING_SECONDS)
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s")
         return result.returncode, elapsed
+    except subprocess.TimeoutExpired:
+        elapsed = time.time() - start
+        print(f"    elapsed: {elapsed:.1f}s (timeout after {BUDGET_CEILING_SECONDS}s)")
+        return 124, elapsed
     except (subprocess.SubprocessError, OSError, ValueError) as e:
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s (error: {e})")
@@ -232,6 +236,12 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
             # local test runner executes it, so an edit selects the root suite
             # instead of failing the gate as unmapped (the release workflow is
             # where a bad spec actually shows up).
+            targets["tests_root"] = True
+            mapped = True
+            continue
+        if path == ".pre-commit-config.yaml":
+            # The hook rev is pinned against pyproject's ruff by the root
+            # suite's version-parity test, so an edit selects that suite.
             targets["tests_root"] = True
             mapped = True
             continue
