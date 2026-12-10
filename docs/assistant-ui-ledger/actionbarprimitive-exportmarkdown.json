@@ -1,0 +1,8 @@
+{
+  "capability": "`ActionBarPrimitive.ExportMarkdown`",
+  "group": "action-bar",
+  "status": "Partial",
+  "file": "apps/studio/src/lib/export.ts",
+  "delivered": null,
+  "notes": "The primitive disables itself unless a part is `text`, and an ODI reply's claims and surfaces are `data` parts, so it could not export the shape most replies arrive in. `messageToMarkdown` renders one reply — markers stripped, claims kept, surfaces as fenced JSON — and the overflow menu's **Export Markdown** item downloads it."
+}

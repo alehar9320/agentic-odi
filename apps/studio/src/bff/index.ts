@@ -1,6 +1,6 @@
 import { apiUrl } from "../bridge/desktopBridge";
 import { newId, nowIso } from "./id";
-import type { CanvasData, ChangelogData, Job, Observation, Outcome, Step } from "../types";
+import type { CanvasData, ChangelogData, Evidence, Job, Observation, Outcome, Step } from "../types";
 import type { LocalStore, OutboxEntity, OutboxKind, OutboxRecord } from "./store/types";
 import { authHeaders } from "../api/studioApi";
 import type { WorkspaceSnapshot } from "./store/types";
@@ -10,6 +10,7 @@ import { LocalMemoryService } from "./memory/localMemoryService";
 import { ChatOrchestrator } from "./chat/orchestrator";
 import { CapabilityRegistry, capabilityRegistry } from "./capabilities/registry";
 import { BffError } from "./errors";
+import { storageFacts } from "./storageFacts";
 
 /** One queued write, as the caller describes it before the store assigns an id. */
 interface QueuedWriteInput {
@@ -34,6 +35,16 @@ export class StudioBff {
     this.capabilities = capabilityRegistry;
   }
 
+  /** True while a full origin has paused every local write. */
+  get storageFull(): boolean {
+    return this.store.storageFull;
+  }
+
+  /** Called when `storageFull` flips, so a caller can stop offering writes. */
+  subscribeStorageFull(listener: () => void): () => void {
+    return this.store.subscribeStorageFull(listener);
+  }
+
   async init(): Promise<void> {
     // Forces the store to open eagerly so later calls are not awaiting open.
     await this.store.nextSeq().catch(() => undefined);
@@ -46,6 +57,11 @@ export class StudioBff {
   /** The queued writes still waiting for the sidecar, oldest first. */
   async listOutbox(): Promise<OutboxRecord[]> {
     return this.store.listOutbox();
+  }
+
+  /** Storage facts for the local store. */
+  async storageFacts(): Promise<Awaited<ReturnType<typeof storageFacts>>> {
+    return storageFacts(this.store);
   }
 
   private async enqueue(input: QueuedWriteInput): Promise<OutboxRecord> {
@@ -153,6 +169,10 @@ export class StudioBff {
       statement?: string;
       importance?: number | null;
       satisfaction?: number | null;
+      note?: string | null;
+      importance_n?: number | null;
+      satisfaction_n?: number | null;
+      score_method?: "estimate" | "survey" | "import";
     },
   ): Promise<Outcome> {
     const outcome = await this.data.updateOutcome(outcomeId, payload);
@@ -166,6 +186,48 @@ export class StudioBff {
       kind: "delete",
       entity: "outcome",
       local_id: outcomeId,
+      payload: {},
+    });
+    return result;
+  }
+
+  async addEvidence(input: {
+    source_name?: string;
+    source_kind?: string;
+    item_type?: string;
+    name: string;
+    content: string;
+    url?: string;
+    job_id?: string;
+    step_id?: string;
+    outcome_id?: string;
+  }): Promise<Evidence> {
+    const record = await this.data.addEvidence(input);
+    await this.enqueue({
+      kind: "create",
+      entity: "evidence",
+      local_id: record.id ?? null,
+      payload: {
+        source_name: input.source_name,
+        source_kind: input.source_kind,
+        item_type: input.item_type,
+        name: record.name,
+        content: record.content,
+        url: input.url,
+        job_id: input.job_id ?? null,
+        step_id: input.step_id ?? null,
+        outcome_id: input.outcome_id ?? null,
+      },
+    });
+    return record;
+  }
+
+  async deleteEvidence(evidenceId: string): Promise<{ deleted: string }> {
+    const result = await this.data.deleteEvidence(evidenceId);
+    await this.enqueue({
+      kind: "delete",
+      entity: "evidence",
+      local_id: evidenceId,
       payload: {},
     });
     return result;
@@ -282,11 +344,13 @@ export class StudioBff {
 
     for (const observation of observationPage.observations ?? []) {
       await this.memory.addObservation({
-        kind: observation.kind,
+        kind: observation.kind ?? observation.category ?? "other",
         text: observation.text,
         data: observation.data ?? {},
         confidence: observation.confidence ?? 0.5,
         confirmed: observation.status === "confirmed",
+        subject_type: observation.subject_type ?? null,
+        subject_id: observation.subject_id ?? null,
       });
     }
 
