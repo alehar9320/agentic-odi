@@ -45,15 +45,18 @@ const READY_TIMEOUT_MS = 15_000;
 const SUGGESTION_SETTLE_MS = 2_000;
 
 /**
- * Open the Studio with the first-run wizard and the setup conversation out of
- * the way.
+ * Open the Studio with the first-run wizard, guided tour, and setup
+ * conversation out of the way, and the desktop navigation drawer open.
  *
- * The wizard is a full-screen modal that auto-opens on a fresh browser, and
- * the setup conversation replaces the chat until the Studio has a context.
- * Neither is what these tests are about, and both would hide the surfaces
- * under test, so they are switched off the way a QA engineer would: the
- * wizard through its documented query flag, the setup conversation through the
- * same `localStorage` key `closeSetup()` writes.
+ * The wizard is a full-screen modal that auto-opens on a fresh browser, the
+ * guided tour auto-starts after 450ms when uncompleted, the setup conversation
+ * replaces the chat until the Studio has a context, and the desktop drawer
+ * defaults to collapsed on a fresh browser. None of those are what general
+ * workspace/a11y tests are about, and they would hide or block the surfaces
+ * under test, so they are switched off or seeded the way a QA engineer would:
+ * the tours through their documented query flags and storage key, the setup
+ * conversation through `studio.setupDismissed`, and the drawer through
+ * `studio.layout.leftDrawerOpen`.
  *
  * A fresh studio with no connectors also offers one in a modal. That is real
  * product behavior, so it is dismissed the way a user would.
@@ -61,8 +64,10 @@ const SUGGESTION_SETTLE_MS = 2_000;
 export async function openStudio(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.localStorage.setItem("studio.setupDismissed", "1");
+    window.localStorage.setItem("studio.layout.leftDrawerOpen", "true");
+    window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
   });
-  await page.goto("/?flags=firstRunWizard:off");
+  await page.goto("/?flags=firstRunWizard:off,guidedTour:off");
   await waitForStudioReady(page);
 }
 

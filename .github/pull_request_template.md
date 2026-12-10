@@ -12,7 +12,7 @@
 
 <!-- The behavior, files, or commands a reviewer should look at. -->
 
-- Registers touched: none | generated (`scripts/docs_index.py --write`)
+- Registers touched: none | generated (<script>)
 
 ## How this was verified
 

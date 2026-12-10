@@ -121,14 +121,31 @@ describe("LeftDrawer", () => {
     vi.useRealTimers();
   });
 
-  it("shows the Odi mark at 32 pixels so the pixel art stays crisp", () => {
+  it("renders the HomeIcon at 18×18, filled on home, and hides the wordmark", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext() as never);
     const { container } = render(
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
     const svg = container.querySelector(".brand__mark svg");
-    expect(svg?.getAttribute("width")).toBe("32");
-    expect(svg?.getAttribute("height")).toBe("32");
+    expect(svg?.getAttribute("width")).toBe("18");
+    expect(svg?.getAttribute("height")).toBe("18");
+    expect(svg?.getAttribute("data-filled")).toBe("true");
+    const homeButton = container.querySelector(".brand--home");
+    expect(homeButton?.getAttribute("aria-current")).toBe("page");
+    expect(homeButton?.textContent).not.toContain("Living Studio");
+  });
+
+  it("renders the outline HomeIcon without aria-current when not on home", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({ messages: [{ id: "m-1", role: "user", content: "hi" }] }) as never,
+    );
+    const { container } = render(
+      <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
+    );
+    const svg = container.querySelector(".brand__mark svg");
+    expect(svg?.getAttribute("data-filled")).toBe("false");
+    const homeButton = container.querySelector(".brand--home");
+    expect(homeButton?.getAttribute("aria-current")).toBeNull();
   });
 
   it("populates persistent Studio actions in the empty state and supports collapsing", async () => {

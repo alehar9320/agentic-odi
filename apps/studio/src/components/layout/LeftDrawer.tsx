@@ -26,6 +26,8 @@ import { formatRetryCountdown } from "../../state/probeBreaker";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import { dialogOpen } from "../../lib/composerFocus";
+import { useOptionalOnboarding } from "../../onboarding/context";
+import { useGuidedTour } from "../../onboarding/guidedTour";
 import { useUpdateSnapshot } from "../../updater";
 import {
   BellIcon,
@@ -40,8 +42,9 @@ import {
   SparkIcon,
   SunIcon,
   TrashIcon,
+  HomeIcon,
 } from "../icons";
-import { OdiMascot } from "../OdiMascot";
+import { ProfileMenu } from "../profile/ProfileMenu";
 import { StatusDot } from "../status/StatusDot";
 import { WorkbenchRail } from "../workspace/WorkbenchRail";
 
@@ -90,6 +93,8 @@ export function LeftDrawer({
     activePanel,
     customizeOpen,
     setupOpen,
+    brief,
+    openSetup,
     closeSetup,
     openCustomize,
     closeCustomize,
@@ -97,6 +102,10 @@ export function LeftDrawer({
     saveSettings,
     settings,
   } = useStudio();
+  const onboarding = useOptionalOnboarding();
+  const wizardEnabled = onboarding?.enabled ?? false;
+  const openTour = onboarding?.openTour ?? (() => {});
+  const { enabled: guidedTourEnabled, startGuidedTour } = useGuidedTour();
   const update = useUpdateSnapshot();
   const theme = resolveTheme(settings.theme);
   const nextTheme = theme === "dark" ? "light" : "dark";
@@ -151,6 +160,8 @@ export function LeftDrawer({
   // disabled control there would strand the person in it.
   const nothingToLeave =
     messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
+
+  const isOnHome = nothingToLeave;
 
   // Refresh conversations when opening the drawer after it was closed.
   useEffect(() => {
@@ -394,17 +405,17 @@ export function LeftDrawer({
       <div className="drawer__head">
         <button
           type="button"
-          className="brand brand--home"
+          className={`brand brand--home${isOnHome ? " is-active" : ""}`}
           onClick={goHome}
           aria-label={`${PRODUCT_NAME}, go to home`}
+          aria-current={isOnHome ? "page" : undefined}
           aria-haspopup={streaming ? "dialog" : undefined}
           aria-expanded={streaming ? askOpen : undefined}
           title="Home"
         >
           <span className="brand__mark" aria-hidden="true">
-            <OdiMascot size={32} />
+            <HomeIcon size={18} filled={isOnHome} />
           </span>
-          <span className="brand__wordmark">{PRODUCT_NAME}</span>
         </button>
 
         <button
@@ -502,6 +513,19 @@ export function LeftDrawer({
           {unreadSignalCount > 0 && (
             <span className="bell-badge drawer__badge"> {unreadSignalCount}</span>
           )}
+        </button>
+
+        <button
+          type="button"
+          className="drawer__item"
+          aria-current={setupOpen ? "page" : undefined}
+          title="Tell me who you are and what you're working on"
+          onClick={() => runNavAction(() => openSetup())}
+        >
+          <PencilIcon size={16} />
+          <span className="drawer__item-label">
+            {brief ? "Edit context" : "Start with you and your team"}
+          </span>
         </button>
       </div>
 
@@ -653,6 +677,8 @@ export function LeftDrawer({
         </section>
       </div>
 
+      <ProfileMenu onNavigate={isMobile ? onClose : undefined} />
+
       <footer className="drawer__foot">
         <button
           type="button"
@@ -733,6 +759,31 @@ export function LeftDrawer({
                 </DropdownMenuPrimitive.Item>
 
                 <DropdownMenuPrimitive.Separator className="drawer__popover-sep" />
+
+                {guidedTourEnabled && (
+                  <DropdownMenuPrimitive.Item
+                    className="drawer__popover-item"
+                    onSelect={() => {
+                      runNavAction(startGuidedTour);
+                    }}
+                  >
+                    <SparkIcon size={15} />
+                    <span className="drawer__popover-label">Quick tour</span>
+                  </DropdownMenuPrimitive.Item>
+                )}
+
+                {wizardEnabled && (
+                  <DropdownMenuPrimitive.Item
+                    className="drawer__popover-item"
+                    onSelect={() => {
+                      studioMenuTriggerRef.current?.focus();
+                      runNavAction(openTour);
+                    }}
+                  >
+                    <SparkIcon size={15} />
+                    <span className="drawer__popover-label">Show me around</span>
+                  </DropdownMenuPrimitive.Item>
+                )}
 
                 <DropdownMenuPrimitive.Item
                   className="drawer__popover-item"

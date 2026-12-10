@@ -84,15 +84,17 @@ describe("Composer connector suggestions", () => {
     expect(screen.getByRole("button", { name: /hide gong/i })).toBeInTheDocument();
   });
 
-  it("uses the one phrase for local mode in the hint row (#698 D35)", () => {
+  it("shows the local intelligence status in the hint row when offline (#698 D35)", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({ llmHealth: { healthy: false, message: "no model" } }),
     );
 
-    render(<Composer {...baseProps} />);
+    const { container } = render(<Composer {...baseProps} />);
 
-    expect(screen.getByText("Local mode")).toBeInTheDocument();
-    expect(screen.queryByText(/local guidance/i)).toBeNull();
+    // Main replaced the hint row's static local-mode phrase with the
+    // LocalIntelligenceStatus pill (its router label is pinned by
+    // LocalIntelligenceStatus.test.tsx), so assert that pill instead.
+    expect(container.querySelector(".local-ai-pill")).not.toBeNull();
   });
 
   it("renders nothing when there are no suggestions", () => {
@@ -394,3 +396,31 @@ describe("Composer keyboard focus", () => {
     expect(document.activeElement).toBe(stop);
   });
 });
+
+describe("Composer visual state", () => {
+  const baseProps = {
+    value: "",
+    onChange: () => {},
+    onSubmit: () => {},
+    onCommand: () => {},
+    streaming: false,
+    onStop: () => {},
+    inputRef: createRef<HTMLTextAreaElement>(),
+  };
+
+  it("sets data-state=idle at rest, streaming while active, and offline when unhealthy", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext({ connectorSuggestions: [] }));
+    const { rerender } = render(<Composer {...baseProps} />);
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("idle");
+
+    rerender(<Composer {...baseProps} streaming={true} />);
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("streaming");
+
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({ connectorSuggestions: [], llmHealth: { healthy: false, message: "offline" } }),
+    );
+    rerender(<Composer {...baseProps} streaming={false} />);
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("offline");
+  });
+});
+
