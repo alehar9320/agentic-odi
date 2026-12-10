@@ -40,9 +40,25 @@ def read_tokens(studio_theme: Path) -> dict[str, str]:
 
 
 def read_easings(studio_theme: Path) -> dict[str, str]:
-    """The Studio theme's second ``:root`` block: the motion easings."""
+    """Every motion easing the Studio declares, wherever its ``:root`` blocks sit.
+
+    The theme no longer keeps its easings at a fixed index: a light-mode block
+    and a ``prefers-contrast`` block sit inside media queries and match the same
+    ``:root`` pattern. Find the easings by name so adding a block cannot move
+    them out from under this reader.
+    """
     css = studio_theme.read_text(encoding="utf-8")
-    return {name: value.strip() for name, value in _TOKEN.findall(_root_block(css, 1))}
+    easings: dict[str, str] = {}
+    index = 0
+    while True:
+        try:
+            block = _root_block(css, index)
+        except ValueError:
+            return easings
+        for name, value in _TOKEN.findall(block):
+            if name.startswith("--ease"):
+                easings[name] = value.strip()
+        index += 1
 
 
 def read_odi_formula(core_models: Path) -> str:
@@ -282,7 +298,7 @@ def read_tools(mcp_server_py: Path, contract_py: Path) -> list[dict[str, Any]]:
             continue
         found[node.name] = {
             "name": node.name,
-            "purpose": TOOL_PURPOSES.get(node.name, "See the MCP server source for details."),
+            "purpose": TOOL_PURPOSES.get(node.name, ""),
             "params": _read_params(node),
         }
 
@@ -401,6 +417,48 @@ def _kwarg(call: ast.Call, name: str) -> str | None:
 # the reader, so the reference page reads like documentation rather than a
 # signature dump.
 TOOL_PURPOSES: dict[str, str] = {
+    "get_outcome_history": "List the accepted score snapshots for an Outcome, oldest first.",
+    "get_outcome_delta": "The signed score change across an Outcome's recorded snapshots.",
+    "get_outcome_interval": "The stored band and its provenance for an Outcome, or a no-band result.",
+    "get_outcome_inputs": "The paired survey inputs a stored band was reproduced from, or a no-inputs result.",
+    "import_survey": "Land a survey's per-outcome means, sample and band on matching Outcomes.",
+    "get_survey_import_plan": "Plan a survey import without writing: every row's fate and line number.",
+    "commit_survey_import": "Write a survey import only when every row resolves; otherwise refuse.",
+    "rank_outcomes": "Rank a Job's Outcomes by evidence strength into measured/thin/none sections.",
+    "add_alternative": "Record what a customer uses today for one Job.",
+    "get_alternative": "Get a single Alternative by ID.",
+    "list_alternatives": "List the Alternatives recorded for a Job.",
+    "delete_alternative": "Delete an Alternative and its links.",
+    "link_alternative": "Rate one Alternative against one Outcome with the customer's adequacy.",
+    "unlink_alternative": "Remove one Alternative-to-Outcome link.",
+    "get_outcome_alternatives": "The Alternatives recorded for one Outcome, with each adequacy rating.",
+    "get_has_existing_solution": "Whether an existing solution is recorded: yes, nothing linked, or not asked.",
+    "add_solution": "Propose a solution for one or more underserved outcomes (Stage 6).",
+    "list_alternative_links": "Every recorded alternative for one Job, each with its outcome and adequacy.",
+    "add_interview": "Record a research interview (who, when, the job it informs).",
+    "get_interview": "Get a single Interview by ID.",
+    "list_interviews": "List interviews, optionally filtered by job.",
+    "delete_interview": "Delete an Interview and its cascading quotes.",
+    "add_quote": "Append a verbatim quote to an interview.",
+    "list_quotes": "List an interview's quotes in ordinal order.",
+    "import_transcript": "Parse a transcript and persist it as one interview with its quotes.",
+    "update_candidate": "Update an outcome candidate's review state or statement.",
+    "delete_candidate": "Delete an OutcomeCandidate.",
+    "segment_market": "Cluster the scored outcomes into outcome-based segments.",
+    "get_segments": "List the segments the market was divided into.",
+    "get_strategy": "Get the most recently recorded innovation strategy.",
+    "propose_strategy": "Recommend the one innovation path the segments support.",
+    "propose_outcome": "Propose a desired outcome mined from an evidence record.",
+    "list_proposals": "List outcome proposals, optionally filtered by status.",
+    "approve_proposal": "Approve a proposal and write it as an Outcome.",
+    "reject_proposal": "Reject a proposal; nothing is written to the ODI store.",
+    "open_study": "Open a named study pass over a Job at a given wave number.",
+    "list_studies": "List the studies opened for a Job.",
+    "links_add": "Create a typed link between two agentic-odi entities.",
+    "links_list": "List links, optionally filtered by source, target, or relationship type.",
+    "links_remove": "Remove a link by ID.",
+    "links_suggest": "Propose the most likely typed links for one entity, ranked by lexical overlap.",
+    "links_traverse": "List the links touching one entity, naming the other endpoint on each row.",
     "add_job": "Create a Job-to-be-Done.",
     "get_jobs": "List Jobs, one page at a time.",
     "get_job": "Fetch one Job by id.",
@@ -431,4 +489,33 @@ TOOL_PURPOSES: dict[str, str] = {
     "compute_opportunity": "Score an importance and satisfaction pair.",
     "get_odi_framework_guidelines": "Say which tool to use at each stage of ODI.",
     "get_capabilities": "Describe what the assistant can help with.",
+    "get_capabilities_manifest": "Return the whole tool surface as machine-readable JSON.",
+    "get_health": "Check that the ODI store is reachable.",
+    "extract_candidates": "Propose outcomes from one quote; proposes, accepts nothing.",
+    "list_candidates": "List proposed outcomes, optionally by quote, Job, or status, one page at a time.",
+    "get_candidate": "Fetch one proposed outcome by id.",
+    "accept_candidate": "Accept a proposed outcome, creating exactly one Outcome.",
+    "reject_candidate": "Reject a proposed outcome; the reason is required and kept.",
+    "merge_candidate": "Fold a proposed outcome into an existing Outcome; creates none.",
+    "suggest_duplicate_candidates": "Suggest groups of proposed candidates that look like the same need. Read-only.",
+    "merge_candidates": "Absorb proposed candidates' quotes as evidence on one accepted outcome.",
+    "get_outcome_score": "Read an outcome's scores as a sample; an unscored outcome reports nothing yet.",
+    "get_brief": "Render the brief for a subject; every figure carries its basis.",
+    "record_decision": "Record a decision about a subject, with its rationale.",
+    "track_bet": "Track a bet under a decision, with the metric that would move.",
+    "get_measurement": "Read what a bet measured; an unmeasured bet reports nothing yet.",
+    "list_signals": "List recorded signals, newest first, one page at a time.",
+    "mark_signal_read": "Mark a signal as read so it stops counting toward the unread badge.",
+    "dismiss_signal": "Dismiss a signal; it stays recorded but leaves the feed.",
+    "schedule_work": "Schedule agent work with a cron or one-shot expression.",
+    "get_scheduled_work": "Fetch one scheduled work item by id.",
+    "list_scheduled_work": "List scheduled work, optionally for one Job or status.",
+    "cancel_scheduled_work": "Cancel a scheduled work item.",
+    "trigger_scheduled_work": "Dispatch a scheduled work item immediately.",
+    "link_outcome": "Link an Outcome to the V2MOM method or measure it advances.",
+    "unlink_outcome": "Remove an Outcome's link to a method or measure.",
+    "get_outcome_alignments": "Read how each Outcome lines up with the V2MOM.",
+    "get_traceability_report": "Report which outcomes trace to a method and which do not.",
+    "list_solutions": "List proposed solutions, filtered by job or status, newest first.",
+    "update_solution": "Move a proposed solution through its life (proposed, accepted, rejected, parked).",
 }

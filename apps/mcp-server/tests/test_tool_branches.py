@@ -216,19 +216,116 @@ async def test_delete_customer_outcome_reports_missing_ids() -> None:
     assert sentence(text) == "Customer outcome not found: missing"
 
 
-def test_main_runs_the_http_transport(monkeypatch) -> None:
+def _capture_uvicorn(monkeypatch) -> list[dict]:
+    """Record what ``server.main`` hands to the server instead of listening.
+
+    Without this the test would bind a real socket and never return, because
+    ``main`` now serves an ASGI app it builds itself.
+    """
     calls: list[dict] = []
-    monkeypatch.setattr(mcp, "run", lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(
+        server.uvicorn,
+        "run",
+        lambda app, **kwargs: calls.append({"app": app, **kwargs}),
+    )
+    monkeypatch.setattr(server, "_configured_token", lambda: "test-token")
+    return calls
+
+
+def test_main_serves_the_token_gated_app(monkeypatch) -> None:
+    calls = _capture_uvicorn(monkeypatch)
 
     server.main([])
 
-    assert calls == [{"transport": "http", "port": 8000}]
+    assert calls[0]["host"] == "127.0.0.1"
+    assert calls[0]["port"] == 8000
+    # The gate is the point of the change: an app served without it is not gated.
+    assert isinstance(calls[0]["app"], server._AuthMiddleware)
+    assert calls[0]["app"].token == "test-token"
 
 
 def test_main_passes_an_explicit_port_through(monkeypatch) -> None:
-    calls: list[dict] = []
-    monkeypatch.setattr(mcp, "run", lambda **kwargs: calls.append(kwargs))
+    calls = _capture_uvicorn(monkeypatch)
 
     server.main(["--port", "8010"])
 
-    assert calls == [{"transport": "http", "port": 8010}]
+    assert calls[0]["port"] == 8010
+
+
+@pytest.mark.asyncio
+async def test_open_study_reports_a_missing_job_as_an_envelope() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "open_study", {"job_id": "missing", "name": "Q3 sweep", "wave": 1}
+        )
+
+    text = _text(result)
+    assert failure(text).code.value == "not_found"
+    assert sentence(text) == "Job not found: missing"
+
+
+async def _add_outcome(client: Client, **overrides: object) -> str:
+    await client.call_tool("add_job", {"name": "Onboard"})
+    jobs = json.loads(_text(await client.call_tool("get_jobs", {})))
+    arguments: dict[str, object] = {
+        "job_id": jobs[0]["id"],
+        "statement": "Minimize the time it takes to onboard a new engineer when they join",
+        "importance": 8.0,
+        "satisfaction": 6.0,
+        "claim_check": {"asked": ["How often does onboarding stall?"], "answers": ["Weekly"]},
+    }
+    arguments.update(overrides)
+    result = await client.call_tool("add_outcome", arguments)
+    return _extract_id(_text(result))
+
+
+@pytest.mark.asyncio
+async def test_get_outcome_history_lists_a_snapshot_per_change() -> None:
+    async with Client(mcp) as client:
+        outcome_id = await _add_outcome(client, note="first pass")
+        await client.call_tool(
+            "update_outcome", {"outcome_id": outcome_id, "satisfaction": 4.0, "note": "after"}
+        )
+
+        result = await client.call_tool("get_outcome_history", {"outcome_id": outcome_id})
+
+    history = json.loads(_text(result))
+    assert [snapshot["satisfaction"] for snapshot in history] == [6.0, 4.0]
+    assert [snapshot["note"] for snapshot in history] == ["first pass", "after"]
+    assert all(snapshot["outcome_id"] == outcome_id for snapshot in history)
+
+
+@pytest.mark.asyncio
+async def test_get_outcome_history_reports_missing_ids() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool("get_outcome_history", {"outcome_id": "missing"})
+
+    text = _text(result)
+    assert failure(text).code.value == "not_found"
+    assert sentence(text) == "Error: Outcome with ID missing not found."
+
+
+@pytest.mark.asyncio
+async def test_update_outcome_reports_an_over_long_note() -> None:
+    async with Client(mcp) as client:
+        outcome_id = await _add_outcome(client)
+        result = await client.call_tool(
+            "update_outcome", {"outcome_id": outcome_id, "note": "x" * 501}
+        )
+
+    text = _text(result)
+    assert failure(text).code.value == "out_of_range"
+    assert sentence(text) == "Error: note must be 500 characters or fewer"
+
+
+@pytest.mark.asyncio
+async def test_add_interview_reports_a_missing_job_as_a_typed_failure() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "add_interview",
+            {"title": "Ana — onboarding", "participant_label": "Ana", "job_id": "missing"},
+        )
+
+    text = _text(result)
+    assert failure(text).code.value == "not_found"
+    assert sentence(text) == "Job not found: missing"

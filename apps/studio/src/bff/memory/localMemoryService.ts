@@ -6,7 +6,9 @@ import type {
   Observation,
   ObservationKind,
   ObservationStatus,
+  ObservationSubjectType,
 } from "../../types";
+import { LocalAnonymousSession, type AuthSession } from "../auth/session";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
 import type { LocalStore, StoredConversation, StoredTurn } from "../store/types";
@@ -15,15 +17,24 @@ const OBSERVATION_KINDS = new Set<ObservationKind>([
   "career",
   "opportunity",
   "business",
-  "stakeholder",
+  "customer",
   "constraint",
+  "decision",
+  "stakeholder",
   "evidence",
   "preference",
+  "other",
 ]);
 const OBSERVATION_STATUSES = new Set<ObservationStatus>([
   "suggested",
   "confirmed",
   "dismissed",
+]);
+const OBSERVATION_SUBJECT_TYPES = new Set<ObservationSubjectType>([
+  "job",
+  "step",
+  "outcome",
+  "evidence",
 ]);
 const TURN_ROLES = new Set<ConversationTurn["role"]>([
   "user",
@@ -35,6 +46,8 @@ const MAX_TEXT = 2000;
 const MAX_CONTEXT_TEXT = 500;
 const MAX_CONTEXT_CHARS = 4000;
 const MAX_SUGGESTED_IN_CONTEXT = 10;
+/** How many threads the history list carries; the switcher UI (#408) owns paging. */
+const MAX_CONVERSATIONS = 20;
 
 function cleanText(text: string): string {
   const cleaned = text.trim();
@@ -72,14 +85,67 @@ function cleanData(data: Record<string, unknown> | undefined): Record<string, un
   return data ?? {};
 }
 
-export class LocalMemoryService {
-  constructor(private readonly store: LocalStore) {}
+function cleanSubject(
+  subjectType: ObservationSubjectType | null | undefined,
+  subjectId: string | null | undefined,
+): { subject_type: ObservationSubjectType | null; subject_id: string | null } {
+  if ((subjectType ?? null) === null && (subjectId ?? null) === null) {
+    return { subject_type: null, subject_id: null };
+  }
+  if (!subjectType) {
+    throw validation("A subject id requires a subject type.");
+  }
+  if (!OBSERVATION_SUBJECT_TYPES.has(subjectType)) {
+    throw validation(`Unknown observation subject type: ${subjectType}.`);
+  }
+  const trimmed = subjectId?.trim();
+  if (!trimmed) {
+    throw validation("A subject type requires a non-empty subject id.");
+  }
+  return { subject_type: subjectType, subject_id: trimmed };
+}
 
-  async listObservations(includeDismissed = false): Promise<Observation[]> {
-    const observations = await this.store.listObservations();
-    return includeDismissed
-      ? observations
-      : observations.filter((observation) => observation.status !== "dismissed");
+export class LocalMemoryService {
+  constructor(
+    private readonly store: LocalStore,
+    private readonly session: AuthSession = new LocalAnonymousSession(),
+  ) {}
+
+  /** The owner a new memory record carries (#1294). */
+  private async owned(): Promise<{ workspace_id: string; created_by: string; updated_by: string }> {
+    const [workspace_id, actor] = await Promise.all([
+      this.session.workspaceId(),
+      this.session.actor(),
+    ]);
+    return { workspace_id, created_by: actor.id, updated_by: actor.id };
+  }
+
+  private async editor(): Promise<{ updated_by: string }> {
+    const actor = await this.session.actor();
+    return { updated_by: actor.id };
+  }
+
+  async listObservations(
+    includeDismissed = false,
+    subject?: { subject_type?: string | null; subject_id?: string | null },
+  ): Promise<Observation[]> {
+    let observations = await this.store.listObservations();
+    if (!includeDismissed) {
+      observations = observations.filter(
+        (observation) => observation.status !== "dismissed",
+      );
+    }
+    if (subject?.subject_type) {
+      observations = observations.filter(
+        (observation) => observation.subject_type === subject.subject_type,
+      );
+    }
+    if (subject?.subject_id) {
+      observations = observations.filter(
+        (observation) => observation.subject_id === subject.subject_id,
+      );
+    }
+    return observations;
   }
 
   async addObservation(input: {
@@ -88,16 +154,42 @@ export class LocalMemoryService {
     data?: Record<string, unknown>;
     confidence?: number;
     confirmed?: boolean;
+    subject_type?: ObservationSubjectType | null;
+    subject_id?: string | null;
   }): Promise<Observation> {
     const now = nowIso();
+    const subject = cleanSubject(input.subject_type, input.subject_id);
+    const text = cleanText(input.text);
+    const existing = (await this.store.listObservations()).find(
+      (observation) =>
+        observation.subject_type === subject.subject_type &&
+        observation.subject_id === subject.subject_id &&
+        observation.text === text,
+    );
+    if (existing) {
+      // The same claim about the same subject is one row: refresh the
+      // confidence and the timestamp instead of duplicating it.
+      const refreshed: Observation = {
+        ...existing,
+        ...(await this.editor()),
+        confidence: cleanConfidence(input.confidence ?? existing.confidence),
+        updated_at: now,
+      };
+      await this.store.putObservation(refreshed);
+      return refreshed;
+    }
     const observation: Observation = {
+      ...(await this.owned()),
       id: newId(),
       kind: cleanKind(input.kind),
-      text: cleanText(input.text),
+      category: cleanKind(input.kind),
+      text,
       data: cleanData(input.data),
       status: input.confirmed ? "confirmed" : "suggested",
       confidence: cleanConfidence(input.confidence ?? 0.5),
       source_turn: null,
+      subject_type: subject.subject_type,
+      subject_id: subject.subject_id,
       created_at: now,
       updated_at: now,
     };
@@ -122,6 +214,7 @@ export class LocalMemoryService {
     }
     const next: Observation = {
       ...existing,
+      ...(await this.editor()),
       text: input.text === undefined ? existing.text : cleanText(input.text),
       status:
         input.status === undefined ? existing.status : cleanStatus(input.status),
@@ -159,6 +252,7 @@ export class LocalMemoryService {
   async createConversation(title = ""): Promise<Conversation> {
     const now = nowIso();
     const conversation: StoredConversation = {
+      ...(await this.owned()),
       id: newId(),
       title: title.trim(),
       created_at: now,
@@ -173,11 +267,12 @@ export class LocalMemoryService {
     return this.store.getConversation(id);
   }
 
-  /** The history list: every thread, most recent touch first, with its size. */
+  /** The recent threads, most recent touch first, with their size. */
   async listConversations(): Promise<ConversationSummary[]> {
     const conversations = await this.store.listConversations();
+    const recent = conversations.slice(0, MAX_CONVERSATIONS);
     return Promise.all(
-      conversations.map(async (conversation) => ({
+      recent.map(async (conversation) => ({
         ...conversation,
         turn_count: await this.store.countTurns(conversation.id),
       })),
@@ -189,6 +284,31 @@ export class LocalMemoryService {
     headId: string | null,
   ): Promise<Conversation> {
     return this.store.setConversationHead(id, headId);
+  }
+
+  /**
+   * Give a thread a new name. The title is trimmed and capped at 200 characters,
+   * matching the sidecar's `update_title`; an empty name is rejected rather than
+   * stored, and an unknown id is a not-found.
+   */
+  async renameConversation(id: string, title: string): Promise<Conversation> {
+    const cleaned = title.trim().slice(0, 200);
+    if (!cleaned) {
+      throw validation("A conversation name cannot be empty.");
+    }
+    if (!(await this.store.getConversation(id))) {
+      throw notFound("Conversation", id);
+    }
+    return this.store.renameConversation(id, cleaned);
+  }
+
+  /** Remove a thread and its turns; an unknown id is a not-found, not a no-op. */
+  async deleteConversation(id: string): Promise<{ ok: boolean }> {
+    if (!(await this.store.getConversation(id))) {
+      throw notFound("Conversation", id);
+    }
+    await this.store.deleteConversation(id);
+    return { ok: true };
   }
 
   async latestConversation(): Promise<LatestConversation> {

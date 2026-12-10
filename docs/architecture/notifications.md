@@ -1,6 +1,6 @@
 # The Signal Inbox
 
-"Catch up" reads the store. A **Signal** is a record of something that actually
+"What changed" reads the store. A **Signal** is a record of something that actually
 changed in the ODI data, produced by `ODIService` at the moment it changed, and
 read back by every surface — CLI, MCP client, Studio.
 
@@ -24,9 +24,12 @@ Connector and agent-work kinds belong to
 
 ## Identity and dedupe
 
-`fingerprint = sha256("kind|subject_kind|subject_id|discriminator")`. Recording a
-signal whose fingerprint already exists returns the existing record instead of
-creating a second one, so re-running an ingest cannot flood the inbox.
+`fingerprint = sha256("kind|subject_kind|subject_id|discriminator")`, plus the store
+event id of the change when the emitter passes one. Recording a signal whose
+fingerprint already exists returns the existing record instead of creating a second
+one, so re-running an ingest cannot flood the inbox. See
+[signals.md](signals.md) for why the event id, and not only the value, identifies a
+signal.
 
 ## Storage
 
@@ -93,6 +96,8 @@ There is no mouse-only surface in the Catch Up feed or the job map:
   Enter/Space toggles the filter.
 - Step rows take focus, Arrow Up/Down swap them with their neighbour, and every
   action (Edit, Remove, Move up, Move down) is a normal button.
-- The changelog and connector-suggestion dialogs use `useFocusTrap`
-  (`apps/studio/src/lib/useFocusTrap.ts`): focus moves into the dialog on open,
-  Tab/Shift+Tab wrap at the edges, and focus returns to the opener on close.
+- The changelog, connector-suggestion, share, and diagnostics dialogs render
+  through the shared `Dialog` primitive
+  (`apps/studio/src/vendor/components/ui/dialog.tsx`), which owns Escape, the
+  focus trap and focus return: focus moves into the dialog on open, Tab/Shift+Tab
+  wrap at the edges, and focus returns to the opener on close.
