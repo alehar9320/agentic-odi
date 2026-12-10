@@ -263,4 +263,16 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain(".hero__line");
     expect(block).toContain("min-height: 0");
   });
+
+  it("uses a two-row composer card with a non-collapsing input on mobile", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 3600);
+    expect(block).toContain(".composer__shell");
+    expect(block).toContain("flex-direction: column");
+    expect(block).toContain("align-items: stretch");
+    expect(block).toContain(".composer__input");
+    expect(block).toContain("min-height: 48px");
+    expect(block).toContain(".composer__actions");
+    expect(block).toContain("justify-content: flex-end");
+  });
 });

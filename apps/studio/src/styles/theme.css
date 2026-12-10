@@ -3975,6 +3975,43 @@ button.message__tag:hover {
     line-height: 1.45;
     max-width: 34ch;
   }
+
+  .composer__shell {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 12px 12px 10px 14px;
+    border-radius: 20px;
+  }
+
+  .composer__input-wrap {
+    width: 100%;
+  }
+
+  .composer__input {
+    min-height: 48px;
+    padding: 4px 2px;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  .composer__ghost {
+    padding: 4px 2px;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  .composer__actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .composer__attach,
+  .composer__send {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 /* StudioContext holds this class for one theme change only, so the tokens
