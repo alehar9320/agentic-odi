@@ -4037,6 +4037,28 @@ button.message__tag:hover {
     overflow: visible;
     white-space: nowrap;
   }
+
+  .bar--minimal {
+    height: auto;
+    min-height: 48px;
+    padding: env(safe-area-inset-top, 0px) var(--space-3) 0;
+  }
+
+  .bar__brand {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bar--minimal .icon-button {
+    width: 36px;
+    height: 36px;
+  }
+
+  .views-menu__trigger {
+    height: 36px;
+    padding: 0 10px;
+  }
 }
 
 /* StudioContext holds this class for one theme change only, so the tokens

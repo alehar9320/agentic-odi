@@ -293,4 +293,13 @@ describe("mobile first-impression layout", () => {
     expect(legacyBlock).toBeNull();
     expect(start390).toBeGreaterThanOrEqual(0);
   });
+
+  it("keeps ShellBar touch-friendly and prevents brand wrapping on narrow phones", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 5200);
+    expect(block).toContain(".bar--minimal");
+    expect(block).toContain("env(safe-area-inset-top, 0px)");
+    expect(block).toContain(".bar__brand");
+    expect(block).toContain("white-space: nowrap");
+  });
 });
