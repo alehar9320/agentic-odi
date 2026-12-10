@@ -115,10 +115,7 @@ const localStatuses: Record<CapabilityId, Capability> = {
 export const capabilityCatalogue: ReadonlyArray<Pick<Capability, "id" | "label" | "description">> =
   Object.values(localStatuses).map(({ id, label, description }) => ({ id, label, description }));
 
-function isBrowserModelAvailable(): boolean {
-  const ai = (globalThis as { ai?: { languageModel?: unknown } }).ai;
-  return Boolean(ai && typeof ai.languageModel === "function");
-}
+import { browserLlmRouter } from "../chat/localRouter";
 
 /** Probe a same-origin sidecar route. In the browser this is the Worker
  * origin; in Tauri it is the local sidecar at 127.0.0.1:8100. When
@@ -210,7 +207,16 @@ export class CapabilityRegistry {
       id: "browser-model",
       label: localStatuses["browser-model"].label,
       description: localStatuses["browser-model"].description,
-      check: async () => ({ ok: isBrowserModelAvailable() }),
+      check: async () => {
+        const snap = await browserLlmRouter.probeIdle();
+        if (snap.activeTier !== "deterministic") {
+          return { ok: true };
+        }
+        return {
+          ok: false,
+          ...(snap.warmup.detail ? { reason: snap.warmup.detail } : {}),
+        };
+      },
     },
     {
       id: "endpoint-model",

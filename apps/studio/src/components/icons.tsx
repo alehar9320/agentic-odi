@@ -291,6 +291,13 @@ export function MenuIcon(props: IconProps) {
   );
 }
 
+export function ThreadsIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M7 8h10M7 12h6M4 4.5h16v11H9l-4 3.5v-3.5H4z" />
+    </Icon>
+  );
+}
 export function HistoryIcon(props: IconProps) {
   return (
     <Icon {...props}>
@@ -301,6 +308,25 @@ export function HistoryIcon(props: IconProps) {
   );
 }
 
+
+export function HomeIcon({
+  filled = false,
+  ...props
+}: IconProps & { filled?: boolean }) {
+  return (
+    <Icon data-filled={filled ? "true" : "false"} {...props}>
+      {filled ? (
+        <path
+          d="M12 3.2 3.4 10.1a1 1 0 0 0-.4.8V19a2 2 0 0 0 2 2h4.2a.8.8 0 0 0 .8-.8v-4.7a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v4.7a.8.8 0 0 0 .8.8H19a2 2 0 0 0 2-2v-8.1a1 1 0 0 0-.4-.8L12 3.2Z"
+          fill="currentColor"
+          stroke="none"
+        />
+      ) : (
+        <path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5a1.5 1.5 0 0 0-1.5-1.5h-3A1.5 1.5 0 0 0 9 15.5v5H5.5A1.5 1.5 0 0 1 4 19v-8.5Z" />
+      )}
+    </Icon>
+  );
+}
 
 export function BellIcon(props: IconProps) {
   return (
