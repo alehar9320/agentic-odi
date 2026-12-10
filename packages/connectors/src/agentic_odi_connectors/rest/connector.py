@@ -11,10 +11,10 @@ from __future__ import annotations
 import json
 import time
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from agentic_odi_connectors.http import new_sync_http_client
 from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
@@ -86,7 +86,7 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
-# Bound the default urllib transport like the canonical client: an endpoint
+# Bound the default transport like the canonical client: an endpoint
 # streaming unbounded bytes must not exhaust memory.
 MAX_RESPONSE_BYTES = 10_000_000
 
@@ -98,12 +98,15 @@ def _default_fetch(
     body: bytes | None,
     timeout: float,
 ) -> FetchResult:
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        payload = response.read(MAX_RESPONSE_BYTES + 1)
+    with new_sync_http_client() as client:
+        response = client.request(method, url, content=body, headers=headers, timeout=timeout)
+        # An HTTP error status raised out of urllib; raise_for_status keeps
+        # that contract instead of handing an error body back as records.
+        response.raise_for_status()
+        payload = response.content
         if len(payload) > MAX_RESPONSE_BYTES:
             raise ValueError(f"response from {url} exceeds {MAX_RESPONSE_BYTES} bytes")
-        return int(response.status), payload
+        return response.status_code, payload
 
 
 def _origin(url: str) -> tuple[str, str, int] | None:

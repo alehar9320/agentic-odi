@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+import httpx
 import pytest
-from agentic_odi_connectors import ConnectorHTTPClient, new_http_client
+from agentic_odi_connectors import ConnectorHTTPClient, new_http_client, new_sync_http_client
 
 
 @pytest.fixture(autouse=True)
@@ -102,3 +103,24 @@ async def test_the_client_is_usable_as_an_async_context_manager() -> None:
     async with ConnectorHTTPClient(pool_size=4) as client:
         assert client.client.is_closed is False
     assert client.client.is_closed is True
+
+
+def test_sync_client_uses_env_pool_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIC_ODI_HTTP_POOL_SIZE", "20")
+    monkeypatch.setenv("AGENTIC_ODI_HTTP_TIMEOUT", "60")
+
+    with new_sync_http_client() as client:
+        assert client.timeout.read == 60.0
+        pool = cast(Any, client._transport)._pool
+        assert pool._max_connections == 20
+
+
+def test_sync_client_round_trips_through_a_mock_transport() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"ok")
+
+    with new_sync_http_client(transport=httpx.MockTransport(handler)) as client:
+        response = client.get("http://example.test/x")
+
+    assert response.status_code == 200
+    assert response.content == b"ok"

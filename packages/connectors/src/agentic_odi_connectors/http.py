@@ -225,3 +225,31 @@ def new_http_client() -> ConnectorHTTPClient:
         timeout=_env_float(TIMEOUT_ENV, DEFAULT_TIMEOUT, minimum=0.001),
         retries=_env_int(RETRIES_ENV, DEFAULT_RETRIES, minimum=0),
     )
+
+
+def new_sync_http_client(*, transport: httpx.BaseTransport | None = None) -> httpx.Client:
+    """Build a synchronous client from the same environment variables.
+
+    The sync twin of :func:`new_http_client` for the fetch paths whose
+    callers are synchronous (the REST puller and the marketplace
+    fetcher). Same factory contract: the caller owns the client and
+    closes it — ``with new_sync_http_client() as client:`` — and
+    redirects are followed, as the ``urllib`` fetchers this replaces
+    followed them. Per-request timeouts still override the configured
+    default at the call site.
+    """
+    pool_size = _env_int(POOL_SIZE_ENV, DEFAULT_POOL_SIZE, minimum=1)
+    timeout = _env_float(TIMEOUT_ENV, DEFAULT_TIMEOUT, minimum=0.001)
+    retries = _env_int(RETRIES_ENV, DEFAULT_RETRIES, minimum=0)
+    return httpx.Client(
+        timeout=httpx.Timeout(timeout),
+        transport=transport
+        or httpx.HTTPTransport(
+            retries=retries,
+            limits=httpx.Limits(
+                max_connections=pool_size,
+                max_keepalive_connections=pool_size,
+            ),
+        ),
+        follow_redirects=True,
+    )

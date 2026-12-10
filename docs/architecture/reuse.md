@@ -42,8 +42,8 @@ missing.
 | Which host the app is running in | `apps/studio/src/bridge/runtime.ts` (`detectRuntime`, `runtimeFacts`) | `isTauri()`/`isInstalled()` read directly by a caller that then re-derives host or install state |
 | The build version on screen | `apps/studio/src/lib/version.ts` (`STUDIO_VERSION`, `versionLabel`) | any component carrying its own version literal |
 | Id minting | `apps/studio/src/bff/id.ts` | inline id construction in `apps/studio/src/state/StudioContext.tsx` |
-| HTTP with retries | `packages/connectors/src/agentic_odi_connectors/http.py` | `urllib.request.urlopen` in `rest/connector.py` and `marketplace.py` |
-| HTTP from the CLI | `httpx` (declared by `apps/cli`) | `urllib.request.urlopen` in `apps/cli/src/agentic_odi_cli/update.py` |
+| HTTP with retries | `packages/connectors/src/agentic_odi_connectors/http.py` (`new_http_client()` async, `new_sync_http_client()` sync — same env pool/timeout/retries) | none — `rest/connector.py` and `marketplace.py` fetch through the sync factory; the marketplace scheme guard and tuple-on-error-status semantics are preserved at the call sites |
+| HTTP from the CLI | `httpx` (declared by `apps/cli`) | none — `update.py` fetches via `httpx.get` behind the existing `_require_https` check |
 | ISO-8601 timestamps | `datetime.isoformat()` | `strftime("%Y-%m-%dT%H:%M:%SZ")` in `apps/cli/src/agentic_odi_cli/profile.py` and `apps/cli/src/agentic_odi_cli/flags.py` |
 | Handing a file to the browser's save dialog | `downloadFile` in `apps/studio/src/lib/download.ts` | the inline blob-and-anchor `save` in `apps/studio/src/diagnostics/DiagnosticsModal.tsx`, which revokes its object URL in the same turn as the click |
 | Structural rules for artifact HTML | `scripts/artifact_a11y.py` (stdlib `html.parser`, six rules) with its inventory in `scripts/artifact_renderers.py` | none left — the four heading, anchor and decorative-svg regexes in `website/tests/test_site.py` were folded in rather than kept as a second opinion |
