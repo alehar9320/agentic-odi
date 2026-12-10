@@ -7,6 +7,7 @@ import { LAST_STEP_INDEX, stepAt } from "./machine";
 import { LandScene } from "./LandScene";
 import { planSampleRemoval, removeSampleRecords, sampleRecordsIn } from "./sampleCleanup";
 import { sampleRecordsForTour } from "../lib/sampleLoop";
+import { focusableWithin } from "../lib/useFocusTrap";
 import {
   GoalStep,
   ReadinessStep,
@@ -14,10 +15,6 @@ import {
   type ConnectionDraft,
 } from "./steps";
 import "./onboarding.css";
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
-  'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function FirstRunWizard() {
   const { enabled, open, state, chooseGoal, advance, skipStep, back, complete, skip } =
@@ -130,7 +127,7 @@ export function FirstRunWizard() {
     if (event.key !== "Tab" || !panelRef.current) {
       return;
     }
-    const nodes = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+    const nodes = focusableWithin(panelRef.current);
     if (nodes.length === 0) {
       event.preventDefault();
       panelRef.current.focus();

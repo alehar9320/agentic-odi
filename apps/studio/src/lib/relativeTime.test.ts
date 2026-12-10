@@ -31,6 +31,11 @@ describe("formatRelativeTime", () => {
     expect(formatRelativeTime("2026-10-19T10:00:00Z")).toBe("3d ago");
   });
 
+  it("says Recently for a missing value instead of crashing", () => {
+    expect(formatRelativeTime(undefined)).toBe("Recently");
+    expect(formatRelativeTime(null)).toBe("Recently");
+  });
+
   it("says Recently instead of crashing on an unparseable value", () => {
     expect(formatRelativeTime("not a date")).toBe("Recently");
   });

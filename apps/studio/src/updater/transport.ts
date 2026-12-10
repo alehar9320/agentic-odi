@@ -1,5 +1,5 @@
 /**
- * The only module in the updater that knows Tauri exists.
+ * The only module in the updater that knows which host it is running in.
  *
  * Everything above it — state machine, service, components — works against the
  * `UpdateTransport` interface, which is what lets the entire lifecycle run in
@@ -9,7 +9,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent } from "@tauri-apps/plugin-updater";
 
-import { isTauri } from "../bridge/desktopBridge";
+import { runtimeFacts } from "../bridge/runtime";
 import type { DownloadProgress, UpdateTransport, UpdaterHandle } from "./types";
 
 function handleFor(update: NonNullable<Awaited<ReturnType<typeof check>>>): UpdaterHandle {
@@ -43,7 +43,7 @@ function handleFor(update: NonNullable<Awaited<ReturnType<typeof check>>>): Upda
 
 export function createDesktopTransport(): UpdateTransport {
   return {
-    supported: () => isTauri(),
+    supported: () => runtimeFacts().host === "desktop",
 
     async currentVersion() {
       return getVersion();
