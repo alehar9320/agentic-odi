@@ -28,7 +28,7 @@ def _seeded_client() -> tuple[TestClient, dict[str, str]]:
         importance=9,
         satisfaction=2,
     )
-    step = service.add_step(job.id, "Gather the current values", order=1)
+    service.add_step(job.id, "Gather the current values", order=1)
 
     sharing = ShareService(service, memory)
     app.state.sharing = sharing
