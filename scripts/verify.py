@@ -140,6 +140,27 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
         return 127, elapsed
 
 
+def _untracked_files() -> list[str]:
+    """Files git has never been told about.
+
+    `git diff` cannot see them, so a brand-new file its author has not
+    `git add`ed yet would select no checks at all. Listing them keeps the
+    selection honest for exactly the state an agent is most likely in.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return []
+    if result.returncode != 0:
+        return []
+    return [f.strip() for f in result.stdout.splitlines() if f.strip()]
+
+
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
     try:
         result = subprocess.run(
@@ -165,7 +186,7 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
                 check=False,
             )
         files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
-        return files
+        return sorted(set(files) | set(_untracked_files()))
     except (subprocess.SubprocessError, OSError):
         return []
 
@@ -587,24 +608,19 @@ def verify_full() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Focused verification gate")
-    parser.add_argument("--changed", action="store_true", help="Fast gate on changed files")
-    parser.add_argument(
+    tiers = parser.add_mutually_exclusive_group()
+    tiers.add_argument("--changed", action="store_true", help="Fast gate on changed files")
+    tiers.add_argument(
         "--default",
         action="store_true",
         help="Adds type checks, studio units/build, and site build",
     )
-    parser.add_argument("--full", action="store_true", help="Full local matrix (CI's job)")
+    tiers.add_argument("--full", action="store_true", help="Full local matrix (CI's job)")
     parser.add_argument("--base", default="origin/main", help="Base ref for diff")
     parser.add_argument("--head", default="HEAD", help="Head ref for diff")
     args = parser.parse_args(argv)
 
-    if args.changed and not args.default and not args.full:
-        return verify_changed(args.base, args.head)
-    elif args.default and not args.changed and not args.full:
-        return verify_default(args.base, args.head)
-    elif args.full and not args.changed and not args.default:
-        return verify_full()
-    elif args.changed:
+    if args.changed:
         return verify_changed(args.base, args.head)
     elif args.default:
         return verify_default(args.base, args.head)
