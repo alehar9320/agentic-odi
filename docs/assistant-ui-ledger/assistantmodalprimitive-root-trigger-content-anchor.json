@@ -1,0 +1,8 @@
+{
+  "capability": "`AssistantModalPrimitive` (`Root`/`Trigger`/`Content`/`Anchor`)",
+  "group": "assistant-modal",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "A floating assistant on the canvas. The composer already stays on screen while a lens is open; a second surface must justify a second runtime instance and a second place errors can appear."
+}

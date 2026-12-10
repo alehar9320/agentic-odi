@@ -1,0 +1,8 @@
+{
+  "capability": "`markdown-text` Element",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The prose Element. Declined in favour of the hand-rolled `Markdown.tsx`, which carries claim chips and extraction state the Element cannot see. Vendor question: when prose outgrows the hand-rolled parser, does the Element carry product state, or does the state live in a wrapper?"
+}

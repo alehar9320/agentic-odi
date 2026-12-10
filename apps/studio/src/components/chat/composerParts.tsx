@@ -12,92 +12,60 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 
-import { isCommandDraft, type StudioCommand } from "../../lib/commands";
+import { isCommandDraft, STUDIO_COMMANDS } from "../../lib/commands";
+import { groupPaletteItems, type PaletteItem } from "../../lib/palette";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
+import { LocalIntelligenceStatus } from "./LocalIntelligenceStatus";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
 import { BoltIcon, CaptureIcon, SparkIcon } from "../icons";
 
-const STARTER_ICONS: ReactNode[] = [
-  <SparkIcon size={16} key="spark" />,
-  <BoltIcon size={16} key="bolt" />,
-  <CaptureIcon size={16} key="capture" />,
+const PILL_ICONS: ReactNode[] = [
+  <SparkIcon size={15} key="spark" />,
+  <BoltIcon size={15} key="bolt" />,
+  <CaptureIcon size={15} key="capture" />,
 ];
 
 /**
  * The runtime's suggestions, pinned to the composer so they stay reachable
  * once the thread starts. What is offered here and what the thread knows are
  * the same store, so they cannot drift apart.
- *
- * Each starter is a card with one anatomy — icon, title, artifact preview, one
- * action — in a grid that never wraps mid-set (#317). assistant-ui's
- * `ThreadPrimitive.Suggestion` owns the click: it sends the prompt through the
- * runtime (queueing a follow-up mid-answer instead of swallowing it), so the
- * card carries no submission path of its own (#996). The panel opener
- * ("Opportunity landscape", or the capture fallback) is a quiet text action
- * under the grid, never a fourth card.
- *
- * The list is still ours, not `ThreadPrimitive.Suggestions`, because the card's
- * artifact preview lives on the canvas suggestion and does not survive the
- * runtime's suggestion store (which keeps only title, label, and prompt). The
- * preview is read from `state.thread.suggestions`, the same ordered list the
- * primitive would render.
  */
 export function SuggestionPills() {
-  const { canvas, llmHealth, openPanel } = useStudio();
+  const { messages } = useStudio();
   const suggestions = useAuiState((state) => state.thread.suggestions);
 
-  const jobs = canvas?.jobs.length ?? 0;
-
-  const aside =
-    jobs > 0 && llmHealth.healthy === false
-      ? { label: "Capture what you heard", run: () => openPanel("capture") }
-      : { label: "Opportunity landscape", run: () => openPanel("landscape") };
+  if (messages.length > 0 || suggestions.length === 0) {
+    return null;
+  }
 
   return (
-    <div className="composer__starters" aria-label="Suggested next steps">
-      <ul className="starter-grid" role="list">
-        {suggestions.map((suggestion, index) => {
-          const id = `suggestion-${index}`;
-          const title = suggestion.title ?? suggestion.prompt;
-          const action = suggestion.label ?? "";
-          const artifact = (suggestion as { artifact?: string }).artifact;
-          return (
-            <li key={id} className="starter-item">
-              <ThreadPrimitive.Suggestion
-                prompt={suggestion.prompt}
-                send
-                className="starter"
-                aria-label={title}
-                aria-describedby={artifact ? `${id}-artifact` : undefined}
-              >
-                <span className="starter__head">
-                  <span className="starter__icon" aria-hidden="true">
-                    {STARTER_ICONS[index % STARTER_ICONS.length]}
-                  </span>
-                  {index === 0 && (
-                    <span className="starter__recommended" aria-hidden="true">
-                      Recommended
-                    </span>
-                  )}
-                </span>
-                <span className="starter__title">{title}</span>
-                {artifact && (
-                  <span className="starter__artifact" id={`${id}-artifact`}>
-                    <span className="starter__artifact-label">Produces</span>
-                    {artifact}
-                  </span>
-                )}
-                {action && <span className="starter__action">{action}</span>}
-              </ThreadPrimitive.Suggestion>
-            </li>
-          );
-        })}
-      </ul>
-      <button type="button" className="composer__starter-aside" onClick={aside.run}>
-        {aside.label}
-      </button>
-    </div>
+    <ul
+      className="composer__starters"
+      role="list"
+      aria-label="Suggested next steps"
+      data-tour="starters"
+    >
+      {suggestions.map((suggestion, index) => {
+        const preview = (suggestion as { artifact?: string }).artifact;
+        return (
+          <li key={`suggestion-${index}`}>
+            <ThreadPrimitive.Suggestion
+              className="suggestion suggestion--pill"
+              prompt={suggestion.prompt}
+              title={preview}
+              send
+            >
+              {PILL_ICONS[index % PILL_ICONS.length]}
+              <span className="suggestion__title">
+                {suggestion.title ?? suggestion.prompt}
+              </span>
+              {preview && <span className="sr-only">Example: {preview}</span>}
+            </ThreadPrimitive.Suggestion>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -109,13 +77,13 @@ export function SuggestionPills() {
 function PaletteOption({
   id,
   active,
-  command,
+  item,
   onHover,
   onChoose,
 }: {
   id: string;
   active: boolean;
-  command: StudioCommand;
+  item: PaletteItem;
   onHover: () => void;
   onChoose: () => void;
 }) {
@@ -136,6 +104,16 @@ function PaletteOption({
     });
   }, [active, reducedMotion]);
 
+  const isRecents = item.group === "Recents";
+  const label = item.title;
+  const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
+  const description = !item.enabled && item.disabledReason
+    ? item.disabledReason
+    : isRecents
+      ? "Recent destination"
+      : command?.description ?? "";
+  const commandName = isRecents ? item.id : command?.name ?? item.id;
+
   return (
     <button
       ref={ref}
@@ -143,14 +121,16 @@ function PaletteOption({
       role="option"
       id={id}
       aria-selected={active}
-      className={`palette__item${active ? " is-active" : ""}`}
+      aria-disabled={!item.enabled}
+      className={`palette__item${active ? " is-active" : ""}${!item.enabled ? " is-disabled" : ""}`}
       onMouseEnter={onHover}
       onClick={onChoose}
+      disabled={!item.enabled}
     >
-      <code className="palette__name">{command.name}</code>
+      <code className="palette__name">{commandName}</code>
       <span className="palette__text">
-        <span className="palette__label">{command.label}</span>
-        <span className="palette__description">{command.description}</span>
+        <span className="palette__label">{label}</span>
+        <span className="palette__description">{description}</span>
       </span>
     </button>
   );
@@ -159,7 +139,7 @@ function PaletteOption({
 export function CommandPalette({
   id,
   open,
-  matches,
+  items,
   activeIndex,
   onHover,
   onChoose,
@@ -167,27 +147,35 @@ export function CommandPalette({
   /** Unique per composer: two composers can be mounted at once. */
   id: string;
   open: boolean;
-  matches: StudioCommand[];
+  items: PaletteItem[];
   activeIndex: number;
   onHover: (index: number) => void;
-  onChoose: (command: StudioCommand) => void;
+  onChoose: (item: PaletteItem) => void;
 }) {
   if (!open) {
     return null;
   }
 
+  // Group items by group, in the shared order the active-option id also uses.
+  const sortedGroups = groupPaletteItems(items);
+
   return (
     <div className="palette" role="listbox" id={id} aria-label="Commands">
-      {matches.length ? (
-        matches.map((command, index) => (
-          <PaletteOption
-            key={command.id}
-            id={`${id}-option-${index}`}
-            active={index === activeIndex}
-            command={command}
-            onHover={() => onHover(index)}
-            onChoose={() => onChoose(command)}
-          />
+      {items.length ? (
+        sortedGroups.map(([groupName, groupItems]) => (
+          <div key={groupName} className="palette__group">
+            <p className="palette__group-label">{groupName}</p>
+            {groupItems.map((item, index) => (
+              <PaletteOption
+                key={`${groupName}-${item.id}`}
+                id={`${id}-option-${groupName}-${index}`}
+                active={items.indexOf(item) === activeIndex}
+                item={item}
+                onHover={() => onHover(items.indexOf(item))}
+                onChoose={() => onChoose(item)}
+              />
+            ))}
+          </div>
         ))
       ) : (
         <p className="palette__empty">
@@ -270,12 +258,30 @@ export function ContextChip() {
   );
 }
 
-export function ComposerHint({ trailing }: { trailing?: ReactNode } = {}) {
+export function ComposerHint({
+  trailing,
+  minimal = false,
+}: {
+  trailing?: ReactNode;
+  minimal?: boolean;
+} = {}) {
   const { settings, llmHealth, brief } = useStudio();
   const offline = llmHealth.healthy === false;
   // The keycaps are the machine's, not ours: macOS prints ⌘ and ↵ where the
   // other desktops spell them out.
   const keys = shortcutLabels(detectPlatform());
+
+  if (minimal && !offline) {
+    return null;
+  }
+
+  if (minimal && offline) {
+    return (
+      <div className="composer__hint composer__hint--minimal">
+        <LocalIntelligenceStatus />
+      </div>
+    );
+  }
 
   return (
     <div className="composer__hint">
@@ -285,7 +291,7 @@ export function ComposerHint({ trailing }: { trailing?: ReactNode } = {}) {
         {brief ? ` · ${brief.product_name || "your job"}` : ""}
       </span>
       <span className="composer__hint-end">
-        {offline ? <span className="composer__status is-offline">Local guidance</span> : null}
+        {offline ? <LocalIntelligenceStatus /> : null}
         {trailing ??
           (offline ? null : <span className="composer__status">{settings.model_name}</span>)}
       </span>

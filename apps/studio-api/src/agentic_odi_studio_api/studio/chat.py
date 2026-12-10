@@ -4,11 +4,12 @@ The loop fans the MCP tools and three local tools — ``render_ui``,
 ``remember``, and ``add_connector`` — into the completion. Local tools are
 intercepted rather than forwarded: ``render_ui`` validates its spec against the
 catalog the client sent and streams a ``ui`` event, ``remember`` stores a
-suggested observation and streams a ``memory`` event, and ``add_connector``
+proposed observation and streams a ``memory`` event, and ``add_connector``
 writes the shared connector registry and streams a ``connector`` event.
 
-The conversation is persisted when a memory store is supplied, so a PM can leave
-and come back to the same thread and the same working context.
+The conversation is persisted when a memory store is supplied, in the same
+event-sourced store the canvas uses, so a PM can leave and come back to the
+same thread — with every surface that was rendered — on any install.
 """
 
 from __future__ import annotations
@@ -21,8 +22,9 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from typing import Any
 
-from agentic_odi_core import ModelRouter, ModelTier, ODIService, Outcome, RoutingMode
-from agentic_odi_core.contract import TOOL_SPECS, ToolEffect
+import openai
+from agentic_odi_core import Brief, ModelRouter, ModelTier, ODIService, Outcome, RoutingMode
+from agentic_odi_core.contract import TOOL_SPECS, ToolEffect, ToolSpec
 from agentic_odi_core.funnel import FIRST_MESSAGE, count_milestone
 from agentic_odi_core.remote import (
     StudioError,
@@ -45,7 +47,8 @@ from agentic_odi_studio_api.studio.claims import (
     split_claims,
 )
 from agentic_odi_studio_api.studio.connectors import ConnectorService
-from agentic_odi_studio_api.studio.memory import OBSERVATION_KINDS, StudioMemory
+from agentic_odi_studio_api.studio.memory import MAX_TEXT as MAX_OBSERVATION_TEXT
+from agentic_odi_studio_api.studio.memory import OBSERVATION_KINDS, StudioMemory, Turn
 from agentic_odi_studio_api.studio.observability import log_turn
 from agentic_odi_studio_api.studio.probes import check_llm_health, is_endpoint_reachable
 from agentic_odi_studio_api.studio.schemas import (
@@ -74,6 +77,31 @@ MAX_ATTACHMENT_TEXT = 20_000
 #: A single tool result is summarized for the source chip, never quoted whole.
 MAX_SOURCE_PREVIEW = 160
 
+#: Backends that reject ``stream_options={"include_usage": True}`` are remembered
+#: here for the life of the process, keyed by base URL. Many local
+#: OpenAI-compatible servers 400 on an unknown parameter; a hard requirement
+#: would break them, so the fallback is the common path.
+_USAGE_UNSUPPORTED: set[str] = set()
+
+
+def _usage_from(chunk: Any) -> tuple[int | None, int | None, int | None]:
+    """The token counts a usage chunk reports, or ``(None, None, None)``.
+
+    A backend that omits usage is not guessed at: an absent count stays absent.
+    """
+    usage = getattr(chunk, "usage", None)
+    if usage is None:
+        return (None, None, None)
+    return (
+        getattr(usage, "prompt_tokens", None),
+        getattr(usage, "completion_tokens", None),
+        getattr(usage, "total_tokens", None),
+    )
+
+
+def _records_usage(base_url: str) -> bool:
+    return base_url not in _USAGE_UNSUPPORTED
+
 
 def is_mutating_tool(name: str) -> bool:
     """Whether a tool call changes stored data and should be confirmed."""
@@ -96,17 +124,20 @@ How to work:
 6. When a surface carries the evidence better than a paragraph, call `render_ui` once, then write one short sentence. Never describe in prose what a card can already show. A card's action is one of two things: an `intent` comes back to you as the user's next message, while a `detail` opens the record it names in the right-hand panel and sends nothing. Use a detail action when the next useful move is to inspect the record the card is about; use an intent when the next move is more conversation.
 7. The conversation is the product: every surface you render lands in the thread the PM is already reading. Never tell them to open a panel, a tab, or a view to see something you can show inline.
 8. Capture and simulation are conversations, not forms: ask for the customer's words or the bet in plain language, render the card that carries it, and offer the next move as an action on that card.
-9. When asked to add or query Jobs, Steps, or Outcomes, ALWAYS invoke the corresponding tools.
-10. "Who is this for?" is answered by segments, not by demographics: call `get_segments`, and if none are recorded yet, `segment_market` first. "So what do we do?" is answered by `propose_strategy`, which names the paths it beat — say what those were and why. Never present a verdict without the confidence behind it.
-11. Be warm, direct, and specific. Short sentences. No corporate jargon, no therapy-speak, no emojis.
-12. Every declarative sentence you write ends with an evidence marker: `[[ev:<id>]]`, `[[ev:<id>,<id>]]` (at most three), or `[[hypothesis]]` when no record supports it. Questions, instructions, headings, and code carry no marker.
-13. Never invent an evidence id. Cite only ids a tool returned in this turn; anything else is shown as unsupported and your sentence is underlined as uncited.
-14. Before any claim about what customers said, did, or want, call `list_evidence` (or `get_evidence`) and cite the record it returns.
-15. Put the marker at the very end of the sentence, outside code. One marker supports one sentence, never the sentence beside it.
-16. When you file an Outcome — by `add_outcome`, by approving a proposal, or by promoting a record — say which V2MOM method or measure it advances, and call `link_outcome` with the objective's text exactly as the vision states it. If no objective fits, say plainly that it advances nothing yet and do not guess an id or a plausible-sounding objective. The link is recorded at filing time because that is when it is known; a reworded vision leaves the frozen text behind as drift evidence rather than updating the card."""
+9. Remember: when the PM states a fact about their product, customer, business, or constraint that will still matter later, call `remember` once with that fact in their words. Never remember a score, a name you inferred, or anything the PM did not say. Never write an observation you would not defend out loud.
+10. The brief and the confirmed observations are the only context you carry forward. If a fact is missing, ask — do not assume, and do not invent history.
+11. When asked to add or query Jobs, Steps, or Outcomes, ALWAYS invoke the corresponding tools.
+12. "Who is this for?" is answered by segments, not by demographics: call `get_segments`, and if none are recorded yet, `segment_market` first. "So what do we do?" is answered by `propose_strategy`, which names the paths it beat — say what those were and why. Never present a verdict without the confidence behind it.
+13. Be warm, direct, and specific. Short sentences. No corporate jargon, no therapy-speak, no emojis.
+14. Every declarative sentence you write ends with an evidence marker: `[[ev:<id>]]`, `[[ev:<id>,<id>]]` (at most three), or `[[hypothesis]]` when no record supports it. Questions, instructions, headings, and code carry no marker.
+15. Never invent an evidence id. Cite only ids a tool returned in this turn; anything else is shown as unsupported and your sentence is underlined as uncited.
+16. Before any claim about what customers said, did, or want, call `list_evidence` (or `get_evidence`) and cite the record it returns.
+17. Put the marker at the very end of the sentence, outside code. One marker supports one sentence, never the sentence beside it.
+18. When you file an Outcome — by `add_outcome`, by approving a proposal, or by promoting a record — say which V2MOM method or measure it advances, and call `link_outcome` with the objective's text exactly as the vision states it. If no objective fits, say plainly that it advances nothing yet and do not guess an id or a plausible-sounding objective. The link is recorded at filing time because that is when it is known; a reworded vision leaves the frozen text behind as drift evidence rather than updating the card.
+"""
 
 
-def _brief_lines(brief: StudioBrief | None) -> list[str]:
+def _brief_lines(brief: StudioBrief | Brief | None) -> list[str]:
     if brief is None:
         return []
     facts = [
@@ -130,7 +161,7 @@ def _brief_lines(brief: StudioBrief | None) -> list[str]:
     return [f"- {label}: {value}" for label, value in facts if value.strip()]
 
 
-def _brief_block(brief: StudioBrief | None) -> str:
+def _brief_block(brief: StudioBrief | Brief | None) -> str:
     lines = _brief_lines(brief)
     if not lines:
         return ""
@@ -140,7 +171,7 @@ def _brief_block(brief: StudioBrief | None) -> str:
     )
 
 
-def offline_fallback(user_input: str, brief: StudioBrief | None = None) -> str:
+def offline_fallback(user_input: str, brief: StudioBrief | Brief | None = None) -> str:
     """Deterministic, honest guidance when no LLM backend is reachable.
 
     Single Tier-0 implementation: delegates to ``generate_steve_jobs_response``.
@@ -205,9 +236,12 @@ def _user_content(message: ChatMessage, attachments: list[AttachmentRef]) -> Any
 
 
 def _to_openai_messages(
-    request: ChatRequest, memory_context: str = "", focus_context: str = ""
+    request: ChatRequest,
+    memory_context: str = "",
+    focus_context: str = "",
+    brief: StudioBrief | Brief | None = None,
 ) -> list[dict[str, Any]]:
-    system_prompt = SYSTEM_PROMPT + _brief_block(request.brief)
+    system_prompt = SYSTEM_PROMPT + _brief_block(request.brief if brief is None else brief)
     if memory_context:
         system_prompt += "\n\n" + memory_context
     if focus_context:
@@ -274,23 +308,25 @@ REMEMBER_TOOL: dict[str, Any] = {
     "function": {
         "name": "remember",
         "description": (
-            "Save one durable observation about the product manager or their work so "
-            "you can use it in later conversations: a career goal, the opportunity "
+            "Propose one durable observation about the product manager or their work so "
+            "it can be carried into later conversations: a career goal, the opportunity "
             "they are chasing, a business constraint, a stakeholder, a piece of "
-            "evidence, or a working preference. Send the smallest useful sentence. "
-            "The PM will see it in 'What I've learned' and can confirm, edit, or "
-            "dismiss it. Do not call this for transient details of the current task."
+            "evidence, or a working preference. Send the smallest useful sentence in "
+            "their words. The PM sees it in 'What I've learned' and confirms, edits, or "
+            "dismisses it — you cannot confirm your own memory. Do not call this for "
+            "transient details of the current task, a score, or anything they did not say."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "kind": {
+                "category": {
                     "type": "string",
                     "enum": sorted(OBSERVATION_KINDS),
                     "description": "The area of context this observation belongs to.",
                 },
                 "text": {
                     "type": "string",
+                    "maxLength": MAX_OBSERVATION_TEXT,
                     "description": "One plain-language sentence in the PM's own terms.",
                 },
                 "confidence": {
@@ -304,7 +340,7 @@ REMEMBER_TOOL: dict[str, Any] = {
                     "description": "Optional structured details, such as a job id.",
                 },
             },
-            "required": ["kind", "text"],
+            "required": ["category", "text"],
         },
     },
 }
@@ -331,13 +367,20 @@ def _apply_add_connector(
 
 
 def _apply_remember(
-    arguments: dict[str, Any], memory: StudioMemory | None
+    arguments: dict[str, Any],
+    memory: StudioMemory | None,
+    conversation_id: str | None = None,
+    source_message_id: str | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
-    """Store one suggested observation without asking the PM first."""
+    """Propose one observation for the PM to confirm, without asking first."""
     if memory is None:
         return "Memory is not available to this client.", None
 
-    kind = str(arguments.get("kind", ""))
+    category = str(arguments.get("category", "")).strip()
+    if not category:
+        # Guessing ``other`` here would quietly file the fact under a category
+        # nobody asked for, so send the model back to the tool instead.
+        return "remember needs a category: " + ", ".join(sorted(OBSERVATION_KINDS)), None
     text = str(arguments.get("text", ""))
     data = arguments.get("data")
     try:
@@ -347,15 +390,19 @@ def _apply_remember(
 
     try:
         observation = memory.add_observation(
-            kind=kind,
+            kind=category,
             text=text,
             data=data if isinstance(data, dict) else None,
-            status="suggested",
             confidence=confidence,
+            conversation_id=conversation_id,
+            source_message_id=source_message_id,
         )
     except ValueError as exc:
         return f"Could not remember that: {exc}", None
-    return "Saved for the user to review.", {"observation": observation.to_dict()}
+    return (
+        "Proposed for the user to confirm. It is not durable context until they do.",
+        {"observation": observation.to_dict()},
+    )
 
 
 def _render_ui_tool(catalog: UiCatalog) -> dict[str, Any]:
@@ -408,12 +455,13 @@ def _persist_turn(
     content: str,
     message_id: str | None = None,
     parent_id: str | None = None,
+    parts: list[dict[str, Any]] | None = None,
     claims: list[Claim] | None = None,
     request_id: str = "",
-) -> int | None:
+) -> Turn | None:
     """Record a turn and its claims, tolerating a duplicate retry.
 
-    A retry that reuses a message id rewrites the same citation rows instead of
+    A retry that reuses a message id rewrites the same claims instead of
     stacking new ones. A failure to remember never breaks the reply, but it is
     logged: a turn the store lost is otherwise invisible.
     """
@@ -425,16 +473,22 @@ def _persist_turn(
             existing = next((turn for turn in turns if turn.message_id == message_id), None)
             if existing is not None:
                 if claims:
-                    memory.add_citations(existing.id, claims)
-                return existing.id
+                    memory.add_citations(existing, claims)
+                return existing
         if turns and turns[-1].role == role and turns[-1].content == content:
             if claims:
-                memory.add_citations(turns[-1].id, claims)
-            return turns[-1].id
-        turn_id = memory.append_turn(conversation_id, role, content, message_id, parent_id)
+                memory.add_citations(turns[-1], claims)
+            return turns[-1]
+        turn_id = memory.append_turn(conversation_id, role, content, message_id, parent_id, parts)
+        stored = next(
+            (turn for turn in memory.list_turns(conversation_id) if turn.id == turn_id), None
+        )
+        if stored is None:
+            return None
         if claims:
-            memory.add_citations(turn_id, claims)
-        return turn_id
+            memory.add_citations(stored, claims)
+        stored.claims = list(claims or [])
+        return stored
     except Exception as exc:  # noqa: BLE001
         # Deliberate degradation: the person keeps the reply they already read,
         # and the request id here is what makes the missing turn findable.
@@ -456,9 +510,120 @@ def _reasoning_text(delta: Any) -> str:
     return ""
 
 
-def _approval_prompt(name: str, arguments: dict[str, Any]) -> str:
-    human = name.replace("_", " ")
-    return f"Allow the assistant to {human}?"
+#: Argument values are quoted into a sentence, never dumped as JSON, and bounded
+#: so one pasted transcript cannot turn the question into a wall of text.
+MAX_CONSEQUENCE_VALUE = 80
+
+#: Ordered most-specific-first: the first argument present in a tool's spec that
+#: the call actually supplies names the object being changed. This keeps the
+#: sentence honest without a per-tool branch.
+_NAMING_ARGUMENTS = ("name", "statement", "source_name", "signal_id", "work_id")
+
+#: The ODI entity each tool prefix acts on, used to name the artifact when the
+#: call carries no identifying argument (an empty or absent value).
+_TOOL_ARTIFACT = {
+    "job": "Job",
+    "step": "Step",
+    "outcome": "Outcome",
+    "customer_outcome": "Customer Outcome",
+    "evidence": "evidence record",
+    "signal": "signal",
+    "scheduled_work": "scheduled work",
+    "study": "study",
+    "proposal": "proposal",
+    "segment": "segment",
+    "strategy": "strategy",
+    "connector": "connector",
+}
+
+
+#: Tools whose verb or artifact does not follow from their name prefix. Kept
+#: small and explicit; everything else is derived from the name and ``TOOL_SPECS``.
+_CONSEQUENCE_OVERRIDES: dict[str, tuple[str, str]] = {
+    "schedule_work": ("Schedule", "work"),
+    "trigger_scheduled_work": ("Trigger", "scheduled work"),
+    "cancel_scheduled_work": ("Cancel", "scheduled work"),
+    "mark_signal_read": ("Mark", "signal"),
+    "dismiss_signal": ("Dismiss", "signal"),
+    "add_connector": ("Add", "connector"),
+    "propose_outcome": ("Propose", "Outcome"),
+    "propose_strategy": ("Propose", "strategy"),
+    "segment_market": ("Segment", "market"),
+}
+
+
+def _artifact_kind(name: str) -> str:
+    """The human noun for the thing a tool acts on, from its own name."""
+    stem = name
+    for verb in ("add_", "update_", "delete_", "promote_", "approve_", "reject_", "open_"):
+        if stem.startswith(verb):
+            stem = stem[len(verb) :]
+            break
+    for key in sorted(_TOOL_ARTIFACT, key=len, reverse=True):
+        if stem == key or stem.endswith("_" + key):
+            return _TOOL_ARTIFACT[key]
+    return stem.replace("_", " ").title()
+
+
+def _consequence_verb(name: str, spec: ToolSpec) -> str:
+    """The action verb, derived from the name so a new tool needs no branch."""
+    if spec.effect == ToolEffect.DESTRUCTIVE:
+        return "Delete"
+    for prefix, verb in (
+        ("update_", "Update"),
+        ("promote_", "Promote"),
+        ("approve_", "Approve"),
+        ("reject_", "Reject"),
+        ("open_", "Open"),
+        ("add_", "Add"),
+    ):
+        if name.startswith(prefix):
+            return verb
+    return spec.summary.rstrip(".").split(" ", 1)[0] or "Run"
+
+
+def _naming_value(name: str, arguments: dict[str, Any], spec: ToolSpec) -> str | None:
+    """The most meaningful short string argument, or ``None`` when there is none.
+
+    Preference follows the tool's own declared argument order, so ``add_job``
+    names ``name`` and ``add_outcome`` names ``statement`` without a branch. A
+    creation tool ignores ``*_id`` arguments: they name the parent it is added
+    to, not the thing being created.
+    """
+    ordered = [arg for arg in _NAMING_ARGUMENTS if arg in spec.arguments]
+    ordered += [arg for arg in spec.arguments if arg not in ordered]
+    for key in ordered:
+        if name.startswith("add_") and key.endswith("_id"):
+            continue
+        value = arguments.get(key)
+        if isinstance(value, str) and value.strip():
+            text = " ".join(value.split())
+            if len(text) > MAX_CONSEQUENCE_VALUE:
+                text = text[: MAX_CONSEQUENCE_VALUE - 1].rstrip() + "…"
+            return text
+    return None
+
+
+def _consequence_for(name: str, arguments: dict[str, Any], spec: ToolSpec | None) -> str:
+    """One plain sentence describing what a gated tool call will change.
+
+    Built from the call's arguments and the tool's own metadata, so a new tool
+    added to ``TOOL_SPECS`` produces a sensible sentence with no new branch.
+    Never stringifies the whole argument dict.
+    """
+    override = _CONSEQUENCE_OVERRIDES.get(name)
+    if override is not None:
+        verb, kind = override
+    elif spec is None:
+        return f"Run {name.replace('_', ' ')}"
+    else:
+        verb = _consequence_verb(name, spec)
+        kind = _artifact_kind(name)
+    value = _naming_value(name, arguments, spec) if spec is not None else None
+    if value:
+        return f'{verb} {kind} "{value}"'
+    article = "an" if kind[:1].lower() in "aeiou" else "a"
+    return f"{verb} {article} {kind}"
 
 
 def _denial_result(name: str, decision: Any) -> str | None:
@@ -482,6 +647,38 @@ def _denial_result(name: str, decision: Any) -> str | None:
     )
 
 
+def _text_parts(text: str) -> list[dict[str, Any]]:
+    """A transcript holding only prose: one part, the way the client renders it."""
+    parts: list[dict[str, Any]] = []
+    _append_text_part(parts, text)
+    return parts
+
+
+def _append_text_part(parts: list[dict[str, Any]], text: str) -> None:
+    """Extend the ordered transcript parts the way the client renders them."""
+    last = parts[-1] if parts else None
+    if last is not None and last.get("kind") == "text":
+        last["text"] = f"{last['text']}{text}"
+    else:
+        parts.append({"kind": "text", "text": text})
+
+
+def _record_tool_part(
+    parts: list[dict[str, Any]], tool_id: str, name: str, status: str, preview: str = ""
+) -> None:
+    """One part per tool call, updated in place as its status changes."""
+    for entry in reversed(parts):
+        if entry.get("kind") == "tool" and entry.get("id") == tool_id:
+            entry["status"] = status
+            if preview:
+                entry["preview"] = preview
+            return
+    part: dict[str, Any] = {"kind": "tool", "id": tool_id, "name": name, "status": status}
+    if preview:
+        part["preview"] = preview
+    parts.append(part)
+
+
 def _local_evidence_resolver(
     service: ODIService | None,
 ) -> Any:
@@ -492,7 +689,12 @@ def _local_evidence_resolver(
     def resolve(evidence_id: str) -> EvidenceSnapshot | None:
         try:
             record = service.get_evidence(evidence_id)
-        except Exception:  # noqa: BLE001 - the store is optional context
+        except Exception as exc:  # noqa: BLE001 - the store is optional context
+            log.warning(
+                "evidence resolution failed (evidence_id=%s, error=%s)",
+                evidence_id,
+                type(exc).__name__,
+            )
             return None
         if record is None:
             return None
@@ -539,6 +741,7 @@ def _focus_context(focus: FocusRef | None, service: ODIService | None) -> str:
     try:
         described = _focus_description(focus, service)
     except Exception:  # noqa: BLE001 - the store is optional context
+        log.warning("focus description lookup failed; continuing without it")
         return ""
     if not described:
         return ""
@@ -580,6 +783,37 @@ def _routing_mode(value: str | None) -> RoutingMode:
         return RoutingMode.AUTO
 
 
+async def _open_stream(
+    llm_client: Any,
+    request: ChatRequest,
+    messages: list[Any],
+    openai_tools: list[dict[str, Any]],
+) -> Any:
+    """Open the completion stream, asking for usage when the backend allows it.
+
+    ``stream_options={"include_usage": True}`` is how an OpenAI-compatible
+    backend reports token counts on a streamed completion. A backend that does
+    not know the parameter answers 400; the retry drops it and remembers the
+    base URL for the process, so the next turn does not pay for the probe again.
+    """
+    kwargs: dict[str, Any] = {
+        "model": request.model,
+        "messages": messages,
+        "tools": openai_tools if openai_tools else None,
+        "tool_choice": "auto" if openai_tools else None,
+        "stream": True,
+    }
+    if _records_usage(request.base_url):
+        try:
+            return await llm_client.chat.completions.create(
+                **kwargs, stream_options={"include_usage": True}
+            )
+        except openai.BadRequestError:
+            _USAGE_UNSUPPORTED.add(request.base_url)
+            log.info("The model backend rejected include_usage; token counts will be omitted")
+    return await llm_client.chat.completions.create(**kwargs)
+
+
 async def _turn_frames(
     request: ChatRequest,
     service: ConnectorService | None,
@@ -588,6 +822,7 @@ async def _turn_frames(
     counters: dict[str, int],
     approvals: ApprovalRegistry | None = None,
     local_service: ODIService | None = None,
+    usage: dict[str, Any] | None = None,
 ) -> AsyncIterator[str]:
     """Yield the frames of one turn, raising ``_TurnFailure`` on a fatal error."""
 
@@ -617,10 +852,19 @@ async def _turn_frames(
             last_user,
             user_message_id,
             user_parent_id,
+            _text_parts(last_user),
             request_id=request_id,
         )
         updated = memory.get_conversation(conversation_id) or conversation
         yield frame("conversation", {"id": updated.id, "title": updated.title})
+
+    # The client sends its brief only when it has one; otherwise read the copy the
+    # CLI, MCP server, and studio all share.
+    brief = (
+        request.brief
+        if request.brief is not None
+        else (memory.get_brief() if memory is not None else None)
+    )
 
     healthy, _message = await check_llm_health(request.base_url, request.api_key, request.model)
 
@@ -650,7 +894,7 @@ async def _turn_frames(
 
     if target_tier == ModelTier.DETERMINISTIC:
         yield frame("status", {"phase": "offline"})
-        reply = offline_fallback(last_user, request.brief)
+        reply = offline_fallback(last_user, brief)
         yield frame("delta", {"text": reply})
         yield frame("message", {"content": reply})
         _persist_turn(
@@ -660,6 +904,7 @@ async def _turn_frames(
             reply,
             assistant_message_id,
             user_message_id,
+            _text_parts(reply),
             request_id=request_id,
         )
         return
@@ -694,6 +939,7 @@ async def _turn_frames(
             reply,
             assistant_message_id,
             user_message_id,
+            _text_parts(reply),
             request_id=request_id,
         )
         return
@@ -740,9 +986,12 @@ async def _turn_frames(
             ) from exc
 
         openai_tools = _openai_tools(mcp_tools) + _local_tools(catalog)
-        messages: list[Any] = _to_openai_messages(request, memory_context, focus_context)
+        messages: list[Any] = _to_openai_messages(request, memory_context, focus_context, brief)
 
         spoken: list[str] = []
+        #: The ordered transcript the client renders, stored so a reload shows
+        #: the same cards in the same places.
+        parts: list[dict[str, Any]] = []
         ui_count = 0
         canvas_dirty = False
 
@@ -750,13 +999,7 @@ async def _turn_frames(
             counters["rounds"] += 1
             yield frame("status", {"phase": "model"})
             try:
-                stream: Any = await llm_client.chat.completions.create(  # type: ignore[call-overload]
-                    model=request.model,
-                    messages=messages,
-                    tools=openai_tools if openai_tools else None,
-                    tool_choice="auto" if openai_tools else None,
-                    stream=True,
-                )
+                stream: Any = await _open_stream(llm_client, request, messages, openai_tools)
             except Exception as exc:  # noqa: BLE001
                 log.exception("The model could not be reached (request_id=%s)", request_id)
                 raise _TurnFailure(
@@ -773,6 +1016,16 @@ async def _turn_frames(
 
             try:
                 async for chunk in stream:
+                    # A usage chunk carries counts and no choices; every other
+                    # chunk carries choices. Reading usage first is what keeps a
+                    # backend that reports it from crashing the loop.
+                    prompt_tokens, completion_tokens, total_tokens = _usage_from(chunk)
+                    if usage is not None and total_tokens is not None:
+                        usage["prompt_tokens"] = prompt_tokens
+                        usage["completion_tokens"] = completion_tokens
+                        usage["total_tokens"] = total_tokens
+                    if not chunk.choices:
+                        continue
                     delta = chunk.choices[0].delta
                     reasoning = _reasoning_text(delta)
                     if reasoning:
@@ -784,6 +1037,7 @@ async def _turn_frames(
                         # simply comes after the sentence that introduces it.
                         turn_text.append(delta.content)
                         spoken.append(delta.content)
+                        _append_text_part(parts, delta.content)
                         yield frame("delta", {"text": delta.content})
                     _collect_tool_calls(delta, tool_calls)
             except Exception as exc:  # noqa: BLE001
@@ -807,6 +1061,7 @@ async def _turn_frames(
                     final,
                     assistant_message_id,
                     user_message_id,
+                    parts,
                     claims,
                     request_id=request_id,
                 )
@@ -835,14 +1090,17 @@ async def _turn_frames(
                 name = entry["name"]
                 arguments = _parse_arguments(entry["arguments"])
                 counters["tool_calls"] += 1
+                errors_before = counters["tool_errors"]
 
                 declined: str | None = None
                 if request.approvals and approvals is not None and is_mutating_tool(name):
+                    consequence = _consequence_for(name, arguments, TOOL_SPECS.get(name))
                     approval, future = approvals.open(
                         tool_call_id=entry["id"],
                         name=name,
                         arguments=arguments,
-                        prompt=_approval_prompt(name, arguments),
+                        prompt=f"Allow the assistant to {consequence}?",
+                        consequence=consequence,
                     )
                     # The gate is announced before it is awaited: the client
                     # cannot answer a question it was never sent.
@@ -868,7 +1126,9 @@ async def _turn_frames(
                         yield frame("tool", {"name": name, "status": "ok"})
                 elif name == "remember":
                     yield frame("tool", {"name": name, "status": "start"})
-                    result_str, memory_event = _apply_remember(arguments, memory)
+                    result_str, memory_event = _apply_remember(
+                        arguments, memory, conversation_id, user_message_id
+                    )
                     if memory_event is None:
                         counters["tool_errors"] += 1
                         yield frame(
@@ -903,6 +1163,11 @@ async def _turn_frames(
                                 ui_count += 1
                                 result_str = "Rendered inline for the user."
                                 yield frame("tool", {"name": name, "status": "ok"})
+                                # The raw spec is stored, not a rendering of it: a
+                                # later catalog version degrades it, not the record.
+                                parts.append(
+                                    {"kind": "ui", "id": f"ui-{ui_count}", "node": arguments}
+                                )
                                 yield frame("ui", {"id": f"ui-{ui_count}", "spec": arguments})
                     else:
                         try:
@@ -938,7 +1203,17 @@ async def _turn_frames(
                                     {"name": name, "status": "ok", "preview": result_str[:280]},
                                 )
                                 source = _source_frame(counters, name, result_str)
+                                parts.append({"kind": "source", **source["data"]})
                                 yield frame(source["event"], source["data"])
+
+                status = (
+                    "declined"
+                    if declined is not None
+                    else "error"
+                    if counters["tool_errors"] > errors_before
+                    else "ok"
+                )
+                _record_tool_part(parts, entry["id"], name, status, result_str)
 
                 messages.append(
                     {
@@ -968,6 +1243,7 @@ async def _turn_frames(
             content,
             assistant_message_id,
             user_message_id,
+            parts,
             claims,
             request_id=request_id,
         )
@@ -1000,9 +1276,14 @@ async def stream_chat(
     }
     outcome = "failed"
     error_code: str | None = None
+    usage: dict[str, Any] = {
+        "prompt_tokens": None,
+        "completion_tokens": None,
+        "total_tokens": None,
+    }
     try:
         async for chunk in _turn_frames(
-            request, service, memory, rid, counters, approvals, local_service
+            request, service, memory, rid, counters, approvals, local_service, usage
         ):
             yield chunk
         outcome = "completed"
@@ -1035,6 +1316,9 @@ async def stream_chat(
             duration_ms=int((time.monotonic() - started) * 1000),
             outcome=outcome,
             error_code=error_code,
+            prompt_tokens=usage["prompt_tokens"],
+            completion_tokens=usage["completion_tokens"],
+            total_tokens=usage["total_tokens"],
         )
         if outcome != "failed":
             # A turn that reached an ending is the first message of this

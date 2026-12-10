@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useAui } from "@assistant-ui/react";
 
+import { createAttachmentAdapter } from "../../assistant/attachments";
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
 import { formatClockTime } from "../../lib/relativeTime";
 import type { ChatMessage } from "../../types";
@@ -26,6 +28,7 @@ const harness = vi.hoisted(() => ({
     respondToApproval: vi.fn(),
     stopStreaming: vi.fn(),
     sendMessage: vi.fn<(text: string) => Promise<void>>(),
+    dismissFailedTurn: vi.fn<(messageId: string | null) => void>(),
   },
 }));
 
@@ -77,6 +80,8 @@ let restoreLayout: (() => void) | null = null;
 afterEach(() => {
   restoreLayout?.();
   restoreLayout = null;
+  delete (harness.state as Record<string, unknown>).conversationId;
+  delete (harness.state as Record<string, unknown>).openConversation;
 });
 
 describe("Conversation", () => {
@@ -433,6 +438,34 @@ describe("Conversation failures", () => {
 
     expect(harness.state.sendMessage).toHaveBeenCalledWith("list the jobs");
   });
+
+  it("offers a Delete on a failed send that names the failed reply (#405)", () => {
+    harness.state.dismissFailedTurn = vi.fn<(messageId: string | null) => void>();
+    const { container } = renderTurn([
+      { id: "m-1", parentId: null, role: "user", content: "list the jobs" },
+      {
+        id: "m-2",
+        parentId: "m-1",
+        role: "assistant",
+        content: "",
+        parts: [],
+        error: {
+          code: "internal",
+          message: "The assistant stopped before answering.",
+          suggestion: "Try again — your question is still here.",
+          retryable: true,
+        },
+        retryText: "list the jobs",
+      },
+    ]);
+
+    const del = screen.getByRole("button", { name: /delete/i });
+    fireEvent.click(del);
+
+    // The control asks the store to forget this reply, by id — not a blanket clear.
+    expect(harness.state.dismissFailedTurn).toHaveBeenCalledWith("m-2");
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  });
   it("clamps a pasted document behind a keyboard-reachable Show more (#696)", () => {
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
       configurable: true,
@@ -687,5 +720,237 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     const notice = document.querySelector(".message--notice") as HTMLElement;
     expect(notice.tagName).toBe("ARTICLE");
     expect(notice.getAttribute("data-message-id")).toBe("s-1");
+  });
+
+  it("opens the reply overflow menu and exports the ODI message as Markdown", async () => {
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    let capturedBlob: Blob | null = null;
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn((blob: Blob) => {
+        capturedBlob = blob;
+        return "blob:odi-reply";
+      }),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      renderTurn([
+        { id: "u-1", parentId: null, role: "user", content: "Which bet next?" },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "Start with secret propagation.",
+          parts: [
+            { text: "Start with secret propagation.", kind: "text" },
+            { kind: "ui", id: "ui-1", node: outcomeCard() },
+          ],
+        },
+      ]);
+
+      const trigger = screen.getByRole("button", { name: "More reply actions" });
+      fireEvent.keyDown(trigger, { key: "Enter" });
+
+      const item = await screen.findByRole("menuitem", { name: "Export Markdown" });
+      fireEvent.click(item);
+
+      await waitFor(() => expect(capturedBlob).not.toBeNull());
+      expect(clickSpy).toHaveBeenCalledOnce();
+      const text = await capturedBlob!.text();
+      expect(text).toContain("# Agentic ODI reply");
+      expect(text).toContain("Start with secret propagation.");
+      expect(text).toContain('"type": "outcome-card"');
+    } finally {
+      clickSpy.mockRestore();
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalCreateObjectUrl,
+      });
+      Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalRevokeObjectUrl,
+      });
+    }
+  });
+
+  it("exports a reply whose parts are claims only, with no text part", async () => {
+    const originalCreateObjectUrl = URL.createObjectURL;
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    let capturedBlob: Blob | null = null;
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn((blob: Blob) => {
+        capturedBlob = blob;
+        return "blob:odi-claims-reply";
+      }),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      renderTurn([
+        { id: "u-1", parentId: null, role: "user", content: "Which bet next?" },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "",
+          parts: [
+            {
+              kind: "claims",
+              content: "Start with [secret propagation](c-1).",
+              claims: [
+                {
+                  index: 0,
+                  text: "Start with secret propagation.",
+                  status: "cited",
+                  evidence: [{ id: "c-1", name: "Interview 4", source_name: "interview" }],
+                },
+              ],
+            },
+          ],
+        },
+      ]);
+
+      const trigger = screen.getByRole("button", { name: "More reply actions" });
+      fireEvent.keyDown(trigger, { key: "Enter" });
+
+      const item = await screen.findByRole("menuitem", { name: "Export Markdown" });
+      expect(item).toBeEnabled();
+      fireEvent.click(item);
+
+      await waitFor(() => expect(capturedBlob).not.toBeNull());
+      expect(clickSpy).toHaveBeenCalledOnce();
+      const text = await capturedBlob!.text();
+      expect(text).toContain("# Agentic ODI reply");
+      expect(text).toContain("Start with secret propagation.");
+    } finally {
+      clickSpy.mockRestore();
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalCreateObjectUrl,
+      });
+      Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: originalRevokeObjectUrl,
+      });
+    }
+  });
+
+  it("exposes refetchThread to threads.reloadMainThread when conversationId and openConversation exist", async () => {
+    const openConversation = vi.fn(async () => {});
+    Object.assign(harness.state, {
+      conversationId: "conv-9",
+      openConversation,
+    });
+    harness.state.messages = [{ id: "u-1", parentId: null, role: "user", content: "Hello" }];
+
+    let refetchCapability = false;
+    let reloadFn: (() => Promise<void>) | null = null;
+    function Probe() {
+      const aui = useAui();
+      refetchCapability = aui.thread().getState().capabilities.refetchThread;
+      reloadFn = () => aui.threads().reloadMainThread();
+      return null;
+    }
+
+    render(
+      <StudioRuntimeProvider>
+        <Probe />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(refetchCapability).toBe(true);
+    await reloadFn!();
+    expect(openConversation).toHaveBeenCalledWith("conv-9");
+  });
+
+  it("never refetches the thread mid-reply, so a running answer is not aborted", async () => {
+    const openConversation = vi.fn(async () => {});
+    Object.assign(harness.state, {
+      conversationId: "conv-9",
+      openConversation,
+      streaming: true,
+    });
+    harness.state.messages = [{ id: "u-1", parentId: null, role: "user", content: "Hello" }];
+
+    let reloadFn: (() => Promise<void>) | null = null;
+    function Probe() {
+      const aui = useAui();
+      reloadFn = () => aui.threads().reloadMainThread();
+      return null;
+    }
+
+    try {
+      render(
+        <StudioRuntimeProvider>
+          <Probe />
+        </StudioRuntimeProvider>,
+      );
+
+      await reloadFn!();
+      expect(openConversation).not.toHaveBeenCalled();
+    } finally {
+      harness.state.streaming = false;
+    }
+  });
+
+  it("renders sent user attachments and prepared thumbnails through AttachmentPrimitive (#859)", async () => {
+    const adapter = createAttachmentAdapter();
+    const image = new File(["png"], "wireframe.png", { type: "image/png" });
+    const gen = adapter.add({ file: image });
+    let pendingId = "";
+    if (Symbol.asyncIterator in gen) {
+      for await (const state of gen) {
+        pendingId = state.id;
+      }
+    }
+
+    const { container } = renderTurn([
+      {
+        id: "u-att-1",
+        parentId: null,
+        role: "user",
+        content: "See attached",
+        attachments: [
+          {
+            id: pendingId,
+            name: "wireframe.png",
+            contentType: "image/png",
+            size: image.size,
+          },
+          {
+            id: "restored-only",
+            name: "restored.md",
+            contentType: "text/markdown",
+            size: 1200,
+          },
+        ],
+      },
+    ]);
+
+    const chips = container.querySelectorAll(".message--user .attachment-chip");
+    expect(chips).toHaveLength(2);
+    expect(chips[0]?.textContent).toContain("wireframe.png");
+    expect(chips[0]?.querySelector("img.attachment-chip__thumb")).not.toBeNull();
+    expect(chips[1]?.textContent).toContain("restored.md");
+    expect(chips[1]?.querySelector("img.attachment-chip__thumb")).toBeNull();
   });
 });
