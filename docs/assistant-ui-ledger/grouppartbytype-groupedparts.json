@@ -1,0 +1,8 @@
+{
+  "capability": "`groupPartByType` / `GroupedParts`",
+  "group": "runtime-store-and-adapters",
+  "status": "Partial",
+  "file": "apps/studio/src/components/chat/workGrouping.ts",
+  "delivered": null,
+  "notes": "The fallback fired: the turn's work groups through `GroupedParts` (see the message table), but with our own `workGrouping`. `groupPartByType` keys by part type or tool name alone, so a pending approval — a `tool-call` part — would be folded into the row."
+}

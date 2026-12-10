@@ -1,0 +1,8 @@
+{
+  "capability": "MCP Apps (`McpAppRenderer`, `csp`, `bridge`, `ui://` resources)",
+  "group": "generative-ui-and-mcp-apps",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Connector tools could render their own UI inline. Blocked on the sandbox origin and CSP decision, and there is no front door yet (#90). Never ship a frame before that."
+}

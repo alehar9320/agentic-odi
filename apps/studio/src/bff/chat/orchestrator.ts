@@ -3,41 +3,39 @@ import type {
   ChatMessage,
   ChatStreamRequest,
   Observation,
-  ObservationKind,
+  ObservationCategory,
   Outcome,
 } from "../../types";
 import { asStudioError } from "../../api/studioApi";
 import { isEndpointConfigured } from "../../lib/modelEndpoint";
+import { opportunityScore } from "../../lib/odi";
 import { BffError, notFound } from "../errors";
 import type { LocalStore } from "../store/types";
 import { LocalDataService } from "../data/localDataService";
 import { LocalMemoryService } from "../memory/localMemoryService";
 import { createSseParser, type RawSseEvent } from "../../api/sse";
+import { detectBrowserModel } from "./browserModel";
 import {
-  resolveNativeModel,
-  type NativeModelAdapter,
-  type NativeModelSession,
-} from "./nativeModel";
+  browserLlmRouter,
+  type BrowserLlmRouter,
+  type ResolvedRoute,
+} from "./localRouter";
 
-type Provider = "endpoint" | "browser-native" | "deterministic";
+type Provider = "endpoint" | "browser" | "deterministic";
 
-/** The prefixes the responder itself performs, whatever model is available. */
-const DETERMINISTIC_PREFIX = /^(add job|add outcome|remember)\b/;
-
-/** A board request is a verb and its object, not the word "board" anywhere. */
-const BOARD_COMMAND = /^(render|show)\b[^.!?]*\b(board|canvas)\b/;
+const DETERMINISTIC_PREFIX_RE = /^(?:add\s+job|add\s+outcome|remember)\b/i;
+const DETERMINISTIC_BOARD_RE = /^(?:render|show)\b.*\b(?:board|landscape|opportunit)/i;
 
 /**
- * Whether a turn is a command the assistant performs itself.
- *
- * These run before any model is consulted, so a browser-only turn still creates a
- * job even when a native model is ready. The match stays narrow on purpose: a
- * question that happens to contain "board" or "show" ("How do I onboard
- * customers?") is prose and belongs to whichever model can answer it.
+ * Explicit imperative commands the local deterministic responder handles
+ * directly on the IndexedDB canvas, even when a prose-only local LLM is ready.
  */
 export function isDeterministicCommand(message: string): boolean {
-  const lower = message.trim().toLowerCase();
-  return DETERMINISTIC_PREFIX.test(lower) || BOARD_COMMAND.test(lower);
+  const trimmed = message.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return DETERMINISTIC_PREFIX_RE.test(trimmed) || DETERMINISTIC_BOARD_RE.test(trimmed);
 }
 
 const TOOLS = [
@@ -176,20 +174,23 @@ const TOOLS = [
   },
   {
     name: "remember",
-    description: "Save an observation to local memory.",
+    description: "Propose an observation for the person to confirm.",
     parameters: {
       type: "object",
       properties: {
-        kind: {
+        category: {
           type: "string",
           enum: [
             "career",
             "opportunity",
             "business",
-            "stakeholder",
+            "customer",
             "constraint",
+            "decision",
+            "stakeholder",
             "evidence",
             "preference",
+            "other",
           ],
         },
         text: { type: "string" },
@@ -218,11 +219,6 @@ function emit(event: RawSseEvent, onEvent: (event: RawSseEvent) => void): void {
   onEvent(event);
 }
 
-/** An abort is the caller's intent, not a provider failure to be reported. */
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
-}
-
 function toolEvent(name: string, status: string, preview?: string): RawSseEvent {
   return { event: "tool", data: { name, status, preview } };
 }
@@ -241,23 +237,45 @@ interface ToolCall {
 }
 
 export class ChatOrchestrator {
-  private readonly nativeModel: NativeModelAdapter | null;
-
   constructor(
     private readonly store: LocalStore,
     private readonly data: LocalDataService,
     private readonly memory: LocalMemoryService,
-    nativeModel: NativeModelAdapter | null = resolveNativeModel(),
-  ) {
-    this.nativeModel = nativeModel;
-  }
+    private readonly router: BrowserLlmRouter = browserLlmRouter,
+  ) {}
 
   async stream(
     request: ChatStreamRequest,
     onEvent: (event: RawSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const provider = await this.chooseProvider(request);
+    const lastMessage = request.messages[request.messages.length - 1];
+    const userMessage =
+      lastMessage && lastMessage.role === "user" ? lastMessage : undefined;
+    const isCmd = userMessage ? isDeterministicCommand(userMessage.content) : false;
+    const hasEndpoint = isEndpointConfigured(request);
+
+    // If Chrome Built-in AI is available directly, keep router in sync even when
+    // probeIdle() was not called first (e.g. in unit tests).
+    if (!isCmd && !hasEndpoint && this.router.getSnapshot().activeTier === "deterministic") {
+      if ((await detectBrowserModel()) === "available") {
+        await this.router.probeIdle();
+      }
+    }
+
+    const route: ResolvedRoute = this.router.resolveForTurn({
+      hasEndpoint,
+      endpointModel: request.model,
+      isDeterministicCmd: isCmd,
+    });
+
+    const provider: Provider =
+      route.tier === "endpoint"
+        ? "endpoint"
+        : route.tier === "deterministic"
+          ? "deterministic"
+          : "browser";
+
     // "offline" is the sidecar's own word for an answer no model produced, so a
     // browser-only turn and a local turn are labeled the same way in the transcript.
     emit(
@@ -267,13 +285,22 @@ export class ChatOrchestrator {
       },
       onEvent,
     );
+    emit(
+      {
+        event: "tier",
+        data: {
+          tier: route.tier,
+          label: route.label,
+          model: route.model,
+          reason: route.reason,
+        },
+      },
+      onEvent,
+    );
 
     const conversation = await this.ensureConversation(request.conversation_id);
     emit({ event: "conversation", data: { id: conversation.id } }, onEvent);
 
-    const lastMessage = request.messages[request.messages.length - 1];
-    const userMessage =
-      lastMessage && lastMessage.role === "user" ? lastMessage : undefined;
     if (userMessage) {
       await this.memory.appendTurn(
         conversation.id,
@@ -286,126 +313,14 @@ export class ChatOrchestrator {
 
     if (provider === "endpoint") {
       await this.streamEndpoint(request, conversation, onEvent, signal);
-    } else if (provider === "browser-native") {
-      await this.streamNative(request, conversation, onEvent, signal);
+    } else if (provider === "browser") {
+      await this.streamBrowserModel(request, route, userMessage, conversation.id, onEvent, signal);
     } else {
-      await this.streamDeterministic(userMessage, onEvent);
-    }
-  }
-
-  /**
-   * The provider ladder, in order: a command the assistant performs itself, then a
-   * configured endpoint, then the browser's own model, then the deterministic
-   * answer. A `downloadable` model is a setup state, not a session, so it never
-   * selects `browser-native`.
-   */
-  private async chooseProvider(request: ChatStreamRequest): Promise<Provider> {
-    const lastMessage = request.messages[request.messages.length - 1];
-    const userMessage =
-      lastMessage && lastMessage.role === "user" ? lastMessage.content : "";
-    if (isDeterministicCommand(userMessage)) {
-      return "deterministic";
-    }
-    if (isEndpointConfigured(request)) {
-      return "endpoint";
-    }
-    if (this.nativeModel && (await this.nativeModel.availability()) === "available") {
-      return "browser-native";
-    }
-    return "deterministic";
-  }
-
-  /**
-   * Prose from the browser's model, and nothing else.
-   *
-   * The native model cannot read or change the canvas, so this emits only text
-   * deltas and one `message` — never a `tool`, `ui`, or `canvas_dirty` event. A
-   * failure before any text demotes to the deterministic answer, because nothing
-   * has been shown yet; a failure after text is reported, matching the endpoint
-   * rules.
-   */
-  private async streamNative(
-    request: ChatStreamRequest,
-    conversation: StoredConversationLike,
-    onEvent: (event: RawSseEvent) => void,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    const adapter = this.nativeModel;
-    const messages = request.messages;
-    const lastMessage = messages[messages.length - 1];
-    const userMessage =
-      lastMessage && lastMessage.role === "user" ? lastMessage : undefined;
-    if (!adapter) {
-      await this.streamDeterministic(userMessage, onEvent);
-      return;
-    }
-    // The browser model keeps nothing between sessions, so a follow-up ("make
-    // the second one shorter") only makes sense with the thread attached. Notices
-    // are UI furniture, not conversation.
-    const history = messages
-      .slice(0, -1)
-      .filter(
-        (message): message is ChatMessage & { role: "user" | "assistant" } =>
-          message.role === "user" || message.role === "assistant",
-      )
-      .slice(-10)
-      .map((message) => ({ role: message.role, content: message.content }));
-
-    let session: NativeModelSession | null = null;
-    const collected: string[] = [];
-    try {
-      session = await adapter.create({
-        system:
-          "You are a helpful ODI assistant running inside the person's browser. " +
-          "You cannot read or change the canvas and you have no tools. " +
-          "Answer in prose, briefly and practically. If the person wants the canvas " +
-          "changed, tell them to use a command like “add job <name>”, " +
-          "“add outcome <statement> importance N satisfaction N”, “remember <note>”, " +
-          "or “render the opportunity board”.",
-        history,
-        signal,
-      });
-      const text = userMessage ? userMessage.content : "";
-      for await (const delta of session.stream(text, signal)) {
-        collected.push(delta);
-        emit({ event: "delta", data: { text: delta } }, onEvent);
+      if (!isCmd && !hasEndpoint) {
+        this.router.notifyUserPromptIntent();
       }
-    } catch (error) {
-      if (isAbortError(error)) {
-        throw error;
-      }
-      if (collected.length > 0) {
-        emit({ event: "error", data: { error: asStudioError(error) } }, onEvent);
-        return;
-      }
-      emit({ event: "status", data: { phase: "offline" } }, onEvent);
       await this.streamDeterministic(userMessage, onEvent);
-      return;
-    } finally {
-      await session?.destroy();
     }
-
-    if (collected.length === 0) {
-      // The model returned no prose. An empty reply would look like a silence the
-      // person cannot act on, so the deterministic answer speaks instead.
-      emit({ event: "status", data: { phase: "offline" } }, onEvent);
-      await this.streamDeterministic(userMessage, onEvent);
-      return;
-    }
-
-    const assistantTurn = collected.join("");
-    // The caller named the reply it is streaming; persist that id, or the next
-    // turn's parent points at a turn this conversation does not hold.
-    const assistantId = request.assistant_id ?? crypto.randomUUID();
-    const userMessageId = userMessage?.id ?? null;
-    await this.memory.appendTurn(
-      conversation.id,
-      "assistant",
-      assistantTurn,
-      assistantId,
-      userMessageId,
-    );
-    emit({ event: "message", data: { content: assistantTurn } }, onEvent);
   }
 
   private async ensureConversation(
@@ -421,7 +336,86 @@ export class ChatOrchestrator {
     if (latest.conversation) {
       return latest.conversation;
     }
-    return this.memory.createConversation("New conversation");
+    return this.memory.createConversation();
+  }
+
+  private async streamBrowserModel(
+    request: ChatStreamRequest,
+    route: ResolvedRoute,
+    userMessage: ChatMessage | undefined,
+    conversationId: string,
+    onEvent: (event: RawSseEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const prompt = userMessage?.content ?? "";
+    const canvas = await this.data.fetchCanvas();
+    const workspaceSummary = [
+      `Jobs (${canvas.jobs.length}): ${canvas.jobs.map((j) => j.name).join(", ") || "none"}.`,
+      `Outcomes (${canvas.outcomes.length}): ${
+        canvas.outcomes
+          .slice(0, 10)
+          .map((o) => `${o.statement} (score=${o.opportunity_score ?? "unscored"})`)
+          .join("; ") || "none"
+      }.`,
+    ]
+      .join("\n")
+      .slice(0, 1500);
+
+    const systemPrompt = [
+      "You are the Agentic ODI assistant running locally in the user's browser.",
+      "Follow Outcome-Driven Innovation (ODI): anchor on Jobs-to-be-Done, measurable Desired Outcomes, and Opportunity Scores (Importance + max(Importance - Satisfaction, 0)).",
+      "You cannot mutate the canvas directly; if the user wants to add a job or outcome, tell them to use “add job <name>” or “add outcome <statement> importance N satisfaction N”.",
+      "Never fabricate customer quotes, scores, or outcomes. Only cite records present in the workspace:",
+      workspaceSummary,
+    ].join("\n");
+
+    const history = request.messages
+      .slice(0, -1)
+      .filter(
+        (m): m is ChatMessage & { role: "user" | "assistant" } =>
+          m.role === "user" || m.role === "assistant",
+      )
+      .slice(-8)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    let emittedAny = false;
+    try {
+      const reply = await this.router.streamLocal(route.tier, {
+        systemPrompt,
+        history,
+        prompt,
+        signal,
+        onDelta: (delta) => {
+          emittedAny = true;
+          emit({ event: "delta", data: { text: delta } }, onEvent);
+        },
+      });
+      if (!reply) {
+        emit({ event: "status", data: { phase: "offline" } }, onEvent);
+        await this.streamDeterministic(userMessage, onEvent);
+        return;
+      }
+      const assistantId = request.assistant_id ?? crypto.randomUUID();
+      const userMessageId = userMessage?.id ?? null;
+      await this.memory.appendTurn(
+        conversationId,
+        "assistant",
+        reply,
+        assistantId,
+        userMessageId,
+      );
+      emit({ event: "message", data: { content: reply } }, onEvent);
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw error;
+      }
+      if (!emittedAny) {
+        emit({ event: "status", data: { phase: "offline" } }, onEvent);
+        await this.streamDeterministic(userMessage, onEvent);
+        return;
+      }
+      emit({ event: "error", data: { error: asStudioError(error) } }, onEvent);
+    }
   }
 
   private async streamDeterministic(
@@ -546,15 +540,17 @@ export class ChatOrchestrator {
         return;
       }
       const observation = await this.memory.addObservation({
-        kind: "evidence",
+        kind: "other",
         text,
-        confirmed: true,
       });
       emit(toolEvent("remember", "running", text.slice(0, 60)), onEvent);
       emit(toolEvent("remember", "ok", JSON.stringify(observation)), onEvent);
       emit({ event: "memory", data: { observation } }, onEvent);
-      emit({ event: "delta", data: { text: "Saved to memory." } }, onEvent);
-      emit({ event: "message", data: { content: "Saved to memory." } }, onEvent);
+      emit({ event: "delta", data: { text: "Noted. Confirm it if I got it right." } }, onEvent);
+      emit(
+        { event: "message", data: { content: "Noted. Confirm it if I got it right." } },
+        onEvent,
+      );
       return;
     }
 
@@ -996,7 +992,7 @@ export class ChatOrchestrator {
             const importance = Number(call.argumentsObj.importance);
             const satisfaction = Number(call.argumentsObj.satisfaction);
             output = {
-              score: importance + Math.max(importance - satisfaction, 0),
+              score: opportunityScore(importance, satisfaction),
             };
             break;
           }
@@ -1012,9 +1008,9 @@ export class ChatOrchestrator {
           }
           case "remember": {
             observation = await this.memory.addObservation({
-              kind: (call.argumentsObj.kind as ObservationKind) ?? "evidence",
+              kind:
+                (call.argumentsObj.category as ObservationCategory) ?? "other",
               text: String(call.argumentsObj.text ?? ""),
-              confirmed: true,
             });
             output = observation;
             break;
@@ -1073,7 +1069,7 @@ export class ChatOrchestrator {
 
 interface StoredConversationLike {
   id: string;
-  title: string;
+  title: string | null;
   created_at: string;
   updated_at: string;
 }

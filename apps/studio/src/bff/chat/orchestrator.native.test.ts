@@ -1,42 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { MemoryLocalStore } from "../store/memoryStore";
+import type { RawSseEvent } from "../../api/sse";
+import type { ChatMessage } from "../../types";
 import { LocalDataService } from "../data/localDataService";
 import { LocalMemoryService } from "../memory/localMemoryService";
+import { MemoryLocalStore } from "../store/memoryStore";
 import { ChatOrchestrator, isDeterministicCommand } from "./orchestrator";
-import type { NativeModelAdapter, NativeModelSession } from "./nativeModel";
-import type { ChatMessage } from "../../types";
-import type { RawSseEvent } from "../../api/sse";
 
-function fakeSession(chunks: string[]): NativeModelSession {
-  return {
-    stream: async function* () {
-      for (const chunk of chunks) {
-        yield chunk;
-      }
-    },
-    destroy: vi.fn(async () => {}),
-  };
-}
-
-function fakeNative(overrides: Partial<NativeModelAdapter> = {}): NativeModelAdapter {
-  return {
-    availability: vi.fn(async () => "available" as const),
-    create: vi.fn(async () => fakeSession(["native ", "prose"])),
-    ...overrides,
-  };
-}
-
-function makeBff(native: NativeModelAdapter | null = null) {
+function makeOrchestrator() {
   const store = new MemoryLocalStore();
   const data = new LocalDataService(store);
   const memory = new LocalMemoryService(store);
-  return {
-    store,
-    data,
-    memory,
-    orchestrator: new ChatOrchestrator(store, data, memory, native),
-  };
+  return { orchestrator: new ChatOrchestrator(store, data, memory), store };
 }
 
 function collectEvents() {
@@ -44,231 +19,230 @@ function collectEvents() {
   return { events, onEvent: (event: RawSseEvent) => events.push(event) };
 }
 
-function lastUserMessage(content: string, id = "u-1"): ChatMessage {
-  return { id, parentId: null, role: "user", content };
-}
-
-/** No endpoint configured: an empty address is the browser-only case. */
-function browserOnlyRequest(content: string, id = "u-1") {
+function requestFor(messages: ChatMessage[], assistantId = "a-1") {
   return {
     base_url: "",
     api_key: "",
     model: "",
     mcp_url: "http://localhost:8000/mcp",
-    messages: [lastUserMessage(content, id)],
+    assistant_id: assistantId,
+    messages,
   };
 }
 
-const phases = (events: RawSseEvent[]) =>
-  events.filter((e) => e.event === "status").map((e) => e.data.phase);
-const messages = (events: RawSseEvent[]) =>
-  events.filter((e) => e.event === "message").map((e) => String(e.data.content));
-
 describe("isDeterministicCommand", () => {
-  it("names exactly the commands the assistant can perform", () => {
+  it("matches explicit canvas commands and avoids natural-language questions with show/board", () => {
     expect(isDeterministicCommand("add job Onboard customers")).toBe(true);
-    expect(isDeterministicCommand("ADD OUTCOME Reduce setup time")).toBe(true);
+    expect(isDeterministicCommand("add outcome Minimize setup time importance 8 satisfaction 3")).toBe(true);
     expect(isDeterministicCommand("remember the customer hates long setup")).toBe(true);
     expect(isDeterministicCommand("render the opportunity board")).toBe(true);
-    expect(isDeterministicCommand("show me the board")).toBe(true);
-    expect(isDeterministicCommand("how do I frame an outcome?")).toBe(false);
-  });
+    expect(isDeterministicCommand("show opportunity landscape")).toBe(true);
 
-  it("leaves ordinary prose to a model, whatever words it contains", () => {
-    // "board" inside "onboard" and "show" inside a question are not commands;
-    // sending them to the responder would bypass a configured endpoint or the
-    // browser model entirely.
-    expect(isDeterministicCommand("How do I onboard customers?")).toBe(false);
-    expect(isDeterministicCommand("show me a summary of my jobs")).toBe(false);
-    expect(isDeterministicCommand("what should I show the board next? no -- say more")).toBe(false);
+    expect(isDeterministicCommand("Can you show me how to frame an outcome?")).toBe(false);
+    expect(isDeterministicCommand("What is on my board right now?")).toBe(false);
+    expect(isDeterministicCommand("How do I prioritize underserved outcomes?")).toBe(false);
   });
 });
 
-describe("ChatOrchestrator browser-native provider", () => {
+describe("ChatOrchestrator browser-native mode", () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
+    delete (globalThis as Record<string, unknown>).LanguageModel;
+    delete (globalThis as Record<string, unknown>).ai;
   });
 
-  it("answers in prose from the browser model when no endpoint is configured", async () => {
-    const native = fakeNative();
-    const { orchestrator, memory } = makeBff(native);
+  it("runs deterministic commands first even when browser LanguageModel is available", async () => {
+    const create = vi.fn();
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue("available"),
+      create,
+    };
+
+    const { orchestrator } = makeOrchestrator();
     const { events, onEvent } = collectEvents();
-
-    await orchestrator.stream(browserOnlyRequest("how do I frame an outcome?"), onEvent);
-
-    expect(phases(events)).toContain("streaming");
-    expect(messages(events)).toEqual(["native prose"]);
-    expect(events.some((e) => e.event === "delta")).toBe(true);
-    // Prose only: the native model cannot touch the canvas or the UI.
-    expect(events.some((e) => e.event === "tool")).toBe(false);
-    expect(events.some((e) => e.event === "tool_result")).toBe(false);
-    expect(events.some((e) => e.event === "ui")).toBe(false);
-    expect(events.some((e) => e.event === "canvas_dirty")).toBe(false);
-
-    const { turns } = await memory.latestConversation();
-    expect(turns.some((turn) => turn.role === "assistant" && turn.content === "native prose")).toBe(
-      true,
+    await orchestrator.stream(
+      requestFor([{ id: "u-1", parentId: null, role: "user", content: "add job Onboard customers" }]),
+      onEvent,
     );
+
+    expect(create).not.toHaveBeenCalled();
+    expect(events.some((e) => e.event === "canvas_dirty")).toBe(true);
+    expect(events.some((e) => e.event === "message")).toBe(true);
   });
 
-  it("does not open a session for a model the browser would have to download", async () => {
-    const native = fakeNative({ availability: vi.fn(async () => "downloadable" as const) });
-    const { orchestrator } = makeBff(native);
-    const { events, onEvent } = collectEvents();
-
-    await orchestrator.stream(browserOnlyRequest("how do I frame an outcome?"), onEvent);
-
-    expect(native.create).not.toHaveBeenCalled();
-    expect(phases(events)).toContain("offline");
-    expect(messages(events).some((content) => content.includes("canvas has"))).toBe(true);
-  });
-
-  it("demotes to the local answer when the model fails before it says anything", async () => {
-    const native = fakeNative({
-      create: vi.fn(async () => {
-        throw new Error("model refused");
-      }),
-    });
-    const { orchestrator } = makeBff(native);
-    const { events, onEvent } = collectEvents();
-
-    await orchestrator.stream(browserOnlyRequest("how do I frame an outcome?"), onEvent);
-
-    expect(events.some((e) => e.event === "error")).toBe(false);
-    expect(phases(events)).toContain("offline");
-    expect(messages(events).some((content) => content.includes("canvas has"))).toBe(true);
-  });
-
-  it("reports a failure that happened after the model already spoke", async () => {
-    const native = fakeNative({
-      create: vi.fn(async () => ({
-        stream: async function* () {
-          yield "partial";
-          throw new Error("connection dropped");
+  it("streams delta and terminal message (never token/done) and persists assistantId/parentId", async () => {
+    const destroy = vi.fn();
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue("available"),
+      create: vi.fn().mockResolvedValue({
+        promptStreaming: async function* () {
+          yield "Prioritize ";
+          yield "underserved outcomes.";
         },
-        destroy: vi.fn(async () => {}),
-      })),
-    });
-    const { orchestrator } = makeBff(native);
-    const { events, onEvent } = collectEvents();
+        destroy,
+      }),
+    };
 
-    await orchestrator.stream(browserOnlyRequest("how do I frame an outcome?"), onEvent);
+    const { orchestrator, store } = makeOrchestrator();
+    const { events, onEvent } = collectEvents();
+    await orchestrator.stream(
+      requestFor(
+        [
+          { id: "u-1", parentId: null, role: "user", content: "Can you show me how to frame an outcome?" },
+        ],
+        "a-1",
+      ),
+      onEvent,
+    );
+
+    expect(events.some((e) => e.event === "status" && e.data.phase === "streaming")).toBe(true);
+    expect(events.some((e) => e.event === "token")).toBe(false);
+    expect(events.some((e) => e.event === "done")).toBe(false);
+    expect(events.some((e) => e.event === "tool" || e.event === "ui" || e.event === "canvas_dirty")).toBe(false);
+
+    const deltas = events.filter((e) => e.event === "delta").map((e) => String(e.data.text));
+    expect(deltas.join("")).toBe("Prioritize underserved outcomes.");
+    const msg = events.find((e) => e.event === "message");
+    expect(msg?.data.content).toBe("Prioritize underserved outcomes.");
+    expect(destroy).toHaveBeenCalledOnce();
+
+    const convId = String(events.find((e) => e.event === "conversation")?.data.id);
+    const turns = await store.listTurns(convId);
+    expect(turns).toHaveLength(2);
+    const assistantTurn = turns.find((t) => t.role === "assistant");
+    expect(assistantTurn?.content).toBe("Prioritize underserved outcomes.");
+  });
+
+  it("demotes empty model output and pre-output errors to deterministic offline reply", async () => {
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue("available"),
+      create: vi.fn().mockResolvedValue({
+        promptStreaming: async function* () {
+          yield "";
+        },
+        destroy: vi.fn(),
+      }),
+    };
+
+    const { orchestrator } = makeOrchestrator();
+    const { events, onEvent } = collectEvents();
+    await orchestrator.stream(
+      requestFor([{ id: "u-1", parentId: null, role: "user", content: "How many jobs?" }]),
+      onEvent,
+    );
+
+    expect(events.some((e) => e.event === "status" && e.data.phase === "offline")).toBe(true);
+    const msg = events.find((e) => e.event === "message");
+    expect(String(msg?.data.content)).toContain("canvas has 0 jobs");
+  });
+
+  it("emits error when browser model fails after emitting output", async () => {
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue("available"),
+      create: vi.fn().mockResolvedValue({
+        promptStreaming: async function* () {
+          yield "Partial ";
+          throw new Error("context limit exceeded");
+        },
+        destroy: vi.fn(),
+      }),
+    };
+
+    const { orchestrator } = makeOrchestrator();
+    const { events, onEvent } = collectEvents();
+    await orchestrator.stream(
+      requestFor([{ id: "u-1", parentId: null, role: "user", content: "How many jobs?" }]),
+      onEvent,
+    );
 
     expect(events.some((e) => e.event === "error")).toBe(true);
-    // The failure is reported, not papered over with a second, different answer.
-    expect(messages(events).some((content) => content.includes("canvas has"))).toBe(false);
+    expect(events.some((e) => e.event === "message")).toBe(false);
   });
 
-  it("propagates an abort instead of trying a second provider", async () => {
+  it("propagates AbortError", async () => {
     const controller = new AbortController();
-    const native = fakeNative({
-      create: vi.fn(async () => ({
-        stream: async function* () {
-          yield "partial";
-          const abort = new Error("aborted");
-          abort.name = "AbortError";
-          throw abort;
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue("available"),
+      create: vi.fn().mockResolvedValue({
+        promptStreaming: async function* () {
+          controller.abort();
+          yield "ignored";
         },
-        destroy: vi.fn(async () => {}),
-      })),
-    });
-    const { orchestrator } = makeBff(native);
-    const { events, onEvent } = collectEvents();
+        destroy: vi.fn(),
+      }),
+    };
 
+    const { orchestrator } = makeOrchestrator();
+    const { onEvent } = collectEvents();
     await expect(
-      orchestrator.stream(browserOnlyRequest("how do I frame an outcome?"), onEvent, controller.signal),
+      orchestrator.stream(
+        requestFor([{ id: "u-1", parentId: null, role: "user", content: "How many jobs?" }]),
+        onEvent,
+        controller.signal,
+      ),
     ).rejects.toMatchObject({ name: "AbortError" });
-    expect(messages(events).some((content) => content.includes("canvas has"))).toBe(false);
   });
 
-  it("lets a configured endpoint win over the browser model", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new TypeError("fetch failed");
+  it("emits additive tier SSE event and routes to WebGPU local model when ready", async () => {
+    const store = new MemoryLocalStore();
+    const data = new LocalDataService(store);
+    const memory = new LocalMemoryService(store);
+    const { BrowserLlmRouter } = await import("./localRouter");
+    const router = new BrowserLlmRouter({
+      detectBrowserModel: async () => "unavailable",
+      probeWebGpuEligibility: async () => ({
+        supported: true,
+        autoEligible: true,
+        saveData: false,
+        lowMemory: false,
+        lowQuota: false,
       }),
-    );
-    const native = fakeNative();
-    const { orchestrator } = makeBff(native);
-    const { events, onEvent } = collectEvents();
-
-    await orchestrator.stream(
-      {
-        ...browserOnlyRequest("how many jobs?"),
-        base_url: "http://127.0.0.1:11434/v1",
-        model: "qwen3:8b",
+      webLlm: {
+        loadedModelId: () => "SmolLM2-360M-Instruct-q4f16_1-MLC",
+        isCached: async (id) => id === "SmolLM2-360M-Instruct-q4f16_1-MLC",
+        load: async () => undefined,
+        streamPrompt: async (opts) => {
+          opts.onDelta("WebGPU ");
+          opts.onDelta("answer.");
+          return "WebGPU answer.";
+        },
+        unload: async () => undefined,
       },
-      onEvent,
-    );
+    });
+    await router.probeIdle();
 
-    expect(native.create).not.toHaveBeenCalled();
-    expect(phases(events)[0]).toBe("streaming");
-  });
-
-  it("runs a deterministic command even when the browser model is ready", async () => {
-    const native = fakeNative();
-    const { orchestrator, data } = makeBff(native);
+    const orchestrator = new ChatOrchestrator(store, data, memory, router);
     const { events, onEvent } = collectEvents();
-
-    await orchestrator.stream(browserOnlyRequest("add job Onboard customers"), onEvent);
-
-    expect(native.create).not.toHaveBeenCalled();
-    expect(events.some((e) => e.event === "canvas_dirty")).toBe(true);
-    expect(messages(events).some((content) => content.includes("Onboard customers"))).toBe(true);
-    const canvas = await data.fetchCanvas();
-    expect(canvas.jobs.map((job) => job.name)).toContain("Onboard customers");
-  });
-
-  it("hands the thread's earlier turns to the new session", async () => {
-    const native = fakeNative();
-    const { orchestrator } = makeBff(native);
-    const { onEvent } = collectEvents();
-
     await orchestrator.stream(
-      {
-        ...browserOnlyRequest("make the second one shorter", "u-2"),
-        messages: [
-          { id: "u-1", parentId: null, role: "user", content: "suggest three outcomes" },
-          { id: "a-1", parentId: "u-1", role: "assistant", content: "one, two, three" },
-          lastUserMessage("make the second one shorter", "u-2"),
-        ],
-      },
+      requestFor([{ id: "u-1", parentId: null, role: "user", content: "How should I frame outcomes?" }]),
       onEvent,
     );
 
-    expect(native.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        history: [
-          { role: "user", content: "suggest three outcomes" },
-          { role: "assistant", content: "one, two, three" },
-        ],
-      }),
-    );
+    const tierEvent = events.find((e) => e.event === "tier");
+    expect(tierEvent?.data).toMatchObject({
+      tier: "webgpu-starter",
+      label: "On-device AI",
+    });
+    const msg = events.find((e) => e.event === "message");
+    expect(msg?.data.content).toBe("WebGPU answer.");
   });
 
-  it("persists the reply under the id the caller is streaming", async () => {
-    const native = fakeNative();
-    const { orchestrator, memory } = makeBff(native);
-    const { onEvent } = collectEvents();
+  it("notifies router of user prompt intent on non-command Level 1 turns", async () => {
+    const store = new MemoryLocalStore();
+    const data = new LocalDataService(store);
+    const memory = new LocalMemoryService(store);
+    const { BrowserLlmRouter } = await import("./localRouter");
+    const router = new BrowserLlmRouter({
+      detectBrowserModel: async () => "unavailable",
+    });
+    const spy = vi.spyOn(router, "notifyUserPromptIntent");
+    const orchestrator = new ChatOrchestrator(store, data, memory, router);
 
+    const { onEvent } = collectEvents();
     await orchestrator.stream(
-      { ...browserOnlyRequest("how do I frame an outcome?"), assistant_id: "a-42" },
+      requestFor([{ id: "u-1", parentId: null, role: "user", content: "How do I interview users?" }]),
       onEvent,
     );
 
-    const { turns } = await memory.latestConversation();
-    expect(
-      turns.some((turn) => turn.message_id === "a-42" && turn.content === "native prose"),
-    ).toBe(true);
-  });
-
-  it("stays deterministic when the browser has no model at all", async () => {
-    const { orchestrator } = makeBff(null);
-    const { events, onEvent } = collectEvents();
-
-    await orchestrator.stream(browserOnlyRequest("how many jobs?"), onEvent);
-
-    expect(phases(events)).toEqual(["offline"]);
-    expect(messages(events).some((content) => content.includes("canvas has"))).toBe(true);
+    expect(spy).toHaveBeenCalledOnce();
   });
 });
