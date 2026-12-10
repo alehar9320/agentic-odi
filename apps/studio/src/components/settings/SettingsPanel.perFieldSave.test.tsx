@@ -1,10 +1,17 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OnboardingProvider } from "../../onboarding/OnboardingProvider";
 import { UpdateProvider, createUpdateService } from "../../updater";
 import type { UpdateTransport } from "../../updater/types";
 import { SettingsPanel } from "../SettingsPanel";
+import { saveModelKey } from "../../api/studioApi";
+
+vi.mock("../../api/studioApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/studioApi")>()),
+  fetchModelKeyStatus: vi.fn().mockResolvedValue({ configured: false, set_at: null }),
+  saveModelKey: vi.fn().mockResolvedValue({ configured: true, set_at: "2026-01-01T00:00:00Z" }),
+}));
 
 vi.mock("../../state/StudioContext", () => ({
   useStudio: vi.fn(),
@@ -79,6 +86,14 @@ function renderPanel() {
   );
 }
 
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+function openSection(name: string) {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
 describe("Settings saves per field", () => {
   it("saves a changed model when the field is left and says so once", () => {
     const saveSettings = vi.fn();
@@ -145,7 +160,7 @@ describe("Settings saves per field", () => {
     fireEvent.blur(baseUrl);
 
     expect(saveSettings).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent(/not saved/i);
+    expect((screen.getByRole("alert")).textContent).toMatch(/not saved/i);
     // The section does not claim success while a field is refused.
     expect(screen.queryByText("Saved")).toBeNull();
   });
@@ -161,13 +176,14 @@ describe("Settings saves per field", () => {
     });
 
     renderPanel();
+    openSection("Connections");
 
     const mcpUrl = screen.getByLabelText("MCP server URL");
     fireEvent.change(mcpUrl, { target: { value: "ftp://nope" } });
     fireEvent.blur(mcpUrl);
 
     expect(saveSettings).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent(/not saved/i);
+    expect((screen.getByRole("alert")).textContent).toMatch(/not saved/i);
   });
 
   it("saves the bridge URL on blur, once", () => {
@@ -181,6 +197,7 @@ describe("Settings saves per field", () => {
     });
 
     renderPanel();
+    openSection("Connections");
 
     const mcpUrl = screen.getByLabelText("MCP server URL");
     fireEvent.change(mcpUrl, { target: { value: "http://localhost:9000/mcp" } });
@@ -195,7 +212,7 @@ describe("Settings saves per field", () => {
     expect(screen.getByText("Saved")).toBeInTheDocument();
   });
 
-  it("saves a changed API key on blur without validating it", () => {
+  it("writes a new API key to the sidecar, not to settings", async () => {
     const saveSettings = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext({ saveSettings }));
     vi.mocked(useSettings).mockReturnValue({
@@ -207,11 +224,13 @@ describe("Settings saves per field", () => {
 
     renderPanel();
 
+    fireEvent.click(await screen.findByRole("button", { name: /replace key/i }));
     const apiKey = screen.getByLabelText("API key");
     fireEvent.change(apiKey, { target: { value: "sk-live-123" } });
-    fireEvent.blur(apiKey);
+    fireEvent.click(screen.getByRole("button", { name: /save key/i }));
 
-    expect(saveSettings).toHaveBeenCalledTimes(1);
-    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ api_key: "sk-live-123" }));
+    await waitFor(() => expect(saveModelKey).toHaveBeenCalledWith("sk-live-123"));
+    // The key is the sidecar's to hold; settings never carries it.
+    expect(saveSettings).not.toHaveBeenCalled();
   });
 });

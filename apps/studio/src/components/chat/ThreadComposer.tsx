@@ -7,11 +7,19 @@
  * setup wizard's composer.
  */
 
-import { AuiIf, ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  AttachmentPrimitive,
+  AuiIf,
+  ComposerPrimitive,
+  useAui,
+  useAuiEvent,
+  useAuiState,
+} from "@assistant-ui/react";
+import { type ComponentPropsWithRef, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import {
   ATTACHMENT_ACCEPT,
+  ATTACHMENT_READ_FAILURE,
   MAX_ATTACHMENT_CHARS,
   MAX_ATTACHMENTS,
   MAX_IMAGE_BYTES,
@@ -21,9 +29,13 @@ import {
 } from "../../assistant/attachments";
 import { dictationSupported } from "../../assistant/dictation";
 import { recallAnnouncement, useComposerHistory } from "../../assistant/composerHistory";
-import { isSlashCommand, matchCommands, type StudioCommand } from "../../lib/commands";
+import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
+import { buildPaletteItems } from "../../lib/palette";
+import { readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
+import { buildJourneyState, suggestCompletion } from "../../lib/autocomplete";
 import { useStudio } from "../../state/StudioContext";
+import type { PaletteItem } from "../../lib/palette";
 import { ArrowUpIcon, MicIcon, PaperclipIcon, StopIcon } from "../icons";
 import {
   CommandPalette,
@@ -33,15 +45,17 @@ import {
   SuggestionPills,
   paletteOpenFor,
 } from "./composerParts";
+import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
 import { ModelPicker } from "./ModelPicker";
+import { resolveComposerVisualState, selectComposerRuntimeState } from "./composerState";
 
 const acceptedAttachmentTypes = ATTACHMENT_ACCEPT.split(",");
 const acceptedTextExtensions = acceptedAttachmentTypes.filter((type) => type.startsWith("."));
 const acceptedImageTypes = acceptedAttachmentTypes
   .filter((type) => type.startsWith("image/"))
   .map((type) => type.slice("image/".length).toUpperCase());
-const ATTACHMENT_HELP = `Supported text files (${acceptedTextExtensions.join(", ")} and text/*), Word documents (.docx), and images (${acceptedImageTypes.join(", ")}). Images up to ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))} MB; text and Word files up to ${MAX_ATTACHMENT_CHARS.toLocaleString()} characters.`;
+const ATTACHMENT_HELP = `Supported text files (${acceptedTextExtensions.join(", ")} and text/*), Word documents (.docx), PDFs (.pdf), and images (${acceptedImageTypes.join(", ")}). Images up to ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))} MB; text files and PDFs up to ${MAX_ATTACHMENT_CHARS.toLocaleString("en-US")} characters, longer files are refused.`;
 
 /** The local preview for an image before it is ever sent. */
 function AttachmentThumb({ file }: { file?: File }) {
@@ -66,12 +80,7 @@ function AttachmentThumb({ file }: { file?: File }) {
   return <img className="attachment-chip__thumb" src={url} alt="" />;
 }
 
-function AttachmentRow({
-  onRemove,
-}: {
-  onRemove?: (index: number) => void;
-}) {
-  const aui = useAui();
+function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
   const attachments = useAuiState((state) => state.composer.attachments);
 
   if (attachments.length === 0) {
@@ -83,29 +92,49 @@ function AttachmentRow({
       <p className="attachment-count" aria-live="polite">
         {attachments.length} of {MAX_ATTACHMENTS} files
       </p>
-      {attachments.map((attachment, index) => {
-        const size = formatFileSize(attachment.file?.size ?? 0);
-        return (
-          <span className="attachment-chip" role="listitem" key={attachment.id}>
-            <AttachmentThumb file={attachment.file} />
-            <span className="attachment-chip__meta">
-              <span className="attachment-chip__name">{attachment.name}</span>
-              {size ? <span className="attachment-chip__size">{size}</span> : null}
-            </span>
-            <button
-              type="button"
-              className="attachment-chip__remove"
-              aria-label={`Remove ${attachment.name}`}
-              onClick={() => {
-                void aui.composer.attachment({ index }).remove();
-                onRemove?.(index);
-              }}
+      {/* `Attachments` scopes each chip to its own attachment, so `Root`,
+          `Name` and `Remove` read and act on the right one; the extraction
+          state, the refusal reason and the size ride inside `Root` as children. */}
+      <ComposerPrimitive.Attachments>
+        {({ attachment }) => {
+          const status = attachment.status;
+          const failed = status.type === "incomplete" && status.reason === "error";
+          const failureMessage =
+            status.type === "incomplete" && status.reason === "error" && status.message
+              ? status.message
+              : ATTACHMENT_READ_FAILURE;
+          const size = failed ? "" : formatFileSize(attachment.file?.size ?? 0);
+          return (
+            <AttachmentPrimitive.Root
+              className={`attachment-chip${failed ? " attachment-chip--failed" : ""}`}
+              role="listitem"
             >
-              ✕
-            </button>
-          </span>
-        );
-      })}
+              {isImageLike(attachment.contentType ?? "") ? (
+                <AttachmentPrimitive.unstable_Thumb>
+                  <AttachmentThumb file={attachment.file} />
+                </AttachmentPrimitive.unstable_Thumb>
+              ) : null}
+              <span className="attachment-chip__meta">
+                <span className="attachment-chip__name">
+                  <AttachmentPrimitive.Name />
+                </span>
+                {failed ? (
+                  <span className="attachment-chip__failure">{failureMessage}</span>
+                ) : size ? (
+                  <span className="attachment-chip__size">{size}</span>
+                ) : null}
+              </span>
+              <AttachmentPrimitive.Remove
+                className="attachment-chip__remove"
+                aria-label={`Remove ${attachment.name}`}
+                onClick={() => onRemove?.()}
+              >
+                ✕
+              </AttachmentPrimitive.Remove>
+            </AttachmentPrimitive.Root>
+          );
+        }}
+      </ComposerPrimitive.Attachments>
     </div>
   );
 }
@@ -128,7 +157,7 @@ function ComposerBody({
   onClearAttachmentRefusal: () => void;
 }) {
   const aui = useAui();
-  const { llmHealth } = useStudio();
+  const { llmHealth, canvas, messages } = useStudio();
   const history = useComposerHistory();
   const [recall, setRecall] = useState("");
   // A page can mount more than one composer, so every id and description needs
@@ -138,22 +167,65 @@ function ComposerBody({
   const paletteId = useId();
   const text = useAuiState((state) => state.composer.text);
   const running = useAuiState((state) => state.thread.isRunning);
+  // A file whose bytes never became content has to be dealt with before the
+  // turn goes out: sending anyway would hand the model a plausible name and
+  // nothing behind it.
+  const readBlocked = useAuiState((state) =>
+    state.composer.attachments.some(
+      (attachment) =>
+        attachment.status.type === "incomplete" && attachment.status.reason === "error",
+    ),
+  );
   const [highlight, setHighlight] = useState(0);
   // Remember which draft was dismissed, so typing again re-opens the palette
   // without an effect that writes state on every keystroke.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  const [ghostDismissedFor, setGhostDismissedFor] = useState<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const matches = useMemo(() => (paletteOpenFor(text) ? matchCommands(text) : []), [text]);
+  const runtimeState = useAuiState(selectComposerRuntimeState);
+  const visualState = resolveComposerVisualState(runtimeState, offline);
+  const recents = useMemo(() => readPaletteRecents(), []);
+  const paletteItems = useMemo(() => {
+    if (!paletteOpenFor(text)) {
+      return [];
+    }
+    const query = text.trim().replace(/^\//, "").toLowerCase();
+    return buildPaletteItems(query, recents);
+  }, [text, recents]);
   const open = paletteOpenFor(text) && dismissedFor !== text;
-  const activeIndex = Math.min(highlight, Math.max(matches.length - 1, 0));
-  const activeCommand = matches[activeIndex];
+  const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
+  const activeItem = paletteItems[activeIndex];
+  const journey = useMemo(() => buildJourneyState(canvas), [canvas]);
+  const suggestion =
+    open || ghostDismissedFor === text ? null : suggestCompletion(text, journey);
+  const inputEl =
+    typeof document !== "undefined"
+      ? (document.getElementById(inputId) as HTMLTextAreaElement | null)
+      : null;
+  const isWrapped =
+    inputEl != null && inputEl.clientHeight > 0 && inputEl.scrollHeight > inputEl.clientHeight;
+  const showGhost = Boolean(suggestion && text !== "" && !isWrapped);
 
-  function choose(command: StudioCommand) {
+  function choose(item: PaletteItem) {
     aui.composer.setText("");
     setHighlight(0);
     setDismissedFor("");
-    onCommand(command);
+    // Convert PaletteItem to StudioCommand for onCommand callback
+    const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
+    if (command) {
+      onCommand(command);
+    } else {
+      // Panel destination not in STUDIO_COMMANDS - construct minimal command
+      const panelCommand = {
+        id: item.id as StudioCommand["id"],
+        name: `/${item.id}`,
+        label: item.title,
+        description: "Open panel",
+        category: "Explore",
+      } as StudioCommand;
+      onCommand(panelCommand);
+    }
   }
 
   // The runtime owns the textarea, so the shell's shortcuts reach it through
@@ -187,16 +259,16 @@ function ComposerBody({
       }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        if (!matches.length) {
+        if (!paletteItems.length) {
           return;
         }
         const delta = event.key === "ArrowDown" ? 1 : -1;
-        setHighlight((index) => (index + delta + matches.length) % matches.length);
+        setHighlight((index) => (index + delta + paletteItems.length) % paletteItems.length);
         return;
       }
-      if ((event.key === "Enter" || event.key === "Tab") && activeCommand) {
+      if ((event.key === "Enter" || event.key === "Tab") && activeItem) {
         event.preventDefault();
-        choose(activeCommand);
+        choose(activeItem);
         return;
       }
       if (event.key === "Escape") {
@@ -204,6 +276,33 @@ function ComposerBody({
         setDismissedFor(text);
         return;
       }
+    }
+
+    if (
+      event.key === "Tab" &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      suggestion
+    ) {
+      const target = event.currentTarget;
+      const atEnd =
+        text === "" ||
+        (target.selectionStart === text.length && target.selectionEnd === text.length);
+      if (atEnd) {
+        event.preventDefault();
+        aui.composer.setText(suggestion.fullText);
+        setGhostDismissedFor(null);
+        setRecall("Inserted suggestion");
+        return;
+      }
+    }
+
+    if (event.key === "Escape" && suggestion) {
+      event.preventDefault();
+      setGhostDismissedFor(text);
+      return;
     }
 
     // A command typed straight through — palette closed or never opened — is
@@ -231,7 +330,9 @@ function ComposerBody({
       text.trim() !== ""
     ) {
       event.preventDefault();
-      aui.composer.send({ steer: false });
+      if (!readBlocked) {
+        aui.composer.send({ steer: false });
+      }
       return;
     }
 
@@ -254,17 +355,17 @@ function ComposerBody({
       <p className="sr-only" role="status">
         {recall}
       </p>
-      <SuggestionPills />
       <CommandPalette
         id={paletteId}
         open={open}
-        matches={matches}
+        items={paletteItems}
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
       />
       <ConnectorChips />
       <ContextChip />
+      <DraftRestoreBanner />
       <QueueLane />
       <AttachmentRow onRemove={onClearAttachmentRefusal} />
       {attachmentRefusal && (
@@ -291,48 +392,68 @@ function ComposerBody({
           ✕
         </ComposerPrimitive.QuoteDismiss>
       </ComposerPrimitive.Quote>
-      <div className="composer__shell">
+      <div
+        className="composer__shell"
+        data-tour="composer"
+        data-streaming={running ? "true" : undefined}
+        data-state={visualState}
+      >
         <label className="sr-only" htmlFor={inputId}>
           Message the studio
         </label>
-        <ComposerPrimitive.Input
-          id={inputId}
-          className="composer__input"
-          rows={1}
-          autoFocus={autoFocus}
-          placeholder={
-            placeholder ??
-            (offline
-              ? "Model offline — type / for commands, or capture what you know…"
-              : "What do you want to make happen?")
-          }
-          aria-autocomplete="list"
-          aria-haspopup="listbox"
-          aria-controls={open ? paletteId : undefined}
-          onKeyDown={onKeyDown}
-          // This composer owns pasting: the library's built-in handler would
-          // preventDefault whenever the clipboard carries a file, which is the
-          // one case that must keep its text. Disabling it avoids a double
-          // attach and leaves the decision below.
-          addAttachmentOnPaste={false}
-          onPaste={(event) => {
-            // A screenshot on the clipboard is a file, not text: attach it
-            // rather than letting the browser paste a placeholder name. But a
-            // clipboard can carry both — a screenshot and the paragraph that
-            // explains it — and swallowing the text is a silent loss. When text
-            // is present, attach the files and leave the paste unprevented so
-            // the browser inserts the text at the caret.
-            const files = Array.from(event.clipboardData?.files ?? []);
-            if (files.length === 0) {
-              return;
+        <div className="composer__input-wrap">
+          {showGhost && suggestion ? (
+            <div className="composer__ghost" aria-hidden="true">
+              <span className="composer__ghost-prefix">{text}</span>
+              <span className="composer__ghost-suffix">{suggestion.suffix}</span>
+              <kbd className="composer__ghost-tab">Tab</kbd>
+            </div>
+          ) : null}
+          <ComposerPrimitive.Input
+            id={inputId}
+            className="composer__input"
+            rows={1}
+            autoFocus={autoFocus}
+            placeholder={
+              placeholder ??
+              (suggestion && text === ""
+                ? suggestion.fullText
+                : offline
+                  ? "Model offline — type / for commands, or capture what you know…"
+                  : "What do you want to make happen?")
             }
-            const text = event.clipboardData?.getData("text/plain") ?? "";
-            if (text === "") {
+            aria-autocomplete="list"
+            aria-haspopup="listbox"
+            aria-controls={open ? paletteId : undefined}
+            onKeyDown={onKeyDown}
+            // This composer owns pasting: the library's built-in handler would
+            // preventDefault whenever the clipboard carries a file, which is the
+            // one case that must keep its text. Disabling it avoids a double
+            // attach and leaves the decision below.
+            addAttachmentOnPaste={false}
+            onPaste={(event) => {
+              // A screenshot on the clipboard is a file, not text: attach it
+              // rather than letting the browser paste a placeholder name. But a
+              // clipboard can carry both — a screenshot and the paragraph that
+              // explains it — and swallowing the text is a silent loss. When text
+              // is present, attach the files and leave the paste unprevented so
+              // the browser inserts the text at the caret.
+              const files = Array.from(event.clipboardData?.files ?? []);
+              if (files.length === 0) {
+                return;
+              }
+              const text = event.clipboardData?.getData?.("text/plain") ?? "";
+              if (text !== "") {
+                // Mixed payload: let the browser insert the text at the caret,
+                // and attach the files alongside it.
+                onFiles(files);
+                return;
+              }
               event.preventDefault();
-            }
-            onFiles(files);
-          }}
-        />
+              onFiles(files);
+            }}
+          />
+        </div>
         <div className="composer__actions">
           {/* No microphone where recognition is unavailable, and no second
               voice system: this is the documented dictation seam. */}
@@ -375,19 +496,38 @@ function ComposerBody({
               <StopIcon size={16} />
             </ComposerPrimitive.Cancel>
           ) : (
-            <ComposerPrimitive.Send className="composer__send" aria-label="Send message">
+            <ComposerPrimitive.Send
+              className="composer__send"
+              aria-label="Send message"
+              disabled={readBlocked}
+            >
               <ArrowUpIcon size={18} />
             </ComposerPrimitive.Send>
           )}
         </div>
       </div>
-      <ComposerHint trailing={<ModelPicker />} />
+      <ComposerHint
+        minimal={messages.length === 0 && text.trim() === ""}
+        trailing={<ModelPicker />}
+      />
+      <SuggestionPills />
     </>
   );
 }
 
-function hasFiles(event: React.DragEvent<HTMLElement>): boolean {
-  return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+function ComposerDropSurface({
+  "data-dragging": dragging,
+  children,
+  ...rest
+}: ComponentPropsWithRef<typeof ComposerPrimitive.Root> & {
+  "data-dragging"?: string;
+}) {
+  return (
+    <ComposerPrimitive.Root {...rest} className="composer" data-dragging={dragging}>
+      {dragging === "true" ? <p className="composer__drop-hint">Drop to attach</p> : null}
+      {children}
+    </ComposerPrimitive.Root>
+  );
 }
 
 export function ThreadComposer(props: {
@@ -398,78 +538,93 @@ export function ThreadComposer(props: {
 }) {
   const aui = useAui();
   const { pushToast } = useStudio();
-  const [dragging, setDragging] = useState(false);
-  // dragenter/dragleave fire for every child; count depth so moving over the
-  // textarea does not flicker the drop state off and on.
-  const dragDepth = useRef(0);
   const attachments = useAuiState((state) => state.composer.attachments);
   // A refusal names the refused file and the limit and stays on screen until the
   // person makes room, so a screen reader can reach it (a toast alone expires).
   const [refusal, setRefusal] = useState<string | null>(null);
+  // Synchronous pre-drop validation reports filename- and .doc-specific refusals
+  // immediately; suppress the matching async runtime error event so neither
+  // batch toasts twice.
+  const suppressedErrorsRef = useRef(0);
 
-  function attachFiles(files: File[]) {
-    let accepted = 0;
+  useAuiEvent("composer.attachmentAddError", (event) => {
+    if (event.attachmentId !== undefined) {
+      return;
+    }
+    if (suppressedErrorsRef.current > 0) {
+      suppressedErrorsRef.current -= 1;
+      return;
+    }
+    const message =
+      event.reason === "not-accepted"
+        ? "Unsupported file type. Attach text, Markdown, CSV, JSON, PDF, Word (.docx), or an image (PNG, JPEG, WebP, GIF)."
+        : event.message;
+    pushToast("error", message);
+    if (message.includes("attachment limit")) {
+      setRefusal(message);
+    }
+  });
+
+  function validateAttachmentBatch(
+    files: File[],
+    { suppressErrors }: { suppressErrors: boolean },
+  ): File[] {
+    const accepted: File[] = [];
+    let limitHit = false;
     for (const file of files) {
       const rejection = attachmentRejection(file);
       if (rejection) {
         pushToast("error", rejection);
+        if (suppressErrors) {
+          suppressedErrorsRef.current += 1;
+        }
         continue;
       }
-      if (attachments.length + accepted >= MAX_ATTACHMENTS) {
+      if (attachments.length + accepted.length >= MAX_ATTACHMENTS) {
         const message = `${file.name} exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`;
         pushToast("error", message);
         setRefusal(message);
+        if (suppressErrors) {
+          suppressedErrorsRef.current += 1;
+        }
+        limitHit = true;
         continue;
       }
-      void aui.composer.addAttachment(file);
-      accepted += 1;
+      accepted.push(file);
+    }
+    if (accepted.length > 0 && !limitHit) {
       setRefusal(null);
+    }
+    return accepted;
+  }
+
+  function attachFiles(files: File[]) {
+    for (const file of validateAttachmentBatch(files, { suppressErrors: false })) {
+      void aui.composer.addAttachment(file).catch(() => {});
     }
   }
 
+  function handlePreDrop(event: React.DragEvent<HTMLElement>) {
+    if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) {
+      return;
+    }
+    const thread = aui.thread.getState();
+    if (thread.isDisabled || !thread.capabilities.attachments) {
+      return;
+    }
+    validateAttachmentBatch(Array.from(event.dataTransfer?.files ?? []), { suppressErrors: true });
+  }
+
   return (
-    <ComposerPrimitive.Root
-      className={`composer${dragging ? " is-dragging" : ""}`}
-      onDragEnter={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        event.preventDefault();
-        dragDepth.current += 1;
-        setDragging(true);
-      }}
-      onDragOver={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        // Without this the browser opens the dropped file instead.
-        event.preventDefault();
-      }}
-      onDragLeave={() => {
-        // Leave events often carry no types, so this only ever removes depth we
-        // added on a file drag.
-        dragDepth.current = Math.max(dragDepth.current - 1, 0);
-        if (dragDepth.current === 0) {
-          setDragging(false);
-        }
-      }}
-      onDrop={(event) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-        event.preventDefault();
-        dragDepth.current = 0;
-        setDragging(false);
-        attachFiles(Array.from(event.dataTransfer.files));
-      }}
-    >
-      {dragging ? <p className="composer__drop-hint">Drop to attach</p> : null}
-      <ComposerBody
-        {...props}
-        onFiles={attachFiles}
-        attachmentRefusal={refusal}
-        onClearAttachmentRefusal={() => setRefusal(null)}
-      />
-    </ComposerPrimitive.Root>
+    <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
+      <ComposerDropSurface>
+        <ComposerBody
+          {...props}
+          onFiles={attachFiles}
+          attachmentRefusal={refusal}
+          onClearAttachmentRefusal={() => setRefusal(null)}
+        />
+      </ComposerDropSurface>
+    </ComposerPrimitive.AttachmentDropzone>
   );
 }

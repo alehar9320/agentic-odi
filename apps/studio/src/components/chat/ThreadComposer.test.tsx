@@ -1,8 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { ATTACHMENT_READ_FAILURE, MAX_ATTACHMENT_CHARS, tooLargeMessage } from "../../assistant/attachments";
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
 import type { StudioCommand } from "../../lib/commands";
+import { focusableWithin } from "../../lib/useFocusTrap";
 import type { StudioContextValue } from "../../state/StudioContext";
 import type { ChatMessage } from "../../types";
 import { ThreadComposer } from "./ThreadComposer";
@@ -325,7 +327,10 @@ describe("ThreadComposer mixed clipboard paste", () => {
     paste(input, { text: "inserted" });
 
     expect(input.value).toBe("first lineinserted\nsecond line");
-    expect(screen.queryByRole("listitem")).toBeNull();
+    // More than one list can live in the composer now (the starter cards
+    // above the input are list items too), so name the list this test is
+    // about: an empty Attachments list is what "attaches nothing" means.
+    expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
   });
 
   it("attaches an image-only paste and inserts no text", async () => {
@@ -346,13 +351,13 @@ describe("ThreadComposer mixed clipboard paste", () => {
     const input = renderComposer({ pushToast });
     fireEvent.change(input, { target: { value: draft } });
     input.setSelectionRange(10, 10);
-    const pdf = new File(["x"], "deck.pdf", { type: "application/pdf" });
+    const zip = new File(["x"], "archive.zip", { type: "application/zip" });
 
-    paste(input, { text: "inserted", files: [pdf] });
+    paste(input, { text: "inserted", files: [zip] });
 
     expect(input.value).toBe("first lineinserted\nsecond line");
-    expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("deck.pdf"));
-    expect(screen.queryByText("deck.pdf")).toBeNull();
+    expect(pushToast).toHaveBeenCalledWith("error", expect.stringContaining("archive.zip"));
+    expect(screen.queryByText("archive.zip")).toBeNull();
   });
 
   it("inserts multiline unicode text verbatim", () => {
@@ -375,3 +380,312 @@ describe("ThreadComposer mixed clipboard paste", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * A file the browser hands over by name but gives nothing back for: a locked
+ * transcript, a disk hiccup, a tab that lost the handle.
+ */
+function unreadableFile(name: string): File {
+  const file = new File(["x"], name, { type: "text/markdown" });
+  Object.defineProperty(file, "text", {
+    value: () => Promise.reject(new Error("Read interrupted")),
+  });
+  return file;
+}
+
+function readableFile(name: string): File {
+  return new File(["a thought worth sending"], name, { type: "text/markdown" });
+}
+
+function composerWithFiles(overrides: Record<string, unknown> = {}) {
+  vi.mocked(useStudio).mockReturnValue(context([], overrides));
+  const { container } = render(
+    <StudioRuntimeProvider>
+      <ThreadComposer onCommand={() => {}} />
+    </StudioRuntimeProvider>,
+  );
+  return {
+    root: container.querySelector(".composer") as HTMLElement,
+    input: screen.getByRole("textbox", { name: "Message the studio" }) as HTMLTextAreaElement,
+  };
+}
+
+function dropFiles(root: HTMLElement, files: File[]) {
+  fireEvent.dragEnter(root, { dataTransfer: { types: ["Files"], files } });
+  fireEvent.drop(root, { dataTransfer: { types: ["Files"], files } });
+}
+
+describe("ThreadComposer unreadable attachments", () => {
+  it("names the file and says it could not be read", async () => {
+    const { root } = composerWithFiles();
+
+    dropFiles(root, [unreadableFile("notes.md")]);
+
+    const failure = await screen.findByText(ATTACHMENT_READ_FAILURE);
+    expect(failure.closest(".attachment-chip")).toHaveTextContent("notes.md");
+  });
+
+  it("keeps the draft and the readable file beside a failed one", async () => {
+    const { root, input } = composerWithFiles();
+    fireEvent.change(input, { target: { value: "a draft in progress" } });
+
+    dropFiles(root, [readableFile("good.md"), unreadableFile("notes.md")]);
+    await screen.findByText(ATTACHMENT_READ_FAILURE);
+
+    expect(screen.getByText("good.md")).toBeInTheDocument();
+    expect(input.value).toBe("a draft in progress");
+  });
+
+  it("leaves the failed chip on the tab path so it can be removed", async () => {
+    const { root } = composerWithFiles();
+
+    dropFiles(root, [unreadableFile("notes.md")]);
+
+    const remove = await screen.findByRole("button", { name: "Remove notes.md" });
+    expect(focusableWithin(root)).toContain(remove);
+
+    fireEvent.click(remove);
+
+    await waitFor(() => expect(screen.queryByText(ATTACHMENT_READ_FAILURE)).toBeNull());
+  });
+
+  it("holds the turn back while a file could not be read", async () => {
+    const sendMessage = vi.fn(async () => {});
+    const { root, input } = composerWithFiles({ sendMessage });
+
+    dropFiles(root, [readableFile("good.md"), unreadableFile("notes.md")]);
+    await screen.findByText(ATTACHMENT_READ_FAILURE);
+
+    fireEvent.change(input, { target: { value: "Read these" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  });
+
+  it("sends once the failed file is gone, and with only the readable one", async () => {
+    const sendMessage = vi.fn(async () => {});
+    const { root, input } = composerWithFiles({ sendMessage });
+
+    dropFiles(root, [readableFile("good.md"), unreadableFile("notes.md")]);
+    await screen.findByText(ATTACHMENT_READ_FAILURE);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove notes.md" }));
+    await waitFor(() => expect(screen.queryByText(ATTACHMENT_READ_FAILURE)).toBeNull());
+
+    fireEvent.change(input, { target: { value: "Read these" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+    const [text, attachments] = sendMessage.mock.calls[0] as unknown as [
+      string,
+      { name: string }[],
+    ];
+    expect(text).toBe("Read these");
+    expect(attachments.map((attachment) => attachment.name)).toEqual(["good.md"]);
+  });
+});
+
+/**
+ * A text file long enough to exceed the per-file character cap, so the adapter
+ * refuses it instead of quietly shortening what the model would receive.
+ */
+function oversizedFile(name: string): File {
+  return new File(["a".repeat(MAX_ATTACHMENT_CHARS + 5)], name, { type: "text/markdown" });
+}
+
+describe("ThreadComposer oversized attachments", () => {
+  it("names the file and the limit on the chip instead of pretending it was sent", async () => {
+    const { root } = composerWithFiles();
+
+    dropFiles(root, [oversizedFile("interview.md")]);
+
+    const failure = await screen.findByText(tooLargeMessage("interview.md"));
+    const chip = failure.closest(".attachment-chip");
+    expect(chip).toHaveTextContent("interview.md");
+    expect(chip).toHaveTextContent("20,000");
+  });
+
+  it("keeps the draft and the readable file beside an oversized one", async () => {
+    const { root, input } = composerWithFiles();
+    fireEvent.change(input, { target: { value: "a draft in progress" } });
+
+    dropFiles(root, [readableFile("good.md"), oversizedFile("interview.md")]);
+    await screen.findByText(tooLargeMessage("interview.md"));
+
+    expect(screen.getByText("good.md")).toBeInTheDocument();
+    expect(input.value).toBe("a draft in progress");
+  });
+
+  it("leaves the chip reachable by keyboard and lets the remove control clear it", async () => {
+    const { root } = composerWithFiles();
+
+    dropFiles(root, [oversizedFile("interview.md")]);
+
+    const remove = await screen.findByRole("button", { name: "Remove interview.md" });
+    expect(focusableWithin(root)).toContain(remove);
+
+    fireEvent.click(remove);
+
+    await waitFor(() => expect(screen.queryByText(tooLargeMessage("interview.md"))).toBeNull());
+  });
+
+  it("holds the turn back while an oversized file is attached", async () => {
+    const sendMessage = vi.fn(async () => {});
+    const { root, input } = composerWithFiles({ sendMessage });
+
+    dropFiles(root, [oversizedFile("interview.md")]);
+    await screen.findByText(tooLargeMessage("interview.md"));
+
+    fireEvent.change(input, { target: { value: "Read this" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  });
+});
+
+describe("ThreadComposer autocomplete", () => {
+  const emptyCanvas = { source: "mcp" as const, jobs: [], steps: [], outcomes: [] };
+  const jobCanvas = {
+    source: "mcp" as const,
+    jobs: [{ id: "j1", name: "Onboard a customer" }],
+    steps: [],
+    outcomes: [],
+  };
+
+  it("shows the no_job hint as placeholder on empty draft and inserts it on Tab", () => {
+    const input = renderComposer({ canvas: emptyCanvas });
+    expect(input.placeholder).toBe("Help me name the job my customers are trying to get done.");
+
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("Help me name the job my customers are trying to get done.");
+  });
+
+  it("shows ghost suffix while typing and completes on Tab", () => {
+    const input = renderComposer({ canvas: jobCanvas });
+    fireEvent.change(input, { target: { value: "Min" } });
+
+    expect(document.querySelector(".composer__ghost-suffix")?.textContent).toBe(
+      "imize the time it takes to ",
+    );
+
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("Minimize the time it takes to ");
+  });
+
+  it("dismisses ghost suggestion on Escape so a following Tab is not prevented", () => {
+    const input = renderComposer({ canvas: jobCanvas });
+    fireEvent.change(input, { target: { value: "Min" } });
+    expect(document.querySelector(".composer__ghost-suffix")).not.toBeNull();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(document.querySelector(".composer__ghost-suffix")).toBeNull();
+
+    const tabEvent = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    input.dispatchEvent(tabEvent);
+    expect(tabEvent.defaultPrevented).toBe(false);
+  });
+
+  it("never intercepts Shift+Tab", () => {
+    const input = renderComposer({ canvas: emptyCanvas });
+    const shiftTab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(shiftTab);
+    expect(shiftTab.defaultPrevented).toBe(false);
+    expect(input.value).toBe("");
+  });
+
+  it("suppresses ghost text when slash palette is open and lets Tab choose the command", () => {
+    const onCommand = vi.fn();
+    const input = renderComposer({ canvas: jobCanvas }, onCommand);
+    fireEvent.change(input, { target: { value: "/help" } });
+
+    expect(document.querySelector(".composer__ghost-suffix")).toBeNull();
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(onCommand).toHaveBeenCalled();
+  });
+
+  it("ignores Tab while IME is composing", () => {
+    const input = renderComposer({ canvas: emptyCanvas });
+    composingKeyDown(input, { key: "Tab" });
+    expect(input.value).toBe("");
+  });
+
+  it("keeps default placeholder when canvas is null", () => {
+    const input = renderComposer({ canvas: null });
+    expect(input.placeholder).toBe("What do you want to make happen?");
+  });
+
+  it("still provides local autocomplete when model is offline", () => {
+    const input = renderComposer({
+      canvas: jobCanvas,
+      llmHealth: { healthy: false, message: "offline" },
+    });
+    fireEvent.change(input, { target: { value: "Min" } });
+    expect(document.querySelector(".composer__ghost-suffix")?.textContent).toBe(
+      "imize the time it takes to ",
+    );
+  });
+});
+
+describe("ThreadComposer visual state", () => {
+  it("sets data-state=idle at rest", () => {
+    renderComposer();
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("idle");
+  });
+
+  it("sets data-state=offline when unhealthy", () => {
+    renderComposer({ llmHealth: { healthy: false, message: "offline" } });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("offline");
+  });
+
+  it("sets data-state=thinking when running without assistant output", () => {
+    renderComposer({
+      streaming: true,
+      messages: [{ id: "u-1", parentId: null, role: "user", content: "Hello" }],
+    });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("thinking");
+  });
+
+  it("sets data-state=streaming once assistant output arrives", () => {
+    renderComposer({
+      streaming: true,
+      messages: [
+        { id: "u-1", parentId: null, role: "user", content: "Hello" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "Working on it" },
+      ],
+    });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("streaming");
+  });
+
+  it("sets data-state=approval when the last assistant message has a pending tool approval", () => {
+    renderComposer({
+      streaming: false,
+      messages: [
+        { id: "u-1", parentId: null, role: "user", content: "Save it" },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "",
+          parts: [
+            {
+              kind: "tool",
+              id: "tc-1",
+              name: "record_outcome",
+              status: "running",
+              approval: { id: "ap-1", prompt: "Record outcome?", arguments: {} },
+            },
+          ],
+        },
+      ],
+    });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("approval");
+  });
+});
+

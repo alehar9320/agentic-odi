@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import pytest
+from agentic_odi_core.errors import ValidationError
+from agentic_odi_core.evaluation import classify_opportunity
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
+    CandidateSolution,
+    CandidateStatus,
     CustomerValue,
     Direction,
     Job,
@@ -13,6 +17,7 @@ from agentic_odi_core.models import (
 )
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import (
+    CandidateNotFoundError,
     CustomerOutcomeNotFoundError,
     EvidenceNotFoundError,
     JobNotFoundError,
@@ -21,6 +26,7 @@ from agentic_odi_core.services import (
     StepNotFoundError,
     ValueOutOfRangeError,
 )
+from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 
 @pytest.fixture
@@ -143,6 +149,68 @@ def test_add_outcome_rejects_out_of_range_scores(
             importance=importance,
             satisfaction=satisfaction,
         )
+
+
+def test_add_outcome_rejects_an_estimate_with_a_count(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    with pytest.raises(ValueOutOfRangeError):
+        service.add_outcome(
+            job.id,
+            "Minimize the time to onboard a customer when they sign up",
+            importance=8.0,
+            satisfaction=6.0,
+            importance_n=40,
+        )
+
+
+def test_add_outcome_accepts_a_survey_with_counts(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=8.0,
+        satisfaction=6.0,
+        importance_n=40,
+        satisfaction_n=40,
+        score_method="survey",
+    )
+    assert outcome.importance_n == 40
+    assert outcome.satisfaction_n == 40
+    assert outcome.score_method == "survey"
+
+
+def test_update_switching_survey_to_estimate_validates_the_whole_record(
+    service: ODIService,
+) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=8.0,
+        satisfaction=6.0,
+        importance_n=40,
+        satisfaction_n=40,
+        score_method="survey",
+    )
+    with pytest.raises(ValueOutOfRangeError):
+        service.update_outcome(outcome.id, {"score_method": "estimate"})
+
+
+def test_update_clearing_a_count_keeps_the_method(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=8.0,
+        satisfaction=6.0,
+        importance_n=40,
+        satisfaction_n=40,
+        score_method="survey",
+    )
+    updated = service.update_outcome(outcome.id, {"importance_n": None})
+    assert updated.importance_n is None
+    assert updated.satisfaction_n == 40
+    assert updated.score_method == "survey"
 
 
 def test_get_outcomes_defaults_to_the_biggest_opportunities_first(service: ODIService) -> None:
@@ -361,6 +429,7 @@ def test_evidence_delete_and_promote(service: ODIService) -> None:
         item_type="tool_result",
         name="quote",
         content="Lost 2 hours on deploy",
+        confidence="verified",
     )
 
     job = service.promote_evidence(evidence.id, "job")
@@ -487,3 +556,104 @@ def test_delete_outcome_unlinks_evidence(service: ODIService) -> None:
     stored = service.get_evidence(evidence.id)
     assert stored is not None
     assert stored.outcome_id is None
+
+
+def test_an_unscored_outcome_is_still_unscored_after_reopening_the_store(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    service = ODIService(SQLiteRepository(db_path=db))
+    job = service.add_job("Rotate a leaked secret")
+    captured = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to rotate the secret when it leaks",
+    )
+
+    reopened = ODIService(SQLiteRepository(db_path=db))
+    outcome = reopened.get_outcome(captured.id)
+
+    assert outcome is not None
+    assert outcome.importance is None
+    assert outcome.satisfaction is None
+    assert outcome.opportunity_score is None
+    assert classify_opportunity(outcome.opportunity_score) == "unscored"
+
+
+def test_clearing_both_ratings_reads_the_same_as_never_having_scored(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    service = ODIService(SQLiteRepository(db_path=db))
+    job = service.add_job("Rotate a leaked secret")
+    never = service.add_outcome(
+        job.id,
+        "Minimize the number of missed values after rotation",
+    )
+    cleared = service.update_outcome(
+        service.add_outcome(
+            job.id,
+            "Minimize the time it takes to verify the new value when deploying",
+            importance=9.0,
+            satisfaction=2.0,
+        ).id,
+        {"importance": None, "satisfaction": None},
+    )
+
+    reopened = ODIService(SQLiteRepository(db_path=db))
+    for outcome_id in (never.id, cleared.id):
+        outcome = reopened.get_outcome(outcome_id)
+        assert outcome is not None
+        assert (outcome.importance, outcome.satisfaction, outcome.opportunity_score) == (
+            None,
+            None,
+            None,
+        )
+        assert classify_opportunity(outcome.opportunity_score) == "unscored"
+
+
+def _add_solution(
+    service: ODIService, title: str, outcome_ids: list[str], status: str = "proposed"
+) -> CandidateSolution:
+    return service.repo.add_candidate(
+        CandidateSolution(
+            title=title,
+            hypothesis=f"{title} serves the job",
+            outcome_ids=outcome_ids,
+            status=status,
+        )
+    )
+
+
+def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: ODIService) -> None:
+    served_job = service.add_job("Onboard a customer")
+    other_job = service.add_job("Renew a contract")
+    served = service.add_outcome(
+        served_job.id, "Minimize the time it takes to onboard when signing up"
+    )
+    elsewhere = service.add_outcome(other_job.id, "Minimize the cost of renewal when the term ends")
+
+    inside = _add_solution(service, "Guided setup", [served.id])
+    outside = _add_solution(service, "Renewal reminder", [elsewhere.id])
+    _add_solution(service, "Both jobs", [served.id, elsewhere.id], status="accepted")
+
+    titles = [solution.title for solution in service.list_solutions(job_id=served_job.id)]
+    assert titles == ["Both jobs", "Guided setup"]
+    assert outside.id not in {
+        solution.id for solution in service.list_solutions(job_id=served_job.id)
+    }
+    assert inside.id in {solution.id for solution in service.list_solutions()}
+    assert [s.title for s in service.list_solutions(status="accepted")] == ["Both jobs"]
+
+
+def test_update_solution_persists_the_transition_and_refuses_bad_input(service: ODIService) -> None:
+    job = service.add_job("Onboard a customer")
+    outcome = service.add_outcome(job.id, "Minimize the time it takes to onboard when signing up")
+    solution = _add_solution(service, "Guided setup", [outcome.id])
+
+    updated = service.update_solution(solution.id, {"status": "accepted"})
+    assert updated.status == CandidateStatus.ACCEPTED
+    assert service.list_solutions(status="accepted")[0].id == solution.id
+
+    with pytest.raises(ValidationError) as unknown_status:
+        service.update_solution(solution.id, {"status": "shipped"})
+    assert "accepted" in str(unknown_status.value)
+    with pytest.raises(ValidationError):
+        service.update_solution(solution.id, {})
+    with pytest.raises(CandidateNotFoundError):
+        service.update_solution("missing-solution", {"status": "accepted"})
