@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Popover } from "radix-ui";
 
 import { browserLlmRouter } from "../../bff/chat/localRouter";
@@ -48,21 +49,38 @@ function SignalBars({ level }: { level: 1 | 2 | 3 }) {
 export function LocalIntelligenceStatus() {
   const { openPanel } = useStudio();
   const snap = useLocalLlmRouter();
+  const [popoverOpen, setPopoverOpen] = useState(false);
 
   const isDownloading = snap.warmup.phase === "downloading";
   const pct = Math.round(snap.warmup.progress * 100);
   const triggerText = isDownloading
     ? `${snap.shortLabel} · Warming AI ${pct}%`
     : snap.shortLabel;
+  const triggerClass = `composer__status local-ai-pill${snap.level === 1 ? " is-offline" : ""}`;
+
+  if (!popoverOpen) {
+    return (
+      <button
+        type="button"
+        className={triggerClass}
+        aria-live="polite"
+        aria-haspopup="dialog"
+        aria-expanded={false}
+        onClick={() => {
+          setPopoverOpen(true);
+          void browserLlmRouter.probeIdle?.();
+        }}
+      >
+        <SignalBars level={snap.level} />
+        <span>{triggerText}</span>
+      </button>
+    );
+  }
 
   return (
-    <Popover.Root>
+    <Popover.Root open={popoverOpen} onOpenChange={setPopoverOpen}>
       <Popover.Trigger asChild>
-        <button
-          type="button"
-          className={`composer__status local-ai-pill${snap.level === 1 ? " is-offline" : ""}`}
-          aria-live="polite"
-        >
+        <button type="button" className={triggerClass} aria-live="polite">
           <SignalBars level={snap.level} />
           <span>{triggerText}</span>
         </button>

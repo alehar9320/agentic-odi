@@ -182,15 +182,34 @@ export class BrowserLlmRouter {
   }
 
   private update(patch: Partial<RouterSnapshot>): RouterSnapshot {
-    const activeTier = patch.activeTier ?? this.snapshot.activeTier;
-    this.snapshot = {
-      ...this.snapshot,
+    const prev = this.snapshot;
+    const activeTier = patch.activeTier ?? prev.activeTier;
+    const next: RouterSnapshot = {
+      ...prev,
       ...patch,
       activeTier,
       level: levelFor(activeTier),
       shortLabel: labelFor(activeTier),
       expectation: expectationFor(activeTier),
     };
+    if (
+      next.activeTier === prev.activeTier &&
+      next.level === prev.level &&
+      next.shortLabel === prev.shortLabel &&
+      next.expectation === prev.expectation &&
+      next.modelId === prev.modelId &&
+      next.canWarmStarter === prev.canWarmStarter &&
+      next.canUpgradeStandard === prev.canUpgradeStandard &&
+      next.autoWarmupEnabled === prev.autoWarmupEnabled &&
+      next.blockReason === prev.blockReason &&
+      next.warmup.phase === prev.warmup.phase &&
+      next.warmup.targetLabel === prev.warmup.targetLabel &&
+      next.warmup.progress === prev.warmup.progress &&
+      next.warmup.detail === prev.warmup.detail
+    ) {
+      return prev;
+    }
+    this.snapshot = next;
     this.emit();
     return this.snapshot;
   }
