@@ -1,5 +1,11 @@
 @import "./print.css";
 
+@property --studio-aura-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 135deg;
+}
+
 /* The Studio's display face, self-hosted so the shell opens with no network
    (see #545) and the Tauri build works offline. Source Serif 4, SIL OFL 1.1;
    the licence sits beside the files in public/fonts/. */
@@ -121,9 +127,30 @@
   --motion-base: 180ms;
   --motion-slow: 280ms;
   --motion-loop: 1600ms;
+  --motion-ambient-a: 18000ms;
+  --motion-ambient-b: 23000ms;
+  --motion-aura-focus: 9000ms;
+  --motion-aura-stream: 4000ms;
+  --motion-dissolve: 600ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.22);
+
+  /* Spectral aura palette anchored in Studio Indigo, opening into sky/violet/rose */
+  --aura-anchor: #6366f1;
+  --aura-indigo: #8b8cf8;
+  --aura-sky: #38bdf8;
+  --aura-violet: #a78bfa;
+  --aura-rose: #e879f9;
+  --composer-surface: rgba(16, 18, 24, 0.82);
+  --aura-orb-a: 0.14;
+  --aura-orb-b: 0.10;
+  --aura-orb-c: 0.065;
+  --aura-border-rest: 0.22;
+  --aura-border-focus: 0.72;
+  --aura-border-stream: 0.92;
+  --aura-glow-focus: 0.22;
+  --aura-glow-stream: 0.30;
 
   /* Kept as aliases for one release so no existing rule breaks. */
   --ease-apple-spring: var(--ease-spring);
@@ -139,6 +166,11 @@
     --motion-base: 0ms;
     --motion-slow: 0ms;
     --motion-loop: 0ms;
+    --motion-ambient-a: 0ms;
+    --motion-ambient-b: 0ms;
+    --motion-aura-focus: 0ms;
+    --motion-aura-stream: 0ms;
+    --motion-dissolve: 0ms;
   }
 
   *,
@@ -146,6 +178,10 @@
   *::after {
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
+  }
+
+  .composer__shell::before {
+    --studio-aura-angle: 135deg;
   }
 
   /* A blink collapsed to one frame would land on the caret's invisible half,
@@ -196,6 +232,20 @@ html.theme-light {
   --avatar-bg-sky: #e0f2fe;
   --avatar-ink-sky: #075985;
   --avatar-border-sky: #7dd3fc;
+  --aura-anchor: #4f46e5;
+  --aura-indigo: #6366f1;
+  --aura-sky: #0ea5e9;
+  --aura-violet: #8b5cf6;
+  --aura-rose: #d946ef;
+  --composer-surface: rgba(255, 255, 255, 0.88);
+  --aura-orb-a: 0.11;
+  --aura-orb-b: 0.08;
+  --aura-orb-c: 0.05;
+  --aura-border-rest: 0.16;
+  --aura-border-focus: 0.58;
+  --aura-border-stream: 0.78;
+  --aura-glow-focus: 0.14;
+  --aura-glow-stream: 0.2;
 }
 
 /* More contrast: muted text climbs one step, hairlines thicken, and the
@@ -214,6 +264,11 @@ html.theme-light {
     --faint: #454c5c;
     --line: rgba(15, 23, 42, 0.22);
     --line-strong: rgba(15, 23, 42, 0.4);
+  }
+
+  .chat__aura,
+  .composer__shell::after {
+    display: none;
   }
 
   .bar,
@@ -703,11 +758,91 @@ a {
 /* Conversation                                                       */
 /* ------------------------------------------------------------------ */
 .chat {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+.chat > *:not(.chat__aura) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Pre-first-prompt ambient light-field: pure transform-animated radial falloffs
+   inside a strict containment layer, dissolving smoothly once the thread starts. */
+.chat__aura {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  opacity: 0;
+  transition: opacity var(--motion-dissolve) var(--ease-out);
+}
+
+.chat--empty .chat__aura {
+  opacity: 1;
+}
+
+.chat__aura-orb {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.chat:not(.chat--empty) .chat__aura-orb {
+  animation-play-state: paused;
+}
+
+.chat__aura-orb--indigo {
+  width: 680px;
+  height: 520px;
+  top: -18%;
+  left: 50%;
+  margin-left: -340px;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--aura-anchor) calc(var(--aura-orb-a) * 100%), transparent) 0%,
+    color-mix(in srgb, var(--aura-indigo) calc(var(--aura-orb-a) * 58%), transparent) 26%,
+    color-mix(in srgb, var(--aura-indigo) calc(var(--aura-orb-a) * 20%), transparent) 52%,
+    transparent 74%
+  );
+  animation: aura-drift-a var(--motion-ambient-a) ease-in-out infinite alternate;
+}
+
+.chat__aura-orb--sky {
+  width: 560px;
+  height: 440px;
+  top: -6%;
+  left: 22%;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--aura-sky) calc(var(--aura-orb-b) * 100%), transparent) 0%,
+    color-mix(in srgb, var(--aura-sky) calc(var(--aura-orb-b) * 42%), transparent) 30%,
+    transparent 70%
+  );
+  animation: aura-drift-b var(--motion-ambient-b) ease-in-out infinite alternate;
+}
+
+.chat__aura-orb--violet {
+  width: 520px;
+  height: 420px;
+  top: -4%;
+  right: 18%;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--aura-violet) calc(var(--aura-orb-b) * 100%), transparent) 0%,
+    color-mix(in srgb, var(--aura-rose) calc(var(--aura-orb-c) * 100%), transparent) 32%,
+    color-mix(in srgb, var(--aura-violet) calc(var(--aura-orb-c) * 30%), transparent) 54%,
+    transparent 72%
+  );
+  animation: aura-drift-c var(--motion-ambient-b) ease-in-out infinite alternate;
 }
 
 .chat__welcome {
@@ -988,6 +1123,7 @@ a {
 }
 
 .suggestion {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -1000,6 +1136,27 @@ a {
   cursor: pointer;
   transition: background var(--motion-fast) ease, color var(--motion-fast) ease, transform var(--motion-fast) ease,
     border-color var(--motion-fast) ease;
+}
+
+.suggestion::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--aura-sky) 60%, transparent),
+    color-mix(in srgb, var(--aura-indigo) 75%, transparent),
+    color-mix(in srgb, var(--aura-violet) 55%, transparent)
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-base) var(--ease-out);
 }
 
 .suggestion--pill {
@@ -1071,6 +1228,10 @@ a {
   border-color: var(--line-strong);
   color: var(--text);
   transform: translateY(-1px);
+}
+
+.suggestion:hover:not(:disabled)::before {
+  opacity: 0.72;
 }
 
 .suggestion:disabled {
@@ -1180,20 +1341,106 @@ a {
 }
 
 .composer__shell {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: flex-end;
   gap: 10px;
   padding: 8px 9px 8px 16px;
   border: 1px solid var(--line);
   border-radius: 22px;
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--composer-surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
-  transition: border-color var(--motion-base) ease, box-shadow var(--motion-base) ease;
+  transition: border-color var(--motion-base) ease, box-shadow var(--motion-base) ease,
+    background-color var(--motion-base) ease;
+}
+
+/* Precision 1.5px spectral border via mask-composite so the pill radius stays razor-clean. */
+.composer__shell::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--studio-aura-angle) at 50% 50%,
+    color-mix(in srgb, var(--aura-anchor) 86%, transparent) 0deg,
+    color-mix(in srgb, var(--aura-indigo) 88%, transparent) 55deg,
+    color-mix(in srgb, var(--aura-sky) 80%, transparent) 120deg,
+    color-mix(in srgb, var(--aura-indigo) 88%, transparent) 180deg,
+    color-mix(in srgb, var(--aura-violet) 86%, transparent) 240deg,
+    color-mix(in srgb, var(--aura-rose) 58%, transparent) 295deg,
+    color-mix(in srgb, var(--aura-violet) 86%, transparent) 330deg,
+    color-mix(in srgb, var(--aura-anchor) 86%, transparent) 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: var(--aura-border-rest);
+  pointer-events: none;
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+
+@supports (background: conic-gradient(in oklch, red, blue)) {
+  .composer__shell::before {
+    background: conic-gradient(
+      in oklch from var(--studio-aura-angle) at 50% 50%,
+      color-mix(in srgb, var(--aura-anchor) 86%, transparent) 0deg,
+      color-mix(in srgb, var(--aura-indigo) 88%, transparent) 55deg,
+      color-mix(in srgb, var(--aura-sky) 80%, transparent) 120deg,
+      color-mix(in srgb, var(--aura-indigo) 88%, transparent) 180deg,
+      color-mix(in srgb, var(--aura-violet) 86%, transparent) 240deg,
+      color-mix(in srgb, var(--aura-rose) 58%, transparent) 295deg,
+      color-mix(in srgb, var(--aura-violet) 86%, transparent) 330deg,
+      color-mix(in srgb, var(--aura-anchor) 86%, transparent) 360deg
+    );
+  }
+}
+
+/* Soft diffused under-glow (composited opacity/transform only). */
+.composer__shell::after {
+  content: "";
+  position: absolute;
+  inset: -10px -8px -14px;
+  z-index: -1;
+  border-radius: 32px;
+  background:
+    radial-gradient(60% 80% at 25% 55%, color-mix(in srgb, var(--aura-sky) 55%, transparent), transparent 72%),
+    radial-gradient(60% 80% at 50% 50%, color-mix(in srgb, var(--aura-anchor) 75%, transparent), transparent 72%),
+    radial-gradient(60% 80% at 78% 55%, color-mix(in srgb, var(--aura-violet) 55%, transparent), transparent 72%);
+  filter: blur(18px);
+  opacity: 0;
+  transform: scale(0.97);
+  transition: opacity var(--motion-slow) var(--ease-out), transform var(--motion-slow) var(--ease-out);
+  pointer-events: none;
 }
 
 .composer__shell:focus-within {
   border-color: rgba(139, 140, 248, 0.42);
   box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.09), 0 14px 34px rgba(0, 0, 0, 0.3);
+}
+
+.composer__shell:focus-within::before {
+  opacity: var(--aura-border-focus);
+  animation: aura-spin var(--motion-aura-focus) linear infinite;
+}
+
+.composer__shell:focus-within::after {
+  opacity: var(--aura-glow-focus);
+  transform: scale(1);
+}
+
+.composer__shell[data-streaming="true"]::before {
+  opacity: var(--aura-border-stream);
+  animation: aura-spin var(--motion-aura-stream) linear infinite;
+}
+
+.composer__shell[data-streaming="true"]::after {
+  opacity: var(--aura-glow-stream);
+  transform: scale(1.015);
 }
 
 /* Keyboard focus gets the same ring as the rest of the app. The capsule owns
@@ -2282,6 +2529,45 @@ a {
   55%,
   100% {
     opacity: 0;
+  }
+}
+
+@keyframes aura-drift-a {
+  0% {
+    transform: translate3d(-18px, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(14px, 16px, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(-8px, 6px, 0) scale(0.97);
+  }
+}
+
+@keyframes aura-drift-b {
+  0% {
+    transform: translate3d(-24px, 12px, 0) scale(0.96);
+  }
+  100% {
+    transform: translate3d(28px, -10px, 0) scale(1.08);
+  }
+}
+
+@keyframes aura-drift-c {
+  0% {
+    transform: translate3d(20px, -8px, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(-26px, 18px, 0) scale(0.95);
+  }
+}
+
+@keyframes aura-spin {
+  from {
+    --studio-aura-angle: 0deg;
+  }
+  to {
+    --studio-aura-angle: 360deg;
   }
 }
 
@@ -5366,7 +5652,8 @@ html.theme-fading *::after {
   .diagnostics-overlay,
   .suggestion-modal,
   .catchup-summary,
-  .studio-metric {
+  .studio-metric,
+  .composer__shell {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -5377,8 +5664,14 @@ html.theme-fading *::after {
   .banner,
   .changelog-modal,
   .catchup-summary,
-  .studio-metric {
+  .studio-metric,
+  .composer__shell {
     background-color: var(--bg-raised);
+  }
+
+  .chat__aura,
+  .composer__shell::after {
+    display: none;
   }
 
   .changelog-overlay,

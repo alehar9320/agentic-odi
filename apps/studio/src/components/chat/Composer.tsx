@@ -169,6 +169,7 @@ export function Composer({
       <ConnectorChips />
       <form
         className="composer__shell"
+        data-streaming={streaming ? "true" : undefined}
         onSubmit={(event) => {
           event.preventDefault();
           if (canSend) {

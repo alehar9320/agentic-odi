@@ -389,7 +389,11 @@ function ComposerBody({
           ✕
         </ComposerPrimitive.QuoteDismiss>
       </ComposerPrimitive.Quote>
-      <div className="composer__shell" data-tour="composer">
+      <div
+        className="composer__shell"
+        data-tour="composer"
+        data-streaming={running ? "true" : undefined}
+      >
         <label className="sr-only" htmlFor={inputId}>
           Message the studio
         </label>
