@@ -67,6 +67,7 @@ describe("reduced transparency", () => {
       ".suggestion-modal",
       ".catchup-summary",
       ".studio-metric",
+      ".composer__shell",
     ]) {
       expect(block, `${selector} keeps its blur`).toContain(selector);
     }
