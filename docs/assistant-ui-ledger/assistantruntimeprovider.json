@@ -1,0 +1,8 @@
+{
+  "capability": "`AssistantRuntimeProvider`",
+  "group": "runtime-store-and-adapters",
+  "status": "Adopted",
+  "file": "apps/studio/src/App.tsx",
+  "delivered": "#238",
+  "notes": "One provider, whole app."
+}

@@ -10,6 +10,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
+  ActionBarMorePrimitive,
   ActionBarPrimitive,
   AttachmentPrimitive,
   AuiIf,
@@ -17,6 +18,7 @@ import {
   ComposerPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
+  useAui,
   useAuiState,
 } from "@assistant-ui/react";
 
@@ -33,12 +35,15 @@ import {
   ToolPart,
   TypingPart,
 } from "../../assistant/parts";
+import { downloadMarkdown, messageFilename, messageToMarkdown } from "../../lib/export";
 import { formatDayHeading, formatTurnTime, startsNewDay } from "../../lib/relativeTime";
 import { useStudio } from "../../state/StudioContext";
+import { DEFAULT_USER_PROFILE } from "../../lib/profile";
+import { UserAvatar } from "../profile/UserAvatar";
 import type { ChatMessage, StudioError } from "../../types";
 import { UiActionContext } from "../../ui/actions";
 import { FailurePanel } from "../FailurePanel";
-import { CheckIcon, CopyIcon, SpeakerIcon } from "../icons";
+import { CheckIcon, CopyIcon, DownloadIcon, MoreIcon, SpeakerIcon } from "../icons";
 import { Markdown } from "./Markdown";
 import { PendingCalls } from "./PendingCalls";
 import { StallNotice } from "./StallNotice";
@@ -111,7 +116,8 @@ function DayDivider() {
 }
 
 function AssistantMessage() {
-  const { thinkingPhase, offlineReplyFor, sendMessage, dismissFailedTurn } = useStudio();
+  const { messages, thinkingPhase, offlineReplyFor, sendMessage, dismissFailedTurn } = useStudio();
+  const aui = useAui();
   const id = useAuiState((state) => state.message.id);
   const stamp = useMessageStamp();
   const running = useAuiState((state) => state.message.status?.type === "running");
@@ -137,6 +143,7 @@ function AssistantMessage() {
           the same `article` the turn had before. */}
       <MessagePrimitive.Root
         className="message message--assistant"
+        data-message-id={id}
         aria-busy={running}
         render={<article />}
       >
@@ -264,7 +271,7 @@ function AssistantMessage() {
                 )
               }
             >
-              <ActionBarPrimitive.Speak className="quiet-action" aria-label="Read reply aloud">
+              <ActionBarPrimitive.Speak className="quiet-action" aria-label="Read aloud">
                 <SpeakerIcon size={14} />
                 Read aloud
               </ActionBarPrimitive.Speak>
@@ -282,6 +289,43 @@ function AssistantMessage() {
             <ActionBarPrimitive.Reload className="quiet-action" aria-label="Regenerate reply">
               Regenerate
             </ActionBarPrimitive.Reload>
+            <ActionBarMorePrimitive.Root>
+              <ActionBarMorePrimitive.Trigger
+                className="quiet-action"
+                aria-label="More reply actions"
+              >
+                <MoreIcon size={14} />
+              </ActionBarMorePrimitive.Trigger>
+              <ActionBarMorePrimitive.Content className="message__more-menu" align="end">
+                {/* The export is ours rather than the primitive's: an ODI
+                    reply's claims and surfaces are `data` parts, and
+                    `ActionBarPrimitive.ExportMarkdown` disables itself when no
+                    part is text — the shape most replies arrive in. */}
+                <ActionBarMorePrimitive.Item asChild>
+                  <button
+                    type="button"
+                    className="message__more-item"
+                    onClick={() => {
+                      const match = messages.find((message) => message.id === id);
+                      downloadMarkdown(
+                        messageToMarkdown(
+                          match ?? {
+                            id,
+                            parentId: null,
+                            role: "assistant",
+                            content: aui.message.getCopyText() ?? "",
+                          },
+                        ),
+                        messageFilename(),
+                      );
+                    }}
+                  >
+                    <DownloadIcon size={14} />
+                    Export Markdown
+                  </button>
+                </ActionBarMorePrimitive.Item>
+              </ActionBarMorePrimitive.Content>
+            </ActionBarMorePrimitive.Root>
           </ActionBarPrimitive.Root>
         ) : null}
       </div>
@@ -290,37 +334,15 @@ function AssistantMessage() {
   );
 }
 
-function SentAttachmentChip() {
-  const attachment = useAuiState((state) => state.attachment);
-  const ready = attachment.content
-    ?.map((part) => (part.type === "file" ? preparedAttachmentById(part.data) : null))
-    .find((candidate) => candidate !== null);
-  const size = ready ? formatFileSize(ready.size) : "";
-
-  return (
-    <AttachmentPrimitive.Root className="attachment-chip" data-aui-quote-selectable="false">
-      {ready?.dataUrl ? (
-        <img className="attachment-chip__thumb" src={ready.dataUrl} alt="" />
-      ) : (
-        <AttachmentPrimitive.unstable_Thumb className="attachment-chip__thumb" aria-hidden="true" />
-      )}
-      <span className="attachment-chip__meta">
-        <span className="attachment-chip__name"><AttachmentPrimitive.Name /></span>
-        {size ? <span className="attachment-chip__size">{size}</span> : null}
-      </span>
-    </AttachmentPrimitive.Root>
-  );
-}
-
 function UserMessage() {
-  const { displayName } = useStudio();
+  const { displayName = "", userProfile = DEFAULT_USER_PROFILE } = useStudio();
+  const messageId = useAuiState((state) => state.message.id);
   const copied = useAuiState((state) => state.message.isCopied);
   const stamp = useMessageStamp();
   // One name source: the same `displayName` the greeting and settings use.
   // Nobody has named themselves yet, so the turn says "You" rather than
   // inventing a person (#737).
   const name = displayName.trim() || "You";
-  const initial = name.slice(0, 1).toUpperCase();
 
   // A pasted document is a message, not the screen. The bubble starts clamped at
   // eight lines; when the text fits, the clamp and its control disappear. Copy
@@ -340,7 +362,11 @@ function UserMessage() {
   return (
     <>
       <DayDivider />
-      <MessagePrimitive.Root className="message message--user" render={<article />}>
+      <MessagePrimitive.Root
+        className="message message--user"
+        data-message-id={messageId}
+        render={<article />}
+      >
       <div className="message__column message__column--user">
       <p className="message__byline">{name}</p>
       <div
@@ -359,14 +385,32 @@ function UserMessage() {
           {expanded ? "Show less" : "Show more"}
         </button>
       )}
-      <MessagePrimitive.Attachments
-        components={{
-          Image: () => <SentAttachmentChip />,
-          Document: () => <SentAttachmentChip />,
-          File: () => <SentAttachmentChip />,
-          Attachment: () => <SentAttachmentChip />,
+      <MessagePrimitive.Attachments>
+        {({ attachment }) => {
+          // The turn owns the id; the prepared copy (if this session still has
+          // it) supplies the preview and size the composer showed.
+          const ready = attachment.content
+            ?.map((part) => (part.type === "file" ? preparedAttachmentById(part.data) : null))
+            .find((candidate) => candidate !== null);
+          const size = ready ? formatFileSize(ready.size) : "";
+
+          return (
+            <AttachmentPrimitive.Root className="attachment-chip" data-aui-quote-selectable="false">
+              {ready?.dataUrl ? (
+                <AttachmentPrimitive.unstable_Thumb>
+                  <img className="attachment-chip__thumb" src={ready.dataUrl} alt="" />
+                </AttachmentPrimitive.unstable_Thumb>
+              ) : null}
+              <span className="attachment-chip__meta">
+                <span className="attachment-chip__name">
+                  <AttachmentPrimitive.Name />
+                </span>
+                {size ? <span className="attachment-chip__size">{size}</span> : null}
+              </span>
+            </AttachmentPrimitive.Root>
+          );
         }}
-      />
+      </MessagePrimitive.Attachments>
       <ActionBarPrimitive.Root
         className="message__actions message__actions--user"
         role="group"
@@ -388,19 +432,29 @@ function UserMessage() {
         </ActionBarPrimitive.Copy>
       </ActionBarPrimitive.Root>
       </div>
-      <span className="message__avatar message__avatar--user" aria-hidden="true">
-        {initial}
-      </span>
+      <UserAvatar
+        displayName={displayName}
+        avatarDataUrl={userProfile.avatarDataUrl}
+        tone={userProfile.avatarTone}
+        size="sm"
+        className="message__avatar message__avatar--user"
+        decorative
+      />
       </MessagePrimitive.Root>
     </>
   );
 }
 
 function SystemMessage() {
+  const messageId = useAuiState((state) => state.message.id);
   return (
     <>
       <DayDivider />
-      <MessagePrimitive.Root className="message message--notice" render={<article />}>
+      <MessagePrimitive.Root
+        className="message message--notice"
+        data-message-id={messageId}
+        render={<article />}
+      >
         <MessagePrimitive.Parts components={{ Text: TextPart }} />
       </MessagePrimitive.Root>
     </>

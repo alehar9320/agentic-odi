@@ -2,18 +2,16 @@ import { useMemo } from "react";
 
 import { greetingCandidates } from "../../lib/greeting";
 import { isUnderserved } from "../../lib/odi";
-import { useOnboarding } from "../../onboarding/context";
 import { useStudio } from "../../state/StudioContext";
 
 /**
  * The empty state.
  *
- * One still sentence, a quiet aside, and nothing else: the starter prompts
- * live in the composer, where they stay reachable once the thread starts.
+ * One still sentence, a quiet aside, and nothing else: secondary navigation
+ * lives in LeftDrawer, and starter prompts live below the composer.
  */
 export function Hero() {
-  const { displayName, canvas, llmHealth, brief, openSetup, openPanel } = useStudio();
-  const { enabled: tourEnabled, openTour } = useOnboarding();
+  const { displayName, canvas, llmHealth, brief } = useStudio();
 
   const jobs = canvas?.jobs.length ?? 0;
   const outcomes = canvas?.outcomes.length ?? 0;
@@ -57,37 +55,6 @@ export function Hero() {
           ? `For ${brief.target_user}. Tell me where they get stuck.`
           : "One sentence is enough. I'll help you test whether it's worth chasing."}
       </p>
-      <div className="hero__aside">
-        <button
-          type="button"
-          className="hero__tour"
-          onClick={openSetup}
-          title="Tell me who you are and what you're working on"
-        >
-          {brief ? "Edit context" : "Start with you and your team"}
-        </button>
-        <span className="hero__aside-divider" aria-hidden="true">
-          ·
-        </span>
-        <button
-          type="button"
-          className="hero__tour"
-          onClick={() => openPanel("dashboard")}
-          title="See the headline numbers and how they moved"
-        >
-          Open your dashboard
-        </button>
-        {tourEnabled ? (
-          <>
-            <span className="hero__aside-divider" aria-hidden="true">
-              ·
-            </span>
-            <button type="button" className="hero__tour" onClick={openTour}>
-              Show me around
-            </button>
-          </>
-        ) : null}
-      </div>
     </div>
   );
 }

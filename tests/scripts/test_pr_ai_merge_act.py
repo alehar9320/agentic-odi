@@ -14,12 +14,11 @@ WORKFLOW = ROOT / ".github" / "workflows" / "pr-ai-merge-act.yml"
 AUTHORIZE = ROOT / ".github" / "workflows" / "pr-ai-authorize.yml"
 
 
-def test_trigger_is_labeled_and_unlabeled():
+def test_trigger_is_manual_dispatch_only():
     text = WORKFLOW.read_text(encoding="utf-8")
     trigger = text.split("\nconcurrency:", 1)[0]
-    assert "pull_request:" in trigger
-    assert "types: [labeled, unlabeled]" in trigger
-    assert "branches:" not in trigger
+    assert "workflow_dispatch:" in trigger
+    assert "pull_request:" not in trigger
 
 
 def test_unrelated_label_events_do_not_wake_the_job():
@@ -29,10 +28,11 @@ def test_unrelated_label_events_do_not_wake_the_job():
     assert "github.event.label.name" in text
 
 
-def test_schedule_and_dispatch_present():
+def test_no_automatic_schedule_trigger():
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "schedule:" in text
-    assert "workflow_dispatch:" in text
+    trigger = text.split("\nconcurrency:", 1)[0]
+    assert "workflow_dispatch:" in trigger
+    assert "schedule:" not in trigger
 
 
 def test_fork_pull_requests_are_skipped_per_job():

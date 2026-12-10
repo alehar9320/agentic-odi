@@ -1,0 +1,8 @@
+{
+  "capability": "`DevToolsHooks` / `DevToolsProviderApi`",
+  "group": "observability",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Developer surface, not a PM surface. `docs/` and the sidecar's diagnostics already cover the need."
+}

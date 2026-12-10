@@ -120,6 +120,16 @@ def test_a_failing_advisory_job_does_not_block():
     assert compute_ai_merge_authorized(facts) == {LABEL}
 
 
+def test_compute_ci_state_pauses_on_main_checks_lookup_error():
+    facts = base_facts(checks=green_checks())
+    facts["main_checks"] = []
+    facts["main_checks_error"] = True
+    state = compute_ci_state(facts)
+    assert state["state"] == "pending"
+    assert "main" in state["reason"].lower()
+    assert compute_ai_merge_authorized(facts) == set()
+
+
 def test_the_advisory_failure_is_reported():
     checks = [
         check("CI green"),
@@ -400,3 +410,30 @@ def test_the_checkout_pins_the_base_ref_not_the_pull_request_head():
     assert checkouts, "the labeler runs scripts/pr_ai_authorize.py and needs a tree"
     for step in checkouts:
         assert step["with"]["ref"] == "${{ github.event.pull_request.base.ref || github.ref }}"
+
+
+def test_red_main_circuit_breaker_blocks_green_pr() -> None:
+    pr_checks = [
+        {"name": "CI green", "status": "completed", "conclusion": "success"},
+        {"name": "PR guardrails", "status": "completed", "conclusion": "success"},
+    ]
+    assert compute_ci_state({"checks": pr_checks})["state"] == "green"
+    assert (
+        compute_ci_state(
+            {
+                "checks": pr_checks,
+                "main_checks": [
+                    {"name": "CI green", "status": "completed", "conclusion": "success"}
+                ],
+            }
+        )["state"]
+        == "green"
+    )
+    red = compute_ci_state(
+        {
+            "checks": pr_checks,
+            "main_checks": [{"name": "CI green", "status": "completed", "conclusion": "failure"}],
+        }
+    )
+    assert red["state"] == "red"
+    assert "main is currently red" in red["reason"]
