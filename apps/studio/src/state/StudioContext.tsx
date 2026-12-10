@@ -18,6 +18,14 @@ import type {
 
 import { focusLabel, focusPointer } from "../lib/focus";
 import {
+  applyDensity,
+  loadUserProfile,
+  saveUserProfile,
+  type UserProfile,
+} from "../lib/profile";
+import { rememberSettingsSection } from "../components/settings/sections";
+import { useRegionState, type Detail } from "./regions";
+import {
   addConnector as apiAddConnector,
   addObservation as apiAddObservation,
   addOutcome as apiAddOutcome,
@@ -29,10 +37,12 @@ import {
   deleteConnector as apiDeleteConnector,
   deleteJob as apiDeleteJob,
   deleteObservation as apiDeleteObservation,
+  deleteConversation as apiDeleteConversation,
   deleteEvidence as apiDeleteEvidence,
   deleteOutcome as apiDeleteOutcome,
   deleteStep as apiDeleteStep,
   dismissSignal as apiDismissSignal,
+  exportWorkspace as apiExportWorkspace,
   fetchCanvas,
   fetchConfig,
   fetchConnectorCatalog,
@@ -49,12 +59,16 @@ import {
   fetchUnreadSignalCount,
   healthLlm,
   healthMcp,
+  isStorageFull,
   listConversations as apiListConversations,
   markSignalRead as apiMarkSignalRead,
   promoteEvidence as apiPromoteEvidence,
   resolveApproval as apiResolveApproval,
+  renameConversation as apiRenameConversation,
   setConversationHead as apiSetConversationHead,
+  saveModelKey as apiSaveModelKey,
   streamChat,
+  subscribeStorageFull,
   updateJob as apiUpdateJob,
   updateObservation as apiUpdateObservation,
   updateOutcome as apiUpdateOutcome,
@@ -68,8 +82,23 @@ import { textOf } from "../assistant/convert";
 import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
+import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
-import { clearSession, loadSession, saveSession, type StudioSession } from "../lib/session";
+import { isOnline } from "../lib/onlineStatus";
+import {
+  PROBE_SETTINGS_DEBOUNCE_MS,
+  createProbeScheduler,
+  type ProbeScheduler,
+} from "./scheduleProbe";
+import {
+  classifyProbeError,
+  createProbeBreaker,
+  type BreakerState,
+  type ProbeBreaker,
+  type ProbeOutcome,
+} from "./probeBreaker";
+import { clearSession, loadSession, saveSession, SESSION_SCHEMA_VERSION, type StudioSession } from "../lib/session";
+import { downloadJson, workspaceExportFilename } from "../lib/export";
 import type {
   AddConnectorPayload,
   AddOutcomePayload,
@@ -91,6 +120,7 @@ import type {
   MarketplaceListing,
   MarketplaceSearch,
   Observation,
+  Outcome,
   Segment,
   Signal,
   SignalSubjectKind,
@@ -98,7 +128,6 @@ import type {
   StudioBrief,
   StudioConfig,
   StudioError,
-  StudioTheme,
   Thesis,
   ToolStatus,
   TurnNode,
@@ -106,8 +135,26 @@ import type {
 } from "../types";
 import { catalogManifest } from "../ui/catalog";
 import { parseUiSpec } from "../ui/protocol";
-import { resolveTheme } from "../lib/theme";
 import { recordStream, recordStudioError } from "../diagnostics/bundle";
+import {
+  SettingsProvider,
+  useSettings,
+  SETTINGS_KEY,
+  readLegacyApiKey,
+  clearLegacyApiKey,
+} from "./settings/SettingsContext";
+import {
+  NoticesProvider,
+  useNoticesActions,
+  type ToastKind,
+} from "./notices/NoticesContext";
+import {
+  CanvasActionsContext,
+  CanvasProvider,
+  CanvasStateContext,
+  type CanvasActionsValue,
+  type CanvasStateValue,
+} from "./canvas/CanvasContext";
 
 /**
  * The visible path of a persisted conversation: from the head back to the root.
@@ -149,6 +196,10 @@ export function turnsToMessages(
         parentId: node.parent_id,
         role: node.role,
         content,
+        // A restored turn carries the moment it was written, so the transcript
+        // dates a record rather than guessing one. Absent when the stored turn
+        // has no time, and the transcript then shows no clock at all (#737).
+        ...(node.created_at ? { createdAt: node.created_at } : {}),
         parts: claims.length
           ? [{ kind: "claims" as const, content, claims }]
           : content
@@ -205,6 +256,15 @@ function readClaims(raw: unknown): Claim[] {
   return claims;
 }
 
+/**
+ * Whether an SSE `approval` frame carried usable arguments. The gate shows
+ * them as given; a malformed payload is dropped rather than rendered as
+ * machine text, and the card falls back to the tool name alone.
+ */
+function isArguments(raw: unknown): raw is Record<string, unknown> {
+  return raw !== null && typeof raw === "object" && !Array.isArray(raw);
+}
+
 /** Read the failure the sidecar reported on an SSE `error` event. */
 function readStudioError(raw: unknown): StudioError {
   if (raw && typeof raw === "object" && "code" in raw) {
@@ -229,21 +289,18 @@ function readStudioError(raw: unknown): StudioError {
   return parsed;
 }
 
-const SETTINGS_KEY = "studio.settings";
 const CANVAS_KEY = "studio.canvas";
 const DISPLAY_NAME_KEY = "studio.displayName";
 const BRIEF_KEY = "studio.brief";
-const SIDECAR_NOTICE_DISMISSED_KEY = "studio.sidecarNoticeDismissed";
 const THESES_KEY = "studio.theses";
-
-/** How often the studio re-probes the model and the MCP server. */
-const HEALTH_POLL_INTERVAL_MS = 30_000;
 
 /** How often a focused window re-reads the signal inbox from the store. */
 const SIGNAL_POLL_INTERVAL_MS = 60_000;
 
 /** How long the studio waits before probing what it is connected to. */
 const PROBE_IDLE_TIMEOUT_MS = 2_000;
+/** A boot restore that never answers must not hold the hero forever (#695 D17). */
+const RESTORE_TIMEOUT_MS = 5_000;
 
 /** The lens that can show a signal's subject. Unwired kinds navigate nowhere. */
 const PANEL_FOR_SUBJECT: Partial<Record<SignalSubjectKind, WorkspacePanelId>> = {
@@ -255,23 +312,9 @@ const PANEL_FOR_SUBJECT: Partial<Record<SignalSubjectKind, WorkspacePanelId>> = 
   strategy: "segments",
 };
 
-export const EMPTY_CONFIG: StudioConfig = {
-  base_url: "http://localhost:8001/v1",
-  api_key: "local",
-  model_name: "local-tools-model",
-  mcp_url: "http://localhost:8000/mcp",
-};
-
-export type ToastKind = "success" | "error" | "info";
-
-export interface Toast {
-  id: number;
-  kind: ToastKind;
-  message: string;
-  /** One-off callback, for a toast that can hand back what it just took. */
-  action?: { label: string; run: () => void };
-  /** How long the toast stays up. Defaults to six seconds. */
-  durationMs?: number;
+export function writeReceipt(record: unknown, acknowledged: string): string {
+  const pending = (record as { pending?: boolean } | null | undefined)?.pending === true;
+  return pending ? "Saved on this device · will sync" : acknowledged;
 }
 
 /**
@@ -318,6 +361,10 @@ export interface StudioContextValue {
   saveSettings: (config: StudioConfig) => void;
   displayName: string;
   setDisplayName: (name: string) => void;
+  userProfile: UserProfile;
+  updateUserProfile: (patch: Partial<UserProfile>) => boolean;
+  settingsSectionRequest: { id: string; nonce: number } | null;
+  openSettingsSection: (sectionId: string) => void;
   brief: StudioBrief | null;
   saveBrief: (brief: StudioBrief) => void;
   /** True while the first-run context conversation is open. Never a modal. */
@@ -333,6 +380,18 @@ export interface StudioContextValue {
   canvasError: StudioError | null;
   refreshCanvas: () => Promise<void>;
   llmHealth: { healthy: boolean | null; message: string };
+  /**
+   * The sentence naming a model endpoint this page's own policy refused, when
+   * the browser reported one (#1295). `null` while the configured endpoint is
+   * allowed, unconfigured, or has not been refused.
+   */
+  hostPolicyReason: BlockedReason | null;
+  /**
+   * What the probe breaker is doing (#536): `state` is `closed`, `open`,
+   * `half-open`, or `degraded`, and `retryInMs` is how long until the next
+   * probe is allowed. The bar reads this to say "Retrying in N min".
+   */
+  probeRetry: { state: BreakerState; retryInMs: number };
   /** Model ids the configured endpoint publishes. Empty means "type one". */
   models: string[];
   modelsLoading: boolean;
@@ -349,8 +408,21 @@ export interface StudioContextValue {
   bootError: StudioError | null;
   /** Re-probe after a backup is restored; clears `bootError` on a clean answer. */
   recheckBoot: () => Promise<void>;
+  /** A failure while migrating a legacy key to the sidecar's write-only store.
+   *  The browser copy is kept and `retryLegacyMigration` can be called again. */
+  migrationError: StudioError | null;
+  /** Retry migrating the captured legacy key to the sidecar's write-only store. */
+  retryLegacyMigration: () => Promise<void>;
   /** Whether the user has dismissed this session's sidecar-down notice. */
   dismissedSidecarNotice: boolean;
+  /**
+   * True once a local write was refused for lack of space. The studio stops
+   * offering writes, keeps the work it already has, and offers Export as the
+   * one next step. It never clears anything to make room.
+   */
+  storageFull: boolean;
+  /** Download the whole local workspace as one JSON file. */
+  exportWorkspace: () => Promise<void>;
   /** Probe again now, e.g. after the user started the sidecar. */
   recheckConnections: () => Promise<void>;
   dismissSidecarNotice: () => void;
@@ -359,6 +431,14 @@ export interface StudioContextValue {
   /** Measure the same three connections for one panel, without changing what the studio believes. */
   surveyConnections: (override?: Partial<StudioConfig>) => Promise<ConnectionReport>;
   messages: ChatMessage[];
+  /**
+   * True while boot is still deciding whether a stored thread should be shown.
+   * The stage holds off the hero until this is false, so a reload with a saved
+   * conversation never paints home first and then swap it out (#695 D17).
+   */
+  threadRestoring: boolean;
+  /** Set when reopening the stored thread threw; home says so once, quietly. */
+  restoreFailed: boolean;
   streaming: boolean;
   thinkingPhase: string | null;
   toolActivity: ToolActivity[];
@@ -372,6 +452,13 @@ export interface StudioContextValue {
   regenerateFrom: (messageId: string | null) => Promise<void>;
   /** Replace the user turn before `messageId`, as a sibling branch. */
   editFrom: (messageId: string | null, text: string, attachments?: ChatAttachment[]) => Promise<void>;
+  /**
+   * Forget a failed send (#405). `messageId` is the failed reply; the question
+   * it answered and any notices that hung off it go with it, so the row leaves
+   * the transcript instead of sitting there unretryable forever. The text is
+   * the caller's to restore to the composer.
+   */
+  dismissFailedTurn: (messageId: string | null) => void;
   /** Take the branch the runtime switched to as the visible conversation. */
   switchBranch: (messages: ChatMessage[]) => void;
   /** Answer a paused write. The turn resumes on its own stream. */
@@ -397,6 +484,16 @@ export interface StudioContextValue {
   refreshConversations: () => Promise<void>;
   /** Open a past thread by loading its turns; never a conversation without them. */
   openConversation: (conversationId: string) => Promise<void>;
+  /**
+   * Remove one thread and its turns. Deleting the open thread returns the stage
+   * to the empty state; a failure leaves the history untouched.
+   */
+  deleteConversation: (conversationId: string) => Promise<boolean>;
+  /**
+   * Give one thread a new name. The row is renamed in place, and the list is
+   * re-read so ordering follows the touch; a failure leaves the old name.
+   */
+  renameConversation: (conversationId: string, title: string) => Promise<boolean>;
   memory: Observation[];
   memoryLoading: boolean;
   refreshMemory: () => Promise<void>;
@@ -420,10 +517,13 @@ export interface StudioContextValue {
   deleteJob: (jobId: string) => Promise<void>;
   updateStep: (stepId: string, payload: { name?: string; order?: number }) => Promise<void>;
   deleteStep: (stepId: string) => Promise<void>;
+  /** Resolves with the outcome the server returned, or `null` when the write
+   * failed — the failure is already surfaced as a toast, and the caller may keep
+   * the editor open on the values it holds. */
   updateOutcome: (
     outcomeId: string,
     payload: { statement?: string; importance?: number; satisfaction?: number },
-  ) => Promise<void>;
+  ) => Promise<Outcome | null>;
   deleteOutcome: (outcomeId: string) => Promise<void>;
   deleteEvidence: (evidenceId: string) => Promise<void>;
   promoteEvidence: (
@@ -440,9 +540,20 @@ export interface StudioContextValue {
   activePanel: WorkspacePanelId | null;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
+  /**
+   * The right region's one detail (#735). `openDetail` is the single entry;
+   * `openPanel` is the one-hop alias that remains during transition.
+   */
+  detail: Detail | null;
+  openDetail: (panel: WorkspacePanelId, subject?: { kind: string; id: string }) => void;
+  closeDetail: () => void;
+  /** The left drawer, whose accessible name the rail helper reuses. */
+  drawerOpen: boolean;
+  toggleDrawer: () => void;
+  /** The left drawer's collapsed state. */
+  collapsed: boolean;
   /** Close any open lens and hand the intent to the agent. One gesture. */
   ask: (intent: string) => void;
-  toasts: Toast[];
   pushToast: (
     kind: ToastKind,
     message: string,
@@ -453,8 +564,12 @@ export interface StudioContextValue {
   presets: ConnectorPreset[];
   /** The failure behind an unreachable connector catalog, if any. */
   presetError: StudioError | null;
+  /** True while the connector catalog is being (re)read. */
+  presetsLoading: boolean;
   /** The failure behind an unreachable connector list, if any. */
   connectorsError: StudioError | null;
+  /** True while the installed connector list is being (re)read. */
+  connectorsLoading: boolean;
   /** Probed availability of local and sidecar capabilities. */
   capabilities: Capability[];
   /** One answer for what works here, derived from `capabilities`. */
@@ -521,18 +636,51 @@ export interface StudioContextValue {
   focusEvidence: (evidenceId: string) => void;
 }
 
-const StudioContext = createContext<StudioContextValue | null>(null);
+/**
+ * The canvas fields a component reads through its own context (#505). They are
+ * named here once so the composite type can exclude them: a canvas refresh must
+ * not rebuild the object every other surface subscribes to.
+ */
+export type CanvasContextFields =
+  | "canvas"
+  | "canvasLoading"
+  | "canvasCached"
+  | "canvasState"
+  | "canvasError"
+  | "refreshCanvas"
+  | "addStep"
+  | "addOutcome"
+  | "createJob"
+  | "updateJob"
+  | "deleteJob"
+  | "updateStep"
+  | "deleteStep"
+  | "updateOutcome"
+  | "deleteOutcome"
+  | "deleteEvidence"
+  | "promoteEvidence";
 
-function loadSettings(): StudioConfig {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) {
-      return { ...EMPTY_CONFIG, ...(JSON.parse(raw) as Partial<StudioConfig>) };
-    }
-  } catch {
-    /* ignore malformed cache */
-  }
-  return EMPTY_CONFIG;
+/**
+ * Everything the composite value still carries. The canvas fields are excluded
+ * because they now live in `CanvasContext`; `useStudio()` merges them back in so
+ * no caller changes, while a narrow reader can subscribe to the canvas alone.
+ */
+export type StudioCompositeValue = Omit<StudioContextValue, CanvasContextFields>;
+
+
+const StudioContext = createContext<StudioCompositeValue | null>(null);
+
+/**
+ * Whether an edit moved what the studio talks to. The theme is stored beside the
+ * endpoints but is not one of them, so switching it must not trigger a probe.
+ */
+function settingsTargetsChanged(a: StudioConfig, b: StudioConfig): boolean {
+  return (
+    a.base_url !== b.base_url ||
+    a.api_key !== b.api_key ||
+    a.model_name !== b.model_name ||
+    a.mcp_url !== b.mcp_url
+  );
 }
 
 function loadFocusedSubject(): FocusSubject | null {
@@ -554,6 +702,7 @@ function loadFocusedSubject(): FocusSubject | null {
 
 function sessionForSubject(kind: SignalSubjectKind, id: string): StudioSession {
   return {
+    schema_version: SESSION_SCHEMA_VERSION,
     job_id: kind === "job" ? id : null,
     step_id: kind === "step" ? id : null,
     outcome_id: kind === "outcome" ? id : null,
@@ -570,14 +719,6 @@ function loadCanvasCache(): CanvasData | null {
     /* ignore malformed cache */
   }
   return null;
-}
-
-function loadSidecarNoticeDismissed(): boolean {
-  try {
-    return localStorage.getItem(SIDECAR_NOTICE_DISMISSED_KEY) === "1";
-  } catch {
-    return false;
-  }
 }
 
 function loadDisplayName(): string {
@@ -627,14 +768,25 @@ function loadTheses(): Thesis[] {
   return [];
 }
 
-export function StudioProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<StudioConfig>(loadSettings);
-  // The stored choice, or the operating system when there is none — the same
-  // resolution the inline bootstrap in index.html runs before React, so the
-  // class it painted and the class the app keeps are the same one.
-  const theme: StudioTheme = resolveTheme(settings.theme);
+function StudioProviderInner({ children }: { children: ReactNode }) {
+  const { settings, saveSettings: persistSettings } = useSettings();
+  const {
+    pushToast,
+    dismissToast,
+    setDismissedSidecarNotice,
+    dismissedSidecarNotice,
+  } = useNoticesActions();
   const [displayName, setDisplayNameState] = useState<string>(loadDisplayName);
+  const [userProfile, setUserProfile] = useState<UserProfile>(loadUserProfile);
+  const [settingsSectionRequest, setSettingsSectionRequest] = useState<{
+    id: string;
+    nonce: number;
+  } | null>(null);
   const [brief, setBrief] = useState<StudioBrief | null>(loadBrief);
+
+  useEffect(() => {
+    applyDensity(userProfile.density);
+  }, [userProfile.density]);
   // The context conversation is never a gate. It opens from the stage, from a
   // hint once the studio has answered something, from /start, or from Settings.
   const [setupOpen, setSetupOpen] = useState(false);
@@ -648,29 +800,60 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     healthy: null,
     message: "Health not checked yet.",
   });
+  /**
+   * What the probe breaker is doing (#536): whether an endpoint has stopped
+   * answering, and how long until the next probe is allowed. The bar reads this
+   * to say "Retrying in N min" instead of showing a spinner forever.
+   */
+  const [probeRetry, setProbeRetry] = useState<{ state: BreakerState; retryInMs: number }>({
+    state: "closed",
+    retryInMs: 0,
+  });
   const [models, setModels] = useState<string[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsMessage, setModelsMessage] = useState<string | null>(null);
   const [mcpReachable, setMcpReachable] = useState(false);
   const [sidecarReachable, setSidecarReachable] = useState<boolean | null>(null);
   const [bootError, setBootError] = useState<StudioError | null>(null);
-  const [dismissedSidecarNotice, setDismissedSidecarNotice] = useState<boolean>(loadSidecarNoticeDismissed);
+  const [storageFull, setStorageFull] = useState(false);
+  /** The legacy key captured at startup, held in memory for retry until the
+   *  sidecar has accepted it. Never cleared from the browser on failure. */
+  const [migrationKey, setMigrationKey] = useState<string | null>(() =>
+    readLegacyApiKey(),
+  );
+  const [migrationError, setMigrationError] = useState<StudioError | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  // Starts true: boot has not yet read the store. It settles to false once the
+  // latest conversation has been looked for, whether or not one was found.
+  const [threadRestoring, setThreadRestoring] = useState(true);
+  /** Set when reopening the stored thread threw; home says so once, quietly. */
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [memory, setMemory] = useState<Observation[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [thinkingPhase, setThinkingPhase] = useState<string | null>(null);
   const [toolActivity, setToolActivity] = useState<ToolActivity[]>([]);
-  const [activePanel, setActivePanel] = useState<WorkspacePanelId | null>(null);
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  // The three-region contract (#735), declared once in its own module so this
+  // provider's in-flight splits (#345, #506) do not collide with it. The right
+  // region's `detail` is the single source of truth: `activePanel` is derived
+  // from it, and `openPanel` is the one-hop alias that writes through.
+  const regions = useRegionState();
+  // The right region holds exactly one detail; its panel id is what the lens
+  // renders. Kept derived so no caller can set one without the other.
+  const activePanel: WorkspacePanelId | null = regions.detail?.panel ?? null;
   const [connectors, setConnectors] = useState<ConnectorListItem[]>([]);
   const [presets, setPresets] = useState<ConnectorPreset[]>([]);
   const [presetError, setPresetError] = useState<StudioError | null>(null);
+  const [presetsLoading, setPresetsLoading] = useState(false);
   const [connectorsError, setConnectorsError] = useState<StudioError | null>(null);
+  const [connectorsLoading, setConnectorsLoading] = useState(false);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [capabilitiesCheckedAt, setCapabilitiesCheckedAt] = useState<string | null>(null);
+  const [hostPolicyOrigin, setHostPolicyOrigin] = useState<string | null>(() =>
+    capabilityRegistry.hostPolicyOrigin(),
+  );
   const [connectorSuggestions, setConnectorSuggestions] = useState<string[]>([]);
   const [serverSignals, setServerSignals] = useState<Signal[]>([]);
   const [unreadSignalCount, setUnreadSignalCount] = useState(0);
@@ -690,12 +873,40 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [featuredError, setFeaturedError] = useState<StudioError | null>(null);
   const [connectorModalDismissed, setConnectorModalDismissed] = useState(false);
   const [theses, setTheses] = useState<Thesis[]>(loadTheses);
-  const toastId = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const openRequestIdRef = useRef(0);
   /** The id of the newest turn on the wire; a steered cut-in takes it over (#410). */
   const liveTurnId = useRef<string | null>(null);
   /** The deferred connectivity probe, until the person speaks or the view unmounts. */
   const idleProbeRef = useRef<{ cancel: () => void } | null>(null);
+  /**
+   * The one thing that decides when the next probe runs. It reschedules itself
+   * from each result, so a refusal widens the gap and a wake does not stack a
+   * second timer on top of the first (#535).
+   */
+  const probeSchedulerRef = useRef<ProbeScheduler | null>(null);
+  /**
+   * The single-flight breaker every probe shares (#536): one probe on the wire
+   * at a time, and no probe at all while an endpoint keeps refusing.
+   */
+  const probeBreakerRef = useRef<ProbeBreaker | null>(null);
+  if (probeBreakerRef.current === null) {
+    probeBreakerRef.current = createProbeBreaker();
+  }
+
+  /** Publish the breaker's state so the bar can show a countdown while it is open. */
+  const publishProbeRetry = useCallback(() => {
+    const breaker = probeBreakerRef.current!;
+    setProbeRetry({ state: breaker.state(), retryInMs: breaker.retryInMs() });
+  }, []);
+  /** What a scheduled probe should run, kept current without re-creating the timer. */
+  const probeNowRef = useRef<() => Promise<boolean>>(async () => false);
+  /** Runs the debounced probe a connection-setting edit earns. */
+  const settingsProbeRef = useRef<() => void>(() => {});
+  /** The pending settings edit, so a burst of keystrokes earns one probe. */
+  const settingsProbeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The last written settings, so an edit can be compared without a stale closure. */
+  const settingsRef = useRef(settings);
 
   const signals = useMemo(
     () => [...serverSignals].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
@@ -778,36 +989,72 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   );
 
 
-  const pushToast = useCallback(
-    (
-      kind: ToastKind,
-      message: string,
-      options?: { action?: { label: string; run: () => void }; durationMs?: number },
-    ) => {
-      const id = (toastId.current += 1);
-      setToasts((prev) => [
-        ...prev,
-        {
-          id,
-          kind,
-          message,
-          ...(options?.action ? { action: options.action } : {}),
-          ...(options?.durationMs ? { durationMs: options.durationMs } : {}),
-        },
-      ]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((toast) => toast.id !== id));
-      }, options?.durationMs ?? 6000);
-      return id;
-    },
-    [],
-  );
 
-  const dismissToast = useCallback((id: number) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
+  /**
+   * Follow the store's write pause. A write refused for space flips the store
+   * once; this mirrors it into React so the shell can stop offering writes and
+   * raise the storage-full notice without polling.
+   */
+  useEffect(() => {
+    let unsubscribe: (() => void) | null = null;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [alreadyFull, stop] = await Promise.all([
+          isStorageFull(),
+          subscribeStorageFull(() => setStorageFull(true)),
+        ]);
+        if (cancelled) {
+          stop();
+          return;
+        }
+        unsubscribe = stop;
+        if (alreadyFull) {
+          setStorageFull(true);
+        }
+      } catch {
+        // The notice is an enhancement: a store that cannot be watched must not
+        // stop the studio from rendering, and writes still refuse on their own.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, []);
 
+  const exportWorkspace = useCallback(async () => {
+    try {
+      const json = await apiExportWorkspace();
+      downloadJson(json, workspaceExportFilename());
+      pushToast("success", "Workspace exported.");
+    } catch (error) {
+      pushToast("error", `Could not export the workspace: ${(error as Error).message}`);
+    }
+  }, [pushToast]);
+
+  /**
+   * Report a failed local write. A full origin is the one failure with a single
+   * named next step, so it is stated in full and pauses the studio's write
+   * offers; anything else keeps its own fallback wording.
+   */
+  const reportWriteFailure = useCallback(
+    (error: unknown, fallback: string) => {
+      const problem = asStudioError(error);
+      if (problem.code === "storage_full") {
+        setStorageFull(true);
+        pushToast("error", problem.message);
+        return;
+      }
+      pushToast("error", fallback);
+    },
+    [pushToast],
+  );
+
   const threadSnapshot = useRef<ThreadSnapshot | null>(null);
+  // A restore that lands after the person has started work must not replace it,
+  // and one that never answers must not hide the hero forever (#695 D17).
+  const restoreAbandoned = useRef(false);
 
   /** Put the thread back exactly as the snapshot left it, and stop offering Undo. */
   const undoNewThread = useCallback(() => {
@@ -843,6 +1090,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const startNewThread = useCallback(
     (options?: { stop?: boolean }) => {
+      // Starting fresh ends both the restore and the note about the one that
+      // failed: the person has moved on from that thread (#695 D17).
+      restoreAbandoned.current = true;
+      setThreadRestoring(false);
+      setRestoreFailed(false);
       if (streaming) {
         if (!options?.stop) {
           return null;
@@ -863,6 +1115,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
       abortRef.current?.abort();
       abortRef.current = null;
+      openRequestIdRef.current += 1;
       setMessages([]);
       setToolActivity([]);
       setStreaming(false);
@@ -903,17 +1156,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const refreshConnectors = useCallback(async () => {
     setConnectorsError(null);
+    setConnectorsLoading(true);
     try {
       setConnectors(await fetchConnectors());
     } catch (error) {
       // A list that could not be fetched is not an empty list.
       setConnectorsError(asStudioError(error));
       setConnectors([]);
+    } finally {
+      setConnectorsLoading(false);
     }
   }, []);
 
   const refreshPresets = useCallback(async () => {
     setPresetError(null);
+    setPresetsLoading(true);
     try {
       setPresets(await fetchConnectorCatalog());
     } catch (error) {
@@ -921,6 +1178,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       // panel says so instead of offering a select with nothing in it.
       setPresetError(asStudioError(error));
       setPresets([]);
+    } finally {
+      setPresetsLoading(false);
     }
   }, []);
 
@@ -929,10 +1188,27 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setCapabilities(await capabilityRegistry.statuses(settings));
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
-      /* Capability probes are advisory; a probe failure leaves the list empty. */
-      setCapabilities([]);
+      /* Capability probes are advisory (#516): a failed probe keeps the last
+         known answer and its checked-at time, so one slow tick never empties
+         the list and makes Settings imply nothing works. Before the first
+         completed probe the list stays empty with checkedAt null, which
+         deviceStatus reads as unknown, not absent. */
     }
   }, [settings]);
+
+  /**
+   * A policy refusal is reported by the browser, not by a probe, so the panels
+   * subscribe to the registry that hears it. The capability list is re-probed
+   * because the same refusal changes what `endpoint-model` answers.
+   */
+  useEffect(
+    () =>
+      capabilityRegistry.onHostPolicyChange((origin) => {
+        setHostPolicyOrigin(origin);
+        void refreshCapabilities();
+      }),
+    [refreshCapabilities, setHostPolicyOrigin],
+  );
 
   /**
    * Ask the configured endpoint what it serves. A provider that will not list
@@ -1073,45 +1349,26 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // The theme lives on <html> so every surface, portal, and native control
-  // follows one class instead of each component tracking its own copy.
-  const appliedTheme = useRef<StudioTheme | null>(null);
-  useEffect(() => {
-    const root = document.documentElement;
-    const previous = appliedTheme.current;
-    appliedTheme.current = theme;
-    root.classList.toggle("theme-light", theme === "light");
-    root.classList.toggle("theme-dark", theme === "dark");
-    root.style.colorScheme = theme;
-
-    // Only a change the person made cross-fades; the first paint is already the
-    // right colour (see index.html). Reduced motion swaps instantly, and the
-    // stylesheet's own reduce rule shortens the fade if it somehow runs.
-    if (previous === null || previous === theme) {
-      return;
-    }
-    const reduceMotion =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotion) {
-      return;
-    }
-    root.classList.add("theme-fading");
-    const timer = window.setTimeout(() => root.classList.remove("theme-fading"), 140);
-    return () => {
-      window.clearTimeout(timer);
-      root.classList.remove("theme-fading");
-    };
-  }, [theme]);
-
-  const saveSettings = useCallback((config: StudioConfig) => {
-    setSettings(config);
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(config));
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
+  const saveSettings = useCallback(
+    (config: StudioConfig) => {
+      // Only an edit that changes what the studio talks to is worth a probe: a
+      // theme change is a settings change too, but nothing about a connection
+      // moved, so it earns nothing. The timer is debounced, so typing a URL —
+      // many saves in a row — earns one probe once the typing stops.
+      if (settingsTargetsChanged(settingsRef.current, config)) {
+        if (settingsProbeTimerRef.current !== null) {
+          clearTimeout(settingsProbeTimerRef.current);
+        }
+        settingsProbeTimerRef.current = setTimeout(() => {
+          settingsProbeTimerRef.current = null;
+          settingsProbeRef.current();
+        }, PROBE_SETTINGS_DEBOUNCE_MS);
+      }
+      settingsRef.current = config;
+      persistSettings(config);
+    },
+    [persistSettings],
+  );
 
   const setDisplayName = useCallback((name: string) => {
     setDisplayNameState(name);
@@ -1133,9 +1390,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openSetup = useCallback(() => {
-    setActivePanel(null);
+    regions.closeDetail();
     setSetupOpen(true);
-  }, []);
+  }, [regions.closeDetail]);
 
   const closeSetup = useCallback(() => {
     setSetupOpen(false);
@@ -1154,6 +1411,59 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
+   * Measure the sidecar, the MCP server, and the model, keeping the failure that
+   * made a negative answer negative. The scheduled probe needs that failure to
+   * tell a flaky network from a rejected key (#536); a panel does not.
+   */
+  const measureConnections = useCallback(
+    async (
+      override: Partial<StudioConfig> = {},
+    ): Promise<{ report: ConnectionReport; failure: unknown }> => {
+      const target = { ...settings, ...override };
+      let failure: unknown = null;
+      const noteFailure = (error: unknown) => {
+        failure = failure ?? error;
+      };
+      const [sidecar, mcp, llm] = await Promise.all([
+        fetchConfig()
+          .then(() => true)
+          .catch((error: unknown) => {
+            noteFailure(error);
+            return false;
+          }),
+        healthMcp(target.mcp_url)
+          .then((result) => result.reachable)
+          .catch((error: unknown) => {
+            noteFailure(error);
+            return false;
+          }),
+        healthLlm({
+          base_url: target.base_url,
+          api_key: target.api_key,
+          model: target.model_name,
+        }).catch((error: unknown) => {
+          noteFailure(error);
+          return {
+            healthy: false,
+            message: (error as Error).message || "The model did not answer.",
+          };
+        }),
+      ]);
+      void refreshCapabilities();
+      return {
+        report: {
+          sidecarReachable: sidecar,
+          mcpReachable: mcp,
+          llmHealthy: llm.healthy,
+          llmMessage: llm.message,
+        },
+        failure,
+      };
+    },
+    [settings, refreshCapabilities],
+  );
+
+  /**
    * Measure the sidecar, the MCP server, and the model without recording the result.
    *
    * A panel that owes the person looking at it fresh numbers calls this. Nothing here
@@ -1162,36 +1472,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
    */
   const surveyConnections = useCallback(
     async (override: Partial<StudioConfig> = {}): Promise<ConnectionReport> => {
-      const target = { ...settings, ...override };
-      const [sidecar, mcp, llm] = await Promise.all([
-        fetchConfig()
-          .then(() => true)
-          .catch(() => false),
-        healthMcp(target.mcp_url)
-          .then((result) => result.reachable)
-          .catch(() => false),
-        healthLlm({
-          base_url: target.base_url,
-          api_key: target.api_key,
-          model: target.model_name,
-        }).catch((error: unknown) => ({
-          healthy: false,
-          message: (error as Error).message || "The model did not answer.",
-        })),
-      ]);
-      void refreshCapabilities();
-      return {
-        sidecarReachable: sidecar,
-        mcpReachable: mcp,
-        llmHealthy: llm.healthy,
-        llmMessage: llm.message,
-      };
+      return (await measureConnections(override)).report;
     },
-    [settings, refreshCapabilities],
+    [measureConnections],
   );
 
   /**
-   * Probe the sidecar, MCP server, and model, and let the studio act on it.
+   * Record a survey's answer, and let the studio act on it.
    *
    * `mode` decides what a negative answer is allowed to do. "evidence" — what a
    * person gets when they asked, by pressing Recheck or walking the setup — records
@@ -1205,12 +1492,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
    * appears on its own half a minute after the page loads blames their studio for
    * being offline when nothing they did needed it to be online.
    */
-  const checkConnections = useCallback(
-    async (
-      override: Partial<StudioConfig> = {},
-      mode: "evidence" | "recovery" = "evidence",
-    ): Promise<ConnectionReport> => {
-      const report = await surveyConnections(override);
+  const applyReport = useCallback(
+    (report: ConnectionReport, mode: "evidence" | "recovery"): ConnectionReport => {
       const sidecar = report.sidecarReachable;
       const llm = { healthy: report.llmHealthy, message: report.llmMessage };
 
@@ -1237,7 +1520,71 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }
       return report;
     },
-    [surveyConnections],
+    [setDismissedSidecarNotice],
+  );
+
+  /**
+   * The browser has no network. Both the process and the model are unreachable
+   * for a reason that is neither's fault, so the studio says so once and stops
+   * asking until the network returns (#535).
+   */
+  const applyOffline = useCallback(() => {
+    setSidecarReachable(false);
+    setMcpReachable(false);
+    setLlmHealth({ healthy: false, message: "No network" });
+  }, []);
+
+  /**
+   * Probe the sidecar, MCP server, and model, and let the studio act on it.
+   *
+   * A probe a person asked for — Recheck, the setup walk, a settings edit —
+   * restarts the cadence, because the endpoint they just changed is not the one
+   * that kept failing.
+   */
+  /**
+   * One measurement through the shared breaker: the probe joins whatever is
+   * already on the wire, records the report for the caller, and classifies a
+   * negative answer so the breaker knows whether a retry is worth making (#536).
+   */
+  const probeOnce = useCallback(
+    async (
+      override: Partial<StudioConfig>,
+      mode: "evidence" | "recovery",
+    ): Promise<ConnectionReport | null> => {
+      const settled = await probeBreakerRef.current!.run(async () => {
+        const { report, failure } = await measureConnections(override);
+        applyReport(report, mode);
+        return {
+          outcome: (report.llmHealthy
+            ? "success"
+            : classifyProbeError(failure, report.llmMessage)) as ProbeOutcome,
+          value: report,
+        };
+      });
+      publishProbeRetry();
+      // A joined probe returns the other caller's promise, whose report is the
+      // one this call also wants: both measured the same endpoint. `null` means
+      // the breaker refused, so nothing was measured and nothing is reported.
+      return settled?.value ?? null;
+    },
+    [measureConnections, applyReport, publishProbeRetry],
+  );
+
+  const checkConnections = useCallback(
+    async (
+      override: Partial<StudioConfig> = {},
+      mode: "evidence" | "recovery" = "evidence",
+    ): Promise<ConnectionReport> => {
+      // A person asking restarts the cadence and closes the breaker: the endpoint
+      // they just edited is not the one that kept failing (#536). They still join
+      // a probe already in flight rather than starting a second one.
+      probeBreakerRef.current?.reset();
+      const report = await probeOnce(override, mode);
+      probeSchedulerRef.current?.reset();
+      // `reset` cleared the breaker, so this probe was allowed to run.
+      return report!;
+    },
+    [probeOnce],
   );
 
   // Re-probe after the user acted on the sidecar notice (e.g. started the
@@ -1245,6 +1592,30 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const recheckConnections = useCallback(async () => {
     await checkConnections();
   }, [checkConnections]);
+
+  /**
+   * One scheduled probe: it records what it finds, and it reports back whether
+   * the endpoint answered so the scheduler can widen or reset the gap. It does
+   * not reset the cadence itself — only a person asking does that.
+   *
+   * The breaker wraps the measurement, so an overlapping tick joins the probe
+   * already in flight and a streak of transport failures stops the requests
+   * rather than repeating them (#536).
+   */
+  const scheduledProbe = useCallback(async (): Promise<boolean> => {
+    if (!isOnline()) {
+      applyOffline();
+      return false;
+    }
+    const report = await probeOnce({}, "recovery");
+    return report?.llmHealthy ?? false;
+  }, [probeOnce, applyOffline]);
+
+  // Keep the scheduler pointed at the freshest probe without ever re-creating
+  // the timer: the ref is what the running scheduler reads on each tick.
+  useEffect(() => {
+    probeNowRef.current = scheduledProbe;
+  }, [scheduledProbe]);
 
   /**
    * Give up the probe scheduled at boot. A person who is already talking does not
@@ -1258,59 +1629,79 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const dismissSidecarNotice = useCallback(() => {
     setDismissedSidecarNotice(true);
-    try {
-      localStorage.setItem(SIDECAR_NOTICE_DISMISSED_KEY, "1");
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
+  }, [setDismissedSidecarNotice]);
+
+  /**
+   * The in-flight canvas read, shared by every concurrent caller (#505).
+   * A turn, a mutation, and a manual refresh can all ask for the board at the
+   * same moment; the point of the single-flight promise is that they join one
+   * request instead of racing three.
+   */
+  const canvasRefreshRef = useRef<Promise<void> | null>(null);
 
   const refreshCanvas = useCallback(async () => {
-    // The inbox is re-read alongside the board: every path that reaches this
-    // function either just changed the store or is checking what changed, and
-    // a canvas that fails to load must not leave the bell showing stale counts.
-    void refreshSignals();
-    // Segments and the strategy are the other things a turn can create, and the
-    // rail counts them, so they are re-read on the same beat.
-    void refreshSegments();
-    setCanvasState((prev) => ({ kind: "loading", data: prev.data }));
-    try {
-      const data = await fetchCanvas(settings.mcp_url);
-      const isEmpty = !data.jobs.length && !data.steps.length && !data.outcomes.length;
-      setCanvasState({ kind: isEmpty ? "empty" : "ready", data });
-      setCanvasCached(false);
+    // Join a read already on the wire rather than starting a second one. The
+    // promise clears in a `finally` so a failed read does not wedge the guard.
+    if (canvasRefreshRef.current) {
+      return canvasRefreshRef.current;
+    }
+    const run = (async () => {
+      // The inbox is re-read alongside the board: every path that reaches this
+      // function either just changed the store or is checking what changed, and
+      // a canvas that fails to load must not leave the bell showing stale counts.
+      void refreshSignals();
+      // Segments and the strategy are the other things a turn can create, and the
+      // rail counts them, so they are re-read on the same beat.
+      void refreshSegments();
+      setCanvasState((prev) => ({ kind: "loading", data: prev.data }));
       try {
-        localStorage.setItem(CANVAS_KEY, JSON.stringify(data));
-      } catch {
-        /* storage unavailable */
+        const data = await fetchCanvas(settings.mcp_url);
+        const isEmpty = !data.jobs.length && !data.steps.length && !data.outcomes.length;
+        setCanvasState({ kind: isEmpty ? "empty" : "ready", data });
+        setCanvasCached(false);
+        try {
+          localStorage.setItem(CANVAS_KEY, JSON.stringify(data));
+        } catch {
+          /* storage unavailable */
+        }
+      } catch (error) {
+        // A failed canvas is a failure, not an empty canvas: the studio shows
+        // what went wrong instead of a zeroed-out board.
+        const problem = asStudioError(error);
+        setCanvasState((prev) => ({ kind: "error", error: problem, data: prev.data }));
       }
-    } catch (error) {
-      // A failed canvas is a failure, not an empty canvas: the studio shows
-      // what went wrong instead of a zeroed-out board.
-      const problem = asStudioError(error);
-      setCanvasState((prev) => ({ kind: "error", error: problem, data: prev.data }));
+    })();
+    canvasRefreshRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (canvasRefreshRef.current === run) {
+        canvasRefreshRef.current = null;
+      }
     }
   }, [settings.mcp_url, refreshSignals, refreshSegments]);
 
   const addStep = useCallback(
     async (payload: Omit<AddStepPayload, "mcp_url">) => {
       try {
-        await apiAddStep({ ...payload, mcp_url: settings.mcp_url });
-        pushToast("success", "Step added to Job Map!");
+        const step = await apiAddStep({ ...payload, mcp_url: settings.mcp_url });
+        pushToast("success", writeReceipt(step, "Step added to Job Map!"));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Error adding step: ${(error as Error).message}`);
+        reportWriteFailure(error, `Error adding step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const addOutcome = useCallback(
     async (payload: Omit<AddOutcomePayload, "mcp_url">) => {
       // The form that asked for this shows the failure where the user typed
-      // it, so the error travels up instead of disappearing into a toast.
-      await apiAddOutcome({ ...payload, mcp_url: settings.mcp_url });
-      pushToast("success", "Outcome captured successfully!");
+      // it, so the error travels up instead of disappearing into a toast. A
+      // transport failure does not travel up: the write is queued locally and
+      // the receipt says where it lives.
+      const outcome = await apiAddOutcome({ ...payload, mcp_url: settings.mcp_url });
+      pushToast("success", writeReceipt(outcome, "Outcome captured successfully!"));
       await refreshCanvas();
     },
     [settings.mcp_url, pushToast, refreshCanvas],
@@ -1319,7 +1710,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const createJob = useCallback(
     async (payload: { name: string; description?: string }): Promise<string | null> => {
       const job = await apiCreateJob({ ...payload, mcp_url: settings.mcp_url });
-      pushToast("success", `Job created: ${payload.name}`);
+      pushToast("success", writeReceipt(job, `Job created: ${payload.name}`));
       await refreshCanvas();
       return job.id ?? null;
     },
@@ -1329,95 +1720,100 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const updateJob = useCallback(
     async (jobId: string, payload: { name?: string; description?: string }) => {
       try {
-        await apiUpdateJob(jobId, { ...payload, mcp_url: settings.mcp_url });
-        pushToast("success", "Job updated.");
+        const job = await apiUpdateJob(jobId, { ...payload, mcp_url: settings.mcp_url });
+        pushToast("success", writeReceipt(job, "Job updated."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not update the job: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not update the job: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const deleteJob = useCallback(
     async (jobId: string) => {
       try {
-        await apiDeleteJob(jobId, settings.mcp_url);
-        pushToast("success", "Job removed.");
+        const result = await apiDeleteJob(jobId, settings.mcp_url);
+        pushToast("success", writeReceipt(result, "Job removed."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not remove the job: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not remove the job: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const updateStep = useCallback(
     async (stepId: string, payload: { name?: string; order?: number }) => {
       try {
-        await apiUpdateStep(stepId, { ...payload, mcp_url: settings.mcp_url });
-        pushToast("success", "Step updated.");
+        const step = await apiUpdateStep(stepId, { ...payload, mcp_url: settings.mcp_url });
+        pushToast("success", writeReceipt(step, "Step updated."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not update the step: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not update the step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const deleteStep = useCallback(
     async (stepId: string) => {
       try {
-        await apiDeleteStep(stepId, settings.mcp_url);
-        pushToast("success", "Step removed.");
+        const result = await apiDeleteStep(stepId, settings.mcp_url);
+        pushToast("success", writeReceipt(result, "Step removed."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not remove the step: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not remove the step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const updateOutcome = useCallback(
     async (
       outcomeId: string,
       payload: { statement?: string; importance?: number; satisfaction?: number },
-    ) => {
+    ): Promise<Outcome | null> => {
       try {
-        await apiUpdateOutcome(outcomeId, { ...payload, mcp_url: settings.mcp_url });
-        pushToast("success", "Outcome updated.");
+        const outcome = await apiUpdateOutcome(outcomeId, {
+          ...payload,
+          mcp_url: settings.mcp_url,
+        });
+        pushToast("success", writeReceipt(outcome, "Outcome updated."));
         await refreshCanvas();
+        return outcome;
       } catch (error) {
-        pushToast("error", `Could not update the outcome: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not update the outcome: ${(error as Error).message}`);
+        return null;
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const deleteOutcome = useCallback(
     async (outcomeId: string) => {
       try {
-        await apiDeleteOutcome(outcomeId, settings.mcp_url);
-        pushToast("success", "Outcome removed.");
+        const result = await apiDeleteOutcome(outcomeId, settings.mcp_url);
+        pushToast("success", writeReceipt(result, "Outcome removed."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not remove the outcome: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not remove the outcome: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const deleteEvidence = useCallback(
     async (evidenceId: string) => {
       try {
-        await apiDeleteEvidence(evidenceId, settings.mcp_url);
-        pushToast("success", "Evidence removed.");
+        const result = await apiDeleteEvidence(evidenceId, settings.mcp_url);
+        pushToast("success", writeReceipt(result, "Evidence removed."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not remove the evidence: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not remove the evidence: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const promoteEvidence = useCallback(
@@ -1433,22 +1829,49 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       },
     ) => {
       // The form keeps the error beside the quote it came from.
-      await apiPromoteEvidence(evidenceId, { ...payload, mcp_url: settings.mcp_url });
-      pushToast("success", `Promoted the evidence to a ${payload.target}.`);
+      const result = await apiPromoteEvidence(evidenceId, {
+        ...payload,
+        mcp_url: settings.mcp_url,
+      });
+      pushToast("success", writeReceipt(result, `Promoted the evidence to a ${payload.target}.`));
       await refreshCanvas();
     },
     [settings.mcp_url, pushToast, refreshCanvas],
   );
-  const closePanel = useCallback(() => setActivePanel(null), []);
+  const closePanel = useCallback(() => regions.closeDetail(), [regions.closeDetail]);
 
   const openPanel = useCallback(
     (panel: WorkspacePanelId) => {
       if (setupOpen) {
         closeSetup();
       }
-      setActivePanel(panel);
+      regions.openDetail(panel);
     },
-    [setupOpen, closeSetup],
+    [setupOpen, closeSetup, regions.openDetail],
+  );
+
+  const updateUserProfile = useCallback(
+    (patch: Partial<UserProfile>) => {
+      const next: UserProfile = { ...userProfile, ...patch };
+      const saved = saveUserProfile(next);
+      if (saved) {
+        setUserProfile(next);
+      }
+      return saved;
+    },
+    [userProfile],
+  );
+
+  const openSettingsSection = useCallback(
+    (sectionId: string) => {
+      rememberSettingsSection(sectionId);
+      setSettingsSectionRequest((prev) => ({
+        id: sectionId,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      openPanel("settings");
+    },
+    [openPanel],
   );
 
   /**
@@ -1462,6 +1885,31 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     }
     saveSession(sessionForSubject(kind, id));
   }, []);
+
+  /**
+   * The one entry to the right region (#735), with a card's detail target
+   * resolved through the lens map (#739): a subject the lenses know decides the
+   * panel, the panel the action named is the fallback, and the record is marked
+   * focused so the lens opens on it rather than on a generic view.
+   */
+  const openDetail = useCallback(
+    (panel: WorkspacePanelId, subject?: { kind: string; id: string }) => {
+      if (!subject) {
+        regions.openDetail(panel);
+        return;
+      }
+      const wired = Object.prototype.hasOwnProperty.call(PANEL_FOR_SUBJECT, subject.kind);
+      if (wired) {
+        focusSubject(subject.kind as SignalSubjectKind, subject.id);
+        if (subject.kind === "evidence") {
+          setFocusedEvidenceId(subject.id);
+        }
+      }
+      const lens = wired ? PANEL_FOR_SUBJECT[subject.kind as SignalSubjectKind] : undefined;
+      regions.openDetail(lens ?? panel, subject);
+    },
+    [focusSubject, regions.openDetail],
+  );
 
   /**
    * Stop speaking for the screen. The session slot goes with the selection, so a
@@ -1629,6 +2077,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // The person is writing, so boot's restore is no longer the truth: a late
+      // tree would replace the turn they just started (#695 D17).
+      restoreAbandoned.current = true;
+      setThreadRestoring(false);
+
       // Sending is the only evidence that matters here. streamChat asks the
       // sidecar first and the browser second, so the first message of a first run
       // is answered whether or not a local server exists. Refusing to try at all
@@ -1638,11 +2091,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       // Writing here is the proof the new thread was wanted: Undo is spent.
       commitNewThread();
 
+      // One clock for the turn: the question and the reply it opens carry the
+      // same moment, which is what the transcript dates them by.
+      const startedAt = new Date().toISOString();
       const userMessage: ChatMessage = existingUserMessage ?? {
         id: crypto.randomUUID(),
         parentId: base.length ? base[base.length - 1].id : null,
         role: "user",
         content: trimmed,
+        createdAt: startedAt,
         ...(attachments.length ? { attachments } : {}),
       };
       const assistantId = crypto.randomUUID();
@@ -1655,7 +2112,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
       setMessages([
         ...history,
-        { id: assistantId, parentId: userMessage.id, role: "assistant", content: "", parts: [] },
+        {
+          id: assistantId,
+          parentId: userMessage.id,
+          role: "assistant",
+          content: "",
+          parts: [],
+          createdAt: startedAt,
+        },
       ]);
       setStreaming(true);
       setThinkingPhase("health_check");
@@ -1722,7 +2186,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           toolSeq += 1;
           parts = [
             ...parts,
-            { kind: "tool", id: id ?? `tool-${toolSeq}`, name, status },
+            { kind: "tool", id: id ?? `tool-${toolSeq}`, name, status, startedAt: Date.now() },
           ];
           return;
         }
@@ -1731,6 +2195,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             ...open,
             status,
             ...(preview ? { preview } : {}),
+            // The call settled, so the pending row stops counting: the start is
+            // dropped with the status it belonged to.
+            startedAt: undefined,
             // A result means the gate was answered; the question is spent.
             approval: undefined,
           };
@@ -1750,19 +2217,71 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         ];
       };
 
+      // A streamed reply arrives one delta at a time, and a render per delta is
+      // a render per token. Prose is therefore published once per frame: the
+      // accumulated `content` and `parts` are read when the frame fires, not
+      // when the delta lands. Everything else — a citation, a tool row, the
+      // terminal frame — publishes immediately, and cancels the pending frame
+      // first so nothing is rendered out of order.
+      let frame: number | null = null;
+      let frameKind: "raf" | "timeout" | null = null;
+
+      const flush = () => {
+        frame = null;
+        frameKind = null;
+        setMessages((prev) => {
+          const index = prev.findIndex((message) => message.id === assistantId);
+          if (index === -1) {
+            return prev;
+          }
+          // Only the streaming message is replaced; every settled message keeps
+          // its identity, so a memoised reader of the settled transcript is not
+          // asked to render again.
+          const next = prev.slice();
+          next[index] = {
+            ...prev[index],
+            content,
+            parts: [...parts],
+            ...(failure ? { error: failure, retryText: trimmed } : {}),
+          };
+          return next;
+        });
+      };
+
+      const cancelFrame = () => {
+        if (frame === null) {
+          return;
+        }
+        if (frameKind === "raf") {
+          cancelAnimationFrame(frame);
+        } else {
+          clearTimeout(frame);
+        }
+        frame = null;
+        frameKind = null;
+      };
+
+      /** Batch a streamed delta into the next frame; at most one per frame. */
+      const publishStream = () => {
+        if (frame !== null) {
+          return;
+        }
+        if (typeof requestAnimationFrame === "function") {
+          frameKind = "raf";
+          frame = requestAnimationFrame(flush);
+        } else {
+          // A frame is a wall-clock idea; without rAF the same batching still
+          // holds, on the shortest timer that stands in for one.
+          frameKind = "timeout";
+          frame = setTimeout(flush, 16) as unknown as number;
+        }
+      };
+
       const publish = () => {
-        setMessages((prev) =>
-          prev.map((message) =>
-            message.id === assistantId
-              ? {
-                  ...message,
-                  content,
-                  parts: [...parts],
-                  ...(failure ? { error: failure, retryText: trimmed } : {}),
-                }
-              : message,
-          ),
-        );
+        // An immediate publish supersedes any pending frame: the same content
+        // is rendered now, once, rather than twice.
+        cancelFrame();
+        flush();
       };
 
       const handleEvent = (event: RawSseEvent) => {
@@ -1778,12 +2297,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           }
           case "reasoning": {
             appendReasoning(String(event.data.text ?? ""));
-            publish();
+            publishStream();
             break;
           }
           case "delta": {
             appendText(String(event.data.text ?? ""));
-            publish();
+            publishStream();
             break;
           }
           case "source": {
@@ -1812,9 +2331,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
                 id: String(event.data.tool_call_id ?? `approval-${approvalId}`),
                 name: String(event.data.name ?? ""),
                 status: "running",
+                startedAt: Date.now(),
                 approval: {
                   id: approvalId,
                   prompt: String(event.data.prompt ?? "Allow this change?"),
+                  ...(isArguments(event.data.arguments)
+                    ? { arguments: event.data.arguments }
+                    : {}),
                 },
               },
             ];
@@ -1928,6 +2451,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             void refreshConnectors();
             break;
           }
+          case "tier": {
+            // Additive routing-tier metadata from ChatOrchestrator; no-op for now
+            // so clients that ignore it remain unaffected.
+            break;
+          }
           case "error": {
             terminal = true;
             failure = readStudioError(event.data.error);
@@ -1964,6 +2492,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           // An abort is the user's own doing: drop the empty placeholder, keep
           // the question, and report no failure — the assistant did not break.
           stopped = true;
+          // The deltas that arrived before the abort are still in the closure,
+          // not yet in a frame. Publishing flushes them synchronously — and
+          // cancels the pending frame — so the partial answer is what stays on
+          // screen, and the empty placeholder is the only thing dropped.
+          publish();
           setMessages((prev) =>
             prev.filter((message) => message.id !== assistantId || message.content !== ""),
           );
@@ -2114,6 +2647,47 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [messages, runTurn, streaming],
   );
 
+  /**
+   * Drop a failed send from the transcript (#405).
+   *
+   * A failed reply is a row the person can retry; it is also a row they should
+   * be able to put down. Today the only way out is to send something new, so the
+   * dead row and its question stay on screen forever. This removes the failed
+   * reply and the user turn it answered together — the pair is one send — plus
+   * any notice that hung off the reply, so the thread reads as though the send
+   * never left. It never touches a turn that did not fail, and it never touches
+   * the composer: the caller decides whether to offer the text back.
+   */
+  const dismissFailedTurn = useCallback(
+    (messageId: string | null) => {
+      if (!messageId) {
+        return;
+      }
+      setMessages((prev) => {
+        const failed = prev.find((message) => message.id === messageId);
+        if (!failed || failed.role !== "assistant" || !failed.error) {
+          return prev;
+        }
+        const doomed = new Set<string>([messageId]);
+        // The question this reply answered is part of the same send.
+        if (failed.parentId) {
+          const question = prev.find((message) => message.id === failed.parentId);
+          if (question?.role === "user") {
+            doomed.add(question.id);
+          }
+        }
+        // Notices the reply produced are commentary on it, not history.
+        for (const message of prev) {
+          if (message.role === "notice" && message.parentId && doomed.has(message.parentId)) {
+            doomed.add(message.id);
+          }
+        }
+        return prev.filter((message) => !doomed.has(message.id));
+      });
+    },
+    [],
+  );
+
   const switchBranch = useCallback(
     (next: ChatMessage[]) => {
       setMessages(next);
@@ -2157,10 +2731,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   /** The single conversational exit from any lens. */
   const ask = useCallback(
     (intent: string) => {
-      setActivePanel(null);
+      regions.closeDetail();
       void sendMessage(intent);
     },
-    [sendMessage],
+    [sendMessage, regions.closeDetail],
   );
 
   const refreshMemory = useCallback(async () => {
@@ -2180,12 +2754,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         const observation = await apiAddObservation(payload);
         setMemory((prev) => [...prev, observation]);
         return observation;
-      } catch {
-        pushToast("error", "I couldn't save that context.");
+      } catch (error) {
+        reportWriteFailure(error, "I couldn't save that context.");
         return null;
       }
     },
-    [pushToast],
+    [reportWriteFailure],
   );
 
   const updateObservation = useCallback(
@@ -2198,12 +2772,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             : prev.map((item) => (item.id === observationId ? observation : item)),
         );
         return observation;
-      } catch {
-        pushToast("error", "I couldn't update that context.");
+      } catch (error) {
+        reportWriteFailure(error, "I couldn't update that context.");
         return null;
       }
     },
-    [pushToast],
+    [reportWriteFailure],
   );
 
   const deleteObservation = useCallback(
@@ -2214,10 +2788,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         const problem = asStudioError(error);
         recordStudioError(problem, "/api/memory/observations");
-        pushToast("error", "I couldn't forget that.");
+        reportWriteFailure(error, "I couldn't forget that.");
       }
     },
-    [pushToast],
+    [reportWriteFailure],
   );
 
   const clearMemory = useCallback(async () => {
@@ -2230,12 +2804,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       const problem = asStudioError(error);
       recordStudioError(problem, "/api/memory");
-      pushToast("error", "I couldn't clear what I've learned.");
+      reportWriteFailure(error, "I couldn't clear what I've learned.");
     }
-  }, [pushToast]);
+  }, [reportWriteFailure]);
 
   const openConversation = useCallback(
     async (targetId: string) => {
+      const requestId = ++openRequestIdRef.current;
       abortRef.current?.abort();
       abortRef.current = null;
       setStreaming(false);
@@ -2246,6 +2821,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       // the branch that was visible when it was left. A conversation is never
       // opened without its turns.
       const tree = await fetchConversationTree(targetId);
+      if (openRequestIdRef.current !== requestId) {
+        return;
+      }
       setConversationId(targetId);
       setMessages(turnsToMessages(tree.messages, tree.head_id));
       void refreshConversations();
@@ -2253,7 +2831,66 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [refreshConversations],
   );
 
+  /**
+   * Remove one thread and its turns, then re-read the history.
+   *
+   * Deleting the thread that is open leaves nothing on the stage, so the stage
+   * is cleared to the empty state rather than left pointing at a row that is
+   * gone. A failed delete changes nothing the person can see.
+   */
+  const deleteConversation = useCallback(
+    async (targetId: string) => {
+      try {
+        await apiDeleteConversation(targetId);
+      } catch (error) {
+        const problem = asStudioError(error);
+        recordStudioError(problem, `/api/conversations/${targetId}`);
+        pushToast("error", "I couldn't delete that conversation.");
+        return false;
+      }
+      if (targetId === conversationId) {
+        openRequestIdRef.current += 1;
+        abortRef.current?.abort();
+        abortRef.current = null;
+        turnQueueRef.current?.clear();
+        setStreaming(false);
+        setThinkingPhase(null);
+        setOfflineReplyFor(null);
+        setToolActivity([]);
+        setMessages([]);
+        setConversationId(null);
+      }
+      await refreshConversations();
+      return true;
+    },
+    [conversationId, pushToast, refreshConversations],
+  );
+
+  /**
+   * Give one thread a new name, and re-read the history.
+   *
+   * The list is re-read rather than patched in place so the renamed thread
+   * moves to the top — its `updated_at` was just touched — exactly as a reload
+   * would show it. A failed rename changes nothing the person can see.
+   */
+  const renameConversation = useCallback(
+    async (targetId: string, title: string) => {
+      try {
+        await apiRenameConversation(targetId, title);
+      } catch (error) {
+        const problem = asStudioError(error);
+        recordStudioError(problem, `/api/conversations/${targetId}`);
+        pushToast("error", "I couldn't rename that conversation.");
+        return false;
+      }
+      await refreshConversations();
+      return true;
+    },
+    [pushToast, refreshConversations],
+  );
+
   const clearChat = useCallback(() => {
+    openRequestIdRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     // A fresh chat is also a fresh lane: follow-ups typed for the old
@@ -2286,6 +2923,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
 
+    // A restore that never answers must not hide the hero forever: after a
+    // bounded wait the home stage owns the screen and a late result is ignored.
+    const restoreTimer = window.setTimeout(() => {
+      restoreAbandoned.current = true;
+      if (!cancelled) {
+        setThreadRestoring(false);
+      }
+    }, RESTORE_TIMEOUT_MS);
+
+    // Capture a legacy key a previous version left in the browser *before*
+    // anything else: it must survive a config failure and must not be raced by
+    // saveSettings. It is captured lazily in state above and handed to the
+    // sidecar's write-only store by the migration effect below, which runs
+    // independently of config.
+
     // (1) The board and the thread are local data: they read from IndexedDB and never
     // wait on a server that may not exist. They land one tick after mount, so the
     // first thing painted is the shell and not a render inside a render.
@@ -2295,19 +2947,36 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       void refreshMemory();
       void refreshConversations();
       const { conversation } = await fetchLatestConversation();
-      if (cancelled || !conversation) {
+      if (cancelled || restoreAbandoned.current) {
         return;
       }
-      setConversationId(conversation.id);
+      if (!conversation) {
+        // Nothing to reopen: home paints once, and it is the truth.
+        setThreadRestoring(false);
+        return;
+      }
       // The tree, not the flat turn list: a conversation with branches
       // must open on the branch that was visible when it was left.
       const tree = await fetchConversationTree(conversation.id);
-      if (cancelled) {
+      if (cancelled || restoreAbandoned.current) {
         return;
       }
+      // The thread is named only once its turns are in hand: a tree that fails
+      // leaves no id behind, so the next turn starts fresh rather than appending
+      // to the thread that could not be reopened (#695 D17).
+      setConversationId(conversation.id);
       setMessages(turnsToMessages(tree.messages, tree.head_id));
+      window.clearTimeout(restoreTimer);
+      setThreadRestoring(false);
     };
-    void loadLocalData().catch(() => undefined);
+    void loadLocalData().catch(() => {
+      // A restore that fails still paints home; the flag must settle either way.
+      window.clearTimeout(restoreTimer);
+      if (!cancelled && !restoreAbandoned.current) {
+        setRestoreFailed(true);
+        setThreadRestoring(false);
+      }
+    });
 
     // Configuration is a convenience, not a gate. It may fill defaults for a
     // browser that has none; a failure is silent, because a hosted studio with no
@@ -2360,6 +3029,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(restoreTimer);
       const handle = idleProbeRef.current;
       idleProbeRef.current = null;
       handle?.cancel();
@@ -2367,24 +3037,141 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Health polling: the studio must notice that the model or the MCP server
-  // came back without a reload, so the bar leaves "Local mode" on its own.
-  // Recovery-only: this may retire a warning, never raise one.
+  // Migrate a key a previous version left in the browser to the sidecar's
+  // write-only store. This runs independently of config: if the sidecar is
+  // down or the store is unwritable, the browser copy is kept and the captured
+  // key is retained so migration can be retried. The key is deleted from the
+  // browser only after the sidecar has accepted it.
   useEffect(() => {
-    const poll = () => {
-      if (document.visibilityState === "visible") {
-        void checkConnections({}, "recovery");
+    let cancelled = false;
+    let settled = false;
+
+    const legacyKey = migrationKey;
+    if (!legacyKey) {
+      // Nothing to migrate: make sure the browser copy is gone.
+      clearLegacyApiKey();
+      return;
+    }
+
+    async function run(key: string) {
+      try {
+        await apiSaveModelKey(key);
+        if (cancelled || settled) {
+          return;
+        }
+        settled = true;
+        // The sidecar accepted the key: it is now safe to drop the browser copy.
+        clearLegacyApiKey();
+        setMigrationKey(null);
+        setMigrationError(null);
+      } catch (caught) {
+        if (cancelled || settled) {
+          return;
+        }
+        settled = true;
+        setMigrationError(asStudioError(caught));
+        // Keep the browser copy and the captured key so the person can retry
+        // once the sidecar is reachable again. The key is not lost.
       }
-    };
+    }
 
-    const timer = window.setInterval(poll, HEALTH_POLL_INTERVAL_MS);
-    document.addEventListener("visibilitychange", poll);
-
+    void run(legacyKey);
     return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", poll);
+      cancelled = true;
+      settled = true;
     };
-  }, [checkConnections]);
+  }, [migrationKey]);
+
+  const retryLegacyMigration = useCallback(async () => {
+    if (!migrationKey) {
+      return;
+    }
+    setMigrationError(null);
+    try {
+      await apiSaveModelKey(migrationKey);
+      clearLegacyApiKey();
+      setMigrationKey(null);
+      setMigrationError(null);
+    } catch (caught) {
+      setMigrationError(asStudioError(caught));
+    }
+  }, [migrationKey]);
+
+  // Probing on a schedule that respects the person (#535). One scheduler owns
+  // the timer: 30 s while the tab is visible, doubling to a five-minute cap on
+  // consecutive failures, and nothing at all while the tab is hidden. On return
+  // it probes once, but only if the last answer has gone stale. This may retire
+  // a warning, never raise one.
+  useEffect(() => {
+    const scheduler = createProbeScheduler({
+      probe: () => probeNowRef.current(),
+    });
+    probeSchedulerRef.current = scheduler;
+    scheduler.start();
+    return () => {
+      scheduler.stop();
+      probeSchedulerRef.current = null;
+    };
+  }, []);
+
+  // While the breaker is open the countdown is the only thing changing, so tick
+  // it once a second — the timer that carries it is separate from the probe
+  // schedule, and it stops the moment the breaker closes or is reset (#536).
+  useEffect(() => {
+    if (probeRetry.state !== "open") {
+      return;
+    }
+    const timer = window.setInterval(publishProbeRetry, 1_000);
+    return () => window.clearInterval(timer);
+  }, [probeRetry.state, publishProbeRetry]);
+
+  // A network that comes back is worth one probe; a network that goes away is
+  // worth one sentence and no further requests until it returns. The scheduler
+  // itself keeps running, so the timer resumes with the connection.
+  useEffect(() => {
+    const onOnline = () => {
+      probeSchedulerRef.current?.check();
+    };
+    const onOffline = () => {
+      applyOffline();
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [applyOffline]);
+
+  // A settings edit that changes what the studio talks to is a person changing
+  // the endpoint, so it earns one probe — debounced, because typing a URL is
+  // many changes in a row, and restarting the cadence, because the endpoint
+  // that failed is not the one they just entered. The debounce timer lives on
+  // the ref and is scheduled by `saveSettings`, so a re-render that only swaps
+  // the probe's identity cannot cancel the probe it just promised.
+  useEffect(() => {
+    settingsProbeRef.current = () => {
+      if (!isOnline()) {
+        applyOffline();
+        return;
+      }
+      void surveyConnections({})
+        .then((report) => applyReport(report, "evidence"))
+        .then(() => probeSchedulerRef.current?.reset())
+        .catch(() => undefined);
+    };
+  }, [surveyConnections, applyReport, applyOffline]);
+
+  // Hand the pending settings probe back on unmount, and only on unmount.
+  useEffect(
+    () => () => {
+      if (settingsProbeTimerRef.current !== null) {
+        clearTimeout(settingsProbeTimerRef.current);
+        settingsProbeTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   // The inbox is server state, so it is re-read rather than remembered: every
   // minute the window is up, and the moment it comes back into focus.
@@ -2409,6 +3196,48 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const canvas = canvasState.data;
   const canvasLoading = canvasState.kind === "loading";
   const canvasError = canvasState.kind === "error" ? canvasState.error : null;
+
+  /**
+   * The canvas's two values (#505), split so a reader and a writer never share
+   * a dependency. The state value changes when the board changes; the actions
+   * value keeps its identity across those changes because every mutator below
+   * is a `useCallback` whose own dependencies are settings, toasts, and the
+   * refresh itself — none of which move when a refresh lands.
+   */
+  const canvasStateValue = useMemo<CanvasStateValue>(
+    () => ({ canvas, canvasLoading, canvasCached, canvasState, canvasError }),
+    [canvas, canvasLoading, canvasCached, canvasState, canvasError],
+  );
+  const canvasActionsValue = useMemo<CanvasActionsValue>(
+    () => ({
+      refreshCanvas,
+      addStep,
+      addOutcome,
+      createJob,
+      updateJob,
+      deleteJob,
+      updateStep,
+      deleteStep,
+      updateOutcome,
+      deleteOutcome,
+      deleteEvidence,
+      promoteEvidence,
+    }),
+    [
+      refreshCanvas,
+      addStep,
+      addOutcome,
+      createJob,
+      updateJob,
+      deleteJob,
+      updateStep,
+      deleteStep,
+      updateOutcome,
+      deleteOutcome,
+      deleteEvidence,
+      promoteEvidence,
+    ],
+  );
 
   // Re-probe after the person restored a backup: a clean answer clears the boot
   // page and re-hydrates the studio in place.
@@ -2451,24 +3280,29 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [capabilities, capabilitiesCheckedAt],
   );
 
-  const value = useMemo<StudioContextValue>(
+  /** The one sentence for an endpoint the page's policy refused (#1295). */
+  const hostPolicyReason = useMemo(
+    () => (hostPolicyOrigin ? hostPolicyBlockedReason(hostPolicyOrigin) : null),
+    [hostPolicyOrigin],
+  );
+
+  const value = useMemo<StudioCompositeValue>(
     () => ({
       settings,
       saveSettings,
       displayName,
       setDisplayName,
+      userProfile,
+      updateUserProfile,
+      settingsSectionRequest,
+      openSettingsSection,
       brief,
       saveBrief,
       setupOpen,
       openSetup,
       closeSetup,
-      canvas,
-      canvasLoading,
-      canvasCached,
-      canvasState,
-      canvasError,
-      refreshCanvas,
       llmHealth,
+      probeRetry,
       models,
       modelsLoading,
       modelsMessage,
@@ -2476,19 +3310,26 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       mcpReachable,
       sidecarReachable,
       bootError,
+      migrationError,
       recheckBoot,
+      retryLegacyMigration,
       dismissedSidecarNotice,
+      storageFull,
+      exportWorkspace,
       dismissSidecarNotice,
       recheckConnections,
       checkConnections,
       surveyConnections,
       messages,
+      threadRestoring,
+      restoreFailed,
       streaming,
       thinkingPhase,
       toolActivity,
       sendMessage,
       regenerateFrom,
       editFrom,
+      dismissFailedTurn,
       switchBranch,
       respondToApproval,
       stopStreaming,
@@ -2499,6 +3340,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       conversations,
       refreshConversations,
       openConversation,
+      deleteConversation,
+      renameConversation,
       memory,
       memoryLoading,
       refreshMemory,
@@ -2508,30 +3351,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
-      addStep,
-      addOutcome,
-      promoteEvidence,
-      createJob,
-      updateJob,
-      deleteJob,
-      updateStep,
-      deleteStep,
-      updateOutcome,
-      deleteOutcome,
-      deleteEvidence,
       activePanel,
       openPanel,
       closePanel,
       ask,
-      toasts,
       pushToast,
       dismissToast,
       connectors,
       connectorsError,
+      connectorsLoading,
       capabilities,
       deviceStatus,
+      hostPolicyReason,
       presets,
       presetError,
+      presetsLoading,
       refreshConnectors,
       refreshPresets,
       refreshCapabilities,
@@ -2575,24 +3409,29 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       refreshSegments,
       focusedEvidenceId,
       focusEvidence,
+      detail: regions.detail,
+      openDetail,
+      closeDetail: regions.closeDetail,
+      drawerOpen: regions.drawerOpen,
+      toggleDrawer: regions.toggleDrawer,
+      collapsed: regions.collapsed,
     }),
     [
       settings,
       saveSettings,
       displayName,
       setDisplayName,
+      userProfile,
+      updateUserProfile,
+      settingsSectionRequest,
+      openSettingsSection,
       brief,
       saveBrief,
       setupOpen,
       openSetup,
       closeSetup,
-      canvas,
-      canvasLoading,
-      canvasCached,
-      canvasState,
-      canvasError,
-      refreshCanvas,
       llmHealth,
+      probeRetry,
       models,
       modelsLoading,
       modelsMessage,
@@ -2600,19 +3439,26 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       mcpReachable,
       sidecarReachable,
       bootError,
+      migrationError,
       recheckBoot,
+      retryLegacyMigration,
       dismissedSidecarNotice,
+      storageFull,
+      exportWorkspace,
       dismissSidecarNotice,
       recheckConnections,
       checkConnections,
       surveyConnections,
       messages,
+      threadRestoring,
+      restoreFailed,
       streaming,
       thinkingPhase,
       toolActivity,
       sendMessage,
       regenerateFrom,
       editFrom,
+      dismissFailedTurn,
       switchBranch,
       respondToApproval,
       stopStreaming,
@@ -2623,6 +3469,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       conversations,
       refreshConversations,
       openConversation,
+      deleteConversation,
+      renameConversation,
       memory,
       memoryLoading,
       refreshMemory,
@@ -2632,30 +3480,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
-      addStep,
-      addOutcome,
-      promoteEvidence,
-      createJob,
-      updateJob,
-      deleteJob,
-      updateStep,
-      deleteStep,
-      updateOutcome,
-      deleteOutcome,
-      deleteEvidence,
       activePanel,
       openPanel,
       closePanel,
       ask,
-      toasts,
       pushToast,
       dismissToast,
       connectors,
       connectorsError,
+      connectorsLoading,
       capabilities,
       deviceStatus,
+      hostPolicyReason,
       presets,
       presetError,
+      presetsLoading,
       refreshConnectors,
       refreshPresets,
       refreshCapabilities,
@@ -2699,16 +3538,47 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       refreshSegments,
       focusedEvidenceId,
       focusEvidence,
+      regions.detail,
+      openDetail,
+      regions.closeDetail,
+      regions.drawerOpen,
+      regions.toggleDrawer,
+      regions.collapsed,
     ],
   );
 
-  return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
+  return (
+    <CanvasProvider state={canvasStateValue} actions={canvasActionsValue}>
+      <StudioContext.Provider value={value}>{children}</StudioContext.Provider>
+    </CanvasProvider>
+  );
 }
 
+export function StudioProvider({ children }: { children: ReactNode }) {
+  return (
+    <SettingsProvider>
+      <NoticesProvider>
+        <StudioProviderInner>{children}</StudioProviderInner>
+      </NoticesProvider>
+    </SettingsProvider>
+  );
+}
+
+/**
+ * The composite view every existing caller uses. It merges the canvas's own
+ * context back into the rest, so this issue changes no component: the canvas
+ * fields are read from `CanvasContext` rather than carried in the composite
+ * `useMemo`, which is what keeps a refresh from rebuilding that object (#505).
+ */
 export function useStudio(): StudioContextValue {
   const context = useContext(StudioContext);
-  if (!context) {
+  const canvas = useContext(CanvasStateContext);
+  const canvasActions = useContext(CanvasActionsContext);
+  if (!context || !canvas || !canvasActions) {
     throw new Error("useStudio must be used within a StudioProvider");
   }
-  return context;
+  return useMemo(
+    () => ({ ...context, ...canvas, ...canvasActions }),
+    [context, canvas, canvasActions],
+  );
 }

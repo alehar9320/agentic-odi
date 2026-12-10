@@ -1,0 +1,8 @@
+{
+  "capability": "`createSuggestionAdapter`",
+  "group": "state-hooks-and-utilities",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Suggestions come from canvas state through the runtime prop; a second adapter is a second source."
+}

@@ -5,6 +5,8 @@ export interface Job {
   id: string;
   name?: string;
   description?: string;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
 
 export interface Step {
@@ -12,6 +14,8 @@ export interface Step {
   job_id?: string;
   name?: string;
   order?: number;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
 
 /** A question put to the person that they did not answer, and why not. */
@@ -32,17 +36,124 @@ export interface ClaimCheck {
   verified?: boolean;
 }
 
+export interface OutcomeAlignment {
+  /** Which V2MOM list the objective lives in: "method" or "measure". */
+  field: string;
+  /** Frozen content key for the objective text, computed when the link was made. */
+  key: string;
+  /** The objective text as it read when the link was made. */
+  text: string;
+}
+
 export interface Outcome {
   id?: string;
   job_id?: string;
   statement?: string;
+  /** The study wave this outcome was measured in, or null for a row predating studies. */
+  study_id?: string | null;
   importance?: number | null;
   satisfaction?: number | null;
   opportunity_score?: number | null;
+  importance_n?: number | null;
+  satisfaction_n?: number | null;
+  score_method?: "estimate" | "survey" | "import";
+  opportunity_low?: number | null;
+  opportunity_high?: number | null;
+  interval_n?: number | null;
+  interval_seed?: number | null;
+  interval_confidence_level?: number | null;
+  interval_computed_at?: string | null;
   claim_check?: ClaimCheck | null;
   evidence?: string;
   telemetry?: string;
+  /** The V2MOM methods and measures this outcome advances. Empty means the outcome is unlinked. */
+  trace?: OutcomeAlignment[];
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
+
+/**
+ * A stored band and the provenance it was recorded with (B3.2). `band` is null
+ * when the score carries no band at all — an estimate or an unscored outcome —
+ * which is a distinct state from a zero-width band. `stale` marks a band whose
+ * score a later snapshot moved, so a consumer never presents it as current.
+ */
+export interface OutcomeInterval {
+  outcome_id: string;
+  band: {
+    low: number;
+    high: number;
+    n: number;
+    confidence_level: number;
+    seed: number | null;
+    method: string;
+    computed_at: string;
+    stale: boolean;
+  } | null;
+}
+
+/**
+ * The paired survey inputs a stored band was reproduced from (B3.1). `inputs`
+ * is null when no input set is retained — a legacy or aggregate-only outcome —
+ * which is a distinct state from a retained set and never an empty list that
+ * would read as zero responses. Each entry carries only an opaque per-pair
+ * token and the two numbers, so the shape is de-identified.
+ */
+export interface OutcomeInputs {
+  outcome_id: string;
+  inputs: {
+    respondent_id: string;
+    importance: number;
+    satisfaction: number;
+  }[] | null;
+}
+
+/**
+ * What a customer uses today for one Job (M2-07). `kind` is one of product,
+ * service, workaround, manual, nothing — a `nothing` row is real evidence for a
+ * new-market bet, not an absent record.
+ */
+export interface Alternative {
+  id?: string;
+  job_id?: string;
+  name?: string;
+  kind?: "product" | "service" | "workaround" | "manual" | "nothing";
+  notes?: string | null;
+  source_kind?: string;
+}
+
+/** A customer's own adequacy rating of one alternative against one outcome (M2-07). */
+export interface AlternativeLink {
+  outcome_id: string;
+  alternative_id: string;
+  adequacy: number;
+  usage_n?: number | null;
+  note?: string | null;
+}
+
+/** An alternative paired with the adequacy link that rates it for one outcome. */
+export interface OutcomeAlternative {
+  alternative: Alternative;
+  link: AlternativeLink;
+}
+
+/**
+ * One recorded alternative with the outcome it rates (M2-07.2). The landscape
+ * facet reads a whole job in one call rather than one request per outcome.
+ */
+export interface OutcomeAlternativeLink {
+  outcome_id: string;
+  alternative: Alternative;
+  link: AlternativeLink;
+}
+
+/**
+ * Whether an existing solution is recorded for an outcome (M2-07). `yes` means
+ * a solution is recorded; `no_linked_nothing` means we asked and the customer
+ * uses nothing today; `no_link_at_all` means we have not asked. Only `yes`
+ * means a solution exists — an empty inventory is never evidence.
+ */
+export type ExistingSolution = "yes" | "no_linked_nothing" | "no_link_at_all";
 
 export interface Evidence {
   id: string;
@@ -56,6 +167,8 @@ export interface Evidence {
   job_id?: string | null;
   step_id?: string | null;
   outcome_id?: string | null;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
 
 export interface Thesis {
@@ -153,6 +266,11 @@ export interface CanvasProvenance {
     outcomes: number;
     evidence: number;
   };
+  /**
+   * True when at least one write on this canvas was kept by the browser store
+   * because the sidecar was unreachable, so the board says who holds the record.
+   */
+  kept_by_browser?: boolean;
 }
 
 export interface CanvasData {
@@ -191,10 +309,17 @@ export interface StudioError {
   suggestion?: string | null;
   retryable: boolean;
   request_id?: string | null;
-  //: Which outcome field the failure belongs to, so the form can render it
-  //: beside the statement or rating the person mistyped. Absent when the
-  //: failure cannot be attributed to a single field.
-  field?: "statement" | "importance" | "satisfaction" | null;
+  /**
+   * Set to `"proxy"` when the Worker, not the sidecar, produced the body. A
+   * Worker-generated 502 is a transport failure even though it arrives
+   * structured, so the client falls back to the local BFF for it.
+   */
+  origin?: "proxy";
+  /** The input field that failed, when the failure names one. Omitted when the
+   * failure is not field-specific — a client can tell "no field" from "the
+   * field is the whole form" rather than guessing at a default. */
+  field?: string | null;
+
 }
 
 /** The one artifact a shared link carries. More kinds are additive. */
@@ -224,6 +349,7 @@ export interface ShareLink {
   token: string;
   url: string;
   expires_at: string;
+  shareable: boolean;
 }
 
 export type StudioTheme = "light" | "dark";
@@ -279,6 +405,8 @@ export interface Claim {
 export interface ToolApproval {
   id: string;
   prompt: string;
+  /** The arguments the model supplied, so the gate can show what will run. */
+  arguments?: Record<string, unknown>;
 }
 
 /** What goes on the wire with a turn: the sidecar's snake-case shape. */
@@ -309,6 +437,12 @@ export type ChatPart =
       name: string;
       status: ToolStatus;
       preview?: string;
+      /**
+       * Epoch milliseconds the store recorded when the running call arrived, so
+       * a pending row can show a real elapsed time without inventing one. Absent
+       * on a turn restored from history, where the store never saw it start.
+       */
+      startedAt?: number;
       /** Present while the runtime is waiting for the user's answer. */
       approval?: ToolApproval;
     }
@@ -348,6 +482,12 @@ export interface ChatMessage {
   error?: StudioError;
   /** The question this turn answered, kept so a failed turn can be retried. */
   retryText?: string;
+  /**
+   * When the turn was written, ISO 8601. Optional because a thread saved before
+   * this field existed replays without it: the transcript then shows no clock
+   * rather than an invented one.
+   */
+  createdAt?: string;
 }
 
 /**
@@ -383,6 +523,16 @@ export interface StudioBrief {
 }
 
 /**
+ * The stored form: one brief per workspace, with a stable id, so the CLI, the
+ * MCP server, and the Studio all read the same context instead of each keeping
+ * a copy. `localStorage` is only this object's cache.
+ */
+export interface StoredBrief extends StudioBrief {
+  id: string;
+  updated_at: string;
+}
+
+/**
  * Lenses reachable from the rail and the bar. Chat is always the primary
  * stage; a lens makes room for itself and never replaces the thread.
  */
@@ -397,6 +547,8 @@ export type WorkspacePanelId =
   | "memory"
   | "catchup"
   | "schedule"
+  | "dashboard"
+  | "studies"
   | "settings";
 
 /**
@@ -486,6 +638,11 @@ export interface TurnNode {
   role: string;
   content: string;
   created_at: string;
+  /**
+   * The ordered parts the agent produced. Stored raw: a reloaded thread
+   * re-validates each `ui` spec so an older card degrades instead of crashing.
+   */
+  parts?: ChatPart[];
   /** What each sentence stands behind, restored from the turn's citations. */
   claims?: Claim[];
 }
@@ -496,37 +653,78 @@ export interface ConversationTree {
   head_id: string | null;
 }
 
-export type ObservationKind =
+/** What an observation can be about. Mirrors `agentic_odi_core` categories. */
+export type ObservationCategory =
   | "career"
   | "opportunity"
   | "business"
-  | "stakeholder"
+  | "customer"
   | "constraint"
+  | "decision"
+  | "stakeholder"
   | "evidence"
-  | "preference";
+  | "preference"
+  | "other";
 
-export type ObservationStatus = "suggested" | "confirmed" | "dismissed";
+/**
+ * A proposed fact is not true yet: only a person can move it to `confirmed`,
+ * and a dismissed one never reaches a prompt again.
+ */
+export type ObservationKind = ObservationCategory;
+export type ObservationStatus =
+  | "suggested"
+  | "proposed"
+  | "confirmed"
+  | "dismissed";
+
+/** What an observation may be about. A note may also be unattached. */
+export type ObservationSubjectType = "job" | "step" | "outcome" | "evidence";
 
 /** One thing the agent believes about the PM, shown for correction. */
 export interface Observation {
   id: string;
+  /** The store's word for what a note is about; `category` is the screen's. */
   kind: ObservationKind;
+  category: ObservationCategory;
+  /** Owner stamped by the local write path (#1294); absent on sidecar responses. */
+  workspace_id?: string;
+  created_by?: string;
+  updated_by?: string;
   text: string;
-  data: Record<string, unknown>;
   status: ObservationStatus;
+  data: Record<string, unknown>;
   confidence: number;
+  /** The thread that produced the fact, so a panel can say where it came from. */
+  conversation_id?: string | null;
+  /** The turn the person said it in. */
+  source_message_id?: string | null;
   source_turn: number | null;
+  /** The record this note is about, when it is attached to one. */
+  subject_type?: ObservationSubjectType | null;
+  subject_id?: string | null;
   created_at: string;
   updated_at: string;
 }
 
 export interface Conversation {
   id: string;
+  /** Derived from the first user turn, so an empty thread has no name yet. */
   title: string;
+  /** Owner stamped by the local write path (#1294); absent on sidecar responses. */
+  workspace_id?: string;
+  created_by?: string;
+  updated_by?: string;
   created_at: string;
   updated_at: string;
   /** The visible branch head turn, when the conversation has branches. */
   head_id?: string | null;
+  /** An archived thread is still readable; only a delete loses it. */
+  archived?: boolean;
+}
+
+/** A conversation as the history list shows it: enough to name it and size it. */
+export interface ConversationSummary extends Conversation {
+  turn_count: number;
 }
 
 /** A conversation as the history list shows it: enough to name it and size it. */
@@ -535,15 +733,16 @@ export interface ConversationSummary extends Conversation {
 }
 
 export interface ConversationTurn {
-  id: number;
+  id: string;
   conversation_id: string;
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   created_at: string;
-  /** Stable client message id, when the turn was authored with one. */
+  /** The client's message id, so a restored branch matches the wire. */
   message_id?: string | null;
   /** The id of the turn this one answers, when it is a branch or edit. */
   parent_id?: string | null;
+  parts?: ChatPart[];
   /** Persisted claim citations, reattached to the stored prose on restore. */
   claims?: Claim[];
 }
@@ -551,6 +750,16 @@ export interface ConversationTurn {
 export interface LatestConversation {
   conversation: Conversation | null;
   turns: ConversationTurn[];
+}
+
+/** What the sidecar will tell the browser about the stored provider key. */
+export interface SettingsSummary {
+  base_url: string;
+  model: string;
+  mcp_url: string;
+  has_api_key: boolean;
+  /** A form safe to render: enough to recognise the key, none of the key. */
+  masked: string;
 }
 
 export interface CreateJobPayload {
@@ -572,6 +781,23 @@ export interface AddOutcomePayload {
   statement: string;
   importance: number;
   satisfaction: number;
+  importance_n?: number | null;
+  satisfaction_n?: number | null;
+  score_method?: "estimate" | "survey" | "import";
+  note?: string | null;
+}
+
+export interface ScoreSnapshot {
+  id: string;
+  outcome_id: string;
+  at: string;
+  importance?: number | null;
+  satisfaction?: number | null;
+  opportunity_score?: number | null;
+  importance_n?: number | null;
+  satisfaction_n?: number | null;
+  method?: "estimate" | "survey" | "import";
+  note?: string | null;
 }
 
 export interface ConnectorPreset {
@@ -686,6 +912,63 @@ export interface ChangelogData {
   releases: ChangelogRelease[];
 }
 
+/**
+ * The kinds of ODI entity a link can point at. Closed on purpose: an open
+ * string lets one writer say ``serves`` and another ``implements`` for the same
+ * meaning, and the graph stops being queryable. Mirrors the server's
+ * ``EntityType`` enum as a string union so the Studio can stay dependency-free.
+ */
+export type EntityType =
+  | "job"
+  | "step"
+  | "outcome"
+  | "evidence"
+  | "segment"
+  | "strategy";
+
+/**
+ * The closed vocabulary of typed edges between two ODI entities. Five values,
+ * no more. An external target (a Jira ticket, a Linear issue) is ``relates_to``
+ * plus ``external_system`` and ``external_id``, not a relationship value of its
+ * own. Mirrors the server's ``RelationshipType`` enum.
+ */
+export type RelationshipType =
+  | "evidence_for"
+  | "outcome_of"
+  | "blocked_by"
+  | "duplicates"
+  | "relates_to";
+
+/** A system outside Agentic ODI that a link can point at. */
+export type ExternalSystem =
+  | "jira"
+  | "linear"
+  | "jpd"
+  | "github"
+  | "notion";
+
+/**
+ * A first-class typed edge between two ODI entities.
+ *
+ * A link says "this evidence supports that outcome" or "this outcome is a
+ * step of that job" as structured data a query can answer, instead of prose a
+ * reader has to interpret. The Studio mirrors the server model here so a
+ * component can be props-only; the source of truth lives in
+ * ``packages/core/src/agentic_odi_core/models.py``.
+ */
+export interface Link {
+  id: string;
+  source_type: EntityType;
+  source_id: string;
+  target_type: EntityType;
+  target_id: string;
+  relationship_type: RelationshipType;
+  external_system?: ExternalSystem | null;
+  external_id?: string | null;
+  preview?: { title?: string; url?: string } | null;
+  created_at: string;
+}
+
 export interface ScheduledWork {
   id: string;
   name: string;
@@ -697,5 +980,9 @@ export interface ScheduledWork {
   job_id?: string | null;
   created_at: string;
   last_run_at?: string | null;
+  next_run_at?: string | null;
   result_summary?: string | null;
+  last_status?: "ok" | "failed" | "skipped" | null;
+  attempts?: number;
+  last_error?: string | null;
 }

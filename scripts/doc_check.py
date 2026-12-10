@@ -53,6 +53,13 @@ PATH_PARAM = re.compile(r"\{[^}]+\}")
 ENV_VAR = re.compile(r"\bAGENTIC_ODI_[A-Z0-9_]+\b")
 COMMAND_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 
+_FRONT_MATTER_RE = re.compile(r"^---\n.*?\n---\n?", re.DOTALL)
+
+
+def strip_front_matter(text: str) -> str:
+    """Remove YAML front matter from markdown if present."""
+    return _FRONT_MATTER_RE.sub("", text, count=1)
+
 
 def documentation(root: Path = ROOT) -> dict[str, str]:
     """Every living Markdown document the drift check reads.
@@ -67,7 +74,7 @@ def documentation(root: Path = ROOT) -> dict[str, str]:
         relative = path.relative_to(root).as_posix()
         if relative.startswith("docs/superpowers/"):
             continue
-        docs[relative] = path.read_text(encoding="utf-8")
+        docs[relative] = strip_front_matter(path.read_text(encoding="utf-8"))
     return docs
 
 
@@ -300,16 +307,6 @@ def readme_code_overview_paths(readme: str) -> list[str]:
     return paths
 
 
-# --- assistant-ui ledger ------------------------------------------------------
-
-LEDGER_HEADING = "# The assistant-ui ledger"
-LEDGER_SOURCE = "docs/assistant-ui-ledger.md"
-LEDGER_PROJECTION_HEADING = "#### What the runtime gives us, and what we did not take"
-LEDGER_STATUSES = {"Adopted", "Partial", "Planned", "Decision", "Rejected"}
-LEDGER_CITATION = re.compile(r"#(\d+)")
-LEDGER_DASH = "—"
-
-
 def _section_lines(text: str, heading: str) -> list[str]:
     """Lines from a heading until the next heading of the same level or higher."""
     lines = text.splitlines()
@@ -343,105 +340,18 @@ def _table_rows(lines: list[str]) -> list[list[str]]:
     return rows
 
 
-def ledger_errors(
-    source: str,
-    projection: str,
-    root: Path = ROOT,
-    delivered: set[str] | None = None,
-) -> list[str]:
-    """Check the assistant-ui ledger page and its Living Studio projection.
-
-    ``delivered`` is the set of issue/PR numbers this repository's history
-    proves merged. It is only supplied by the command-line entry point, which
-    reads git; on a shallow checkout the membership rule is skipped, because a
-    green docs job must not depend on how deep the clone happened to be.
-    """
-    has_source = LEDGER_HEADING in source
-    has_projection = LEDGER_PROJECTION_HEADING in projection
-    if not has_source and not has_projection:
-        return []
-    issues: list[str] = []
-    if not has_source:
-        return ["ledger projection exists but the source section is missing"]
-    if not has_projection:
-        return ["the ledger exists but its Living Studio projection is missing"]
-
-    rows: list[tuple[str, str, str, str]] = []
-    seen: set[str] = set()
-    for cells in _table_rows(_section_lines(source, LEDGER_HEADING)):
-        if len(cells) != 5:
-            continue
-        capability, status, file_cell, delivered_cell = cells[:4]
-        if capability in seen:
-            issues.append(f"duplicate ledger row: {capability}")
-        seen.add(capability)
-        if status not in LEDGER_STATUSES:
-            issues.append(f"unknown ledger status {status!r} for {capability}")
-            continue
-        rows.append((capability, status, file_cell, delivered_cell))
-        if status == "Adopted":
-            citation = LEDGER_CITATION.fullmatch(delivered_cell)
-            if citation is None:
-                issues.append(f"adopted row without a merged citation: {capability}")
-            elif delivered is not None and citation.group(1) not in delivered:
-                issues.append(
-                    f"adopted row cites #{citation.group(1)}, which history does not prove merged: {capability}"
-                )
-            if file_cell == LEDGER_DASH:
-                issues.append(f"adopted row names no file: {capability}")
-            else:
-                path = file_cell.strip("`")
-                if not (root / path).exists():
-                    issues.append(f"adopted row names a file that does not exist: {path}")
-        elif status == "Planned":
-            citation = LEDGER_CITATION.fullmatch(delivered_cell)
-            if citation is None:
-                issues.append(f"planned row names no owning issue: {capability}")
-            elif delivered is not None and citation.group(1) in delivered:
-                issues.append(
-                    f"planned row cites #{citation.group(1)}, which already merged: promote or reopen"
-                )
-        elif delivered_cell != LEDGER_DASH:
-            issues.append(f"{status.lower()} row must not cite a delivery: {capability}")
-
-    tallies: dict[str, int] = {}
-    declared: dict[str, int] = {}
-    for cells in _table_rows(_section_lines(source, LEDGER_HEADING)):
-        if len(cells) == 2:
-            if not cells[1].isdigit():
-                issues.append(f"count table row is not a number: {cells[1]}")
-                continue
-            declared[cells[0]] = int(cells[1])
-    for _, status, _, _ in rows:
-        tallies[status] = tallies.get(status, 0) + 1
-    for status in sorted(LEDGER_STATUSES):
-        if declared.get(status) != tallies.get(status, 0):
-            issues.append(
-                f"count table says {declared.get(status)} {status}, the rows say {tallies.get(status, 0)}"
-            )
-    if declared.get("Total") != len(rows):
-        issues.append(f"count table says {declared.get('Total')} total, the rows count {len(rows)}")
-
-    projected = {
-        (cells[0], cells[1], cells[3])
-        for cells in _table_rows(_section_lines(projection, LEDGER_PROJECTION_HEADING))
-        if len(cells) == 4
-    }
-    expected = {(r[0], r[1], r[3]) for r in rows if r[1] in {"Adopted", "Partial"}}
-    for missing in sorted(expected - projected):
-        issues.append(f"projection is missing a ledger row: {missing[0]}")
-    for extra in sorted(projected - expected):
-        issues.append(f"projection carries a row the ledger does not adopt: {extra[0]}")
-    return issues
+# --- assistant-ui ledger ------------------------------------------------------
 
 
 def delivered_references(subjects: list[str]) -> set[str]:
     """Issue/PR numbers that this repository's own history proves delivered."""
+    import assistant_ui_ledger
+
     refs: set[str] = set()
     for subject in subjects:
         if subject.startswith("Merge "):
             continue
-        refs.update(LEDGER_CITATION.findall(subject))
+        refs.update(assistant_ui_ledger.CITATION_RE.findall(subject))
     return refs
 
 
@@ -449,6 +359,15 @@ def git_subjects(root: Path = ROOT) -> list[str] | None:
     import subprocess
 
     try:
+        shallow = subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        if shallow.stdout.strip() == "true":
+            return None
         result = subprocess.run(
             ["git", "log", "--format=%s", "HEAD"],
             cwd=root,
@@ -465,6 +384,8 @@ def git_subjects(root: Path = ROOT) -> list[str] | None:
 
 
 def collect_issues(root: Path = ROOT, delivered: set[str] | None = None) -> list[str]:
+    import assistant_ui_ledger
+
     docs = documentation(root)
     issues: list[str] = []
     issues += [
@@ -496,12 +417,7 @@ def collect_issues(root: Path = ROOT, delivered: set[str] | None = None) -> list
 
     issues += [
         f"assistant-ui ledger: {issue}"
-        for issue in ledger_errors(
-            docs.get(LEDGER_SOURCE, ""),
-            docs.get("docs/living-studio.md", ""),
-            root=root,
-            delivered=delivered,
-        )
+        for issue in assistant_ui_ledger.validate_directory(root=root, delivered=delivered)
     ]
     return issues
 

@@ -1,0 +1,8 @@
+{
+  "capability": "`setMessages` (branch switch)",
+  "group": "runtime-store-and-adapters",
+  "status": "Adopted",
+  "file": "apps/studio/src/state/StudioContext.tsx",
+  "delivered": "#238",
+  "notes": "`switchBranch` swaps the visible path; the sidecar persists `head_id`."
+}
