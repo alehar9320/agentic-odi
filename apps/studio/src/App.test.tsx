@@ -141,11 +141,15 @@ beforeEach(() => {
     "studio.setupStep",
     "studio.intro",
     "studio.onboarding",
+    "studio.guidedTour.v1",
+    "studio.layout.leftDrawerOpen",
   ]) {
     window.localStorage.removeItem(key);
   }
   // Shell tests are not about onboarding: keep the tour out of their way.
   window.localStorage.setItem("studio.flags.firstRunWizard", "off");
+  window.localStorage.setItem("studio.flags.guidedTour", "off");
+  window.localStorage.setItem("studio.layout.leftDrawerOpen", "true");
   // The old five-field panel is the subject of its own suite below.
   window.localStorage.setItem("studio.flags.firstRunIntro", "off");
   window.localStorage.setItem("studio.brief", JSON.stringify(BRIEF));
@@ -510,11 +514,15 @@ describe("first-run tour", () => {
     expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
   });
 
-  it("opens the tour when the stage offers it", async () => {
+  it("opens the tour from the LeftDrawer Studio menu", async () => {
     prepareFreshRun();
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Show me around" }));
+    fireEvent.pointerDown(await screen.findByRole("button", { name: /^Studio menu/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Show me around" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("heading", { level: 2 })).toHaveTextContent(
@@ -526,7 +534,11 @@ describe("first-run tour", () => {
     prepareFreshRun();
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Show me around" }));
+    fireEvent.pointerDown(await screen.findByRole("button", { name: /^Studio menu/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Show me around" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: /My boss handed me a priority/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -549,7 +561,11 @@ describe("first-run tour", () => {
     prepareFreshRun();
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Show me around" }));
+    fireEvent.pointerDown(await screen.findByRole("button", { name: /^Studio menu/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Show me around" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: /Help me find the next one/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -561,6 +577,30 @@ describe("first-run tour", () => {
       await screen.findByText(/I need to find the next opportunity worth chasing/),
     ).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("subtle first-time guided tour", () => {
+  it("auto-starts on a fresh visit without blocking with FirstRunWizard, and persists dismissal", async () => {
+    window.localStorage.removeItem("studio.guidedTour.v1");
+    window.localStorage.setItem("studio.flags.guidedTour", "on");
+
+    render(<App />);
+
+    await waitFor(
+      () => {
+        expect(document.querySelector(".studio-tour-popover")).toBeInTheDocument();
+      },
+      { timeout: 1500 },
+    );
+    expect(document.querySelector(".wizard-panel")).toBeNull();
+
+    const closeBtn = document.querySelector<HTMLButtonElement>(".driver-popover-close-btn");
+    closeBtn?.click();
+
+    await waitFor(() => {
+      expect(window.localStorage.getItem("studio.guidedTour.v1")).toBe("dismissed");
+    });
   });
 });
 
@@ -1104,9 +1144,19 @@ describe("a model key that cannot be migrated", () => {
 
 describe("three-pane shell drawers", () => {
   it("collapses and expands the left navigation drawer, persists desktop preference, and keeps aria-controls valid", async () => {
+    window.localStorage.removeItem("studio.layout.leftDrawerOpen");
     render(<App />);
 
-    expect(await screen.findByRole("button", { name: "Start a new thread" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Studio navigation" })).toBeNull();
+
+    const showNav = await screen.findByRole("button", { name: "Show navigation" });
+    expect(showNav).toHaveAttribute("aria-expanded", "false");
+    expect(showNav).not.toHaveAttribute("aria-controls");
+
+    fireEvent.click(showNav);
+    expect(screen.getByRole("complementary", { name: "Studio navigation" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("studio.layout.leftDrawerOpen")).toBe("true");
+    expect(screen.getByRole("button", { name: "Start a new thread" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^What changed:/ })).toBeInTheDocument();
 
     const hideNav = screen.getByRole("button", { name: "Hide navigation" });
@@ -1114,15 +1164,7 @@ describe("three-pane shell drawers", () => {
 
     expect(screen.queryByRole("complementary", { name: "Studio navigation" })).toBeNull();
     expect(window.localStorage.getItem("studio.layout.leftDrawerOpen")).toBe("false");
-
-    const showNav = screen.getByRole("button", { name: "Show navigation" });
-    expect(showNav).toHaveFocus();
-    expect(showNav).toHaveAttribute("aria-expanded", "false");
-    expect(showNav).not.toHaveAttribute("aria-controls");
-
-    fireEvent.click(showNav);
-    expect(screen.getByRole("complementary", { name: "Studio navigation" })).toBeInTheDocument();
-    expect(window.localStorage.getItem("studio.layout.leftDrawerOpen")).toBe("true");
+    expect(screen.getByRole("button", { name: "Show navigation" })).toHaveFocus();
   });
 
   it("toggles the right details drawer open into empty state, remembers the last lens, and closes on /home", async () => {

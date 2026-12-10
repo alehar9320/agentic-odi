@@ -146,7 +146,7 @@ persistence group, which may not call the service door":
 
 | Group | Modules | Rule |
 |---|---|---|
-| **domain** | `models.py`, `evaluation.py`, `mapping.py`, `corpus.py`, `briefing.py`, `transcript.py`, `extraction.py`, `similarity.py`, `schedule.py`, `traceability.py`, `freshness.py` | The vocabulary: what a job, an outcome, a segment, a score *is*. `briefing.py` turns a finished run's result into the ordered lines a person reads and refuses a line that cannot name the record behind it. `freshness.py` says whether a derived verdict was computed from the store's current revision, so a stale one never reads as today's answer. `extraction.py` proposes outcome candidates from one quote through a swappable extractor, and `similarity.py` is the normaliser both sides of that comparison use. `traceability.py` reads the links an outcome carries and reports the three failures — orphans, unfunded objectives, drift. May import domain and `errors.py`; must not import persistence, methodology, or the rest of contract. |
+| **domain** | `models.py`, `evaluation.py`, `autocomplete.py`, `mapping.py`, `corpus.py`, `briefing.py`, `transcript.py`, `extraction.py`, `similarity.py`, `schedule.py`, `traceability.py`, `freshness.py` | The vocabulary: what a job, an outcome, a segment, a score *is*. `autocomplete.py` predicts the next ODI sentence from the journey stage and the stored names, with no model call, so the Studio and CLI ghost text share one rule engine. `briefing.py` turns a finished run's result into the ordered lines a person reads and refuses a line that cannot name the record behind it. `freshness.py` says whether a derived verdict was computed from the store's current revision, so a stale one never reads as today's answer. `extraction.py` proposes outcome candidates from one quote through a swappable extractor, and `similarity.py` is the normaliser both sides of that comparison use. `traceability.py` reads the links an outcome carries and reports the three failures — orphans, unfunded objectives, drift. May import domain and `errors.py`; must not import persistence, methodology, or the rest of contract. |
 | **persistence** | `repository.py`, `sqlite_repository.py`, `intent_store.py`, `events.py`, `funnel.py`, `factory.py`, `integrity.py`, `recovery.py`, `migrations.py`, `paths.py` | Stores what the other groups decide, and keeps the file it stores in readable — `integrity.py` gates a boot on a damaged store, `recovery.py` names the backup to restore, `migrations.py` is the numbered schema ledger both SQLite files run, `funnel.py` appends the five onboarding counters to the same log and reads them back, `paths.py` is the one place the two database files are resolved, so the CLI, the Studio sidecar, and the recovery helpers all agree on where they live. May import domain and `errors.py`; **must not import methodology** — the one rule a test enforces (`test_persistence_imports_no_methodology` in `tests/test_architecture.py`). |
 | **methodology** | `services.py`, `segmentation.py`, `strategy.py`, `router.py`, `messages.py`, `steve_jobs.py` | The ODI stages and the LLM path. `services.py` owns the service door every caller enters through; may import domain, persistence, and contract. |
 | **contract** | `contract.py`, `errors.py`, `remote.py`, `schema.py`, `connection.py`, `consent.py`, `logging.py`, `settings.py` | The MCP wire protocol, enforced against the live registry by `tests/contract/test_mcp_contract.py`. May be imported by anything; imports no persistence and no methodology. `logging.py` is the one logging configuration every entrypoint calls; it is here because anything may import it and it imports nothing from the package. `settings.py` declares every `AGENTIC_ODI_*` variable once, as a field with an alias, and fails fast on a value it cannot parse; `docs/reference/configuration.md` is its register. |
@@ -233,15 +233,16 @@ Unit tests are in `tests/scripts/test_pr_guards.py`.
 Repository rulesets `main-requires-ci-green` (id `25356329`) and `protect-main`
 (id `25656413`) both target `~DEFAULT_BRANCH`, are `active`, and set
 `current_user_can_bypass: never`. The first requires the `CI green` and
-`PR guardrails` status checks (`strict_required_status_checks_policy: false`,
-`do_not_enforce_on_create: false`); the second adds `deletion`,
+`PR guardrails` status checks with `strict_required_status_checks_policy: true`
+and the merge queue enabled; the second adds `deletion`,
 `non_fast_forward`, and `pull_request` with `required_approving_review_count: 0`
 and `require_extra_approval_for_unattributed_changes: true`. A ruleset cannot
 require a label, so `ai-merge-safe` is a gate of the merge path, not of
 `main`: `scripts/pr_ai_authorize.py` refuses `ai-merge-authorized` without it.
+The guardrail threshold is `max_behind: 10` in `.github/pr-guardrails/config.yml`.
 Rulesets are repository settings, not files; change them with `gh api` and record
 the decision in
-[ADR 0007](adr/0007-branch-protection-enforces-checks-not-labels.md). The names
+[ADR 0012](adr/0012-require-current-branches-and-queue-merges.md). The names
 these documents claim are checked against the workflow job names by
 `tests/test_adr_index.py`.
 
