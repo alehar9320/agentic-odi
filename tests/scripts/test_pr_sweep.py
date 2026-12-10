@@ -8,9 +8,10 @@ bucketing precedence, and the rendering are all pinned against real shapes.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
+import pr_sweep
 import pytest
 from pr_sweep import (
     ABANDONED_AFTER,
@@ -27,11 +28,25 @@ from pr_sweep import (
     main,
     parse_payload,
     render_json,
+    render_report,
     render_table,
 )
 
 # A fixed clock, so nothing here depends on the day the suite runs.
 NOW = datetime(2026, 11, 16, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _frozen_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the clock the command line reads, so the fixture cannot age out.
+
+    The fixtures carry fixed dates. Without this, the 14-day abandonment check
+    eventually outranks the buckets the CLI tests assert on, purely because the
+    suite runs on a later day.
+    """
+    monkeypatch.setattr(pr_sweep, "_utcnow", lambda: NOW)
+
+
 # The fixture names #1090 as already merged; everything else is open.
 MERGED = frozenset({1090})
 
@@ -289,7 +304,21 @@ def test_the_same_input_twice_gives_identical_output() -> None:
 # --- The command line --------------------------------------------------------
 
 
-def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[str]) -> None:
+class _FixedDateTime(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> _FixedDateTime:
+        fixed = cls(
+            NOW.year, NOW.month, NOW.day, NOW.hour, NOW.minute, NOW.second, tzinfo=timezone.utc
+        )
+        if tz is None:
+            return fixed.replace(tzinfo=None)
+        return fixed.astimezone(tz)
+
+
+def test_main_prints_the_table_from_the_fixtures(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d"]) == 0
     output = capsys.readouterr().out
 
@@ -297,7 +326,10 @@ def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[s
     assert "## green-mergeable" in output
 
 
-def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_json_prints_the_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
@@ -306,9 +338,11 @@ def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None
 
 
 def test_main_buckets_a_superseded_pull_request_from_the_offline_fixtures(
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """End to end: the sibling merged fixture drives the superseded bucket."""
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
@@ -328,3 +362,65 @@ def test_main_reports_a_missing_fixtures_file(
 
     assert main(["--fixtures", str(missing)]) == 1
     assert "could not read open pull requests" in capsys.readouterr().err
+
+
+# --- Rendering a saved report ------------------------------------------------
+
+
+def test_render_report_reproduces_the_table_from_the_saved_json() -> None:
+    """The workflow posts the report it validated, so both forms must agree."""
+    pull_requests = _pull_requests()
+    grouped = bucket_all(pull_requests, _context(pull_requests))
+    report = json.loads(render_json(grouped, len(pull_requests), "30d", NOW))
+
+    assert render_report(report) == render_table(grouped, len(pull_requests), "30d", NOW)
+
+
+def test_render_report_rejects_a_payload_without_buckets() -> None:
+    with pytest.raises(ValueError):
+        render_report({"window": "30d", "total_pull_requests": 1})
+
+
+def test_render_report_rejects_a_row_missing_a_table_field() -> None:
+    """A damaged report must fail loudly, not render blanks into the comment."""
+    payload = {
+        "window": "30d",
+        "total_pull_requests": 1,
+        "buckets": {"draft": [{"number": 1}]},
+    }
+
+    with pytest.raises(ValueError):
+        render_report(payload)
+
+
+def test_main_render_prints_the_saved_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pull_requests = _pull_requests()
+    grouped = bucket_all(pull_requests, _context(pull_requests))
+    report = tmp_path / "sweep-report.json"
+    report.write_text(render_json(grouped, len(pull_requests), "30d", NOW), encoding="utf-8")
+
+    assert main(["--render", str(report)]) == 0
+    output = capsys.readouterr().out
+
+    assert "open pull request(s) within --since 30d" in output
+    assert "## green-mergeable (1)" in output
+    assert "#1101" in output
+
+
+def test_main_render_reports_a_missing_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--render", str(tmp_path / "gone.json")]) == 1
+    assert "could not read the saved report" in capsys.readouterr().err
+
+
+def test_main_render_reports_a_malformed_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "sweep-report.json"
+    report.write_text("{}", encoding="utf-8")
+
+    assert main(["--render", str(report)]) == 1
+    assert "could not render the saved report" in capsys.readouterr().err

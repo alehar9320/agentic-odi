@@ -1,0 +1,12 @@
+# actionlint configuration for the required `workflow-analysis` job (ci.yml).
+#
+# `release.yml` targets the GitHub-hosted Intel macOS runner label
+# `macos-15-intel`. The actionlint release pinned in ci.yml (v1.7.7) ships a
+# runner-label database that predates this label, so its `runner-label` check
+# rejects it even though GitHub accepts it. Declaring the label here keeps the
+# gate focused on real workflow bugs instead of a stale label list.
+#
+# Remove this entry once the pinned actionlint recognises `macos-15-intel`.
+self-hosted-runner:
+  labels:
+    - macos-15-intel
