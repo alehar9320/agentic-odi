@@ -9,11 +9,12 @@ import platform
 import shutil
 import tarfile
 import tempfile
-import urllib.request
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
+
+import httpx
 
 from agentic_odi_cli import paths
 from agentic_odi_cli.version import __version__
@@ -173,14 +174,16 @@ def _require_https(url: str) -> None:
 
 def _default_fetch(url: str) -> str:
     _require_https(url)
-    with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - _require_https
-        return response.read().decode("utf-8")
+    response = httpx.get(url, timeout=10, follow_redirects=True)
+    response.raise_for_status()
+    return response.content.decode("utf-8")
 
 
 def _default_fetch_bytes(url: str) -> bytes:
     _require_https(url)
-    with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - _require_https
-        return response.read()
+    response = httpx.get(url, timeout=10, follow_redirects=True)
+    response.raise_for_status()
+    return response.content
 
 
 def latest_release(current: str, *, fetch: Callable[[str], str] | None = None) -> str | None:

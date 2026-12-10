@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 
+import httpx
 import pytest
+from agentic_odi_connectors import marketplace as marketplace_module
 from agentic_odi_connectors.catalog import PRESETS
 from agentic_odi_connectors.marketplace import (
     DockerTrustIndex,
@@ -276,3 +278,35 @@ def test_fetcher_refuses_a_non_http_listing_url() -> None:
     # point at file:// and turn a fetch into a local file read.
     with pytest.raises(MarketplaceUnavailable):
         _default_fetcher("file:///etc/passwd", timeout=1.0)
+
+
+def test_default_fetcher_returns_status_and_body_through_the_sync_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, content=b"registry exploded")
+
+    monkeypatch.setattr(
+        marketplace_module,
+        "new_sync_http_client",
+        lambda **kwargs: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    assert _default_fetcher("https://registry.example/servers", timeout=5.0) == (
+        500,
+        b"registry exploded",
+    )
+
+
+def test_default_fetcher_wraps_transport_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    monkeypatch.setattr(
+        marketplace_module,
+        "new_sync_http_client",
+        lambda **kwargs: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    with pytest.raises(MarketplaceUnavailable):
+        _default_fetcher("https://registry.example/servers", timeout=5.0)
