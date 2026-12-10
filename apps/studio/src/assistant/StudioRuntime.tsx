@@ -12,16 +12,24 @@
  */
 
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui/react";
+import {
+  AssistantRuntimeProvider,
+  useExternalStoreRuntime,
+  type ExternalStoreThreadData,
+  type ExternalStoreThreadListAdapter,
+} from "@assistant-ui/react";
 
 import { useStudio } from "../state/StudioContext";
-import type { ChatMessage } from "../types";
+import type { ChatMessage, ConversationSummary } from "../types";
+
+const EMPTY_CONVERSATIONS: ConversationSummary[] = [];
 import { createAttachmentAdapter, preparedAttachments } from "./attachments";
 import { textOf, toThreadMessageLike } from "./convert";
 import { createDictationAdapter } from "./dictation";
 import { textWithQuote, type ComposerQuote } from "./quote";
+import { createSpeechAdapter } from "./speech";
 
 export interface StudioSuggestion {
   title: string;
@@ -135,6 +143,14 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     messages,
     streaming,
     canvas,
+    conversationId,
+    conversations,
+    openConversation,
+    startNewThread,
+    closePanel,
+    closeSetup,
+    closeCustomize,
+    pushToast,
     sendMessage,
     regenerateFrom,
     editFrom,
@@ -147,11 +163,69 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
   const attachments = useMemo(() => createAttachmentAdapter(), []);
   // Null where speech recognition is missing, so the composer shows no mic.
   const dictation = useMemo(() => createDictationAdapter(), []);
+  // Null in a shell without Web Speech, so no Speak control is ever rendered
+  // where it could only throw.
+  const speech = useMemo(() => createSpeechAdapter(), []);
   const jobCount = canvas?.jobs.length ?? 0;
   const outcomeCount = canvas?.outcomes.length ?? 0;
   const suggestions = useMemo(
     () => suggestionsFor({ jobCount, outcomeCount }),
     [jobCount, outcomeCount],
+  );
+  const handlersRef = useRef({
+    conversationId,
+    openConversation,
+    startNewThread,
+    closePanel,
+    closeSetup,
+    closeCustomize,
+    pushToast,
+  });
+  useLayoutEffect(() => {
+    handlersRef.current = {
+      conversationId,
+      openConversation,
+      startNewThread,
+      closePanel,
+      closeSetup,
+      closeCustomize,
+      pushToast,
+    };
+  });
+
+  const threads = useMemo<readonly ExternalStoreThreadData<"regular">[]>(
+    () =>
+      (conversations ?? EMPTY_CONVERSATIONS).map((conversation) => ({
+        status: "regular" as const,
+        id: conversation.id,
+        title: conversation.title.trim() || "New conversation",
+      })),
+    [conversations],
+  );
+  const threadList = useMemo<ExternalStoreThreadListAdapter>(
+    () => ({
+      threadId: conversationId ?? undefined,
+      threads,
+      onSwitchToNewThread: () => {
+        const latest = handlersRef.current;
+        latest.startNewThread?.();
+        latest.closePanel?.();
+        latest.closeSetup?.();
+        latest.closeCustomize?.();
+      },
+      onSwitchToThread: async (id) => {
+        const latest = handlersRef.current;
+        latest.closeSetup?.();
+        latest.closeCustomize?.();
+        if (id === latest.conversationId || !latest.openConversation) {
+          return;
+        }
+        await latest.openConversation(id).catch(() =>
+          latest.pushToast?.("error", "I couldn't open that conversation."),
+        );
+      },
+    }),
+    [conversationId, threads],
   );
 
   const runtime = useExternalStoreRuntime<ChatMessage>({
@@ -162,7 +236,12 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     // #410: with a queue attached, a composer send during a run lands in the
     // lane instead of hitting a wall, and the lane drains in order.
     queue: queue ?? undefined,
-    adapters: { attachments, ...(dictation ? { dictation } : {}) },
+    adapters: {
+      attachments,
+      threadList,
+      ...(dictation ? { dictation } : {}),
+      ...(speech ? { speech } : {}),
+    },
     onNew: async (message) => {
       // assistant-ui attaches the composer quote as message metadata. The turn
       // carries it as a blockquote so the sidecar's stored text keeps it.
@@ -181,6 +260,19 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     onCancel: async () => {
       stopStreaming();
     },
+    ...(conversationId && openConversation
+      ? {
+          // Re-reading the thread must not cost a reply in flight:
+          // `openConversation` aborts the run and replaces the transcript with
+          // the sidecar's, so a reload waits until nothing is streaming.
+          onRefetchThread: async () => {
+            if (streaming) {
+              return;
+            }
+            await openConversation(conversationId);
+          },
+        }
+      : {}),
     setMessages: (next) => {
       switchBranch([...next]);
     },
@@ -188,6 +280,15 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
       await respondToApproval(approvalId, approved, reason);
     },
   });
+
+  useEffect(() => {
+    attachments.setAttachmentCountReader(
+      () => runtime.thread.composer.getState().attachments.length,
+    );
+    return () => {
+      attachments.setAttachmentCountReader(null);
+    };
+  }, [attachments, runtime]);
 
   return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>;
 }

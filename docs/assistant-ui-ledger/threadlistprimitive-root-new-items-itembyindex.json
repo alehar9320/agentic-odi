@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadListPrimitive.Root` / `.New` / `.Items` / `.ItemByIndex`",
+  "group": "thread-list",
+  "status": "Partial",
+  "file": "apps/studio/src/components/layout/LeftDrawer.tsx",
+  "delivered": null,
+  "notes": "`Root`, `New`, and `Items` render the left-drawer thread switcher; `ItemByIndex` is not needed alongside `Items`."
+}

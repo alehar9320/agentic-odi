@@ -1,0 +1,8 @@
+{
+  "capability": "`ActionBarMorePrimitive`",
+  "group": "action-bar",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Conversation.tsx",
+  "delivered": "#1361",
+  "notes": "Overflow menu (`More reply actions`) in `AssistantMessage` housing reply export and keeping hover visibility open while expanded."
+}

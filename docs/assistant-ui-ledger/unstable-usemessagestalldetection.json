@@ -1,0 +1,8 @@
+{
+  "capability": "`unstable_useMessageStallDetection`",
+  "group": "errors-and-honesty",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/StallNotice.tsx",
+  "delivered": "#431",
+  "notes": "Speaks only when output stops moving."
+}

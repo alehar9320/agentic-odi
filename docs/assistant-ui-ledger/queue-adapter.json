@@ -1,0 +1,8 @@
+{
+  "capability": "`queue` adapter",
+  "group": "runtime-store-and-adapters",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/queue.ts",
+  "delivered": "#410",
+  "notes": "Keeps a follow-up while a reply runs."
+}
