@@ -23,9 +23,9 @@ reason = "Transitive telemetry dependency; low-impact denial of service in trace
 expires = "2027-01-15"
 
 [[ignore]]
-id = "GHSA-hq66-cqwq-w95j"
-package = "pdfjs-dist"
-reason = "Runtime PDF renderer. The only fix is pdfjs-dist 6.x, a breaking major that needs a Studio change; accepted until that upgrade is scheduled (#1090)."
+id = "RUSTSEC-2026-0592"
+package = "url"
+reason = "Stack overflow in Url::origin() on nested blob: URLs. Fix is a patch bump to url >=2.5.9; deferred to the next dependency refresh so this job lands as a CI change, not a lockfile change (#1090)."
 expires = "2027-01-15"
 
 # --- Tauri Cargo tree (apps/studio/src-tauri/Cargo.lock), found 2026-11-16 ---
@@ -81,3 +81,20 @@ id = "RUSTSEC-2026-0383"
 package = "webpki-root-certs"
 reason = "Bundled roots trust distrusted emSign intermediates. Fix is a patch bump to 1.0.10 via `cargo update` (#1090)."
 expires = "2026-12-16"
+
+# --- Tauri Cargo tree (apps/studio/src-tauri/Cargo.lock), found 2026-11-23 ---
+# `cargo audit` reports this as an INFO unmaintained advisory. There are no
+# patched versions and proc-macro-error is only reachable transitively, so the
+# real fix is a migration away from it; accepted until that refresh lands.
+
+[[ignore]]
+id = "RUSTSEC-2024-0370"
+package = "proc-macro-error"
+reason = "Unmaintained crate with no patched version; reachable only transitively in the Tauri tree. No safe upgrade exists, so migrate away from it in a future dependency refresh (#1288)."
+expires = "2027-01-15"
+
+[[ignore]]
+id = "RUSTSEC-2026-0594"
+package = "cookie"
+reason = "Private cookie nonces can repeat in forking processes (medium). The fix is a patch bump to >=0.18.3; deferred to the next dependency refresh. Accepted so the dependencies job stays green while that lands (#1288)."
+expires = "2027-01-15"

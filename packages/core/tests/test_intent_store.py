@@ -2,7 +2,42 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.events import Event
 from agentic_odi_core.intent_store import IntentStore
+
+
+@pytest.fixture()
+def store(tmp_path: Path) -> Iterator[IntentStore]:
+    instance = IntentStore(str(tmp_path / "events.db"))
+    try:
+        yield instance
+    finally:
+        instance.close()
+
+
+def _remote(
+    event_id: str,
+    server_seq: int | None,
+    *,
+    workspace_id: str = "local",
+    event_type: str = "JOB_CREATED",
+    payload: dict[str, object] | None = None,
+) -> Event:
+    return Event(
+        id=0,
+        event_id=event_id,
+        workspace_id=workspace_id,
+        device_id="remote",
+        timestamp="2026-01-01T00:00:00+00:00",
+        type=event_type,
+        payload={"id": event_id} if payload is None else payload,
+        server_seq=server_seq,
+    )
 
 
 def test_append_and_get_stream_return_events_in_order(tmp_path) -> None:
@@ -46,3 +81,168 @@ def test_get_stream_treats_blank_payload_as_empty_dict(tmp_path) -> None:
         assert store.get_stream()[0]["payload"] == {}
     finally:
         store.close()
+
+
+def test_appending_the_same_event_id_twice_keeps_one_row(store: IntentStore) -> None:
+    first = store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    second = store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+
+    assert second["id"] == first["id"]
+    assert [event["event_id"] for event in store.get_stream()] == ["evt-1"]
+
+
+def test_an_event_id_from_another_workspace_is_a_conflict(store: IntentStore) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1", workspace_id="alpha")
+
+    with pytest.raises(ConflictError):
+        store.append("JOB_CREATED", {"id": "job-2"}, event_id="evt-1", workspace_id="beta")
+
+
+def test_get_stream_scopes_to_one_workspace_and_resumes_after_an_id(store: IntentStore) -> None:
+    first = store.append("JOB_CREATED", {"id": "job-1"}, workspace_id="local")
+    store.append("JOB_CREATED", {"id": "job-2"}, workspace_id="alpha")
+    second = store.append("STEP_CREATED", {"id": "step-1"}, workspace_id="local")
+
+    local = store.get_stream(workspace_id="local")
+    resumed = store.get_stream(workspace_id="local", after_id=first["id"])
+
+    assert [event["id"] for event in local] == [first["id"], second["id"]]
+    assert [event["id"] for event in resumed] == [second["id"]]
+
+
+def test_unsynced_only_excludes_events_that_already_have_a_server_sequence(
+    store: IntentStore,
+) -> None:
+    pending = store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    store.append("JOB_CREATED", {"id": "job-2"}, event_id="evt-2")
+    store.mark_synced({"evt-2": 7})
+
+    unsynced = store.get_stream(unsynced_only=True)
+
+    assert [event["event_id"] for event in unsynced] == ["evt-1"]
+    assert unsynced[0]["id"] == pending["id"]
+
+
+def test_after_server_seq_skips_unsynced_rows_and_the_boundary(store: IntentStore) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    store.append("JOB_CREATED", {"id": "job-2"}, event_id="evt-2")
+    store.mark_synced({"evt-2": 3})
+
+    assert [event["event_id"] for event in store.get_stream(after_server_seq=2)] == ["evt-2"]
+    assert store.get_stream(after_server_seq=3) == []
+
+
+def test_replay_order_sorts_synced_events_by_sequence_then_unsynced_by_append(
+    store: IntentStore,
+) -> None:
+    store.append("JOB_CREATED", {"id": "local-1"}, event_id="evt-1")
+    store.append("JOB_CREATED", {"id": "local-2"}, event_id="evt-2")
+    store.insert_remote([_remote("evt-r", 1)])
+    store.mark_synced({"evt-1": 2, "evt-2": 3})
+    store.append("JOB_CREATED", {"id": "local-3"}, event_id="evt-3")
+
+    assert [event["event_id"] for event in store.get_stream()] == [
+        "evt-1",
+        "evt-2",
+        "evt-r",
+        "evt-3",
+    ]
+    assert [event["event_id"] for event in store.get_stream(replay_order=True)] == [
+        "evt-r",
+        "evt-1",
+        "evt-2",
+        "evt-3",
+    ]
+
+
+def test_insert_remote_advances_the_matching_local_event(store: IntentStore) -> None:
+    local = store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+
+    store.insert_remote([_remote("evt-1", 4), _remote("evt-2", 5)])
+
+    events = {event["event_id"]: event for event in store.get_stream()}
+    assert sorted(events) == ["evt-1", "evt-2"]
+    assert events["evt-1"]["id"] == local["id"]
+    assert events["evt-1"]["server_seq"] == 4
+    assert events["evt-2"]["server_seq"] == 5
+    assert store.pending_count("local") == 0
+
+
+def test_mark_synced_counts_only_rows_that_were_pending(store: IntentStore) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    store.append("JOB_CREATED", {"id": "job-2"}, event_id="evt-2")
+
+    assert store.mark_synced({"evt-1": 10, "evt-2": 11, "missing": 12}) == 2
+    assert store.mark_synced({"evt-1": 20}) == 0
+    assert [event["server_seq"] for event in store.get_stream()] == [10, 11]
+
+
+def test_the_sync_cursor_round_trips_and_the_last_write_wins(store: IntentStore) -> None:
+    assert store.get_cursor("local") == 0
+
+    store.set_cursor("local", "https://one.example", 4)
+    assert store.get_cursor("local") == 4
+
+    store.set_cursor("local", "https://two.example", 9)
+    assert store.get_cursor("local") == 9
+    assert store.get_cursor("other") == 0
+
+
+def test_retag_workspace_moves_events_and_forgets_the_old_cursor(store: IntentStore) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1", workspace_id="alpha")
+    store.set_cursor("alpha", "https://remote.example", 6)
+
+    moved = store.retag_workspace("alpha", "beta")
+
+    assert moved == 1
+    assert store.get_stream(workspace_id="alpha") == []
+    assert [event["event_id"] for event in store.get_stream(workspace_id="beta")] == ["evt-1"]
+    assert store.get_cursor("alpha") == 0
+
+
+def test_max_server_seq_and_pending_count_are_scoped_per_workspace(store: IntentStore) -> None:
+    store.insert_remote(
+        [
+            _remote("evt-a", 3, workspace_id="alpha"),
+            _remote("evt-b", 8, workspace_id="alpha"),
+        ]
+    )
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-l", workspace_id="local")
+
+    assert store.max_server_seq("alpha") == 8
+    assert store.max_server_seq("local") == 0
+    assert store.pending_count("alpha") == 0
+    assert store.pending_count("local") == 1
+
+
+def test_clear_with_a_workspace_keeps_the_other_workspace_and_its_cursor(
+    store: IntentStore,
+) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1", workspace_id="alpha")
+    store.append("JOB_CREATED", {"id": "job-2"}, event_id="evt-2", workspace_id="local")
+    store.set_cursor("alpha", "https://remote.example", 5)
+    store.set_cursor("local", "https://remote.example", 7)
+
+    store.clear(workspace_id="alpha")
+
+    assert store.get_stream(workspace_id="alpha") == []
+    assert store.get_cursor("alpha") == 0
+    assert [event["event_id"] for event in store.get_stream(workspace_id="local")] == ["evt-2"]
+    assert store.get_cursor("local") == 7
+
+
+def test_a_failed_write_transaction_leaves_no_open_transaction(store: IntentStore) -> None:
+    with pytest.raises(RuntimeError):
+        with store.write_transaction():
+            raise RuntimeError("the read-check sequence failed")
+
+    assert store.conn.in_transaction is False
+    assert store.append("JOB_CREATED", {"id": "job-1"})["event_id"]
+
+
+def test_close_is_idempotent_and_a_late_checkpoint_is_safe(tmp_path: Path) -> None:
+    instance = IntentStore(str(tmp_path / "events.db"))
+
+    instance.close()
+    instance.close()
+    instance.checkpoint("PASSIVE")

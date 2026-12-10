@@ -11,11 +11,13 @@ import sys
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import uvicorn
 from agentic_odi_core import (
+    LINK_PAIR_RULES,
     ODI_ASSISTANT_PROMPT,
     ODI_FRAMEWORK_GUIDELINES,
     TOOL_SPECS,
@@ -24,19 +26,25 @@ from agentic_odi_core import (
     CandidateNotFoundError,
     CandidateStatus,
     ClaimCheckError,
+    ConflictError,
     CustomerOutcomeNotFoundError,
+    EntityType,
     EvidenceItemType,
     EvidenceNotFoundError,
     InterviewNotFoundError,
     InvalidOutcomeStatementError,
+    Job,
     JobNotFoundError,
     JobStage,
+    Link,
     OdiError,
     ODIService,
+    Outcome,
     OutcomeNotFoundError,
     OutcomeStatementError,
     ProposalStatus,
     QuoteNotFoundError,
+    RelationshipType,
     Repository,
     ScheduledWorkNotFoundError,
     ScoreMethod,
@@ -52,9 +60,11 @@ from agentic_odi_core import (
     configure_logging,
     error_envelope,
     evaluate_outcome_statement,
+    evidence_not_found,
     invalid_strategy_request,
     job_not_found,
     odi_schema,
+    outcome_not_found,
     scheduled_work_not_found,
 )
 from agentic_odi_core import (
@@ -70,8 +80,10 @@ from agentic_odi_core import (
     reject_candidate as reject_candidate_impl,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
+from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
+from fastmcp.exceptions import ResourceError
 from fastmcp.server.middleware import Middleware
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -288,6 +300,201 @@ def _evidence_not_found(evidence_id: str, hint: str | None = None) -> str:
     if hint:
         message = f"{message} {hint}"
     return _fail(EvidenceNotFoundError(evidence_id, hint), message)
+
+
+# ---------------------------------------------------------------------------
+# Read-only resources. Every one has a read-tool twin and calls the same
+# ODIService method, so browsing clients and tool-only clients cannot disagree.
+# ---------------------------------------------------------------------------
+
+_RESOURCE_PAGE_DEFAULT = 25
+_RESOURCE_PAGE_MAX = 100
+
+
+def _resource_page(limit: int | None, offset: int) -> tuple[int, int]:
+    """Validate the body-level page window shared by every list resource."""
+    if offset < 0:
+        raise ResourceError(f"offset must be 0 or greater, got {offset}.")
+    page_limit = _RESOURCE_PAGE_DEFAULT if limit is None else limit
+    if not 1 <= page_limit <= _RESOURCE_PAGE_MAX:
+        raise ResourceError(f"limit must be between 1 and {_RESOURCE_PAGE_MAX}, got {page_limit}.")
+    return page_limit, offset
+
+
+def _envelope(
+    items: list[dict[str, Any]], *, limit: int, offset: int, total: int
+) -> dict[str, Any]:
+    next_offset = offset + len(items)
+    return {
+        "items": items,
+        "page": {
+            "limit": limit,
+            "offset": offset,
+            "total": total,
+            "next_offset": next_offset if next_offset < total else None,
+        },
+    }
+
+
+def _outcomes_by_score(outcomes: list[Outcome]) -> list[dict[str, Any]]:
+    ranked = sorted(
+        outcomes,
+        key=lambda item: (item.opportunity_score is None, -(item.opportunity_score or 0.0)),
+    )
+    return [item.model_dump(mode="json") for item in ranked]
+
+
+def _landscape_document(jobs: Sequence[Job]) -> dict[str, Any]:
+    """Every job and its outcomes, capped per job but counted in full.
+
+    A job can hold more outcomes than one body should carry, so the document
+    returns at most ``_RESOURCE_PAGE_MAX`` rows per job. ``counts`` still
+    describes the whole store: a capped list that reported its own length as
+    the total would read as "this is everything" when it is not.
+    """
+    returned: list[Outcome] = []
+    total: list[Outcome] = []
+    documents: list[dict[str, Any]] = []
+    for job in jobs:
+        outcomes = get_service().get_outcomes(job_id=job.id)
+        total.extend(outcomes)
+        returned.extend(outcomes[:_RESOURCE_PAGE_MAX])
+        documents.append(job.model_dump(mode="json"))
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source": "local",
+        "jobs": documents,
+        "outcomes": _outcomes_by_score(returned),
+        "counts": {
+            "jobs": len(jobs),
+            "outcomes": len(total),
+            "underserved": sum(
+                1
+                for item in total
+                if item.opportunity_score is not None and item.opportunity_score > 10
+            ),
+        },
+    }
+
+
+@mcp.resource(
+    "odi://schema",
+    name="odi-schema",
+    description="The canonical JSON schema for every ODI entity.",
+    mime_type="application/schema+json",
+)
+def odi_schema_resource() -> dict[str, Any]:
+    return odi_schema()
+
+
+@mcp.resource(
+    "odi://capabilities",
+    description="The generated manifest of the MCP tool surface.",
+    mime_type="application/json",
+)
+def capabilities_resource() -> dict[str, Any]:
+    return capability_manifest()
+
+
+@mcp.resource(
+    "odi://framework",
+    description="The ODI framework guidelines as Markdown.",
+    mime_type="text/markdown",
+)
+def framework_resource() -> str:
+    return ODI_FRAMEWORK_GUIDELINES
+
+
+@mcp.resource(
+    "odi://landscape",
+    description="Every job and its ranked outcomes, with counts.",
+    mime_type="application/json",
+)
+def landscape_resource() -> dict[str, Any]:
+    return _landscape_document(get_service().get_jobs())
+
+
+@mcp.resource(
+    "odi://vision",
+    description="The Studio brief. Not stored on the MCP server yet.",
+    mime_type="application/json",
+)
+def vision_resource() -> dict[str, Any]:
+    # No server-side brief store exists. An empty 200 would read as "no vision".
+    raise ResourceError(
+        "Vision is not stored on the MCP server yet: no brief store exists. "
+        "Capture it in the Studio; this resource will return it once it persists."
+    )
+
+
+@mcp.resource(
+    "odi://jobs/{job_id}",
+    description="One Job-to-be-Done by id.",
+    mime_type="application/json",
+)
+def job_resource(job_id: str) -> dict[str, Any]:
+    job = get_service().get_job(job_id)
+    if job is None:
+        raise ResourceError(job_not_found(job_id))
+    return job.model_dump(mode="json")
+
+
+@mcp.resource(
+    "odi://jobs/{job_id}/landscape",
+    description="One job's outcomes, ranked, with counts.",
+    mime_type="application/json",
+)
+def job_landscape_resource(job_id: str) -> dict[str, Any]:
+    job = get_service().get_job(job_id)
+    if job is None:
+        raise ResourceError(job_not_found(job_id))
+    return _landscape_document([job])
+
+
+@mcp.resource(
+    "odi://outcomes/{outcome_id}",
+    description="One desired outcome by id.",
+    mime_type="application/json",
+)
+def outcome_resource(outcome_id: str) -> dict[str, Any]:
+    outcome = get_service().get_outcome(outcome_id)
+    if outcome is None:
+        raise ResourceError(outcome_not_found(outcome_id))
+    return outcome.model_dump(mode="json")
+
+
+@mcp.resource(
+    "odi://evidence/{evidence_id}",
+    description="One captured evidence record by id.",
+    mime_type="application/json",
+)
+def evidence_resource(evidence_id: str) -> dict[str, Any]:
+    evidence = get_service().get_evidence(evidence_id)
+    if evidence is None:
+        raise ResourceError(evidence_not_found(evidence_id))
+    return evidence.model_dump(mode="json")
+
+
+@mcp.resource(
+    "odi://evidence{?job_id,outcome_id,limit,offset}",
+    description="Evidence records, filtered and paged.",
+    mime_type="application/json",
+)
+def evidence_list_resource(
+    job_id: str | None = None,
+    outcome_id: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> dict[str, Any]:
+    page_limit, page_offset = _resource_page(limit, offset)
+    records = get_service().list_evidence(job_id=job_id, outcome_id=outcome_id)
+    window = records[page_offset : page_offset + page_limit]
+    return _envelope(
+        [record.model_dump(mode="json") for record in window],
+        limit=page_limit,
+        offset=page_offset,
+        total=len(records),
+    )
 
 
 def _interview_not_found(interview_id: str) -> str:
@@ -633,6 +840,32 @@ def list_alternatives(job_id: str | None = None, limit: int | None = None, offse
     """List the Alternatives recorded for a Job."""
     items = get_service().list_alternatives(job_id, limit=limit, offset=offset)
     return json.dumps([item.model_dump() for item in items])
+
+
+@mcp.tool
+def add_solution(
+    title: str,
+    hypothesis: str,
+    outcome_ids: list[str],
+    evidence_ids: list[str] | None = None,
+    strategy_path: str | None = None,
+) -> str:
+    """Propose a solution for one or more underserved outcomes (Stage 6).
+
+    Refuses the proposal when none of the linked outcomes is underserved, so a
+    solution is never recorded for an already-served need.
+    """
+    try:
+        solution = get_service().add_solution(
+            title=title,
+            hypothesis=hypothesis,
+            outcome_ids=outcome_ids,
+            evidence_ids=evidence_ids,
+            strategy_path=strategy_path,
+        )
+    except CoreValidationError as exc:
+        return _fail(exc)
+    return json.dumps(solution.model_dump())
 
 
 @mcp.tool
@@ -1396,6 +1629,38 @@ def delete_candidate(candidate_id: str) -> str:
 
 
 @mcp.tool
+def list_solutions(
+    job_id: str | None = None,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List proposed solutions, filtered by the job their outcomes serve or by status."""
+    try:
+        items = get_service().list_solutions(
+            job_id=job_id, status=status, limit=limit, offset=offset
+        )
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps([item.model_dump(mode="json") for item in items])
+
+
+@mcp.tool
+def update_solution(solution_id: str, status: str | None = None) -> str:
+    """Move a proposed solution through its life and return the updated record."""
+    updates: dict = {}
+    if status is not None:
+        updates["status"] = status
+    try:
+        solution = get_service().update_solution(solution_id, updates)
+    except CandidateNotFoundError:
+        return _candidate_not_found(solution_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return solution.model_dump_json()
+
+
+@mcp.tool
 def promote_evidence(
     evidence_id: str,
     target: str,
@@ -1688,6 +1953,59 @@ def merge_candidate(candidate_id: str, merged_into: str) -> str:
 
 
 @mcp.tool
+def suggest_duplicate_candidates(
+    interview_id: str | None = None,
+    threshold: float | None = None,
+) -> str:
+    """Suggest groups of proposed candidates that look like the same need.
+
+    Read-only: nothing is written. Each group is a list of candidate ids whose
+    statements score at or above ``threshold`` (default 0.82). A match is only
+    a suggestion -- a person chooses which candidate becomes the outcome target.
+    """
+    if threshold is not None and not 0.0 <= threshold <= 1.0:
+        return _fail(ValueError("threshold must be between 0 and 1"))
+    from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
+
+    groups = get_service().suggest_duplicate_groups(
+        interview_id,
+        DUPLICATE_THRESHOLD if threshold is None else threshold,
+    )
+    return json.dumps({"groups": groups})
+
+
+@mcp.tool
+def merge_candidates(target_id: str, merged_ids: list[str]) -> str:
+    """Merge proposed candidates' evidence into one accepted outcome.
+
+    ``target_id`` is an **outcome** id. Each id in ``merged_ids`` is a proposed
+    candidate whose verbatim quote is added as evidence on that outcome and then
+    marked ``merged`` with ``merged_into=target_id``. No second outcome is
+    created and the source candidates and quotes are retained. Repeating the
+    same merge changes nothing.
+    """
+    try:
+        outcome, evidence, merged = get_service().merge_candidates(target_id, merged_ids)
+    except CandidateNotFoundError as exc:
+        return _candidate_not_found(exc.resource_id)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(target_id)
+    except QuoteNotFoundError as exc:
+        return _quote_not_found(exc.resource_id)
+    except InterviewNotFoundError as exc:
+        return _interview_not_found(exc.interview_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps(
+        {
+            "outcome": outcome.model_dump(mode="json"),
+            "evidence": [item.model_dump(mode="json") for item in evidence],
+            "merged": [item.model_dump(mode="json") for item in merged],
+        }
+    )
+
+
+@mcp.tool
 def list_signals(unread_only: bool = False, limit: int = 50) -> str:
     """List recorded signals, newest first; ``unread_only`` trims to the badge."""
     signals = get_service().list_signals(unread_only=unread_only, limit=limit)
@@ -1897,8 +2215,45 @@ def unlink_outcome(outcome_id: str, field: str, key: str) -> str:
     return json.dumps(outcome.model_dump(mode="json"))
 
 
+#: Upper bound on how long ``links_add`` waits for an external preview.
+LINK_PREVIEW_TIMEOUT_SECONDS = 2.0
+
+
+async def _resolve_link_preview(external_system: str, external_id: str) -> dict[str, Any] | None:
+    if not external_system or not external_id:
+        return None
+    from agentic_odi_connectors.factory import build_connector
+    from agentic_odi_connectors.paths import config_path
+    from agentic_odi_connectors.registry import (
+        ConnectorNotFoundError,
+        ConnectorRegistry,
+    )
+
+    try:
+        config = ConnectorRegistry(config_path()).get(external_system)
+    except ConnectorNotFoundError:
+        return None
+    if config.enabled is False:
+        return None
+    try:
+        connector = build_connector(config)
+    except Exception:  # noqa: BLE001 - a bad config must not fail the write
+        log.warning("mcp.link_preview name=%s outcome=build_error", external_system)
+        return None
+    try:
+        data = await asyncio.wait_for(
+            connector.preview(external_id), timeout=LINK_PREVIEW_TIMEOUT_SECONDS
+        )
+    except Exception:  # noqa: BLE001 - timeouts and connector errors are non-fatal
+        log.warning("mcp.link_preview name=%s outcome=fetch_error", external_system)
+        return None
+    if data is None:
+        return None
+    return data.model_dump(mode="json")
+
+
 @mcp.tool
-def links_add(
+async def links_add(
     source_type: str,
     source_id: str,
     target_type: str,
@@ -1908,11 +2263,34 @@ def links_add(
     external_id: str | None = None,
     preview: dict | None = None,
 ) -> str:
-    """Create a typed link between two entities. Not yet implemented."""
-    return _fail(
-        NotImplementedError("links_add is not yet implemented"),
-        "Error: links_add is not yet implemented. The Link model and repository are in progress.",
-    )
+    """Create a typed link between two entities.
+
+    When ``external_system`` and ``external_id`` are set and no ``preview`` is
+    supplied, the named connector is asked for a best-effort preview that is
+    cached on the link. A slow, missing, or failing connector leaves
+    ``preview`` null and never fails the write; a caller-supplied ``preview``
+    is kept as-is and triggers no fetch.
+    """
+    if preview is None and external_system and external_id:
+        preview = await _resolve_link_preview(external_system, external_id)
+    try:
+        link = Link(
+            source_type=source_type,
+            source_id=source_id,
+            target_type=target_type,
+            target_id=target_id,
+            relationship_type=relationship_type,
+            external_system=external_system,
+            external_id=external_id,
+            preview=preview,
+        )
+    except ValidationError as exc:
+        return _fail(exc)
+    try:
+        created = get_repository().add_link(link)
+    except ConflictError as exc:
+        return _fail(exc, f"Error: {exc}")
+    return created.model_dump_json()
 
 
 @mcp.tool
@@ -1925,20 +2303,231 @@ def links_list(
     limit: int | None = None,
     offset: int | None = None,
 ) -> str:
-    """List links, optionally filtered by source, target, or relationship type. Not yet implemented."""
-    return _fail(
-        NotImplementedError("links_list is not yet implemented"),
-        "Error: links_list is not yet implemented. The Link model and repository are in progress.",
+    """List links, optionally filtered by source, target, or relationship type."""
+    links = get_repository().list_links(
+        source_type=source_type,
+        source_id=source_id,
+        target_type=target_type,
+        target_id=target_id,
+        relationship_type=relationship_type,
+        limit=limit,
+        offset=offset if offset is not None else 0,
     )
+    return json.dumps([link.model_dump(mode="json") for link in links])
 
 
 @mcp.tool
 def links_remove(link_id: str) -> str:
-    """Remove a link by ID. Not yet implemented."""
-    return _fail(
-        NotImplementedError("links_remove is not yet implemented"),
-        "Error: links_remove is not yet implemented. The Link model and repository are in progress.",
-    )
+    """Remove a link by ID."""
+    removed = get_repository().remove_link(link_id)
+    return json.dumps(removed)
+
+
+#: The directions ``links_traverse`` accepts, in the order it reports them.
+TRAVERSE_DIRECTIONS: tuple[str, ...] = ("outgoing", "incoming", "both")
+
+
+@mcp.tool
+def links_traverse(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    direction: str = "both",
+    limit: int | None = 50,
+) -> str:
+    """List the links touching one entity, naming the other endpoint on each row.
+
+    One hop only. ``outgoing`` means the entity is the link's source, so the
+    row names the target; ``incoming`` means it is the target, so the row names
+    the source; ``both`` is the union and every row says which it is. Ordering
+    is newest ``created_at`` first, then ``id``, so two identical calls agree.
+    ``limit`` bounds the whole answer, never each direction.
+    """
+    if direction not in TRAVERSE_DIRECTIONS:
+        return _fail(
+            CoreValidationError(
+                f"direction must be one of {', '.join(TRAVERSE_DIRECTIONS)}: got {direction!r}"
+            )
+        )
+
+    repository = get_repository()
+    hits: list[tuple[str, Link]] = []
+    if direction in ("outgoing", "both"):
+        for link in repository.list_links(
+            source_type=source_type,
+            source_id=source_id,
+            relationship_type=relationship_type,
+            limit=limit,
+        ):
+            hits.append(("outgoing", link))
+    if direction in ("incoming", "both"):
+        for link in repository.list_links(
+            target_type=source_type,
+            target_id=source_id,
+            relationship_type=relationship_type,
+            limit=limit,
+        ):
+            hits.append(("incoming", link))
+
+    hits.sort(key=lambda hit: hit[1].id)
+    hits.sort(key=lambda hit: hit[1].created_at, reverse=True)
+
+    rows: list[dict[str, Any]] = []
+    for walked, link in hits:
+        if walked == "outgoing":
+            entity_type, entity_id = link.target_type, link.target_id
+        else:
+            entity_type, entity_id = link.source_type, link.source_id
+        row: dict[str, Any] = {
+            "entity_type": entity_type.value,
+            "entity_id": entity_id,
+            "relationship_type": link.relationship_type.value,
+            "direction": walked,
+        }
+        if link.preview is not None:
+            row["preview"] = link.preview
+        rows.append(row)
+        if limit is not None and len(rows) >= limit:
+            break
+    return json.dumps(rows)
+
+
+#: Text fields read to score a suggested link, per entity type. An entity type
+#: with no useful text is left out of the mapping and out of candidacy: the
+#: source must carry text to compare against, and the target must carry text to
+#: score. Every closed entity type carries at least one text field here.
+ENTITY_TEXT_FIELDS: dict[EntityType, tuple[str, ...]] = {
+    EntityType.JOB: ("name", "description"),
+    EntityType.STEP: ("name",),
+    EntityType.OUTCOME: ("statement",),
+    EntityType.EVIDENCE: ("name", "content"),
+    EntityType.SEGMENT: ("name", "rationale"),
+    EntityType.STRATEGY: ("thesis",),
+}
+
+#: A suggestion below this confidence is never returned.
+_SUGGEST_MIN_CONFIDENCE = 0.35
+
+#: Hard cap on how many suggestions a caller may request.
+_SUGGEST_MAX = 20
+
+
+def _entity_text(entity_type: EntityType, entity: Any) -> str:
+    """Join the text fields an entity exposes, for scoring suggestions."""
+    fields = ENTITY_TEXT_FIELDS.get(entity_type, ())
+    parts = [str(getattr(entity, field, "") or "") for field in fields]
+    return " ".join(parts)
+
+
+@mcp.tool
+def links_suggest(
+    source_type: str,
+    source_id: str,
+    relationship_type: str | None = None,
+    max_suggestions: int = 5,
+) -> str:
+    """Propose the most likely typed links for one entity.
+
+    Candidates are the entities the source's link rules allow, scored by Jaccard
+    overlap of their normalised text and ordered by descending confidence then
+    target id, so the same store always returns the same list. Read-only: no
+    link is written and nothing is persisted.
+    """
+    try:
+        source_entity_type = EntityType(source_type)
+    except ValueError:
+        return _fail(
+            ValueError(f"unknown source_type {source_type!r}"),
+            f"Error: unknown source_type {source_type!r}.",
+        )
+
+    try:
+        max_suggestions = min(max(int(max_suggestions), 1), _SUGGEST_MAX)
+    except (TypeError, ValueError):
+        max_suggestions = _SUGGEST_MAX
+
+    resolved_relationship: RelationshipType | None = None
+    if relationship_type is not None:
+        try:
+            resolved_relationship = RelationshipType(relationship_type)
+        except ValueError:
+            return _fail(
+                ValueError(f"unknown relationship_type {relationship_type!r}"),
+                f"Error: unknown relationship_type {relationship_type!r}.",
+            )
+
+    repository = get_repository()
+    getters = {
+        EntityType.JOB: repository.get_job,
+        EntityType.STEP: repository.get_step,
+        EntityType.OUTCOME: repository.get_outcome,
+        EntityType.EVIDENCE: repository.get_evidence,
+        EntityType.SEGMENT: repository.get_segment,
+        EntityType.STRATEGY: repository.get_strategy,
+    }
+    source = getters[source_entity_type](source_id)
+    if source is None:
+        return _fail(
+            ValueError(f"{source_type} {source_id} not found"),
+            f"Error: {source_type} {source_id} not found.",
+        )
+
+    source_text = _entity_text(source_entity_type, source)
+
+    rules: list[tuple[RelationshipType, frozenset[EntityType]]] = []
+    if resolved_relationship is not None:
+        allowed_sources, allowed_targets = LINK_PAIR_RULES[resolved_relationship]
+        if source_entity_type not in allowed_sources:
+            return json.dumps([])
+        rules.append((resolved_relationship, allowed_targets))
+    else:
+        rules = [
+            (kind, targets)
+            for kind, (allowed_sources, targets) in LINK_PAIR_RULES.items()
+            if source_entity_type in allowed_sources
+        ]
+
+    listers: dict[EntityType, Any] = {
+        EntityType.JOB: repository.list_jobs,
+        EntityType.STEP: repository.list_steps,
+        EntityType.OUTCOME: lambda: list(repository.outcomes.values()),
+        EntityType.EVIDENCE: repository.list_evidence,
+        EntityType.SEGMENT: repository.list_segments,
+        EntityType.STRATEGY: repository.list_strategies,
+    }
+
+    linked: set[tuple[EntityType, str]] = set()
+    for link in repository.list_links(source_type=source_type, source_id=source_id):
+        linked.add((link.target_type, link.target_id))
+    for link in repository.list_links(target_type=source_type, target_id=source_id):
+        linked.add((link.source_type, link.source_id))
+
+    seen: set[tuple[EntityType, str]] = set()
+    suggestions: list[dict[str, Any]] = []
+    for kind, allowed_targets in rules:
+        for target_type in allowed_targets:
+            for entity in listers[target_type]():
+                key = (target_type, entity.id)
+                if key == (source_entity_type, source_id) or key in seen or key in linked:
+                    #: An entity is never suggested as a link to itself, and a
+                    #: pair already linked in either direction is not suggested.
+                    continue
+                seen.add(key)
+                score, shared = token_overlap(source_text, _entity_text(target_type, entity))
+                if score < _SUGGEST_MIN_CONFIDENCE:
+                    continue
+                suggestions.append(
+                    {
+                        "target_type": target_type.value,
+                        "target_id": entity.id,
+                        "relationship_type": kind.value,
+                        "confidence": round(score, 2),
+                        "reason": "shared terms: " + ", ".join(shared[:3]),
+                    }
+                )
+
+    suggestions.sort(key=lambda item: (-item["confidence"], item["target_id"]))
+    return json.dumps(suggestions[:max_suggestions])
 
 
 @mcp.tool

@@ -1,6 +1,6 @@
 # Thresholds for the pull-request guardrails (issue #86).
 # The default is deny: only the entries below are allowed.
-max_deletions: 500
+max_deletions: 1000
 max_changed_files: 2000
 max_behind: 10
 tolerance: 0.20

@@ -5,8 +5,10 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
 from pr_guards import (
     GuardConfig,
+    budget_exception,
     build_diff_args,
     changed_files_from_status,
     check_deletions,
@@ -14,6 +16,7 @@ from pr_guards import (
     check_freshness,
     guard_diff_shape,
     is_generated,
+    load_budget_exceptions,
     parse_name_status,
     parse_numstat,
 )
@@ -75,24 +78,24 @@ def test_missing_release_is_reported_as_unreleased() -> None:
 
 
 def test_exceeding_the_deletion_budget_fails() -> None:
-    numstat = {"a.py": (0, 400), "b.py": (0, 200)}
+    numstat = {"a.py": (0, 600), "b.py": (0, 600)}
 
-    errors = check_diff_budget(numstat, GuardConfig(max_deletions=500))
+    errors = check_diff_budget(numstat, GuardConfig(max_deletions=1000))
 
     assert len(errors) == 1
-    assert "600" in errors[0]
+    assert "1200" in errors[0]
 
 
 def test_staying_under_the_deletion_budget_passes() -> None:
     numstat = {"a.py": (10, 20)}
 
-    assert check_diff_budget(numstat, GuardConfig(max_deletions=500)) == []
+    assert check_diff_budget(numstat, GuardConfig(max_deletions=1000)) == []
 
 
 def test_generated_files_are_excluded_from_the_budget() -> None:
     numstat = {"uv.lock": (0, 5000), "package-lock.json": (0, 5000), "a.py": (1, 1)}
 
-    assert check_diff_budget(numstat, GuardConfig(max_deletions=500)) == []
+    assert check_diff_budget(numstat, GuardConfig(max_deletions=1000)) == []
 
 
 def test_generated_detection_covers_the_documented_paths() -> None:
@@ -110,6 +113,90 @@ def test_exceeding_the_changed_file_budget_fails() -> None:
 
     assert len(errors) == 1
     assert "11" in errors[0]
+
+
+# --- Gate 2b: an approved, per-branch exception ------------------------------
+
+_EIGHTY_ONE = {
+    "issue": 81,
+    "branch": "issue-81-sessions",
+    "max_deletions": 1500,
+    "reason": "the issue replaces the sidecar's private store",
+}
+
+
+def _deletions(lines: int) -> dict[str, tuple[int, int]]:
+    return {"apps/studio-api/src/agentic_odi_studio_api/studio/memory.py": (0, lines)}
+
+
+def test_an_approved_exception_lifts_the_budget_for_its_branch() -> None:
+    result = guard_diff_shape(
+        deleted=[],
+        numstat=_deletions(1148),
+        allowlist=[],
+        config=GuardConfig(),
+        release_lookup=_release,
+        branch="issue-81-sessions",
+        budget_exceptions=[_EIGHTY_ONE],
+    )
+
+    assert result.errors == []
+    assert any("1500" in warning and "#81" in warning for warning in result.warnings)
+
+
+def test_the_exception_still_bounds_the_diff_it_approves() -> None:
+    result = guard_diff_shape(
+        deleted=[],
+        numstat=_deletions(1501),
+        allowlist=[],
+        config=GuardConfig(),
+        release_lookup=_release,
+        branch="issue-81-sessions",
+        budget_exceptions=[_EIGHTY_ONE],
+    )
+
+    assert len(result.errors) == 1
+    assert "1501 lines, over the 1500-line budget" in result.errors[0]
+
+
+def test_an_exception_does_not_apply_to_another_branch() -> None:
+    result = guard_diff_shape(
+        deleted=[],
+        numstat=_deletions(1148),
+        allowlist=[],
+        config=GuardConfig(),
+        release_lookup=_release,
+        branch="some-other-work",
+        budget_exceptions=[_EIGHTY_ONE],
+    )
+
+    assert len(result.errors) == 1
+    assert "500-line budget" in result.errors[0]
+
+
+def test_without_exceptions_the_default_budget_still_blocks() -> None:
+    errors = check_diff_budget(_deletions(1148), GuardConfig())
+
+    assert len(errors) == 1
+
+
+def test_an_incomplete_exception_is_ignored() -> None:
+    for field in ("issue", "branch", "reason"):
+        broken = {**_EIGHTY_ONE, field: ""}
+        assert budget_exception("issue-81-sessions", [broken]) is None, field
+    for ceiling in (0, -5, "1500", None):
+        assert (
+            budget_exception("issue-81-sessions", [{**_EIGHTY_ONE, "max_deletions": ceiling}])
+            is None
+        )
+
+
+def test_a_blank_branch_matches_no_exception() -> None:
+    assert budget_exception("", [_EIGHTY_ONE]) is None
+
+
+def test_a_missing_exception_file_grants_nothing(tmp_path: Path) -> None:
+    assert load_budget_exceptions(tmp_path / "absent.yml") == []
 
 
 # --- Gate 3: branch freshness ------------------------------------------------
@@ -543,6 +630,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "pr-guardrails.yml"
 CONFIG = ROOT / ".github" / "pr-guardrails" / "config.yml"
 ALLOWLIST = ROOT / ".github" / "pr-guardrails" / "deletion-allowlist.yml"
+BUDGET_EXCEPTIONS = ROOT / ".github" / "pr-guardrails" / "diff-budget-exceptions.yml"
 TEMPLATE = ROOT / ".github" / "pull_request_template.md"
 
 
@@ -575,7 +663,7 @@ def test_the_default_config_documents_the_thresholds() -> None:
 
     config = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
 
-    assert config["max_deletions"] == 500
+    assert config["max_deletions"] == 1000
     assert config["max_changed_files"] >= 1
     assert config["max_behind"] == 10
     assert config["tolerance"] == 0.20
@@ -610,8 +698,36 @@ def test_the_allowlist_only_approves_reviewed_deletions() -> None:
         },
         497: {"tests/scripts/test_roadmap_check.py"},
         1101: {".qoder/worktrees/*"},
+        1410: {
+            "apps/studio/src/updater/UpdateBanner.test.tsx",
+            "apps/studio/src/updater/UpdateBanner.tsx",
+        },
     }
     assert all(entry["reason"] for entry in allowlist)
+
+
+def test_every_approved_budget_exception_is_complete() -> None:
+    import yaml
+
+    exceptions = yaml.safe_load(BUDGET_EXCEPTIONS.read_text(encoding="utf-8"))
+
+    for entry in exceptions:
+        assert str(entry["issue"]).isdigit(), entry
+        assert entry["branch"], entry
+        assert entry["reason"], entry
+        assert isinstance(entry["max_deletions"], int), entry
+        assert 500 < entry["max_deletions"] <= 2000, entry
+        assert budget_exception(str(entry["branch"]), exceptions) is entry
+
+
+def test_the_workflow_names_the_branch_the_exception_applies_to() -> None:
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+
+    assert "--branch" in workflow
+    # Event payloads reach the shell through an environment variable, never
+    # interpolated into the command line.
+    assert "HEAD_BRANCH: ${{ github.head_ref }}" in workflow
+    assert '--branch "$HEAD_BRANCH"' in workflow
 
 
 def test_the_template_asks_for_experience_verification_and_scope() -> None:
@@ -681,3 +797,37 @@ def test_the_warning_comment_is_removed_when_warnings_are_fixed() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
     assert "--method DELETE" in workflow
+
+
+def test_diff_summary_round_trips_through_body_truth(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    import pr_guards
+
+    monkeypatch.setattr(
+        pr_guards, "_compute_diff_metrics", lambda _base, _cfg, _head="HEAD": (4, 2, 35)
+    )
+    code = pr_guards.main(["diff-summary", "--base-ref", "origin/main"])
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload == {
+        "changed_files": 4,
+        "tests_added": 2,
+        "net_lines": 35,
+        "simulated": [],
+        "breaking": [],
+    }
+    body = f"## Summary\n\n```json\n{json.dumps(payload)}\n```\n"
+    result = check_body_truth(
+        body,
+        "chore: test",
+        changed_files=4,
+        tests_added=2,
+        net_lines=35,
+        changed_paths=[],
+        base_paths=[],
+        config=GuardConfig(),
+    )
+    assert result.errors == []

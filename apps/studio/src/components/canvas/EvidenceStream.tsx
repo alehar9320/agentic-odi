@@ -62,10 +62,18 @@ export function EvidenceStream() {
     return [...known, ...rest].map((id) => byId.get(id) as Evidence);
   }, [evidence, storedOrder]);
 
-  const jobNames = useMemo(
-    () => new Map(jobs.map((job) => [job.id, job.name || job.id])),
-    [jobs],
-  );
+  // Only jobs the store named can label a record: a job's id is not a name, and a
+  // raw id is never visible text here. An unnamed job is captioned instead.
+  const jobNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const job of jobs) {
+      const name = job.name?.trim();
+      if (name) {
+        names.set(job.id, name);
+      }
+    }
+    return names;
+  }, [jobs]);
 
   // Rows reached this far, so they are on the screen: during a reload or after a
   // failed one they are the previous copy, and the caption says so rather than
@@ -322,13 +330,22 @@ export function EvidenceStream() {
               </figcaption>
               <blockquote>{item.content || "No text captured."}</blockquote>
               <span className="evidence__meta">
-                {linkedJob ? `Linked to ${linkedJob}` : "Not linked to a job"}
+                {linkedJob ? (
+                  `Linked to ${linkedJob}`
+                ) : item.job_id ? (
+                  <span title={item.job_id}>Linked to a job</span>
+                ) : (
+                  "Not linked to a job"
+                )}
                 {item.source_name ? ` · ${item.source_name}` : ""}
                 {item.item_type ? ` · ${item.item_type}` : ""}
                 {item.outcome_id ? (
                   <>
                     {" · "}
-                    Supports <b>{item.outcome_id}</b>
+                    Supports{" "}
+                    <b title={item.outcome_id}>
+                      {outcomeMap.get(item.outcome_id)?.statement?.trim() || "an outcome"}
+                    </b>
                     {outcomeMap.has(item.outcome_id) ? (
                       <>
                         {" "}
@@ -363,7 +380,7 @@ export function EvidenceStream() {
                     >
                       {jobs.map((job) => (
                         <option key={job.id} value={job.id}>
-                          {job.id}: {job.name ?? ""}
+                          {job.name?.trim() || "Unnamed job"}
                         </option>
                       ))}
                     </select>

@@ -250,7 +250,7 @@ describe("CustomizePage blocked install", () => {
     expect(describedBy).toBeTruthy();
 
     const note = document.getElementById(describedBy as string);
-    expect(note?.textContent).toContain("needs the local service");
+    expect(note?.textContent).toContain("optional local-service add-on");
     expect(
       screen.getAllByRole("button", { name: "Start the local service" }).length,
     ).toBeGreaterThan(0);
@@ -278,7 +278,7 @@ describe("CustomizePage blocked install", () => {
     // installation guidance to explain or attach to.
     expect(screen.getAllByText("Added").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
-    expect(screen.queryByText(/needs the local service/)).toBeNull();
+    expect(screen.queryByText(/optional local-service add-on/)).toBeNull();
   });
 
   it("says nothing when the sidecar is available", () => {
@@ -298,6 +298,6 @@ describe("CustomizePage blocked install", () => {
     render(<CustomizePage />);
 
     expect(screen.getAllByRole("button", { name: "Add" })[0]).toBeEnabled();
-    expect(screen.queryByText(/needs the local service/)).toBeNull();
+    expect(screen.queryByText(/optional local-service add-on/)).toBeNull();
   });
 });

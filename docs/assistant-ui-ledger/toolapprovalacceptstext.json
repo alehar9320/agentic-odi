@@ -1,0 +1,8 @@
+{
+  "capability": "`toolApprovalAcceptsText`",
+  "group": "tools-and-toolkits",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Helper checking whether a structured `ToolApprovalOption` accepts free-text input; current approval cards support free-text decline reasons directly and can adopt it when multi-option prompts arrive."
+}

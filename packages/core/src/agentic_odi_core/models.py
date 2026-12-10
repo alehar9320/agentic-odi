@@ -7,7 +7,14 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import BaseModel, Field, ValidationError, computed_field, model_validator
+
+from agentic_odi_core.errors import ValidationError as DomainValidationError
+from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class Direction(str, Enum):
@@ -576,6 +583,12 @@ class ExtractedCandidate(BaseModel):
     status: CandidateStatus = Field(
         CandidateStatus.PROPOSED, description="Where this candidate sits in review"
     )
+    quote_text: str | None = Field(
+        None,
+        description=(
+            "The verbatim quote this candidate came from; acceptance writes it as evidence"
+        ),
+    )
     interview_id: str | None = Field(None, description="The interview record, if known")
     job_id: str | None = Field(
         None, description="The Job this candidate would become an outcome of"
@@ -608,6 +621,94 @@ class CustomerOutcome(BaseModel):
     @property
     def opportunity_score(self) -> float:
         return self.customer_value.opportunity_score
+
+
+MessageRole = Literal["user", "assistant", "tool", "system"]
+ObservationCategory = Literal[
+    "career",
+    "opportunity",
+    "business",
+    "customer",
+    "constraint",
+    "decision",
+    "stakeholder",
+    "evidence",
+    "preference",
+    "other",
+]
+ObservationStatus = Literal["proposed", "confirmed", "dismissed"]
+
+BRIEF_ID = "brief"
+
+
+class Conversation(BaseModel):
+    """One durable thread between a person and an agent.
+
+    The thread is the product's primary artifact, so it lives in the same
+    event-sourced store as jobs and outcomes rather than in one browser.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    title: str | None = Field(None, description="Derived from the first user turn")
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+    workspace_id: str = Field(DEFAULT_WORKSPACE, description="Workspace that owns this thread")
+    device_id: str = Field(DEFAULT_DEVICE, description="Device that started this thread")
+    archived: bool = Field(False, description="Archived threads stay readable but leave the rail")
+    head_id: str | None = Field(None, description="Message id of the branch currently on screen")
+
+
+class Message(BaseModel):
+    """One turn of a conversation.
+
+    ``parts`` is the ordered list the client renders — prose, UI specs, tool
+    events — stored raw so a reloaded thread shows the cards it showed live.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    conversation_id: str = Field(..., description="Owning conversation")
+    parent_id: str | None = Field(
+        None, description="Message this turn answers; siblings share a parent to branch"
+    )
+    role: MessageRole
+    content: str = Field("", description="Plain-text content of the turn")
+    parts: list[dict[str, Any]] = Field(
+        default_factory=list, description="Ordered render parts: prose, ui specs, tool events"
+    )
+    claims: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Evidence claims for this turn, each citing the outcome evidence behind it",
+    )
+    tool_calls: list[dict[str, Any]] = Field(
+        default_factory=list, description="Tool calls issued during this turn"
+    )
+    created_at: datetime = Field(default_factory=_utcnow)
+    model: str | None = Field(None, description="Model that produced an assistant turn")
+    tokens_in: int | None = Field(None, description="Input tokens for this turn")
+    tokens_out: int | None = Field(None, description="Output tokens for this turn")
+    workspace_id: str = Field(DEFAULT_WORKSPACE, description="Workspace that owns this turn")
+
+
+class Observation(BaseModel):
+    """A short, attributable fact the agent believes about the person.
+
+    Proposed observations carry no weight: only a person can move one to
+    ``confirmed``, and a ``dismissed`` one is never injected into a prompt again.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    conversation_id: str | None = Field(None, description="Thread that produced this fact")
+    text: str = Field(..., max_length=300, description="The fact, in the person's words")
+    category: ObservationCategory = "other"
+    status: ObservationStatus = "proposed"
+    data: dict[str, Any] = Field(
+        default_factory=dict, description="Structured detail behind the text"
+    )
+    confidence: float = Field(0.5, description="How sure the agent claims to be, 0 to 1")
+    source_message_id: str | None = Field(None, description="Turn the fact came from")
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+    workspace_id: str = Field(DEFAULT_WORKSPACE, description="Workspace that owns this fact")
 
 
 #: B-provisional convention (M2-07). The *allowed values* of ``source_kind`` and
@@ -942,6 +1043,24 @@ class V2MOM(BaseModel):
     )
 
 
+class Brief(BaseModel):
+    """The standing context block: what the person is building and for whom.
+
+    One per workspace, with a stable id, so the CLI, the MCP server, and the
+    Studio all read the same brief instead of each keeping its own copy.
+    """
+
+    id: str = Field(BRIEF_ID, description="Stable id — one brief per workspace")
+    product_name: str = ""
+    product_url: str = ""
+    target_user: str = ""
+    job_statement: str = ""
+    core_problem: str = ""
+    v2mom: V2MOM | None = Field(None, description="The vision this brief is aiming at")
+    updated_at: datetime = Field(default_factory=_utcnow)
+    workspace_id: str = Field(DEFAULT_WORKSPACE, description="Workspace that owns this brief")
+
+
 class ScheduledWorkStatus(str, Enum):
     PENDING = "pending"
     SCHEDULED = "scheduled"
@@ -983,30 +1102,90 @@ class ScheduledWork(BaseModel):
     last_run_at: str | None = Field(None, description="ISO timestamp of last execution")
     next_run_at: str | None = Field(None, description="ISO timestamp of next scheduled execution")
     result_summary: str | None = Field(None, description="Execution outcome or error summary")
+    last_status: Literal["ok", "failed", "skipped"] | None = Field(
+        None, description="Outcome of the most recent run: ok, failed, or skipped"
+    )
+    attempts: int = Field(0, description="Consecutive failed attempts since the last success")
+    last_error: str | None = Field(
+        None, description="Type and message of the most recent run failure"
+    )
+
+
+class EntityType(str, Enum):
+    """The kinds of ODI entity a link can point at.
+
+    Closed on purpose: an open string lets one writer say ``serves`` and
+    another ``implements`` for the same meaning, and the graph stops being
+    queryable. There is no ``candidate`` member — no such model exists.
+    """
+
+    JOB = "job"
+    STEP = "step"
+    OUTCOME = "outcome"
+    EVIDENCE = "evidence"
+    SEGMENT = "segment"
+    STRATEGY = "strategy"
 
 
 class RelationshipType(str, Enum):
-    """Typed relationship between two domain entities.
+    """The closed vocabulary of typed edges between two ODI entities.
 
-    Mirrors Jira-style issue links but is AI-native: links carry structured
-    metadata that LLMs can traverse without guessing.
+    Five values, no more. An external target (a Jira ticket, a Linear issue)
+    is ``relates_to`` plus ``external_system`` and ``external_id``, not a
+    relationship value of its own.
     """
 
-    references = "references"
-    serves = "serves"
-    blocked_by = "blocked_by"
-    blocking = "blocking"
-    duplicates = "duplicates"
-    relates_to = "relates_to"
-    implements = "implements"
-    validates = "validates"
-    evidence_for = "evidence_for"
-    outcome_of = "outcome_of"
-    external_jira = "external_jira"
-    external_linear = "external_linear"
-    external_jpd = "external_jpd"
-    external_github = "external_github"
-    external_notion = "external_notion"
+    EVIDENCE_FOR = "evidence_for"
+    OUTCOME_OF = "outcome_of"
+    BLOCKED_BY = "blocked_by"
+    DUPLICATES = "duplicates"
+    RELATES_TO = "relates_to"
+
+
+class ExternalSystem(str, Enum):
+    """A system outside Agentic ODI that a link can point at."""
+
+    JIRA = "jira"
+    LINEAR = "linear"
+    JPD = "jpd"
+    GITHUB = "github"
+    NOTION = "notion"
+
+
+_ANY_ENTITY: frozenset[EntityType] = frozenset(EntityType)
+
+# The single source of truth for which (source, target) entity pairs each
+# relationship permits. ``LINK_SAME_TYPE_RELATIONSHIPS`` refines the entries
+# whose target must be the source's own type rather than any entity.
+LINK_PAIR_RULES: dict[RelationshipType, tuple[frozenset[EntityType], frozenset[EntityType]]] = {
+    RelationshipType.EVIDENCE_FOR: (
+        frozenset({EntityType.EVIDENCE}),
+        frozenset({EntityType.OUTCOME, EntityType.STEP, EntityType.JOB}),
+    ),
+    RelationshipType.OUTCOME_OF: (
+        frozenset({EntityType.OUTCOME}),
+        frozenset({EntityType.STEP, EntityType.JOB}),
+    ),
+    RelationshipType.BLOCKED_BY: (_ANY_ENTITY, _ANY_ENTITY),
+    RelationshipType.DUPLICATES: (_ANY_ENTITY, _ANY_ENTITY),
+    RelationshipType.RELATES_TO: (_ANY_ENTITY, _ANY_ENTITY),
+}
+
+LINK_SAME_TYPE_RELATIONSHIPS: frozenset[RelationshipType] = frozenset({RelationshipType.DUPLICATES})
+
+
+def _unwrap_domain_validation_error(exc: ValidationError) -> DomainValidationError | None:
+    """Recover the domain error Pydantic wrapped, or ``None`` if it did not.
+
+    Pydantic folds any ``ValueError`` raised in a validator into its own
+    ``ValidationError``. The domain error is a ``ValueError`` subclass, so its
+    identity is carried in ``ctx['error']`` and has to be pulled back out.
+    """
+    for error in exc.errors():
+        inner = error.get("ctx", {}).get("error")
+        if isinstance(inner, DomainValidationError):
+            return inner
+    return None
 
 
 #: The full set of relationship kinds, as plain strings, for consumers that do
@@ -1015,25 +1194,65 @@ LINK_RELATIONSHIP_TYPES: list[str] = [member.value for member in RelationshipTyp
 
 
 class Link(BaseModel):
-    """A first-class typed link between two agentic-odi entities.
+    """A first-class typed edge between two ODI entities.
 
-    Links connect jobs, steps, outcomes, evidence, candidates, segments, and
-    strategies without changing ODI scoring or segmentation logic. A human
-    must approve each link before it is written (human-in-the-loop).
+    A link says "this evidence supports that outcome" or "this outcome is a
+    step of that job" as structured data a query can answer, instead of prose
+    a reader has to interpret. A human approves each link before it is
+    written; this model owns only the invariants it can check alone.
     """
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    source_type: str = Field(..., description="The type of the source entity")
+    source_type: EntityType = Field(..., description="The type of the source entity")
     source_id: str = Field(..., description="The ID of the source entity")
-    target_type: str = Field(..., description="The type of the target entity")
+    target_type: EntityType = Field(..., description="The type of the target entity")
     target_id: str = Field(..., description="The ID of the target entity")
     relationship_type: RelationshipType = Field(..., description="The type of relationship")
-    external_system: str | None = Field(
-        None, description="External system that originated the link, if any"
+    external_system: ExternalSystem | None = Field(
+        None, description="External system the target lives in, if any"
     )
-    external_id: str | None = Field(None, description="External ID in the origin system, if any")
-    preview: dict | None = Field(None, description="Cached preview of the target entity")
+    external_id: str | None = Field(None, description="Target ID inside that external system")
+    preview: dict[str, Any] | None = Field(None, description="Cached preview of the target entity")
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         description="When the link was created",
     )
+
+    def __init__(self, **data: Any) -> None:
+        try:
+            super().__init__(**data)
+        except ValidationError as exc:
+            domain_error = _unwrap_domain_validation_error(exc)
+            if domain_error is None:
+                raise
+            raise domain_error from None
+
+    @model_validator(mode="after")
+    def _link_is_closed_and_honest(self) -> Link:
+        if self.source_type is self.target_type and self.source_id == self.target_id:
+            raise DomainValidationError(
+                f"A link cannot point at itself: {self.source_type.value} {self.source_id}"
+            )
+
+        allowed_sources, allowed_targets = LINK_PAIR_RULES[self.relationship_type]
+        if self.source_type not in allowed_sources or self.target_type not in allowed_targets:
+            targets = ", ".join(sorted(t.value for t in allowed_targets))
+            raise DomainValidationError(
+                f"{self.relationship_type.value} cannot link "
+                f"{self.source_type.value} to {self.target_type.value}; "
+                f"allowed targets are: {targets}"
+            )
+
+        if self.relationship_type in LINK_SAME_TYPE_RELATIONSHIPS and (
+            self.target_type is not self.source_type
+        ):
+            raise DomainValidationError(
+                f"{self.relationship_type.value} requires both ends to be the same "
+                f"entity type; got {self.source_type.value} and {self.target_type.value}"
+            )
+
+        if (self.external_system is None) != (self.external_id is None):
+            raise DomainValidationError(
+                "external_system and external_id must be set together or both omitted"
+            )
+        return self

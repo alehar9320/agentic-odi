@@ -96,10 +96,23 @@ class FixtureStatementExtractor:
         return [Proposal(statement=sentence.strip()) for sentence in _split_sentences(quote)]
 
 
+#: Known abbreviations whose period is not a sentence boundary.
+#: Prevents false splits in the middle of company names like "Acme Ltd. Co."
+_ABBREVIATIONS = frozenset({"Inc", "Ltd", "Co"})
+
+
 def _split_sentences(quote: str) -> list[str]:
-    """Split a quote on sentence boundaries, dropping empties."""
-    parts = re.split(r"(?<=[.!?])\s+", quote.strip())
-    return [part for part in parts if part.strip()]
+    """Split a quote on sentence boundaries, dropping empties.
+
+    Known abbreviations (``Inc.``, ``Ltd.``, ``Co.``) are shielded so their
+    periods do not split a sentence in the middle of a company name.
+    """
+    # Shield abbreviation periods so they are not treated as sentence ends.
+    shielded = quote
+    for abbr in _ABBREVIATIONS:
+        shielded = shielded.replace(f"{abbr}.", f"{abbr}\x00")
+    parts = re.split(r"(?<=[.!?])\s+", shielded.strip())
+    return [part.replace("\x00", ".") for part in parts if part.strip()]
 
 
 class ExtractionError(Exception):
@@ -180,6 +193,7 @@ async def extract_candidates(
         repo.add_extracted_candidate(
             ExtractedCandidate(
                 quote_id=quote_id,
+                quote_text=quote,
                 interview_id=interview_id,
                 job_id=job_id,
                 step_id=step_id,
