@@ -62,7 +62,7 @@ function memberList(value: unknown): SegmentMember[] {
       statement:
         typeof candidate.statement === "string" && candidate.statement !== ""
           ? candidate.statement
-          : candidate.id,
+          : "Untitled outcome",
       opportunityScore: typeof score === "number" && Number.isFinite(score) ? score : null,
     });
   }
@@ -114,9 +114,10 @@ export function OutcomeCard({ node }: NodeProps) {
     <article
       className={`ui-card ui-card--outcome${underserved ? " ui-card--urgent" : ""}`}
       aria-label={`Outcome ${id}`}
+      title={id}
     >
       <header className="ui-card__head">
-        <span className="ui-card__id">{id}</span>
+        <span className="ui-card__id">Outcome</span>
         {sample ? (
           <span
             className="badge badge--amber"
@@ -215,7 +216,7 @@ export function OpportunityBoard({ node }: NodeProps) {
   const title = str(node.props, "title");
   const rows = recordList(node.props.outcomes)
     .map((outcome) => ({
-      id: str(outcome, "id", "—"),
+      id: str(outcome, "id"),
       statement: str(outcome, "statement"),
       score: scoreOf(outcome),
     }))
@@ -239,10 +240,12 @@ export function OpportunityBoard({ node }: NodeProps) {
               return (
                 <tr
                   className={underserved ? "ui-table__row--urgent" : undefined}
-                  key={`${row.id}-${index}`}
+                  key={`${row.id || index}-${index}`}
                 >
                   <td>
-                    <span className="ui-card__id">{row.id}</span>
+                    <span className="ui-card__id" title={row.id || undefined}>
+                      Outcome
+                    </span>
                     <span className="ui-table__statement">{row.statement}</span>
                   </td>
                   <td>
@@ -292,9 +295,10 @@ export function ImpactSimulation({ node }: NodeProps) {
     <article
       className="ui-card ui-card--impact"
       aria-label={`Impact simulation for ${outcomeId}`}
+      title={outcomeId}
     >
       <header className="ui-card__head">
-        <span className="ui-card__id">{outcomeId}</span>
+        <span className="ui-card__id">Outcome</span>
         <span className="ui-caption">Impact simulation</span>
         <span className="badge badge--amber">Simulated</span>
       </header>
@@ -452,7 +456,7 @@ export function DecisionRecord({ node }: NodeProps) {
         {outcomeId ? (
           <div className="ui-field">
             <dt>Serves</dt>
-            <dd>{outcomeId}</dd>
+            <dd title={outcomeId}>{str(node.props, "statement") || "an outcome"}</dd>
           </div>
         ) : null}
         <div className="ui-field">
@@ -492,7 +496,7 @@ function formatConfidence(confidence: number): string {
 
 export function SegmentCard({ node }: NodeProps) {
   const id = str(node.props, "id", "Segment");
-  const name = str(node.props, "name", id);
+  const name = str(node.props, "name", "Segment");
   const people = str(node.props, "people");
   const jobStatement = str(node.props, "jobStatement");
   const rationale = str(node.props, "rationale");
@@ -515,10 +519,9 @@ export function SegmentCard({ node }: NodeProps) {
   }
 
   return (
-    <article className="ui-card ui-card--segment" aria-label={`Segment: ${name}`}>
+    <article className="ui-card ui-card--segment" aria-label={`Segment: ${name}`} title={id}>
       <header className="ui-card__head">
-        <span className="ui-card__id">{id}</span>
-        <span className="ui-caption">Segment</span>
+        <span className="ui-card__id">Segment</span>
         {/* A verdict is never shown apart from the confidence behind it. */}
         <ScorePill tone={VERDICT_TONE[verdict] ?? "neutral"}>
           {`${VERDICT_LABEL[verdict] ?? verdict} · ${formatConfidence(confidence)} confidence`}
@@ -543,7 +546,7 @@ export function SegmentCard({ node }: NodeProps) {
         ) : null}
         <div className="ui-field">
           <dt>Evidence</dt>
-          <dd>{`${outcomeIds.length} outcomes: ${outcomeIds.join(", ") || "none"}`}</dd>
+          <dd title={outcomeIds.join(", ") || undefined}>{`${outcomeIds.length} outcomes`}</dd>
         </div>
         {rationale ? (
           <div className="ui-field">
@@ -574,8 +577,8 @@ export function SegmentCard({ node }: NodeProps) {
                     }
                   }}
                   aria-label={`Open ${member.id}: ${member.statement}`}
+                  title={member.id}
                 >
-                  <span className="ui-member__id">{member.id}</span>
                   <span className="ui-member__statement">{member.statement}</span>
                   <span
                     className={`ui-member__score${
@@ -603,7 +606,9 @@ export function SegmentCard({ node }: NodeProps) {
 
       {unclustered.length > 0 ? (
         <p className="ui-caption">
-          {`Unclustered — too few outcomes to be a market: ${unclustered.join(", ")}`}
+          <span title={unclustered.join(", ")}>
+            {`Unclustered — too few outcomes to be a market (${unclustered.length})`}
+          </span>
         </p>
       ) : null}
 
@@ -640,7 +645,7 @@ export function StrategyCard({ node }: NodeProps) {
       <header className="ui-card__head">
         <span className="ui-card__id">Innovation strategy</span>
         <ScorePill tone={KIND_TONE[kind] ?? "neutral"}>{KIND_LABEL[kind] ?? kind}</ScorePill>
-        {segmentId ? <span className="ui-caption">for {segmentId}</span> : null}
+        {segmentId ? <span className="ui-caption" title={segmentId}>for a segment</span> : null}
       </header>
 
       <p className="ui-card__statement">

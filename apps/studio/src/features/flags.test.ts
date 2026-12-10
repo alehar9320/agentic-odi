@@ -91,3 +91,16 @@ describe("first-run wizard flag", () => {
     }
   });
 });
+
+describe("guidedTour flag", () => {
+  it("is on by default and respects overrides", () => {
+    expect(resolveFlag("guidedTour", {})).toEqual({
+      enabled: true,
+      source: "default",
+      raw: null,
+    });
+    expect(resolveFlag("guidedTour", { env: "off" }).enabled).toBe(false);
+    expect(resolveFlag("guidedTour", { stored: "off" }).enabled).toBe(false);
+    expect(resolveFlag("guidedTour", { query: "off" }).enabled).toBe(false);
+  });
+});

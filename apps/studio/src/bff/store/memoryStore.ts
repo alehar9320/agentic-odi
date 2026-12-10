@@ -1,5 +1,6 @@
 import type { Observation, ScoreSnapshot } from "../../types";
 import { nowIso } from "../id";
+import { StorageWriteGuard } from "./storageFull";
 import {
   byCreated,
   bySeq,
@@ -32,8 +33,8 @@ export class MemoryLocalStore implements LocalStore {
   private readonly turns: StoredTurn[] = [];
   private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
-  private readonly interviewDrafts = new Map<string, InterviewDraft>();
   private lease: DrainLease | null = null;
+  private readonly guard = new StorageWriteGuard();
 
   // A Map-backed store has no second connection to lose, so it never asks for a
   // reload. The accessors exist to satisfy `LocalStore`.
@@ -43,9 +44,24 @@ export class MemoryLocalStore implements LocalStore {
     return () => undefined;
   }
 
+  get storageFull(): boolean {
+    return this.guard.storageFull;
+  }
+
+  subscribeStorageFull(listener: () => void): () => void {
+    return this.guard.subscribe(listener);
+  }
+
+  /** One write, guarded so a full origin pauses every later write. */
+  private write<T>(run: () => Promise<T>): Promise<T> {
+    return this.guard.run(run);
+  }
+
   async nextSeq(): Promise<number> {
-    this.seq += 1;
-    return this.seq;
+    return this.write(async () => {
+      this.seq += 1;
+      return this.seq;
+    });
   }
 
   async listJobs(): Promise<StoredJob[]> {
@@ -57,11 +73,15 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putJob(job: StoredJob): Promise<void> {
-    this.jobs.set(job.id, job);
+    return this.write(async () => {
+      this.jobs.set(job.id, job);
+    });
   }
 
   async deleteJob(id: string): Promise<void> {
-    this.jobs.delete(id);
+    return this.write(async () => {
+      this.jobs.delete(id);
+    });
   }
 
   async listSteps(jobId?: string): Promise<StoredStep[]> {
@@ -75,11 +95,15 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putStep(step: StoredStep): Promise<void> {
-    this.steps.set(step.id, step);
+    return this.write(async () => {
+      this.steps.set(step.id, step);
+    });
   }
 
   async deleteStep(id: string): Promise<void> {
-    this.steps.delete(id);
+    return this.write(async () => {
+      this.steps.delete(id);
+    });
   }
 
   async listOutcomes(jobId?: string): Promise<StoredOutcome[]> {
@@ -93,16 +117,22 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putOutcome(outcome: StoredOutcome): Promise<void> {
-    this.outcomes.set(outcome.id, outcome);
+    return this.write(async () => {
+      this.outcomes.set(outcome.id, outcome);
+    });
   }
 
   async deleteOutcome(id: string): Promise<void> {
-    this.outcomes.delete(id);
+    return this.write(async () => {
+      this.outcomes.delete(id);
+    });
   }
 
   async putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void> {
-    const seq = await this.nextSeq();
-    this.scoreSnapshots.set(snapshot.id, { ...snapshot, seq });
+    return this.write(async () => {
+      const seq = await this.nextSeq();
+      this.scoreSnapshots.set(snapshot.id, { ...snapshot, seq });
+    });
   }
 
   async listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]> {
@@ -112,11 +142,13 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async deleteScoreSnapshots(outcomeId: string): Promise<void> {
-    for (const [id, snapshot] of this.scoreSnapshots) {
-      if (snapshot.outcome_id === outcomeId) {
-        this.scoreSnapshots.delete(id);
+    return this.write(async () => {
+      for (const [id, snapshot] of this.scoreSnapshots) {
+        if (snapshot.outcome_id === outcomeId) {
+          this.scoreSnapshots.delete(id);
+        }
       }
-    }
+    });
   }
 
   async listEvidence(jobId?: string): Promise<StoredEvidence[]> {
@@ -130,11 +162,15 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putEvidence(evidence: StoredEvidence): Promise<void> {
-    this.evidence.set(evidence.id, evidence);
+    return this.write(async () => {
+      this.evidence.set(evidence.id, evidence);
+    });
   }
 
   async deleteEvidence(id: string): Promise<void> {
-    this.evidence.delete(id);
+    return this.write(async () => {
+      this.evidence.delete(id);
+    });
   }
 
   async listObservations(): Promise<Observation[]> {
@@ -144,19 +180,27 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putObservation(observation: Observation): Promise<void> {
-    this.observations.set(observation.id, observation);
+    return this.write(async () => {
+      this.observations.set(observation.id, observation);
+    });
   }
 
   async deleteObservation(id: string): Promise<void> {
-    this.observations.delete(id);
+    return this.write(async () => {
+      this.observations.delete(id);
+    });
   }
 
   async clearObservations(): Promise<void> {
-    this.observations.clear();
+    return this.write(async () => {
+      this.observations.clear();
+    });
   }
 
   async enqueueOutbox(record: OutboxRecord): Promise<void> {
-    this.outbox.set(record.id, record);
+    return this.write(async () => {
+      this.outbox.set(record.id, record);
+    });
   }
 
   async getOutbox(id: string): Promise<OutboxRecord | undefined> {
@@ -164,11 +208,15 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putOutbox(record: OutboxRecord): Promise<void> {
-    this.outbox.set(record.id, record);
+    return this.write(async () => {
+      this.outbox.set(record.id, record);
+    });
   }
 
   async deleteOutbox(id: string): Promise<void> {
-    this.outbox.delete(id);
+    return this.write(async () => {
+      this.outbox.delete(id);
+    });
   }
 
   async listOutbox(): Promise<OutboxRecord[]> {
@@ -176,7 +224,9 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async clearOutbox(): Promise<void> {
-    this.outbox.clear();
+    return this.write(async () => {
+      this.outbox.clear();
+    });
   }
 
   async claimDrainLease(
@@ -184,27 +234,33 @@ export class MemoryLocalStore implements LocalStore {
     now: number,
     ttlMs: number,
   ): Promise<DrainLease | null> {
-    if (this.lease && this.lease.holder !== holder && this.lease.expires_at > now) {
-      return this.lease;
-    }
-    this.lease = { holder, expires_at: now + ttlMs };
-    return null;
+    return this.write(async () => {
+      if (this.lease && this.lease.holder !== holder && this.lease.expires_at > now) {
+        return this.lease;
+      }
+      this.lease = { holder, expires_at: now + ttlMs };
+      return null;
+    });
   }
 
   async renewDrainLease(holder: string, now: number, ttlMs: number): Promise<boolean> {
-    if (!this.lease || this.lease.holder !== holder) {
-      return false;
-    }
-    this.lease = { holder, expires_at: now + ttlMs };
-    return true;
+    return this.write(async () => {
+      if (!this.lease || this.lease.holder !== holder) {
+        return false;
+      }
+      this.lease = { holder, expires_at: now + ttlMs };
+      return true;
+    });
   }
 
   async releaseDrainLease(holder: string): Promise<boolean> {
-    if (!this.lease || this.lease.holder !== holder) {
-      return false;
-    }
-    this.lease = null;
-    return true;
+    return this.write(async () => {
+      if (!this.lease || this.lease.holder !== holder) {
+        return false;
+      }
+      this.lease = null;
+      return true;
+    });
   }
 
   async getDrainLease(): Promise<DrainLease | null> {
@@ -222,56 +278,66 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putConversation(conversation: StoredConversation): Promise<void> {
-    this.conversations.set(conversation.id, conversation);
+    return this.write(async () => {
+      this.conversations.set(conversation.id, conversation);
+    });
   }
 
   async setConversationHead(
     id: string,
     headId: string | null,
   ): Promise<StoredConversation> {
-    const conversation = this.conversations.get(id);
-    if (!conversation) {
-      throw new Error(`Conversation ${id} not found`);
-    }
-    const now = nowIso();
-    const next: StoredConversation = {
-      ...conversation,
-      head_id: headId,
-      updated_at: now,
-    };
-    this.conversations.set(id, next);
-    return next;
+    return this.write(async () => {
+      const conversation = this.conversations.get(id);
+      if (!conversation) {
+        throw new Error(`Conversation ${id} not found`);
+      }
+      const now = nowIso();
+      const next: StoredConversation = {
+        ...conversation,
+        head_id: headId,
+        updated_at: now,
+      };
+      this.conversations.set(id, next);
+      return next;
+    });
   }
 
   async renameConversation(id: string, title: string): Promise<StoredConversation> {
-    const conversation = this.conversations.get(id);
-    if (!conversation) {
-      throw new Error(`Conversation ${id} not found`);
-    }
-    const next: StoredConversation = {
-      ...conversation,
-      title,
-      updated_at: nowIso(),
-    };
-    this.conversations.set(id, next);
-    return next;
+    return this.write(async () => {
+      const conversation = this.conversations.get(id);
+      if (!conversation) {
+        throw new Error(`Conversation ${id} not found`);
+      }
+      const next: StoredConversation = {
+        ...conversation,
+        title,
+        updated_at: nowIso(),
+      };
+      this.conversations.set(id, next);
+      return next;
+    });
   }
 
   async listTurns(conversationId: string): Promise<StoredTurn[]> {
     return this.turns
       .filter((turn) => turn.conversation_id === conversationId)
-      .sort((left, right) => left.id - right.id);
+      .sort((left, right) => left.id.localeCompare(right.id));
   }
 
   async countTurns(conversationId: string): Promise<number> {
     return this.turns.filter((turn) => turn.conversation_id === conversationId).length;
   }
 
-  async appendTurn(turn: Omit<StoredTurn, "id">): Promise<StoredTurn> {
-    this.turnId += 1;
-    const stored = { ...turn, id: this.turnId };
-    this.turns.push(stored);
-    return stored;
+  async appendTurn(
+    turn: Omit<StoredTurn, "id"> & { id?: string },
+  ): Promise<StoredTurn> {
+    return this.write(async () => {
+      this.turnId += 1;
+      const stored = { ...turn, id: turn.id ?? String(this.turnId) };
+      this.turns.push(stored);
+      return stored;
+    });
   }
 
   async conversationTree(conversationId: string): Promise<{
@@ -299,11 +365,13 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async clearTurns(conversationId: string): Promise<void> {
-    for (let index = this.turns.length - 1; index >= 0; index -= 1) {
-      if (this.turns[index].conversation_id === conversationId) {
-        this.turns.splice(index, 1);
+    return this.write(async () => {
+      for (let index = this.turns.length - 1; index >= 0; index -= 1) {
+        if (this.turns[index].conversation_id === conversationId) {
+          this.turns.splice(index, 1);
+        }
       }
-    }
+    });
   }
 
   async listInterviewDrafts(jobId?: string): Promise<InterviewDraft[]> {
@@ -317,16 +385,22 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putInterviewDraft(draft: InterviewDraft): Promise<void> {
-    this.drafts.set(draft.id, draft);
+    return this.write(async () => {
+      this.drafts.set(draft.id, draft);
+    });
   }
 
   async deleteInterviewDraft(id: string): Promise<void> {
-    this.drafts.delete(id);
+    return this.write(async () => {
+      this.drafts.delete(id);
+    });
   }
 
   async deleteConversation(id: string): Promise<void> {
-    this.conversations.delete(id);
-    await this.clearTurns(id);
+    return this.write(async () => {
+      this.conversations.delete(id);
+      await this.clearTurns(id);
+    });
   }
 
   async snapshot(): Promise<WorkspaceSnapshot> {
@@ -352,87 +426,68 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
-    this.jobs.clear();
-    for (const job of snapshot.jobs) {
-      this.jobs.set(job.id, job);
-    }
-    this.steps.clear();
-    for (const step of snapshot.steps) {
-      this.steps.set(step.id, step);
-    }
-    this.outcomes.clear();
-    for (const outcome of snapshot.outcomes) {
-      this.outcomes.set(outcome.id, outcome);
-    }
-    this.evidence.clear();
-    for (const record of snapshot.evidence ?? []) {
-      this.evidence.set(record.id, record);
-    }
-    this.observations.clear();
-    for (const observation of snapshot.observations) {
-      this.observations.set(observation.id, observation);
-    }
-    this.conversations.clear();
-    for (const conversation of snapshot.conversations) {
-      this.conversations.set(conversation.id, conversation);
-    }
-    this.turns.length = 0;
-    this.turns.push(...snapshot.turns);
-    this.scoreSnapshots.clear();
-    for (const scoreSnapshot of snapshot.score_snapshots ?? []) {
-      this.scoreSnapshots.set(scoreSnapshot.id, scoreSnapshot);
-    }
-    // A snapshot carries no queued intents, so importing drops them, matching
-    // the IndexedDB store's clearAll-then-restore.
-    this.outbox.clear();
-    this.lease = null;
-    this.seq = Math.max(
-      0,
-      ...snapshot.jobs.map((job) => job.seq),
-      ...snapshot.steps.map((step) => step.seq),
-      ...snapshot.outcomes.map((outcome) => outcome.seq),
-      ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
-    );
-    this.turnId = Math.max(0, ...snapshot.turns.map((turn) => turn.id ?? 0));
+    return this.write(async () => {
+      this.jobs.clear();
+      for (const job of snapshot.jobs) {
+        this.jobs.set(job.id, job);
+      }
+      this.steps.clear();
+      for (const step of snapshot.steps) {
+        this.steps.set(step.id, step);
+      }
+      this.outcomes.clear();
+      for (const outcome of snapshot.outcomes) {
+        this.outcomes.set(outcome.id, outcome);
+      }
+      this.evidence.clear();
+      for (const record of snapshot.evidence ?? []) {
+        this.evidence.set(record.id, record);
+      }
+      this.observations.clear();
+      for (const observation of snapshot.observations) {
+        this.observations.set(observation.id, observation);
+      }
+      this.conversations.clear();
+      for (const conversation of snapshot.conversations) {
+        this.conversations.set(conversation.id, conversation);
+      }
+      this.turns.length = 0;
+      this.turns.push(...snapshot.turns);
+      this.scoreSnapshots.clear();
+      for (const scoreSnapshot of snapshot.score_snapshots ?? []) {
+        this.scoreSnapshots.set(scoreSnapshot.id, scoreSnapshot);
+      }
+      // A snapshot carries no queued intents, so importing drops them, matching
+      // the IndexedDB store's clearAll-then-restore.
+      this.outbox.clear();
+      this.lease = null;
+      this.seq = Math.max(
+        0,
+        ...snapshot.jobs.map((job) => job.seq),
+        ...snapshot.steps.map((step) => step.seq),
+        ...snapshot.outcomes.map((outcome) => outcome.seq),
+        ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
+      );
+      this.turnId = Math.max(0, ...snapshot.turns.map((turn) => Number(turn.id) || 0));
+    });
   }
 
   async clearAll(): Promise<void> {
-    this.jobs.clear();
-    this.steps.clear();
-    this.outcomes.clear();
-    this.scoreSnapshots.clear();
-    this.evidence.clear();
-    this.observations.clear();
-    this.conversations.clear();
-    this.turns.length = 0;
-    this.drafts.clear();
-    this.outbox.clear();
-    this.interviewDrafts.clear();
-    this.lease = null;
-    this.seq = 0;
-    this.turnId = 0;
-  }
-
-  async putInterviewDraft(draft: InterviewDraft): Promise<void> {
-    this.interviewDrafts.set(draft.id, draft);
-  }
-
-  async getInterviewDraft(jobId: string): Promise<InterviewDraft | undefined> {
-    const drafts = [...this.interviewDrafts.values()].filter(
-      (draft) => draft.jobId === jobId,
-    );
-    if (drafts.length === 0) {
-      return undefined;
-    }
-    return drafts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  }
-
-  async deleteInterviewDraft(jobId: string): Promise<void> {
-    for (const [id, draft] of this.interviewDrafts.entries()) {
-      if (draft.jobId === jobId) {
-        this.interviewDrafts.delete(id);
-      }
-    }
+    return this.write(async () => {
+      this.jobs.clear();
+      this.steps.clear();
+      this.outcomes.clear();
+      this.scoreSnapshots.clear();
+      this.evidence.clear();
+      this.observations.clear();
+      this.conversations.clear();
+      this.turns.length = 0;
+      this.drafts.clear();
+      this.outbox.clear();
+      this.lease = null;
+      this.seq = 0;
+      this.turnId = 0;
+    });
   }
 
   close(): void {

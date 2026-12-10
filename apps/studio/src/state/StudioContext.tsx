@@ -17,6 +17,13 @@ import type {
 } from "@assistant-ui/react";
 
 import { focusLabel, focusPointer } from "../lib/focus";
+import {
+  applyDensity,
+  loadUserProfile,
+  saveUserProfile,
+  type UserProfile,
+} from "../lib/profile";
+import { rememberSettingsSection } from "../components/settings/sections";
 import { useRegionState, type Detail } from "./regions";
 import {
   addConnector as apiAddConnector,
@@ -35,6 +42,7 @@ import {
   deleteOutcome as apiDeleteOutcome,
   deleteStep as apiDeleteStep,
   dismissSignal as apiDismissSignal,
+  exportWorkspace as apiExportWorkspace,
   fetchCanvas,
   fetchConfig,
   fetchConnectorCatalog,
@@ -51,6 +59,7 @@ import {
   fetchUnreadSignalCount,
   healthLlm,
   healthMcp,
+  isStorageFull,
   listConversations as apiListConversations,
   markSignalRead as apiMarkSignalRead,
   promoteEvidence as apiPromoteEvidence,
@@ -59,6 +68,7 @@ import {
   setConversationHead as apiSetConversationHead,
   saveModelKey as apiSaveModelKey,
   streamChat,
+  subscribeStorageFull,
   updateJob as apiUpdateJob,
   updateObservation as apiUpdateObservation,
   updateOutcome as apiUpdateOutcome,
@@ -88,6 +98,7 @@ import {
   type ProbeOutcome,
 } from "./probeBreaker";
 import { clearSession, loadSession, saveSession, SESSION_SCHEMA_VERSION, type StudioSession } from "../lib/session";
+import { downloadJson, workspaceExportFilename } from "../lib/export";
 import type {
   AddConnectorPayload,
   AddOutcomePayload,
@@ -288,6 +299,8 @@ const SIGNAL_POLL_INTERVAL_MS = 60_000;
 
 /** How long the studio waits before probing what it is connected to. */
 const PROBE_IDLE_TIMEOUT_MS = 2_000;
+/** A boot restore that never answers must not hold the hero forever (#695 D17). */
+const RESTORE_TIMEOUT_MS = 5_000;
 
 /** The lens that can show a signal's subject. Unwired kinds navigate nowhere. */
 const PANEL_FOR_SUBJECT: Partial<Record<SignalSubjectKind, WorkspacePanelId>> = {
@@ -348,6 +361,10 @@ export interface StudioContextValue {
   saveSettings: (config: StudioConfig) => void;
   displayName: string;
   setDisplayName: (name: string) => void;
+  userProfile: UserProfile;
+  updateUserProfile: (patch: Partial<UserProfile>) => boolean;
+  settingsSectionRequest: { id: string; nonce: number } | null;
+  openSettingsSection: (sectionId: string) => void;
   brief: StudioBrief | null;
   saveBrief: (brief: StudioBrief) => void;
   /** True while the first-run context conversation is open. Never a modal. */
@@ -398,6 +415,14 @@ export interface StudioContextValue {
   retryLegacyMigration: () => Promise<void>;
   /** Whether the user has dismissed this session's sidecar-down notice. */
   dismissedSidecarNotice: boolean;
+  /**
+   * True once a local write was refused for lack of space. The studio stops
+   * offering writes, keeps the work it already has, and offers Export as the
+   * one next step. It never clears anything to make room.
+   */
+  storageFull: boolean;
+  /** Download the whole local workspace as one JSON file. */
+  exportWorkspace: () => Promise<void>;
   /** Probe again now, e.g. after the user started the sidecar. */
   recheckConnections: () => Promise<void>;
   dismissSidecarNotice: () => void;
@@ -406,6 +431,14 @@ export interface StudioContextValue {
   /** Measure the same three connections for one panel, without changing what the studio believes. */
   surveyConnections: (override?: Partial<StudioConfig>) => Promise<ConnectionReport>;
   messages: ChatMessage[];
+  /**
+   * True while boot is still deciding whether a stored thread should be shown.
+   * The stage holds off the hero until this is false, so a reload with a saved
+   * conversation never paints home first and then swap it out (#695 D17).
+   */
+  threadRestoring: boolean;
+  /** Set when reopening the stored thread threw; home says so once, quietly. */
+  restoreFailed: boolean;
   streaming: boolean;
   thinkingPhase: string | null;
   toolActivity: ToolActivity[];
@@ -744,7 +777,16 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     dismissedSidecarNotice,
   } = useNoticesActions();
   const [displayName, setDisplayNameState] = useState<string>(loadDisplayName);
+  const [userProfile, setUserProfile] = useState<UserProfile>(loadUserProfile);
+  const [settingsSectionRequest, setSettingsSectionRequest] = useState<{
+    id: string;
+    nonce: number;
+  } | null>(null);
   const [brief, setBrief] = useState<StudioBrief | null>(loadBrief);
+
+  useEffect(() => {
+    applyDensity(userProfile.density);
+  }, [userProfile.density]);
   // The context conversation is never a gate. It opens from the stage, from a
   // hint once the studio has answered something, from /start, or from Settings.
   const [setupOpen, setSetupOpen] = useState(false);
@@ -773,6 +815,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [mcpReachable, setMcpReachable] = useState(false);
   const [sidecarReachable, setSidecarReachable] = useState<boolean | null>(null);
   const [bootError, setBootError] = useState<StudioError | null>(null);
+  const [storageFull, setStorageFull] = useState(false);
   /** The legacy key captured at startup, held in memory for retry until the
    *  sidecar has accepted it. Never cleared from the browser on failure. */
   const [migrationKey, setMigrationKey] = useState<string | null>(() =>
@@ -781,6 +824,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [migrationError, setMigrationError] = useState<StudioError | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  // Starts true: boot has not yet read the store. It settles to false once the
+  // latest conversation has been looked for, whether or not one was found.
+  const [threadRestoring, setThreadRestoring] = useState(true);
+  /** Set when reopening the stored thread threw; home says so once, quietly. */
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [memory, setMemory] = useState<Observation[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
@@ -826,6 +874,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [connectorModalDismissed, setConnectorModalDismissed] = useState(false);
   const [theses, setTheses] = useState<Thesis[]>(loadTheses);
   const abortRef = useRef<AbortController | null>(null);
+  const openRequestIdRef = useRef(0);
   /** The id of the newest turn on the wire; a steered cut-in takes it over (#410). */
   const liveTurnId = useRef<string | null>(null);
   /** The deferred connectivity probe, until the person speaks or the view unmounts. */
@@ -940,7 +989,72 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
 
+
+  /**
+   * Follow the store's write pause. A write refused for space flips the store
+   * once; this mirrors it into React so the shell can stop offering writes and
+   * raise the storage-full notice without polling.
+   */
+  useEffect(() => {
+    let unsubscribe: (() => void) | null = null;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [alreadyFull, stop] = await Promise.all([
+          isStorageFull(),
+          subscribeStorageFull(() => setStorageFull(true)),
+        ]);
+        if (cancelled) {
+          stop();
+          return;
+        }
+        unsubscribe = stop;
+        if (alreadyFull) {
+          setStorageFull(true);
+        }
+      } catch {
+        // The notice is an enhancement: a store that cannot be watched must not
+        // stop the studio from rendering, and writes still refuse on their own.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
+
+  const exportWorkspace = useCallback(async () => {
+    try {
+      const json = await apiExportWorkspace();
+      downloadJson(json, workspaceExportFilename());
+      pushToast("success", "Workspace exported.");
+    } catch (error) {
+      pushToast("error", `Could not export the workspace: ${(error as Error).message}`);
+    }
+  }, [pushToast]);
+
+  /**
+   * Report a failed local write. A full origin is the one failure with a single
+   * named next step, so it is stated in full and pauses the studio's write
+   * offers; anything else keeps its own fallback wording.
+   */
+  const reportWriteFailure = useCallback(
+    (error: unknown, fallback: string) => {
+      const problem = asStudioError(error);
+      if (problem.code === "storage_full") {
+        setStorageFull(true);
+        pushToast("error", problem.message);
+        return;
+      }
+      pushToast("error", fallback);
+    },
+    [pushToast],
+  );
+
   const threadSnapshot = useRef<ThreadSnapshot | null>(null);
+  // A restore that lands after the person has started work must not replace it,
+  // and one that never answers must not hide the hero forever (#695 D17).
+  const restoreAbandoned = useRef(false);
 
   /** Put the thread back exactly as the snapshot left it, and stop offering Undo. */
   const undoNewThread = useCallback(() => {
@@ -976,6 +1090,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const startNewThread = useCallback(
     (options?: { stop?: boolean }) => {
+      // Starting fresh ends both the restore and the note about the one that
+      // failed: the person has moved on from that thread (#695 D17).
+      restoreAbandoned.current = true;
+      setThreadRestoring(false);
+      setRestoreFailed(false);
       if (streaming) {
         if (!options?.stop) {
           return null;
@@ -996,6 +1115,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
       abortRef.current?.abort();
       abortRef.current = null;
+      openRequestIdRef.current += 1;
       setMessages([]);
       setToolActivity([]);
       setStreaming(false);
@@ -1068,8 +1188,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setCapabilities(await capabilityRegistry.statuses(settings));
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
-      /* Capability probes are advisory; a probe failure leaves the list empty. */
-      setCapabilities([]);
+      /* Capability probes are advisory (#516): a failed probe keeps the last
+         known answer and its checked-at time, so one slow tick never empties
+         the list and makes Settings imply nothing works. Before the first
+         completed probe the list stays empty with checkedAt null, which
+         deviceStatus reads as unknown, not absent. */
     }
   }, [settings]);
 
@@ -1565,10 +1688,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("success", writeReceipt(step, "Step added to Job Map!"));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Error adding step: ${(error as Error).message}`);
+        reportWriteFailure(error, `Error adding step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const addOutcome = useCallback(
@@ -1601,10 +1724,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("success", writeReceipt(job, "Job updated."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not update the job: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not update the job: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const deleteJob = useCallback(
@@ -1614,10 +1737,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("success", writeReceipt(result, "Job removed."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not remove the job: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not remove the job: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const updateStep = useCallback(
@@ -1627,10 +1750,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("success", writeReceipt(step, "Step updated."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not update the step: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not update the step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const deleteStep = useCallback(
@@ -1640,10 +1763,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("success", writeReceipt(result, "Step removed."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not remove the step: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not remove the step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const updateOutcome = useCallback(
@@ -1660,11 +1783,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         await refreshCanvas();
         return outcome;
       } catch (error) {
-        pushToast("error", `Could not update the outcome: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not update the outcome: ${(error as Error).message}`);
         return null;
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const deleteOutcome = useCallback(
@@ -1674,10 +1797,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("success", writeReceipt(result, "Outcome removed."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not remove the outcome: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not remove the outcome: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const deleteEvidence = useCallback(
@@ -1687,10 +1810,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("success", writeReceipt(result, "Evidence removed."));
         await refreshCanvas();
       } catch (error) {
-        pushToast("error", `Could not remove the evidence: ${(error as Error).message}`);
+        reportWriteFailure(error, `Could not remove the evidence: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
   const promoteEvidence = useCallback(
@@ -1725,6 +1848,30 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       regions.openDetail(panel);
     },
     [setupOpen, closeSetup, regions.openDetail],
+  );
+
+  const updateUserProfile = useCallback(
+    (patch: Partial<UserProfile>) => {
+      const next: UserProfile = { ...userProfile, ...patch };
+      const saved = saveUserProfile(next);
+      if (saved) {
+        setUserProfile(next);
+      }
+      return saved;
+    },
+    [userProfile],
+  );
+
+  const openSettingsSection = useCallback(
+    (sectionId: string) => {
+      rememberSettingsSection(sectionId);
+      setSettingsSectionRequest((prev) => ({
+        id: sectionId,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      openPanel("settings");
+    },
+    [openPanel],
   );
 
   /**
@@ -1929,6 +2076,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       if (!trimmed && attachments.length === 0) {
         return;
       }
+
+      // The person is writing, so boot's restore is no longer the truth: a late
+      // tree would replace the turn they just started (#695 D17).
+      restoreAbandoned.current = true;
+      setThreadRestoring(false);
 
       // Sending is the only evidence that matters here. streamChat asks the
       // sidecar first and the browser second, so the first message of a first run
@@ -2299,6 +2451,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             void refreshConnectors();
             break;
           }
+          case "tier": {
+            // Additive routing-tier metadata from ChatOrchestrator; no-op for now
+            // so clients that ignore it remain unaffected.
+            break;
+          }
           case "error": {
             terminal = true;
             failure = readStudioError(event.data.error);
@@ -2597,12 +2754,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         const observation = await apiAddObservation(payload);
         setMemory((prev) => [...prev, observation]);
         return observation;
-      } catch {
-        pushToast("error", "I couldn't save that context.");
+      } catch (error) {
+        reportWriteFailure(error, "I couldn't save that context.");
         return null;
       }
     },
-    [pushToast],
+    [reportWriteFailure],
   );
 
   const updateObservation = useCallback(
@@ -2615,12 +2772,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             : prev.map((item) => (item.id === observationId ? observation : item)),
         );
         return observation;
-      } catch {
-        pushToast("error", "I couldn't update that context.");
+      } catch (error) {
+        reportWriteFailure(error, "I couldn't update that context.");
         return null;
       }
     },
-    [pushToast],
+    [reportWriteFailure],
   );
 
   const deleteObservation = useCallback(
@@ -2631,10 +2788,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       } catch (error) {
         const problem = asStudioError(error);
         recordStudioError(problem, "/api/memory/observations");
-        pushToast("error", "I couldn't forget that.");
+        reportWriteFailure(error, "I couldn't forget that.");
       }
     },
-    [pushToast],
+    [reportWriteFailure],
   );
 
   const clearMemory = useCallback(async () => {
@@ -2647,12 +2804,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     } catch (error) {
       const problem = asStudioError(error);
       recordStudioError(problem, "/api/memory");
-      pushToast("error", "I couldn't clear what I've learned.");
+      reportWriteFailure(error, "I couldn't clear what I've learned.");
     }
-  }, [pushToast]);
+  }, [reportWriteFailure]);
 
   const openConversation = useCallback(
     async (targetId: string) => {
+      const requestId = ++openRequestIdRef.current;
       abortRef.current?.abort();
       abortRef.current = null;
       setStreaming(false);
@@ -2663,6 +2821,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // the branch that was visible when it was left. A conversation is never
       // opened without its turns.
       const tree = await fetchConversationTree(targetId);
+      if (openRequestIdRef.current !== requestId) {
+        return;
+      }
       setConversationId(targetId);
       setMessages(turnsToMessages(tree.messages, tree.head_id));
       void refreshConversations();
@@ -2688,6 +2849,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         return false;
       }
       if (targetId === conversationId) {
+        openRequestIdRef.current += 1;
         abortRef.current?.abort();
         abortRef.current = null;
         turnQueueRef.current?.clear();
@@ -2728,6 +2890,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
   const clearChat = useCallback(() => {
+    openRequestIdRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     // A fresh chat is also a fresh lane: follow-ups typed for the old
@@ -2760,6 +2923,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
 
+    // A restore that never answers must not hide the hero forever: after a
+    // bounded wait the home stage owns the screen and a late result is ignored.
+    const restoreTimer = window.setTimeout(() => {
+      restoreAbandoned.current = true;
+      if (!cancelled) {
+        setThreadRestoring(false);
+      }
+    }, RESTORE_TIMEOUT_MS);
+
     // Capture a legacy key a previous version left in the browser *before*
     // anything else: it must survive a config failure and must not be raced by
     // saveSettings. It is captured lazily in state above and handed to the
@@ -2775,19 +2947,36 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       void refreshMemory();
       void refreshConversations();
       const { conversation } = await fetchLatestConversation();
-      if (cancelled || !conversation) {
+      if (cancelled || restoreAbandoned.current) {
         return;
       }
-      setConversationId(conversation.id);
+      if (!conversation) {
+        // Nothing to reopen: home paints once, and it is the truth.
+        setThreadRestoring(false);
+        return;
+      }
       // The tree, not the flat turn list: a conversation with branches
       // must open on the branch that was visible when it was left.
       const tree = await fetchConversationTree(conversation.id);
-      if (cancelled) {
+      if (cancelled || restoreAbandoned.current) {
         return;
       }
+      // The thread is named only once its turns are in hand: a tree that fails
+      // leaves no id behind, so the next turn starts fresh rather than appending
+      // to the thread that could not be reopened (#695 D17).
+      setConversationId(conversation.id);
       setMessages(turnsToMessages(tree.messages, tree.head_id));
+      window.clearTimeout(restoreTimer);
+      setThreadRestoring(false);
     };
-    void loadLocalData().catch(() => undefined);
+    void loadLocalData().catch(() => {
+      // A restore that fails still paints home; the flag must settle either way.
+      window.clearTimeout(restoreTimer);
+      if (!cancelled && !restoreAbandoned.current) {
+        setRestoreFailed(true);
+        setThreadRestoring(false);
+      }
+    });
 
     // Configuration is a convenience, not a gate. It may fill defaults for a
     // browser that has none; a failure is silent, because a hosted studio with no
@@ -2840,6 +3029,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(restoreTimer);
       const handle = idleProbeRef.current;
       idleProbeRef.current = null;
       handle?.cancel();
@@ -3102,6 +3292,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       saveSettings,
       displayName,
       setDisplayName,
+      userProfile,
+      updateUserProfile,
+      settingsSectionRequest,
+      openSettingsSection,
       brief,
       saveBrief,
       setupOpen,
@@ -3120,11 +3314,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       recheckBoot,
       retryLegacyMigration,
       dismissedSidecarNotice,
+      storageFull,
+      exportWorkspace,
       dismissSidecarNotice,
       recheckConnections,
       checkConnections,
       surveyConnections,
       messages,
+      threadRestoring,
+      restoreFailed,
       streaming,
       thinkingPhase,
       toolActivity,
@@ -3223,6 +3421,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       saveSettings,
       displayName,
       setDisplayName,
+      userProfile,
+      updateUserProfile,
+      settingsSectionRequest,
+      openSettingsSection,
       brief,
       saveBrief,
       setupOpen,
@@ -3241,11 +3443,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       recheckBoot,
       retryLegacyMigration,
       dismissedSidecarNotice,
+      storageFull,
+      exportWorkspace,
       dismissSidecarNotice,
       recheckConnections,
       checkConnections,
       surveyConnections,
       messages,
+      threadRestoring,
+      restoreFailed,
       streaming,
       thinkingPhase,
       toolActivity,

@@ -19,6 +19,7 @@ import {
   type SetupDraft,
 } from "../../lib/setup";
 import { useStudio } from "../../state/StudioContext";
+import { addPaletteRecent } from "../../lib/paletteRecents";
 import type { WorkspacePanelId } from "../../types";
 import { Composer } from "../chat/Composer";
 import { Markdown } from "../chat/Markdown";
@@ -377,6 +378,7 @@ export function SetupConversation() {
   function handleCommand(command: StudioCommand) {
     if (PANEL_COMMANDS.has(command.id)) {
       openPanel(command.id as WorkspacePanelId);
+      addPaletteRecent(command.id as WorkspacePanelId);
       return;
     }
     if (command.id === "impact") {
