@@ -1,0 +1,8 @@
+{
+  "capability": "ODI surfaces as `data` parts",
+  "group": "generative-ui-and-mcp-apps",
+  "status": "Adopted",
+  "file": "apps/studio/src/ui",
+  "delivered": "#55",
+  "notes": "Validated by a catalog manifest and rendered through the same `UiRenderer`."
+}

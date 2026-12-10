@@ -307,82 +307,6 @@ def readme_code_overview_paths(readme: str) -> list[str]:
     return paths
 
 
-# --- assistant-ui ledger ------------------------------------------------------
-
-LEDGER_HEADING = "# The assistant-ui ledger"
-LEDGER_SOURCE = "docs/assistant-ui-ledger.md"
-LEDGER_STATUSES = {"Adopted", "Partial", "Planned", "Decision", "Rejected"}
-LEDGER_CITATION = re.compile(r"#(\d+)")
-LEDGER_DASH = "—"
-# The tree that actually imports the primitives. Docs prose is excluded on
-# purpose: a mention in living-studio.md is not an adoption.
-LEDGER_PRIMITIVE_SOURCE_GLOB = "apps/studio/src/**/*.ts*"
-
-
-def _primitive_tokens(capability: str) -> list[str]:
-    """The literal primitive names a ledger row is about.
-
-    A row like ``ActionBarPrimitive.Speak / .StopSpeaking`` is about two
-    primitives; ``threads.item().rename() / .updateCustom()`` is about two
-    state hooks. Splitting on `` / `` and stripping trailing punctuation is
-    enough, because every token in the ledger is a code span or a dotted path.
-
-    Only tokens that are unambiguous primitive references are returned. A bare
-    member name such as ``.Title`` or ``.Delete`` is dropped: those words occur
-    all over the tree in unrelated code, and matching them would cry wolf. The
-    library names every primitive with a ``Primitive`` suffix or a dotted path
-    (``thread.canResume``, ``adapters.threadList``), and every unstable hook
-    with an ``unstable_`` prefix — so a token is kept only when it contains
-    ``Primitive``, contains a ``.`` that is not a leading dot, or starts with
-    ``unstable_``.
-    """
-    tokens: list[str] = []
-    for part in capability.split(" / "):
-        token = part.strip().strip("`").rstrip(")").strip()
-        if not token:
-            continue
-        if (
-            "Primitive" in token
-            or ("." in token and not token.startswith("."))
-            or token.startswith("unstable_")
-        ):
-            tokens.append(token)
-    return tokens
-
-
-def planned_rows_cite_installed_primitives(source: str, root: Path = ROOT) -> list[str]:
-    """A *Planned* row may not name a primitive the code already imports.
-
-    The merged-citation rule (``planned row cites #N, which already merged``)
-    needs git history to know what shipped, so on a shallow checkout it is
-    skipped and a green docs job proves nothing about staleness. This rule has
-    no such dependency: it reads the tree, so it runs everywhere — including a
-    checkout with no history and a restricted agent sandbox — and it catches
-    the case the citation rule misses, where a row stayed *Planned* after the
-    capability landed without a citation being updated.
-    """
-    files = sorted(root.glob(LEDGER_PRIMITIVE_SOURCE_GLOB))
-    contents = {path.relative_to(root): path.read_text(encoding="utf-8") for path in files}
-    issues: list[str] = []
-    for cells in _table_rows(_section_lines(source, LEDGER_HEADING)):
-        if len(cells) != 5:
-            continue
-        capability, status, *_ = cells
-        if status != "Planned":
-            continue
-        for token in _primitive_tokens(capability):
-            for rel, text in contents.items():
-                if token in text:
-                    issues.append(
-                        f"planned row cites an installed primitive: {capability} ({token} in {rel})"
-                    )
-                    break
-            else:
-                continue
-            break
-    return issues
-
-
 def _section_lines(text: str, heading: str) -> list[str]:
     """Lines from a heading until the next heading of the same level or higher."""
     lines = text.splitlines()
@@ -416,86 +340,18 @@ def _table_rows(lines: list[str]) -> list[list[str]]:
     return rows
 
 
-def ledger_rows(source: str) -> list[list[str]]:
-    """The five-column capability rows of the ledger, in file order.
-
-    The ``## The count`` table and the Living Studio projection are generated
-    from these rows by ``scripts/docs_index.py``; the generator and this module
-    share this one parser so a row is read the same way in both places.
-    """
-    return [
-        cells for cells in _table_rows(_section_lines(source, LEDGER_HEADING)) if len(cells) == 5
-    ]
-
-
-def ledger_errors(
-    source: str,
-    root: Path = ROOT,
-    delivered: set[str] | None = None,
-) -> list[str]:
-    """Row-validity for the assistant-ui ledger.
-
-    The ``## The count`` table and the Living Studio projection are generated
-    from these rows by ``scripts/docs_index.py``, so this checker no longer
-    polices their arithmetic — ``docs_index.py --check`` fails when either
-    generated block is stale. What remains is the judgement a generator cannot
-    make: a status is known, an ``Adopted`` row cites a delivery that history
-    proves merged and names a file that exists, and a ``Planned`` row does not
-    cite one that already landed.
-
-    ``delivered`` is the set of issue/PR numbers this repository's history
-    proves merged. It is only supplied by the command-line entry point, which
-    reads git; on a shallow checkout the membership rule is skipped, because a
-    green docs job must not depend on how deep the clone happened to be.
-    """
-    if LEDGER_HEADING not in source:
-        return []
-    issues: list[str] = []
-    seen: set[str] = set()
-    for cells in _table_rows(_section_lines(source, LEDGER_HEADING)):
-        if len(cells) != 5:
-            continue
-        capability, status, file_cell, delivered_cell = cells[:4]
-        if capability in seen:
-            issues.append(f"duplicate ledger row: {capability}")
-        seen.add(capability)
-        if status not in LEDGER_STATUSES:
-            issues.append(f"unknown ledger status {status!r} for {capability}")
-            continue
-        if status == "Adopted":
-            citation = LEDGER_CITATION.fullmatch(delivered_cell)
-            if citation is None:
-                issues.append(f"adopted row without a merged citation: {capability}")
-            elif delivered is not None and citation.group(1) not in delivered:
-                issues.append(
-                    f"adopted row cites #{citation.group(1)}, which history does not prove merged: {capability}"
-                )
-            if file_cell == LEDGER_DASH:
-                issues.append(f"adopted row names no file: {capability}")
-            else:
-                path = file_cell.strip("`")
-                if not (root / path).exists():
-                    issues.append(f"adopted row names a file that does not exist: {path}")
-        elif status == "Planned":
-            citation = LEDGER_CITATION.fullmatch(delivered_cell)
-            if citation is None:
-                issues.append(f"planned row names no owning issue: {capability}")
-            elif delivered is not None and citation.group(1) in delivered:
-                issues.append(
-                    f"planned row cites #{citation.group(1)}, which already merged: promote or reopen"
-                )
-        elif delivered_cell != LEDGER_DASH:
-            issues.append(f"{status.lower()} row must not cite a delivery: {capability}")
-    return issues
+# --- assistant-ui ledger ------------------------------------------------------
 
 
 def delivered_references(subjects: list[str]) -> set[str]:
     """Issue/PR numbers that this repository's own history proves delivered."""
+    import assistant_ui_ledger
+
     refs: set[str] = set()
     for subject in subjects:
         if subject.startswith("Merge "):
             continue
-        refs.update(LEDGER_CITATION.findall(subject))
+        refs.update(assistant_ui_ledger.CITATION_RE.findall(subject))
     return refs
 
 
@@ -503,6 +359,15 @@ def git_subjects(root: Path = ROOT) -> list[str] | None:
     import subprocess
 
     try:
+        shallow = subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        if shallow.stdout.strip() == "true":
+            return None
         result = subprocess.run(
             ["git", "log", "--format=%s", "HEAD"],
             cwd=root,
@@ -519,6 +384,8 @@ def git_subjects(root: Path = ROOT) -> list[str] | None:
 
 
 def collect_issues(root: Path = ROOT, delivered: set[str] | None = None) -> list[str]:
+    import assistant_ui_ledger
+
     docs = documentation(root)
     issues: list[str] = []
     issues += [
@@ -550,15 +417,7 @@ def collect_issues(root: Path = ROOT, delivered: set[str] | None = None) -> list
 
     issues += [
         f"assistant-ui ledger: {issue}"
-        for issue in ledger_errors(
-            docs.get(LEDGER_SOURCE, ""),
-            root=root,
-            delivered=delivered,
-        )
-    ]
-    issues += [
-        f"assistant-ui ledger: {issue}"
-        for issue in planned_rows_cite_installed_primitives(docs.get(LEDGER_SOURCE, ""), root=root)
+        for issue in assistant_ui_ledger.validate_directory(root=root, delivered=delivered)
     ]
     return issues
 

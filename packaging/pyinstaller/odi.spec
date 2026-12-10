@@ -29,6 +29,7 @@ for _pkg in (
     "starlette",
     "uvicorn",
     "anyio",
+    "prompt_toolkit",
 ):
     _pkg_datas, _pkg_binaries, _pkg_hiddenimports = collect_all(_pkg)
     datas += _pkg_datas
@@ -42,6 +43,7 @@ hiddenimports += [
     "agentic_odi_cli.cli",
     "agentic_odi_cli.backend",
     "agentic_odi_cli.chat",
+    "agentic_odi_cli.chat_autocomplete",
     "agentic_odi_cli.connectors",
     "agentic_odi_cli.context",
     "agentic_odi_cli.customer_outcomes",

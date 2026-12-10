@@ -33,8 +33,19 @@ interface RailItem {
  * The counts come from `useNavigationCounts`, the one place that derives them,
  * so a chip cannot promise a number its lens does not show.
  */
-export function WorkbenchRail() {
-  const { canvas, activePanel, openPanel, closePanel } = useStudio();
+export function WorkbenchRail({
+  variant = "bar",
+  onSelect,
+}: {
+  variant?: "bar" | "drawer";
+  onSelect?: () => void;
+} = {}) {
+  const {
+    canvas,
+    activePanel,
+    openPanel,
+    closePanel,
+  } = useStudio();
   const counts = useNavigationCounts();
   // One tooltip at a time: the chip under the pointer or the keyboard (#696).
   const [openTip, setOpenTip] = useState<WorkspacePanelId | null>(null);
@@ -91,7 +102,8 @@ export function WorkbenchRail() {
   }
 
   return (
-    <nav className="rail" aria-label="Your work">
+    <nav className={variant === "drawer" ? "rail rail--drawer" : "rail"} aria-label="Your work">
+      {variant === "drawer" && <p className="drawer__heading">Your work</p>}
       <ul className="rail__list">
         {status ? (
           <li>
@@ -132,12 +144,13 @@ export function WorkbenchRail() {
                   } else {
                     openPanel(item.id);
                   }
+                  onSelect?.();
                 }}
               >
                 <span className="rail__icon" aria-hidden="true">
                   {item.icon}
                 </span>
-                {item.label}
+                {item.label}{" "}
                 <span className="rail__count">{item.count}</span>
                 {showing && (
                   <span id={`rail-tip-${item.id}`} className="rail__tip" role="tooltip">

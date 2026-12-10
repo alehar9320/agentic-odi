@@ -45,19 +45,19 @@ const REASONS: Record<CapabilityId, BlockedReason> = {
     action: { label: "Add a model", kind: "add-model" },
   },
   "sidecar-llm": {
-    sentence: "The agent needs the local service, which is not running.",
+    sentence: "Local-service models are an optional add-on. Connect the local service to use them.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
   "sidecar-connectors": {
-    sentence: "Installing a connector needs the local service, which is not running.",
+    sentence: "Connectors are an optional local-service add-on. Connect the local service to add external data sources.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
   "sidecar-mcp": {
-    sentence: "Running your own tools needs the local service, which is not running.",
+    sentence: "External MCP servers are an optional local-service add-on. Connect the local service to run your own tools.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
   "sidecar-import": {
-    sentence: "Importing from another machine needs the local service, which is not running.",
+    sentence: "Importing from another machine is an optional local-service add-on. Connect the local service to import.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
   remedies: {

@@ -8,7 +8,7 @@ bucketing precedence, and the rendering are all pinned against real shapes.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import pr_sweep
@@ -304,7 +304,21 @@ def test_the_same_input_twice_gives_identical_output() -> None:
 # --- The command line --------------------------------------------------------
 
 
-def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[str]) -> None:
+class _FixedDateTime(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> _FixedDateTime:
+        fixed = cls(
+            NOW.year, NOW.month, NOW.day, NOW.hour, NOW.minute, NOW.second, tzinfo=timezone.utc
+        )
+        if tz is None:
+            return fixed.replace(tzinfo=None)
+        return fixed.astimezone(tz)
+
+
+def test_main_prints_the_table_from_the_fixtures(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d"]) == 0
     output = capsys.readouterr().out
 
@@ -312,7 +326,10 @@ def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[s
     assert "## green-mergeable" in output
 
 
-def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_json_prints_the_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
@@ -321,9 +338,11 @@ def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None
 
 
 def test_main_buckets_a_superseded_pull_request_from_the_offline_fixtures(
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """End to end: the sibling merged fixture drives the superseded bucket."""
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 

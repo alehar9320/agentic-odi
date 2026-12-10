@@ -37,8 +37,15 @@ A console script is also installed, so `agentic-odi --version` and
 | Option | Environment variable | Default | Meaning |
 |---|---|---|---|
 | `--backend auto\|local\|mcp` | `AGENTIC_ODI_BACKEND` | `local` | Run in-process against SQLite, call a remote MCP server, or (`auto`) try local first and fall back to MCP. |
-| `--db PATH` | `AGENTIC_ODI_DB` | `~/.agentic-odi/odi.db` | Store path for the `local` backend. |
+| `--db PATH` | `AGENTIC_ODI_DB` | `~/.agentic-odi/odi.db` | Store path for the `local` backend. The Studio's conversations and the agent's observations are appended to this same log, so a thread written in the browser is readable here. |
 | `--mcp-url URL` | `AGENTIC_ODI_MCP_URL` | `http://localhost:8000/mcp` | Server URL for the `mcp` backend. |
+
+Two more variables shape *what* is written rather than where.
+`AGENTIC_ODI_WORKSPACE` (default `local`) is stamped on every conversation,
+turn, observation, and brief, and `AGENTIC_ODI_DEVICE_ID` overrides the id
+created once at `~/.agentic-odi/device_id` with mode `0600`, so each event says
+which install wrote it. Neither turns on sync: the data is durable and portable
+in format, and it still never leaves the machine.
 
 Data commands print readable tables and blocks by default; add `--json` for
 machine-readable output. Diagnostics go to stderr and failures exit non-zero
@@ -333,6 +340,10 @@ agentic-odi candidates accept <candidate-id> --importance 9 --satisfaction 4 \
   --statement "Minimize the time it takes to onboard a customer when they sign up."
 agentic-odi candidates reject <candidate-id> --reason "names a solution, not an outcome"
 agentic-odi candidates merge <candidate-id> --merged-into <outcome-id>
+
+# Spot paraphrases, then absorb them in one pass.
+agentic-odi candidates duplicates --interview-id <interview-id>
+agentic-odi candidates absorb <outcome-id> <candidate-id> [<candidate-id> ...]
 ```
 
 `accept` creates **exactly one** Outcome and writes the candidate's verbatim
@@ -345,6 +356,17 @@ quote is refused rather than accepted without evidence. `reject` requires a
 reason and keeps it. `merge` folds a near-duplicate into an existing Outcome and
 creates no outcome.
 
+`duplicates` is the read-only way to spot that: it compares only `proposed`
+candidates' statements, groups paraphrases transitively, and prints candidate
+ids grouped — nothing is written, so a suggestion can never itself change the
+store. `absorb` is the batch form of the same decision: the target is an
+**accepted outcome**, each source candidate's verbatim quote is written as an
+`Evidence` row on it, and each source is marked `merged` with `merged_into` set.
+No second outcome is created and the sources and quotes are retained. A
+repeated `absorb` is a no-op, an accepted, rejected, or merged-elsewhere source
+is refused before anything moves, and a part-way write failure rolls back the
+evidence and candidate updates it made.
+
 Once an outcome exists, render its decision brief:
 
 ```bash
@@ -355,6 +377,38 @@ agentic-odi brief <outcome-id> --json   # the same, machine-readable
 Every figure in the brief carries the words that explain where its number came
 from, so a figure with no data reads `0 decisions recorded` rather than a
 placeholder.
+
+## Propose and review solutions
+
+`solutions` records a proposed answer to one or more underserved outcomes. A
+solution must serve at least one underserved outcome (opportunity score above
+10); the gate is enforced by the same tool the MCP server uses. Accepting a
+solution does not create an Outcome — it records the hypothesis and its links
+for Stage 6 strategy work.
+
+```bash
+# Propose a solution for underserved outcomes (nothing is accepted yet).
+agentic-odi solutions add \
+  --title "Automated onboarding wizard" \
+  --hypothesis "Guided setup removes manual configuration steps" \
+  --outcome-id <outcome-id-1> --outcome-id <outcome-id-2> \
+  --strategy-path differentiated
+
+# Review what was proposed.
+agentic-odi solutions list --job-id <job-id>
+agentic-odi solutions list --status proposed --json
+
+# Record a review decision: accepted | rejected | merged | parked.
+agentic-odi solutions update <solution-id> --status accepted
+agentic-odi solutions update <solution-id> --status rejected
+```
+
+`add` refuses the command when any linked outcome is not underserved (score ≤
+10), so a solution for a satisfied need cannot be recorded by mistake.
+`update --status accepted` persists the transition; the status values match
+`CandidateStatus` (`proposed`, `accepted`, `rejected`, `merged`, `parked`).
+
+Add `--json` to any command for machine-readable output.
 
 ## Load the sample workspace
 
