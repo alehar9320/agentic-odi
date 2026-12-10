@@ -1,0 +1,8 @@
+{
+  "capability": "`MessageQueueController`",
+  "group": "queue",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/queue.ts",
+  "delivered": "#410",
+  "notes": "`notifyBusy` / `notifyIdle` / `notifyCancelled` / `hold` / `release` / `clear` / `subscribe` — the cancel pause is why we must not hand-roll."
+}
