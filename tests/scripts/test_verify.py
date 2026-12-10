@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
 import verify
 
 
@@ -45,6 +48,32 @@ def test_map_files_to_targets_agent_docs_are_mapped():
     targets = verify.map_files_to_targets([".agents/workflows/test.md"])
     assert targets["unmapped"] == set()
     assert targets["tests_root"] is True
+
+
+def test_get_changed_files_includes_untracked_files(monkeypatch):
+    # A brand-new file its author has not `git add`ed yet is still a touched
+    # file: the gate must select checks for it, not report a clean diff.
+
+    def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
+        if "ls-files" in cmd:
+            return SimpleNamespace(returncode=0, stdout="new.py\na.py\n")
+        return SimpleNamespace(returncode=0, stdout="a.py\n")
+
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+
+    assert verify.get_changed_files() == ["a.py", "new.py"]
+
+
+def test_main_rejects_combined_tier_flags(monkeypatch):
+    called = []
+    monkeypatch.setattr(verify, "verify_changed", lambda *a: called.append(a) or 0)
+    monkeypatch.setattr(verify, "verify_default", lambda *a: called.append(a) or 0)
+
+    with pytest.raises(SystemExit) as excinfo:
+        verify.main(["--changed", "--default"])
+
+    assert excinfo.value.code == 2
+    assert called == []
 
 
 def test_map_files_to_targets_release_surface_files_are_mapped():
