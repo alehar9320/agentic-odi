@@ -61,7 +61,7 @@ describe("Hero", () => {
   });
 
   it("hides starter references when jobs exist", () => {
-    harness.state.canvas = { jobs: [{ id: "JOB-1" }], outcomes: [], steps: [], evidence: [], source: "local" as const };
+    harness.state.canvas = { jobs: [{ id: "JOB-1" }], outcomes: [], steps: [], evidence: [], source: "local" as const } as unknown as typeof harness.state.canvas;
     render(<Hero />);
 
     expect(screen.getByText("What do you want to win?")).toBeInTheDocument();
@@ -69,7 +69,7 @@ describe("Hero", () => {
   });
 
   it("shows starter references when outcomes exist but no jobs and no brief", () => {
-    harness.state.canvas = { jobs: [], outcomes: [{ id: "O-1", opportunity_score: 0.5 }], steps: [], evidence: [], source: "local" as const };
+    harness.state.canvas = { jobs: [], outcomes: [{ id: "O-1", opportunity_score: 0.5 }], steps: [], evidence: [], source: "local" as const } as unknown as typeof harness.state.canvas;
     render(<Hero />);
 
     // Outcomes without jobs still counts as empty for starter references
