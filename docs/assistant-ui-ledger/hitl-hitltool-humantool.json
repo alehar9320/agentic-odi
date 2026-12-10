@@ -1,0 +1,8 @@
+{
+  "capability": "`hitl` / `hitlTool` / `humanTool`",
+  "group": "tools-and-toolkits",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Our approval gate is the human-in-the-loop mechanism, and it is already audited server-side."
+}
