@@ -1,39 +1,29 @@
+---
+title: Roadmap
+blurb: Where to see what shipped, what is in review, and what is queued.
+nav_group: Operate
+nav_order: 4
+slug: roadmap
+---
+
 # Roadmap
 
-A roadmap that says everything is done is not a roadmap. This page tracks three
-things: what has shipped (and where to verify it), what is open in review, and
-what is queued next. An entry is only "Shipped" when the pull request that built
-it is merged; the link is the proof.
+This page used to keep its own lists — what has shipped, what is in flight, and
+what is queued. Each was a copy of a fact that GitHub or release-please already
+owns, and a copy drifts. The copies are gone; the pointers stay.
 
-## Shipped
+What has shipped is in [`CHANGELOG.md`](../CHANGELOG.md) and the
+[releases page](https://github.com/alehar9320/agentic-odi/releases). An entry is
+only real when the pull request that built it is merged, and those two are where
+the proof lives.
 
-- [x] **One tool contract, exposed** — `ToolName` / `TOOL_SPECS` in `packages/core` are the single source of truth, and `get_capabilities` describes the surface from it ([PR #263](https://github.com/alehar9320/agentic-odi/pull/263)).
-- [x] **Generated capability manifest** — the CLI, MCP server, and Studio read the same capability manifest, and the CLI's local handlers are checked for parity ([PR #272](https://github.com/alehar9320/agentic-odi/pull/272)).
-- [x] **ODI write contract on every path** — every write path validates Job, Step, and Outcome rules instead of trusting the caller ([PR #270](https://github.com/alehar9320/agentic-odi/pull/270)).
-- [x] **A signal inbox that means something** — writes emit deduped, budgeted signals stored in the event log; the CLI, MCP clients, and the Studio bell read the same records ([PR #277](https://github.com/alehar9320/agentic-odi/pull/277)).
-- [x] **assistant-ui conversation runtime** — streaming, reasoning, tool calls, write approvals, sources, attachments, branches, and suggestions over the sidecar's existing SSE contract ([PR #266](https://github.com/alehar9320/agentic-odi/pull/266)).
-- [x] **Open on a guided conversation** — the first minute is one invitation, three starters, and one dismissible hint instead of a modal ([PR #268](https://github.com/alehar9320/agentic-odi/pull/268)).
-- [x] **Customize: one place for connectors** — installed connectors, curated picks, and the vendor marketplace, with tokens named but never stored ([PR #262](https://github.com/alehar9320/agentic-odi/pull/262)).
-- [x] **One banner system for every notice** — every failure, warning, and success uses the same notice shapes ([PR #264](https://github.com/alehar9320/agentic-odi/pull/264)).
-- [x] **Scheduled work, honestly recorded** — schedule, list, trigger, and cancel background work, with a stored record instead of a pretend scheduler ([PR #265](https://github.com/alehar9320/agentic-odi/pull/265)).
-- [x] **Evidence keeps a link back** — evidence records name their source, and a captured record can be promoted into a Job or an Outcome ([PR #261](https://github.com/alehar9320/agentic-odi/pull/261)).
-- [x] **A verifiable release** — version parity, a signed updater manifest, and the updater exercised in CI ([PR #275](https://github.com/alehar9320/agentic-odi/pull/275)).
-- [x] **Demo, seed, and simulated surfaces are labelled** — no surface presents fixture data as a customer's own ([PR #274](https://github.com/alehar9320/agentic-odi/pull/274)).
-- [x] **Pull request guardrails** — diff-shape, body-truth, and fabrication gates on the cumulative diff ([PR #273](https://github.com/alehar9320/agentic-odi/pull/273)).
-- [x] **Browser-level Studio suite** — the conversation, an outcome capture, the landscape, the workspace views, and the passthrough backend, driven against the real stack ([PR #267](https://github.com/alehar9320/agentic-odi/pull/267)).
-- [x] **Offline-first CLI and hosted Studio** — the terminal REPL with `/connect`, and the Living Studio served from a Cloudflare Worker ([v0.7.0](https://github.com/alehar9320/agentic-odi/releases/tag/v0.7.0)).
-- [x] **EvidenceDraft validation at ingest** — connector records conform before they enter the store ([PR #287](https://github.com/alehar9320/agentic-odi/pull/287)).
-- [x] **Tool spec validation on MCP startup** — the server refuses to serve a malformed registry ([PR #288](https://github.com/alehar9320/agentic-odi/pull/288)).
-- [x] **Keyboard navigation for the feed and job map** — phase cards, step rows, and both dialogs are operable without a mouse ([PR #297](https://github.com/alehar9320/agentic-odi/pull/297)).
-- [x] **`odi data export`** — back the ODI state up as JSON ([PR #293](https://github.com/alehar9320/agentic-odi/pull/293)).
-- [x] **Conversational first-run introduction** — the agent speaks first in five short turns and returns an editable brief, replacing the setup form ([PR #362](https://github.com/alehar9320/agentic-odi/pull/362)).
-- [x] **`odi connectors list-presets`** — discover and copy a preset from the terminal ([PR #290](https://github.com/alehar9320/agentic-odi/pull/290)).
+What is in flight is the
+[open pull-request list](https://github.com/alehar9320/agentic-odi/pulls).
 
-## In flight
+What is queued is the
+[`ready-for-dev` issue filter](https://github.com/alehar9320/agentic-odi/issues?q=is%3Aopen+is%3Aissue+label%3Aready-for-dev).
 
-Open pull requests that change a capability this milestone cares about. Each
-links to the pull request; a red or draft entry is stated as such rather than
-counted as done.
+No capability pull request has to touch a roadmap file to land.
 
 - [ ] **A study, and the waves inside it** — a named pass over a job with a unique wave per `(job, name)`; outcomes scope to a study of their own job, and legacy rows keep belonging to no study (this change).
 - [ ] **A cold open under a second** — a deterministic 1,500-outcome study corpus, per-segment measurement, an incremental event replay instead of a full rescan, and a deferred landscape render; before/after recorded in `docs/development.md` (this change).
@@ -87,3 +77,5 @@ The open issues this milestone still has to answer, grouped by what they change.
 ### The docs stay true
 
 - [ ] **The docs must be the truth** — README, architecture, and a roadmap that tracks reality (this change).
+If a capability you care about is missing from all three, it is not queued —
+[open an issue](https://github.com/alehar9320/agentic-odi/issues/new) and say so.
