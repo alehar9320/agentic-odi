@@ -1,5 +1,18 @@
+import { authHeaders } from "../../api/studioApi";
 import { apiUrl } from "../../bridge/desktopBridge";
-import { isEndpointConfiguredForSettings } from "../../lib/modelEndpoint";
+import { hostPolicyBlockedReason } from "../../lib/blockedReason";
+import {
+  hostPolicyBlock,
+  originAllowed,
+  originOf,
+  type HostPolicyBlock,
+  type SecurityPolicyViolationLike,
+} from "../../lib/cspViolation";
+import {
+  endpointReachability,
+  isEndpointConfiguredForSettings,
+  isPrivateHost,
+} from "../../lib/modelEndpoint";
 import type { StudioConfig } from "../../types";
 
 export type CapabilityId =
@@ -13,11 +26,17 @@ export type CapabilityId =
   | "sidecar-mcp"
   | "sidecar-import";
 
+/**
+ * What a probe has actually established. `unknown` is its own answer: a thing
+ * can be configured and still unproven, and that must never read as available.
+ */
+export type CapabilityStatus = "available" | "unavailable" | "unknown";
+
 export interface Capability {
   id: CapabilityId;
   label: string;
   description: string;
-  status: "available" | "unavailable";
+  status: CapabilityStatus;
   reason?: string;
 }
 
@@ -25,7 +44,7 @@ export interface CapabilityProbe {
   id: CapabilityId;
   label: string;
   description: string;
-  check(settings: StudioConfig): Promise<boolean>;
+  check(settings: StudioConfig): Promise<{ ok: boolean; reason?: string; unproven?: boolean }>;
 }
 
 const localStatuses: Record<CapabilityId, Capability> = {
@@ -55,7 +74,7 @@ const localStatuses: Record<CapabilityId, Capability> = {
   },
   "endpoint-model": {
     id: "endpoint-model",
-    label: "Configured model endpoint",
+    label: "Configured",
     description: "Calls the model endpoint you configured in Settings directly.",
     status: "unavailable",
   },
@@ -85,10 +104,7 @@ const localStatuses: Record<CapabilityId, Capability> = {
   },
 };
 
-function isBrowserModelAvailable(): boolean {
-  const ai = (globalThis as { ai?: { languageModel?: unknown } }).ai;
-  return Boolean(ai && typeof ai.languageModel === "function");
-}
+import { browserLlmRouter } from "../chat/localRouter";
 
 /** Probe a same-origin sidecar route. In the browser this is the Worker
  * origin; in Tauri it is the local sidecar at 127.0.0.1:8100. When
@@ -99,6 +115,7 @@ function isBrowserModelAvailable(): boolean {
 async function probeSidecar(path: string, capabilityId?: CapabilityId): Promise<boolean> {
   try {
     const response = await fetch(apiUrl(path), {
+      headers: authHeaders(),
       signal: AbortSignal.timeout(2000),
     });
     if (!response.ok) {
@@ -116,70 +133,267 @@ async function probeSidecar(path: string, capabilityId?: CapabilityId): Promise<
   }
 }
 
+/**
+ * The origins the same-origin capabilities manifest says `connect-src` allows,
+ * or `null` when this page is not served by a Worker that states them. A
+ * sidecar or a static host answers without the list, and an absent list proves
+ * nothing about the policy, so it must never be read as "nothing is allowed".
+ */
+async function fetchAllowedOrigins(): Promise<string[] | null> {
+  try {
+    const response = await fetch(apiUrl("/api/capabilities"), {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const body = (await response.json()) as { llm_origins?: unknown };
+    if (!Array.isArray(body.llm_origins)) {
+      return null;
+    }
+    return body.llm_origins.filter((source): source is string => typeof source === "string");
+  } catch {
+    return null;
+  }
+}
+
+async function probeMcp(mcpUrl: string): Promise<boolean> {
+  try {
+    const response = await fetch(apiUrl("/api/health/mcp"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ mcp_url: mcpUrl }),
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) {
+      return false;
+    }
+    const body = (await response.json()) as { reachable?: boolean };
+    return body.reachable === true;
+  } catch {
+    return false;
+  }
+}
+
+
+/** The same loopback rule `modelEndpoint.ts` uses before it calls a host private. */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || host.startsWith("127.");
+}
+
 export class CapabilityRegistry {
+  /** The endpoint the last probe saw, so a violation can be matched against it
+   * without every listener reading settings again. */
+  private configuredEndpoint: string | null = null;
+  /** An endpoint origin this page's own policy refused, once observed. */
+  private blockedOrigin: string | null = null;
+  private readonly hostPolicyListeners = new Set<(origin: string | null) => void>();
+
   private readonly probes: CapabilityProbe[] = [
     {
       id: "browser-model",
       label: localStatuses["browser-model"].label,
       description: localStatuses["browser-model"].description,
-      check: async () => isBrowserModelAvailable(),
+      check: async () => {
+        const snap = await browserLlmRouter.probeIdle();
+        if (snap.activeTier !== "deterministic") {
+          return { ok: true };
+        }
+        return {
+          ok: false,
+          ...(snap.warmup.detail ? { reason: snap.warmup.detail } : {}),
+        };
+      },
     },
     {
       id: "endpoint-model",
       label: localStatuses["endpoint-model"].label,
       description: localStatuses["endpoint-model"].description,
-      check: async (settings) => isEndpointConfiguredForSettings(settings),
+      // Present in Settings is not the same as answering. Reachability is only
+      // proven when the page and the endpoint sit on the same side: a hosted
+      // page can reach a public endpoint, a device page a loopback one. Anything
+      // else is configured, not checked (#515).
+      check: async (settings) => {
+        if (!isEndpointConfiguredForSettings(settings)) {
+          return { ok: false };
+        }
+        const originClass = isPrivateHost(window.location.hostname) ? "device" : "hosted";
+        const reachability = endpointReachability(
+          {
+            base_url: settings.base_url,
+            api_key: settings.api_key,
+            model: settings.model_name,
+          },
+          { originClass },
+        );
+        if (reachability === "device-only") {
+          return {
+            ok: false,
+            reason:
+              "This endpoint is on your machine. A hosted page cannot reach it; use the desktop app or open the Studio on this device.",
+          };
+        }
+        let hostname: string;
+        try {
+          hostname = new URL(settings.base_url.trim()).hostname;
+        } catch {
+          hostname = "";
+        }
+        const proven =
+          hostname === ""
+            ? true
+            : originClass === "hosted"
+              ? !isPrivateHost(hostname)
+              : isLoopbackHost(hostname);
+        return proven ? { ok: true } : { ok: true, unproven: true };
+      },
     },
     {
       id: "sidecar-llm",
       label: localStatuses["sidecar-llm"].label,
       description: localStatuses["sidecar-llm"].description,
-      check: async () => probeSidecar("/api/capabilities", "sidecar-llm"),
+      check: async () => ({ ok: await probeSidecar("/api/capabilities", "sidecar-llm") }),
     },
     {
       id: "sidecar-connectors",
       label: localStatuses["sidecar-connectors"].label,
       description: localStatuses["sidecar-connectors"].description,
-      check: async () => probeSidecar("/api/connectors"),
+      check: async () => ({ ok: await probeSidecar("/api/connectors") }),
     },
     {
       id: "sidecar-mcp",
       label: localStatuses["sidecar-mcp"].label,
       description: localStatuses["sidecar-mcp"].description,
-      check: async () => probeSidecar("/api/health/mcp"),
+      check: async (settings) => ({ ok: await probeMcp(settings.mcp_url) }),
     },
     {
       id: "sidecar-import",
       label: localStatuses["sidecar-import"].label,
       description: localStatuses["sidecar-import"].description,
-      check: async () => probeSidecar("/api/capabilities", "sidecar-import"),
+      check: async () => ({ ok: await probeSidecar("/api/capabilities", "sidecar-import") }),
     },
   ];
 
   async statuses(settings: StudioConfig): Promise<Capability[]> {
+    this.configuredEndpoint = settings.base_url || null;
+    // A recorded block names one endpoint. Changing the endpoint makes the
+    // sentence untrue, so it clears before anything is probed.
+    if (this.blockedOrigin !== null && this.blockedOrigin !== originOf(this.configuredEndpoint)) {
+      this.setBlockedOrigin(null);
+    }
     const results = await Promise.all(
       this.probes.map(async (probe) => {
         let ok: boolean;
         let reason: string | undefined;
+        let unproven = false;
         try {
-          ok = await probe.check(settings);
+          const result = await probe.check(settings);
+          ok = result.ok;
+          reason = result.reason;
+          unproven = result.unproven === true;
         } catch (error) {
           ok = false;
           reason = error instanceof Error ? error.message : "Probe failed.";
         }
+        const status: Capability["status"] = ok
+          ? unproven
+            ? "unknown"
+            : "available"
+          : "unavailable";
         return {
           ...localStatuses[probe.id],
-          status: (ok ? "available" : "unavailable") as Capability["status"],
+          status,
           ...(ok ? {} : { reason }),
         };
       }),
     );
-    return [
+    const known = [
       localStatuses["local-data"],
       localStatuses["local-memory"],
       localStatuses["deterministic-assistant"],
       ...results,
     ];
+    const blockedOrigin = this.blockedOrigin ?? (await this.preflightOrigin(settings));
+    if (blockedOrigin === null) {
+      return known;
+    }
+    // A host policy blocks one capability. The rest of the list is untouched:
+    // a refused provider must never read as a refused sidecar (#516).
+    return known.map((capability) =>
+      capability.id === "endpoint-model"
+        ? {
+            ...capability,
+            status: "unavailable",
+            reason: hostPolicyBlockedReason(blockedOrigin).sentence,
+          }
+        : capability,
+    );
+  }
+
+  /** The origin this page's policy refused, while it is still the configured
+   * endpoint. `null` once the endpoint changes or nothing was refused. */
+  hostPolicyOrigin(): string | null {
+    return this.blockedOrigin;
+  }
+
+  /** Watch for a recorded or cleared host-policy block. Returns its unsubscribe. */
+  onHostPolicyChange(listener: (origin: string | null) => void): () => void {
+    this.hostPolicyListeners.add(listener);
+    return () => {
+      this.hostPolicyListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Record a `securitypolicyviolation` this page observed.
+   *
+   * Only a block on the configured endpoint's own origin is kept: a policy that
+   * refused some other host says nothing about the model, and recording it would
+   * turn an unrelated refusal into a wrong explanation of the model.
+   */
+  observeHostPolicyViolation(
+    event: SecurityPolicyViolationLike | null | undefined,
+    configuredEndpoint: string | null | undefined = this.configuredEndpoint,
+  ): HostPolicyBlock | null {
+    const block = hostPolicyBlock(event, configuredEndpoint);
+    if (block === null) {
+      return null;
+    }
+    this.setBlockedOrigin(block.origin);
+    return block;
+  }
+
+  private setBlockedOrigin(origin: string | null): void {
+    if (this.blockedOrigin === origin) {
+      return;
+    }
+    this.blockedOrigin = origin;
+    for (const listener of this.hostPolicyListeners) {
+      listener(origin);
+    }
+  }
+
+  /**
+   * The pre-flight half of #1295: a hosted page asks the Worker which origins its
+   * `connect-src` allows and says so before the first call fails. A device page
+   * has no host policy to satisfy, and a manifest without the list proves
+   * nothing, so both answer `null`.
+   */
+  private async preflightOrigin(settings: StudioConfig): Promise<string | null> {
+    const configuredOrigin = originOf(this.configuredEndpoint);
+    if (configuredOrigin === null || !isEndpointConfiguredForSettings(settings)) {
+      return null;
+    }
+    if (isPrivateHost(window.location.hostname)) {
+      return null;
+    }
+    const sources = await fetchAllowedOrigins();
+    if (sources === null) {
+      return null;
+    }
+    return originAllowed(configuredOrigin, sources) ? null : configuredOrigin;
   }
 }
 

@@ -11,19 +11,25 @@ import { createRef } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, it, vi } from "vitest";
 
+import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { StudioRuntimeProvider } from "../assistant/StudioRuntime";
+import { BriefLens } from "../components/brief/BriefLens";
 import { CatchUpFeed } from "../components/notifications/CatchUpFeed";
 import { JobMap } from "../components/canvas/JobMap";
 import { OpportunityLandscape } from "../components/canvas/OpportunityLandscape";
 import { ChatStage } from "../components/chat/ChatStage";
 import { Composer } from "../components/chat/Composer";
 import { ChangelogModal } from "../components/ChangelogModal";
+import { LeftDrawer } from "../components/layout/LeftDrawer";
+import { ShellBar } from "../components/layout/ShellBar";
 import { SettingsPanel } from "../components/SettingsPanel";
+import { WorkspacePanel } from "../components/workspace/WorkspacePanel";
 import { FirstRunWizard } from "../onboarding/FirstRunWizard";
 import { OnboardingProvider } from "../onboarding/OnboardingProvider";
 import { useOnboarding } from "../onboarding/context";
 import { createUpdateService, UpdateProvider } from "../updater";
 import type { UpdateTransport } from "../updater/types";
+import type { StudioBrief } from "../types";
 import { expectAccessible } from "./axe";
 
 const noop = () => {};
@@ -61,8 +67,10 @@ const state = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   connectors: [],
   connectorsError: null,
+  connectorsLoading: false,
   presets: [],
   presetError: null,
+  presetsLoading: false,
   refreshPresets: vi.fn(async () => undefined),
   refreshConnectors: vi.fn(async () => undefined),
   refreshCapabilities: vi.fn(async () => undefined),
@@ -85,17 +93,30 @@ const state = vi.hoisted(() => ({
   })),
   recheckConnections: vi.fn(async () => undefined),
   // Chat
+  conversationId: null as string | null,
+  conversations: [] as unknown[],
+  openConversation: vi.fn(async () => undefined),
+  refreshConversations: vi.fn(),
+  deleteConversation: vi.fn(async () => true),
+  renameConversation: vi.fn(async () => true),
+  startNewThread: vi.fn(),
   messages: [] as unknown[],
   sendMessage: vi.fn(async () => undefined),
   pushNotice: vi.fn(),
   pushToast: vi.fn(),
   openPanel: vi.fn(),
   closePanel: vi.fn(),
+  activePanel: null as string | null,
+  customizeOpen: false,
+  closeCustomize: vi.fn(),
   clearChat: vi.fn(),
   openSetup: vi.fn(),
   closeSetup: vi.fn(),
   setupOpen: false,
   canvas: null as unknown,
+  memory: [] as unknown[],
+  segments: [] as unknown[],
+  detail: null,
   brief: null as unknown,
   streaming: false,
   thinkingPhase: null as string | null,
@@ -107,6 +128,7 @@ const state = vi.hoisted(() => ({
   switchBranch: vi.fn(),
   respondToApproval: vi.fn(async () => undefined),
   llmHealth: { healthy: true, message: "ok" },
+  probeRetry: { state: "closed", retryInMs: 0 },
   connectorSuggestions: [] as string[],
   dismissConnectorSuggestion: vi.fn(),
 }));
@@ -162,6 +184,14 @@ const signal = {
   fingerprint: "fp-1",
 };
 
+const setupBrief: StudioBrief = {
+  product_name: "Shipwell",
+  target_user: "Release engineers",
+  job_statement: "Ship a hotfix without breaking the rollout",
+  core_problem: "Deploys take a day",
+  v2mom: { vision: "Every team ships the same afternoon it decides to." },
+};
+
 /** A surface rendered as the only page so landmark rules judge it fairly. */
 function Surface({ children }: { children: React.ReactNode }) {
   return (
@@ -192,6 +222,8 @@ function TourOpener() {
 beforeEach(() => {
   localStorage.clear();
   state.canvasState = { kind: "ready", data: canvasData };
+  state.canvas = null;
+  state.brief = null;
   state.signals = [signal];
   state.unreadSignalCount = 1;
 });
@@ -280,6 +312,29 @@ describe("axe sweep", () => {
   });
 
   it("passes the chat stage", async () => {
+    // A settled run row (folded), the same row opened, and a write still
+    // asking — the three states the transcript can show at once.
+    state.messages = [
+      {
+        id: "a-1",
+        parentId: null,
+        role: "assistant",
+        content: "Two jobs, one bet.",
+        parts: [
+          { kind: "reasoning", text: "Weighing the scored outcomes." },
+          { kind: "tool", id: "c-1", name: "list_jobs", status: "ok" },
+          { kind: "tool", id: "c-2", name: "get_outcomes", status: "ok" },
+          { kind: "text", text: "Two jobs, one bet." },
+          {
+            kind: "tool",
+            id: "c-3",
+            name: "add_job",
+            status: "running",
+            approval: { id: "ap-1", prompt: "Add the retention job?" },
+          },
+        ],
+      },
+    ];
     const { container } = renderWithUpdates(
       <Surface>
         <StudioRuntimeProvider>
@@ -289,6 +344,11 @@ describe("axe sweep", () => {
     );
 
     await expectAccessible(container);
+
+    fireEvent.click(container.querySelector(".work-block__trigger") as HTMLElement);
+    await expectAccessible(container);
+
+    state.messages = [];
   });
 
   it("passes the changelog dialog", async () => {
@@ -299,6 +359,105 @@ describe("axe sweep", () => {
     );
 
     await waitFor(() => expect(container.querySelector(".changelog-modal__loading")).toBeNull());
+    await expectAccessible(container);
+  });
+
+  it("passes the decision brief", async () => {
+    // A board with outcomes and no captured records, which is the shape the
+    // document is hardest on: a real decision to read, next to sections that
+    // have to say plainly that they hold nothing.
+    state.canvas = { ...canvasData, source: "local" };
+    state.brief = setupBrief;
+
+    const { container } = renderWithUpdates(
+      <Surface>
+        <BriefLens />
+      </Surface>,
+    );
+
+    await expectAccessible(container);
+  });
+
+  it("passes the left navigation drawer in empty and populated states", async () => {
+    state.conversationId = "c-1";
+    state.conversations = [
+      {
+        id: "c-1",
+        title: "Pricing research",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        head_id: null,
+        turn_count: 2,
+      },
+    ];
+    state.canvas = { ...canvasData, source: "local" };
+
+    const { container, rerender } = renderWithUpdates(
+      <StudioRuntimeProvider>
+        <div className="shell">
+          <LeftDrawer
+            open
+            isMobile={false}
+            onClose={noop}
+            onHome={noop}
+            onNew={noop}
+            onChangelog={noop}
+          />
+          <div className="shell__center">
+            <ShellBar
+              leftDrawerOpen
+              rightDrawerOpen
+              onToggleLeftDrawer={noop}
+              onToggleRightDrawer={noop}
+            />
+            <ResizablePanelGroup orientation="horizontal">
+              <ResizablePanel minSize="40%">
+                <Surface>
+                  <p>Conversation</p>
+                </Surface>
+              </ResizablePanel>
+              <WorkspacePanel open />
+            </ResizablePanelGroup>
+          </div>
+        </div>
+      </StudioRuntimeProvider>,
+    );
+
+    await expectAccessible(container);
+
+    state.conversationId = null;
+    state.conversations = [];
+    state.canvas = null;
+    rerender(
+      <UpdateProvider service={updateService}>
+        <OnboardingProvider enabled={false}>
+          <StudioRuntimeProvider>
+            <div className="shell">
+              <LeftDrawer
+                open
+                isMobile={false}
+                onClose={noop}
+                onHome={noop}
+                onNew={noop}
+                onChangelog={noop}
+              />
+              <div className="shell__center">
+                <ShellBar
+                  leftDrawerOpen
+                  rightDrawerOpen={false}
+                  onToggleLeftDrawer={noop}
+                  onToggleRightDrawer={noop}
+                />
+                <Surface>
+                  <p>Empty canvas</p>
+                </Surface>
+              </div>
+            </div>
+          </StudioRuntimeProvider>
+        </OnboardingProvider>
+      </UpdateProvider>,
+    );
+
     await expectAccessible(container);
   });
 });

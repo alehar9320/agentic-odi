@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadListPrimitive.LoadMore` / `threads.hasMore`",
+  "group": "thread-list",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The external-store adapter has no paging hook; `hasMore`/`isLoadingMore` are populated by the remote runtimes we rejected. Cap the fetch server-side and offer Show all, or adopt the remote runtime."
+}

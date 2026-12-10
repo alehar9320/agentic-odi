@@ -8,7 +8,11 @@
 
 ## What changed
 
+<!-- Registers touched: none | generated (<script>) -->
+
 <!-- The behavior, files, or commands a reviewer should look at. -->
+
+- Registers touched: none | generated (<script>)
 
 ## How this was verified
 
@@ -16,6 +20,7 @@
      not tell a reviewer what was covered. -->
 
 - [ ] Tests pass and docs are updated for behavior, command, or link changes.
+- [ ] Product screenshots posted to this PR by the `pr-screenshots` CI job.
 - [ ] If this changes the Studio or Worker, I checked `/` on the Cloudflare preview.
 - [ ] If this changes `/api/*` or Worker behavior, I checked the expected response with and without `SIDECAR_URL`.
 
@@ -30,6 +35,14 @@
 - Files changed:
 - Tests added:
 - Net line delta:
+
+<!-- Verification tiers: say which tier was the highest one the author ran,
+     and which were skipped and why. The tiers are named in
+     .agents/workflows/test.md: fast, default (the bar for opening a PR), and
+     full (CI's job). A PR that ran only the fast tier must not read as if it
+     ran the default tier, and a PR that ran nothing must say so. -->
+- Highest tier run:
+- Tiers skipped:
 
 ## Mock/stub disclosure
 
