@@ -1,3 +1,11 @@
+---
+title: Deployment
+blurb: The project site, the hosted server, and the Worker.
+nav_group: Operate
+nav_order: 0
+slug: deployment
+---
+
 # Deployment
 
 ## Project Site (GitHub Pages)
@@ -184,6 +192,7 @@ CHROMATIC_PROJECT_TOKEN=... npm --prefix apps/studio run chromatic
 
 ## Living Studio on a Free Cloudflare Worker
 
+
 Workers Containers — the only way to run the Python sidecar entirely on
 Cloudflare — requires the Workers Paid plan. On the free plan, the Worker serves
 the built SPA as Workers Static Assets and proxies `/api/*` to the sidecar
@@ -194,6 +203,29 @@ through a free, account-less
 first for `/api/*`; `infra/cloudflare/worker.ts` forwards those calls to the
 `SIDECAR_URL` secret. The browser only talks to the Worker origin, so the
 sidecar's CORS list is not involved.
+
+### Model endpoints in hosted mode
+
+The Worker's content-security policy lets the page call a curated set of model
+providers — OpenAI, Anthropic, Google, and localhost — plus whatever origins the
+`LLM_ORIGINS` secret lists. A person who configures another provider (OpenRouter,
+Groq, Azure, a self-hosted gateway) is not left guessing: the Studio says the
+hosted page cannot call that origin, names it, and points at the model settings.
+
+```bash
+# Allow a provider the curated list does not cover. The value is the provider's
+# origin — scheme and host, no path — comma or space separated.
+npx wrangler secret put LLM_ORIGINS
+npx wrangler deploy
+```
+
+`GET /api/capabilities` carries the same origin list the header enforces
+(`llm_origins`), so the page can explain a refusal in Settings before the first
+call fails; when the browser does refuse a call, its
+`securitypolicyviolation` names the origin and the Studio repeats the sentence in
+chat. Local canvas data, memory, and the deterministic assistant keep working,
+because only the model was refused. Set `LLM_ORIGINS` rather than loosening the
+policy by hand — the header and the manifest are generated from the one list.
 
 ```bash
 # 1. Build the SPA that the Worker uploads as static assets
@@ -233,15 +265,60 @@ without a tunnel still identifies itself, and any other method gets a 405 with
 `Allow: GET`. The body carries nothing but the version: no environment values,
 and never a deploy timestamp, so two deploys of one tag report the same string.
 
-`RELEASE_VERSION` is not a release-please `extra-files` entry, so cutting a release
-means editing it in the same commit as the tag. `scripts/check_version_parity.py`
-covers the miss and names `wrangler.jsonc` when the declared value drifts from
-`.release-please-manifest.json`.
+`RELEASE_VERSION` is a release-please `extra-files` entry (`{"type": "generic",
+"path": "wrangler.jsonc"}`), bumped by the `// x-release-please-version` marker on
+its line, so a release PR carries the new value and no manual edit is needed.
+`scripts/check_version_parity.py` still covers the miss: it names `wrangler.jsonc`
+when the declared value drifts from `.release-please-manifest.json`.
 
 ```bash
 curl -s https://agentic-odi.alehar.workers.dev/api/build
 uv run python scripts/check_version_parity.py
 ```
+
+### Is the deployed first run keeping its promises?
+
+`GET /api/build` answers with a tag, and two deploys of one tag answer the same — which is
+why it cannot tell you whether the merge you are waiting for landed. `GET /api/deploy`
+answers that: `{"build_id", "commit", "entry"}`, where `entry` is the bundle this Worker's
+own asset shelf serves, read from the asset rather than echoed from a var.
+
+```bash
+curl -s https://agentic-odi.alehar.workers.dev/api/deploy
+```
+
+The two identity fields default to `"unknown"` in `wrangler.jsonc`. They fill in when the
+dashboard's **Deploy command** passes them, so that line is the one to edit after the first
+deploy of this change:
+
+```
+npx wrangler deploy --var COMMIT_SHA:$(git rev-parse HEAD) --var BUILD_ID:$(git rev-parse --short HEAD)
+```
+
+`scripts/verify-hosted-first-run.sh` asks the deployed host the questions the README makes
+on a visitor's behalf. It polls the production URL first, so a deploy that has not finished
+landing is never read as a broken one, and then prints one dated line per promise:
+
+| Promise | What it protects |
+|---|---|
+| `local data is advertised`, `local memory is advertised`, `the deterministic assistant is advertised` | the capabilities a sidecar-less visitor is told work |
+| `a job write falls back in a code the browser understands`, `the canvas falls back in a code the browser understands` | a 502 whose `error.code` is `sidecar_unavailable`. `mcp_unreachable` is a different product: it is the body that stops the browser serving the capabilities it just advertised (#491) |
+| `the entry page names its bundle` | a served page that names an `assets/index-*.js` at all |
+| `the served bundle belongs to the deploy that claims it` | a Worker that moved while the page stayed cached against the previous bundle |
+| `the deploy reports this commit` | a merge that reached `main` but not the branch that deploys — how #492 and #609 went unnoticed on 2026-11-01 |
+
+A `FAIL` prints the response body it got, not just an exit code, and a deploy that reports
+`unknown` for its commit fails with the `wrangler deploy` line above so the missing wiring is
+named. Run it by hand, or let the `hosted-first-run` job run it: `schedule` (Sunday 06:00 UTC,
+alongside `updater-e2e`) and `workflow_dispatch`, never as a pull-request gate. The job sits
+outside `ci-green`'s `needs:` because a broken deploy is news about the deploy, not about the
+pull request that happened to share the branch. Its dated lines are printed in the job log and
+kept as the `hosted-first-run-log` artifact on failure.
+
+Pass this URL only ever counts as informational: `--base-url` exists so the checks can be
+exercised against a stub in `tests/scripts/test_verify_hosted_first_run.py`, and any target
+other than production prints `NON-PRODUCTION TARGET`. A preview URL is ephemeral and is never
+evidence that the hosted first run works.
 
 ### Pull request previews
 

@@ -1,84 +1,216 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { getStudioBff } from "../../../bff/index";
-import { storageFacts } from "../../../bff/storageFacts";
 import { useStudio } from "../../../state/StudioContext";
+import { getDataStatus, getStorageFacts, exportWorkspace, importWorkspace } from "../../../api/studioApi";
+import { downloadFile } from "../../../lib/download";
+import { exportFilename } from "../../../lib/export";
+import type { DataStoreStatus } from "../../../api/studioApi";
 
-export function DataSection() {
-  const { refreshCanvas } = useStudio();
-  const [facts, setFacts] = useState<Awaited<ReturnType<typeof storageFacts>> | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
+interface DataSectionProps {
+  sidecarReachable: boolean | null;
+}
+
+function formatBytes(bytes?: number | null): string {
+  if (bytes === undefined || bytes === null) {
+    return "—";
+  }
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatRelativeTime(dateString?: string | null): string {
+  if (!dateString) {
+    return "—";
+  }
+  const date = new Date(dateString);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMs / 3600000);
+  const diffDays = Math.floor(diffMs / 86400000);
+
+  if (diffMins < 1) {
+    return "just now";
+  }
+  if (diffMins < 60) {
+    return `${diffMins} min ago`;
+  }
+  if (diffHours < 24) {
+    return `${diffHours} h ago`;
+  }
+  return `${diffDays} d ago`;
+}
+
+export function DataSection({ sidecarReachable }: DataSectionProps) {
+  const { pushToast } = useStudio();
+  const [facts, setFacts] = useState<{
+    kind: "sidecar" | "browser";
+    path?: string;
+    bytes?: number;
+    lastWrittenAt?: string;
+  } | null>(null);
+  const [sidecarStores, setSidecarStores] = useState<DataStoreStatus[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [sidecarError, setSidecarError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const bff = await getStudioBff();
-      const f = await storageFacts(bff.store);
-      if (!cancelled) setFacts(f);
-    })();
+    async function loadFacts() {
+      try {
+        const data = await getStorageFacts();
+        if (!cancelled) {
+          setFacts(data);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to load storage facts");
+        }
+      }
+
+      if (sidecarReachable === true) {
+        try {
+          const status = await getDataStatus();
+          if (!cancelled) {
+            setSidecarStores(status.stores);
+            setSidecarError(null);
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setSidecarStores([]);
+            setSidecarError(err instanceof Error ? err.message : "Failed to load sidecar data");
+          }
+        }
+      } else if (!cancelled) {
+        setSidecarStores([]);
+        setSidecarError(null);
+      }
+
+      if (!cancelled) {
+        setLoading(false);
+      }
+    }
+    loadFacts();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [sidecarReachable]);
 
-  async function handleExport() {
-    const bff = await getStudioBff();
-    const json = await bff.exportWorkspace();
-    const filename = "workspace.json";
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-    setStatus(`Exported ${filename}`);
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const json = await exportWorkspace();
+      const filename = exportFilename(new Date()).replace(".md", ".json");
+      downloadFile(json, filename, "application/json;charset=utf-8");
+      pushToast("success", `Exported ${filename}`);
+    } catch (err) {
+      pushToast("error", `Export failed: ${err instanceof Error ? err.message : "Unknown error"}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    setImporting(true);
+    try {
+      const text = await file.text();
+      await importWorkspace(text);
+      pushToast("success", "Imported workspace — reloading canvas");
+      window.location.reload();
+    } catch (err) {
+      pushToast("error", `Import failed: ${err instanceof Error ? err.message : "Unknown error"}`);
+    } finally {
+      setImporting(false);
+      event.target.value = "";
+    }
+  };
+
+  const storeLabel = facts?.kind === "sidecar" ? "On this device (sidecar)" : "In this browser";
+  const storePath = facts?.path ? ` · ${facts.path}` : "";
+  const storeSize = ` · ${formatBytes(facts?.bytes)}`;
+  const storeRecency = ` · last written ${formatRelativeTime(facts?.lastWrittenAt)}`;
+
+  const sidecarConnected = sidecarReachable === true;
+
+  function storeRow(store: DataStoreStatus) {
+    const unavailable = store.bytes === null || store.lastModified === null;
+    return (
+      <p key={store.id} className="settings__storage-summary">
+        {store.id === "odi" ? "ODI store" : "Studio store"}{" "}
+        {unavailable
+          ? ` · ${store.path} · not connected`
+          : ` · ${store.path} · ${formatBytes(store.bytes)} · last modified ${formatRelativeTime(store.lastModified)}`}
+      </p>
+    );
   }
-
-  async function handleImport(file: File) {
-    const ok = window.confirm("Replace the current workspace with this file?");
-    if (!ok) return;
-    const bff = await getStudioBff();
-    const text = await file.text();
-    await bff.importWorkspace(text);
-    await refreshCanvas();
-    setStatus("Imported workspace");
-  }
-
-  const storeName = facts?.engine === "indexeddb" ? facts.database : "In this browser";
-  const bytes = facts?.bytes === "unknown" ? "—" : facts ? `${facts.bytes} bytes` : "—";
-  const lastWritten = facts?.lastWrite ?? "—";
 
   return (
     <div className="settings__section">
-      <h3 className="settings__title" id="settings-data-heading">Data</h3>
-      <p className="muted">
-        On this device · {storeName} · {bytes} · last written {lastWritten}
+      <h2 className="settings__section-title">Data</h2>
+      <p className="settings__section-description">
+        Where your work lives and tools to move it.
       </p>
-      <p className="muted">
-        The export does not include uploads, connector tokens, or provider API keys.
-      </p>
+
+      {loading && <p className="settings__loading">Loading storage facts…</p>}
+      {error && <p className="settings__error" role="alert">{error}</p>}
+
+      {!loading && !error && facts && (
+        <div className="settings__storage-facts">
+          <p className="settings__storage-summary">
+            {storeLabel}{storePath}{storeSize}{storeRecency}
+          </p>
+          <p className="settings__storage-exclusions">
+            This file does not contain uploads, connector tokens, or provider API keys.
+          </p>
+
+          <h3 className="settings__storage-subtitle">Sidecar databases</h3>
+          {sidecarConnected && sidecarStores ? (
+            <>
+              {sidecarStores.map(storeRow)}
+              {sidecarError && <p className="settings__error" role="alert">{sidecarError}</p>}
+            </>
+          ) : (
+            <>
+              <p className="settings__storage-summary">ODI store · not connected</p>
+              <p className="settings__storage-summary">Studio store · not connected</p>
+            </>
+          )}
+        </div>
+      )}
+
       <div className="settings__actions">
-        <button type="button" className="button" onClick={() => void handleExport()}>
-          Export workspace
+        <button
+          type="button"
+          className="button"
+          onClick={handleExport}
+          disabled={exporting || importing || loading || error !== null}
+        >
+          {exporting ? "Exporting…" : "Export workspace"}
         </button>
-        <button type="button" className="button button--ghost" onClick={() => fileInput.current?.click()}>
-          Import
-        </button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept="application/json"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void handleImport(f);
-            e.target.value = "";
-          }}
-        />
+        <label className="button button--ghost" htmlFor="import-workspace">
+          {importing ? "Importing…" : "Import workspace"}
+          <input
+            id="import-workspace"
+            type="file"
+            accept=".json"
+            onChange={handleImport}
+            disabled={exporting || importing || loading || error !== null}
+            style={{ display: "none" }}
+          />
+        </label>
       </div>
-      {status ? <p className="muted">{status}</p> : null}
     </div>
   );
 }

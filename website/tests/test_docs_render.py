@@ -130,6 +130,27 @@ def test_unpublished_guides_link_back_to_the_repository():
     )
 
 
+def test_html_comments_are_dropped_from_a_guide():
+    """A tool's generation marker is a comment, so it must not render as text."""
+    html = markdown_render.render(
+        "Before.\n\n<!-- BEGIN GENERATED -->\n\n| a |\n|---|\n| 1 |\n\n<!-- END GENERATED -->\n",
+        source_path="docs/integration.md",
+    )
+    assert "BEGIN GENERATED" not in html
+    assert "END GENERATED" not in html
+    assert "Before." in html
+    assert "<table>" in html
+
+
+def test_a_comment_shown_inside_a_code_fence_is_kept():
+    """A comment is only stripped as prose; an example in a fence is content."""
+    html = markdown_render.render(
+        "```html\n<!-- example -->\n```\n",
+        source_path="docs/integration.md",
+    )
+    assert "&lt;!-- example --&gt;" in html or "<!-- example -->" in html
+
+
 def test_a_mermaid_fence_is_a_diagram_not_highlighted_code():
     html = markdown_render.render('```mermaid\ngraph BT\n    a["core"] --> b["cli"]\n```\n')
     assert '<pre class="mermaid">' in html
@@ -160,3 +181,32 @@ def test_the_mermaid_runtime_is_vendored_rather_than_fetched():
         if re.search(r"jsdelivr|unpkg|cdn\.js\.cloudflare", read_page(page))
     ]
     assert not fetched, f"pages reach a third-party CDN: {fetched}"
+
+
+# ---------------------------------------------------------------- page weight
+
+
+def test_whitespace_between_block_tags_is_removed():
+    from build_site import compact_html
+
+    html = '<div class="a">\n  <p>one</p>\n\n  <p>two</p>\n</div>\n'
+
+    assert compact_html(html).strip() == '<div class="a"><p>one</p><p>two</p></div>'
+
+
+def test_whitespace_between_inline_tags_still_separates_words():
+    from build_site import compact_html
+
+    html = "<p><span>a</span>\n<span>b</span> <em>c</em></p>\n"
+
+    assert compact_html(html).strip() == "<p><span>a</span> <span>b</span> <em>c</em></p>"
+
+
+def test_code_blocks_keep_every_byte():
+    from build_site import compact_html
+
+    html = '<pre class="highlight"><code>a\n  b\n</code></pre>\n<p>x</p>\n'
+
+    assert (
+        compact_html(html).strip() == '<pre class="highlight"><code>a\n  b\n</code></pre><p>x</p>'
+    )

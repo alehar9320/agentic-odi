@@ -1,5 +1,8 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 
+import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { LogicalSize } from "@tauri-apps/api/dpi";
 import { BannerBridge, useBannerActionDispatcher } from "./banners/BannerBridge";
 import { BannerProvider, useBanner } from "./banners/BannerProvider";
 import { BannerStack } from "./banners/BannerStack";
@@ -8,30 +11,55 @@ import { BootFailurePage } from "./components/BootFailurePage";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ChatStage } from "./components/chat/ChatStage";
 import { ConnectorSuggestionModal } from "./components/customize/ConnectorSuggestionModal";
-import { CustomizePage } from "./components/customize/CustomizePage";
+const CustomizePage = lazy(() =>
+  import("./components/customize/CustomizePage").then((m) => ({ default: m.CustomizePage })),
+);
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { StudioBar } from "./components/layout/StudioBar";
-import { WorkbenchRail } from "./components/workspace/WorkbenchRail";
+import { LeftDrawer } from "./components/layout/LeftDrawer";
+import { ShellBar } from "./components/layout/ShellBar";
+import { SharedArtifact } from "./components/SharedArtifact";
+import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
+import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
 import { isEditableTarget } from "./lib/commands";
+import { sharedTokenFromPath } from "./lib/share";
+import { useMediaQuery } from "./lib/useMediaQuery";
+import { isTauri } from "./bridge/desktopBridge";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
+import { useOnboarding } from "./onboarding/context";
+import { GuidedTourProvider } from "./onboarding/guidedTour";
 import { StudioRuntimeProvider } from "./assistant/StudioRuntime";
 import { StudioProvider, useStudio } from "./state/StudioContext";
-import { UpdateBanner, UpdateProvider } from "./updater";
+import type { WorkspacePanelId } from "./types";
+import { UpdateProvider } from "./updater";
 import { initInstall } from "./install";
 
+const LEFT_DRAWER_STORAGE_KEY = "studio.layout.leftDrawerOpen";
+const MOBILE_DRAWER_QUERY = "(max-width: 1023px)";
+
+function readDesktopLeftDrawerPref(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(LEFT_DRAWER_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 /**
- * One room, one intelligence.
+ * Three-pane Studio shell.
  *
- * The conversation owns the stage at every moment. The rail above it is the
- * only navigation, and it is derived from what the thread has produced. A
- * workspace view docks beside the thread instead of replacing it, so the
- * composer never leaves the screen.
+ * The Left Drawer houses primary navigation, workspace lenses, and thread
+ * history; the fluid center canvas holds the conversation or Customize stage;
+ * the Right Drawer docks contextual detail lenses beside the conversation.
  */
 function StudioShell() {
   const {
     activePanel,
+    openPanel,
     closePanel,
     closeSetup,
     customizeOpen,
@@ -41,22 +69,135 @@ function StudioShell() {
     stopStreaming,
     bootError,
     recheckBoot,
+    conversationId,
+    conversations,
+    messages,
+    unreadSignalCount,
+    migrationError,
+    retryLegacyMigration,
   } = useStudio();
-  const { view } = useBanner();
+  const { view, raise, resolve } = useBanner();
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
   const [showChangelog, setShowChangelog] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const isMobile = useMediaQuery(MOBILE_DRAWER_QUERY);
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState(() => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia(MOBILE_DRAWER_QUERY).matches
+    ) {
+      return false;
+    }
+    return readDesktopLeftDrawerPref();
+  });
+  const [prevMobile, setPrevMobile] = useState(isMobile);
+  const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const [prevPanel, setPrevPanel] = useState<WorkspacePanelId | null>(activePanel);
+  const [lastPanel, setLastPanel] = useState<WorkspacePanelId | null>(activePanel);
+  const leftToggleRef = useRef<HTMLButtonElement>(null);
+  const focusLeftToggleOnCloseRef = useRef(false);
+  const prevMobileRef = useRef(isMobile);
+
+  if (isMobile !== prevMobile) {
+    setPrevMobile(isMobile);
+    setLeftDrawerOpen(isMobile ? false : readDesktopLeftDrawerPref());
+  }
+
+  if (activePanel !== prevPanel) {
+    setPrevPanel(activePanel);
+    if (activePanel) {
+      setLastPanel(activePanel);
+      setRightDrawerOpen(false);
+      if (isMobile) {
+        setLeftDrawerOpen(false);
+      }
+    }
+  }
+
+  const isRightDrawerOpen = activePanel !== null || rightDrawerOpen;
+
+  // The tab says where you are: the thread's own name when a thread is open, the
+  // product at home, and a `(3) ` when signals are waiting. The name is what the
+  // store already derived; nothing here invents one.
+  useEffect(() => {
+    const open = conversations.find((conversation) => conversation.id === conversationId);
+    const base =
+      messages.length > 0 ? threadTitle(open?.title) : homeTitle();
+    document.title = `${unreadPrefix(unreadSignalCount)}${base}`;
+  }, [conversationId, conversations, messages.length, unreadSignalCount]);
+
+  useEffect(() => {
+    if (isMobile || typeof window === "undefined") {
+      return;
+    }
+    try {
+      window.localStorage.setItem(LEFT_DRAWER_STORAGE_KEY, String(leftDrawerOpen));
+    } catch {
+      // Ignore storage quota / private-mode failures.
+    }
+  }, [leftDrawerOpen, isMobile]);
+
+  useEffect(() => {
+    if (isMobile !== prevMobileRef.current) {
+      prevMobileRef.current = isMobile;
+      focusLeftToggleOnCloseRef.current = false;
+      return;
+    }
+    if (!leftDrawerOpen && !isMobile && focusLeftToggleOnCloseRef.current) {
+      focusLeftToggleOnCloseRef.current = false;
+      leftToggleRef.current?.focus();
+    }
+  }, [leftDrawerOpen, isMobile]);
+
+  const closeRightDrawer = useCallback(() => {
+    closePanel();
+    setRightDrawerOpen(false);
+  }, [closePanel]);
+
+  function toggleLeftDrawer() {
+    const next = !leftDrawerOpen;
+    if (next && isMobile) {
+      closeRightDrawer();
+    }
+    focusLeftToggleOnCloseRef.current = false;
+    setLeftDrawerOpen(next);
+  }
+
+  function closeLeftDrawerFromDrawer() {
+    if (!isMobile) {
+      focusLeftToggleOnCloseRef.current = true;
+    }
+    setLeftDrawerOpen(false);
+  }
+
+  function toggleRightDrawer() {
+    if (isRightDrawerOpen) {
+      closeRightDrawer();
+      return;
+    }
+    if (isMobile) {
+      setLeftDrawerOpen(false);
+    }
+    if (lastPanel) {
+      openPanel(lastPanel);
+    } else {
+      setRightDrawerOpen(true);
+    }
+  }
 
   function goHome() {
-    // Home closes what is open and leaves the thread alone. Discarding it is
-    // the other control's job, and only after asking what is being lost.
-    closePanel();
+    // Home closes what is open; `newThread` starts the new one, so the brand
+    // action calls both and this half stays the surface-closing half.
+    closeRightDrawer();
     closeSetup();
     closeCustomize();
   }
 
   function newThread(options?: { stop?: boolean }) {
     startNewThread(options);
-    closePanel();
+    closeRightDrawer();
     closeSetup();
     closeCustomize();
   }
@@ -68,13 +209,15 @@ function StudioShell() {
     function onKeyDown(event: KeyboardEvent) {
       const modifier = event.metaKey || event.ctrlKey;
 
+      // ⌘/Ctrl+K opens the one palette from every view (#1181). A dialog
+      // already on screen keeps the keyboard; the palette itself is a dialog,
+      // so a second press while it is open is a no-op.
       if (modifier && !event.altKey && event.key.toLowerCase() === "k") {
         if (dialogOpen()) {
           return;
         }
-        if (focusComposer()) {
-          event.preventDefault();
-        }
+        event.preventDefault();
+        setPaletteOpen(true);
         return;
       }
 
@@ -100,8 +243,8 @@ function StudioShell() {
           stopStreaming();
           return;
         }
-        if (activePanel) {
-          closePanel();
+        if (activePanel || rightDrawerOpen) {
+          closeRightDrawer();
           return;
         }
         // Nothing is open, so Escape does the one thing it can: it takes you
@@ -111,13 +254,74 @@ function StudioShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activePanel, closePanel, streaming, stopStreaming]);
+  }, [activePanel, rightDrawerOpen, closeRightDrawer, streaming, stopStreaming]);
 
   // Capture the install prompt as early as possible so the browser's
   // beforeinstallprompt event is not missed before Settings is opened.
   useEffect(() => {
     initInstall();
   }, []);
+
+  // Remember the window size across desktop sessions so the app reopens at the
+  // size the person last chose, like Linear / Copilot. No-op in the browser
+  // and in tests (isTauri is false there).
+  useEffect(() => {
+    if (!isTauri()) return;
+    const win = getCurrentWebviewWindow();
+    let unlisten: (() => void) | undefined;
+
+    const save = () => {
+      win.innerSize().then(({ width, height }) => {
+        try {
+          localStorage.setItem("studio:window-size", JSON.stringify({ width, height }));
+        } catch { /* ignored: storage may be unavailable or quota-full */ }
+      }).catch(() => {});
+    };
+
+    (async () => {
+      try {
+        const raw = localStorage.getItem("studio:window-size");
+        if (raw) {
+          const { width, height } = JSON.parse(raw);
+          await win.setSize(new LogicalSize(width, height));
+        }
+      } catch { /* ignored: malformed stored size or tauri unavailable */ }
+      const un = await win.listen("tauri://resize", () => save());
+      unlisten = un;
+    })();
+
+    window.addEventListener("beforeunload", save);
+
+    return () => {
+      unlisten?.();
+      window.removeEventListener("beforeunload", save);
+    };
+  }, []);
+
+  // A legacy key that could not be moved to the sidecar's write-only store is
+  // a warning, not a wall. The browser copy is kept, so nothing is lost, and
+  // the Studio stays usable: an unreachable sidecar is exactly the state that
+  // fails the migration, and taking the shell away there would lock the person
+  // out of work that never depended on the key.
+  useEffect(() => {
+    if (!migrationError) {
+      return;
+    }
+    raise({
+      kind: "model-key-unsaved",
+      body: [migrationError.message, migrationError.suggestion].filter(Boolean).join(" "),
+      actions: [
+        {
+          label: "Retry",
+          run: () => {
+            void retryLegacyMigration();
+          },
+          tone: "primary",
+        },
+      ],
+    });
+    return () => resolve("model-key-unsaved");
+  }, [migrationError, raise, resolve, retryLegacyMigration]);
 
   // A damaged database is not a broken screen: the file is intact on disk and
   // the only honest thing to show is that failure, not a zeroed-out studio.
@@ -140,25 +344,49 @@ function StudioShell() {
         onAction={onAction}
         onIntent={onIntent}
       />
-      <StudioBar
-        onHome={goHome}
-        onNew={newThread}
-        onChangelog={() => setShowChangelog(true)}
-      />
-      <UpdateBanner />
-      <main id="studio-stage" className="stage" tabIndex={-1}>
-        {customizeOpen ? (
-          <CustomizePage />
-        ) : (
-          <div className="stage__split">
-            <div className="stage__thread">
-              <WorkbenchRail />
-              <ChatStage />
+      <div className="shell">
+        <LeftDrawer
+          open={leftDrawerOpen}
+          isMobile={isMobile}
+          onClose={closeLeftDrawerFromDrawer}
+          onHome={goHome}
+          onNew={newThread}
+          onThreadSwitch={() => setRightDrawerOpen(false)}
+          onChangelog={() => setShowChangelog(true)}
+        />
+        <div className="shell__center">
+          <ShellBar
+            leftDrawerOpen={leftDrawerOpen}
+            rightDrawerOpen={isRightDrawerOpen}
+            isMobile={isMobile}
+            leftToggleRef={leftToggleRef}
+            onHome={goHome}
+            onToggleLeftDrawer={toggleLeftDrawer}
+            onToggleRightDrawer={toggleRightDrawer}
+          />
+          <main id="studio-stage" className="stage" tabIndex={-1}>
+            <div className="stage__split">
+              <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
+                <ResizablePanel className="stage__thread" minSize="40%">
+                  {customizeOpen ? (
+                    <Suspense fallback={null}>
+                      <CustomizePage />
+                    </Suspense>
+                  ) : (
+                    <ChatStage onClearWorkspace={closeRightDrawer} />
+                  )}
+                </ResizablePanel>
+                <WorkspacePanel
+                  open={rightDrawerOpen}
+                  onClose={() => setRightDrawerOpen(false)}
+                  fallbackFocusRef={leftToggleRef}
+                />
+              </ResizablePanelGroup>
             </div>
-            <WorkspacePanel />
-          </div>
-        )}
-      </main>
+          </main>
+        </div>
+      </div>
+      <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <ConnectorSuggestionModal />
     </div>
@@ -167,7 +395,35 @@ function StudioShell() {
 
 export { StudioShell };
 
+function StudioWithTours() {
+  const { messages, setupOpen, customizeOpen, bootError, threadRestoring } = useStudio();
+  const { open: wizardOpen } = useOnboarding();
+  const autoStart = messages.length === 0 && !threadRestoring && !bootError;
+  const blocked = wizardOpen || setupOpen || customizeOpen;
+
+  return (
+    <GuidedTourProvider autoStart={autoStart} blocked={blocked}>
+      <StudioShell />
+      <FirstRunWizard />
+    </GuidedTourProvider>
+  );
+}
+
 export default function App() {
+  // A shared link opens one artifact and nothing else. It must render without
+  // the workspace boot — no canvas fetch, no rail, no composer, no sidecar
+  // config — so it is decided before any provider mounts.
+  const sharedToken =
+    typeof window === "undefined" ? null : sharedTokenFromPath(window.location.pathname);
+
+  if (sharedToken) {
+    return (
+      <ErrorBoundary>
+        <SharedArtifact token={sharedToken} />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <UpdateProvider>
@@ -175,8 +431,7 @@ export default function App() {
           <BannerProvider>
             <StudioRuntimeProvider>
               <OnboardingProvider>
-                <StudioShell />
-                <FirstRunWizard />
+                <StudioWithTours />
               </OnboardingProvider>
             </StudioRuntimeProvider>
           </BannerProvider>

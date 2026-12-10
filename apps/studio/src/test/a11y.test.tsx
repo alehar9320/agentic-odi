@@ -11,6 +11,7 @@ import { createRef } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, it, vi } from "vitest";
 
+import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { StudioRuntimeProvider } from "../assistant/StudioRuntime";
 import { BriefLens } from "../components/brief/BriefLens";
 import { CatchUpFeed } from "../components/notifications/CatchUpFeed";
@@ -19,7 +20,10 @@ import { OpportunityLandscape } from "../components/canvas/OpportunityLandscape"
 import { ChatStage } from "../components/chat/ChatStage";
 import { Composer } from "../components/chat/Composer";
 import { ChangelogModal } from "../components/ChangelogModal";
+import { LeftDrawer } from "../components/layout/LeftDrawer";
+import { ShellBar } from "../components/layout/ShellBar";
 import { SettingsPanel } from "../components/SettingsPanel";
+import { WorkspacePanel } from "../components/workspace/WorkspacePanel";
 import { FirstRunWizard } from "../onboarding/FirstRunWizard";
 import { OnboardingProvider } from "../onboarding/OnboardingProvider";
 import { useOnboarding } from "../onboarding/context";
@@ -63,8 +67,10 @@ const state = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   connectors: [],
   connectorsError: null,
+  connectorsLoading: false,
   presets: [],
   presetError: null,
+  presetsLoading: false,
   refreshPresets: vi.fn(async () => undefined),
   refreshConnectors: vi.fn(async () => undefined),
   refreshCapabilities: vi.fn(async () => undefined),
@@ -87,17 +93,30 @@ const state = vi.hoisted(() => ({
   })),
   recheckConnections: vi.fn(async () => undefined),
   // Chat
+  conversationId: null as string | null,
+  conversations: [] as unknown[],
+  openConversation: vi.fn(async () => undefined),
+  refreshConversations: vi.fn(),
+  deleteConversation: vi.fn(async () => true),
+  renameConversation: vi.fn(async () => true),
+  startNewThread: vi.fn(),
   messages: [] as unknown[],
   sendMessage: vi.fn(async () => undefined),
   pushNotice: vi.fn(),
   pushToast: vi.fn(),
   openPanel: vi.fn(),
   closePanel: vi.fn(),
+  activePanel: null as string | null,
+  customizeOpen: false,
+  closeCustomize: vi.fn(),
   clearChat: vi.fn(),
   openSetup: vi.fn(),
   closeSetup: vi.fn(),
   setupOpen: false,
   canvas: null as unknown,
+  memory: [] as unknown[],
+  segments: [] as unknown[],
+  detail: null,
   brief: null as unknown,
   streaming: false,
   thinkingPhase: null as string | null,
@@ -109,6 +128,7 @@ const state = vi.hoisted(() => ({
   switchBranch: vi.fn(),
   respondToApproval: vi.fn(async () => undefined),
   llmHealth: { healthy: true, message: "ok" },
+  probeRetry: { state: "closed", retryInMs: 0 },
   connectorSuggestions: [] as string[],
   dismissConnectorSuggestion: vi.fn(),
 }));
@@ -353,6 +373,89 @@ describe("axe sweep", () => {
       <Surface>
         <BriefLens />
       </Surface>,
+    );
+
+    await expectAccessible(container);
+  });
+
+  it("passes the left navigation drawer in empty and populated states", async () => {
+    state.conversationId = "c-1";
+    state.conversations = [
+      {
+        id: "c-1",
+        title: "Pricing research",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        head_id: null,
+        turn_count: 2,
+      },
+    ];
+    state.canvas = { ...canvasData, source: "local" };
+
+    const { container, rerender } = renderWithUpdates(
+      <StudioRuntimeProvider>
+        <div className="shell">
+          <LeftDrawer
+            open
+            isMobile={false}
+            onClose={noop}
+            onHome={noop}
+            onNew={noop}
+            onChangelog={noop}
+          />
+          <div className="shell__center">
+            <ShellBar
+              leftDrawerOpen
+              rightDrawerOpen
+              onToggleLeftDrawer={noop}
+              onToggleRightDrawer={noop}
+            />
+            <ResizablePanelGroup orientation="horizontal">
+              <ResizablePanel minSize="40%">
+                <Surface>
+                  <p>Conversation</p>
+                </Surface>
+              </ResizablePanel>
+              <WorkspacePanel open />
+            </ResizablePanelGroup>
+          </div>
+        </div>
+      </StudioRuntimeProvider>,
+    );
+
+    await expectAccessible(container);
+
+    state.conversationId = null;
+    state.conversations = [];
+    state.canvas = null;
+    rerender(
+      <UpdateProvider service={updateService}>
+        <OnboardingProvider enabled={false}>
+          <StudioRuntimeProvider>
+            <div className="shell">
+              <LeftDrawer
+                open
+                isMobile={false}
+                onClose={noop}
+                onHome={noop}
+                onNew={noop}
+                onChangelog={noop}
+              />
+              <div className="shell__center">
+                <ShellBar
+                  leftDrawerOpen
+                  rightDrawerOpen={false}
+                  onToggleLeftDrawer={noop}
+                  onToggleRightDrawer={noop}
+                />
+                <Surface>
+                  <p>Empty canvas</p>
+                </Surface>
+              </div>
+            </div>
+          </StudioRuntimeProvider>
+        </OnboardingProvider>
+      </UpdateProvider>,
     );
 
     await expectAccessible(container);
