@@ -466,3 +466,7 @@ MIT — see [LICENSE](LICENSE).
 *Let's build AI that builds what people actually need.*
 
 </div>
+
+## Maintainer Operations (Software Factory)
+
+- **Next 3 Actions Queue:** See [`factory/README.md`](factory/README.md) for the decoupled maintainer-only PR/claim queue (`scripts/factory_queue.py` + `factory/index.html`).

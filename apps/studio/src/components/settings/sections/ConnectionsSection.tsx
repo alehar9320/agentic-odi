@@ -114,12 +114,12 @@ export function ConnectionsSection({
         </li>
         <li>
           <StatusDot
-            tone={sidecarKnown === false ? "warn" : sidecarKnown === null ? "unknown" : "ok"}
+            tone={sidecarKnown === true ? "ok" : "unknown"}
           />
           <span>Sidecar</span>
           <span className="connection-list__value">
             {sidecarKnown === false
-              ? "unavailable"
+              ? "optional — not connected"
               : sidecarKnown === null
                 ? "unknown"
                 : "reachable"}
@@ -128,7 +128,7 @@ export function ConnectionsSection({
         <li>
           <StatusDot tone={mcpKnown ? "ok" : "unknown"} />
           <span>Local FastMCP server</span>
-          <span className="connection-list__value">{mcpKnown ? "connected" : "offline"}</span>
+          <span className="connection-list__value">{mcpKnown ? "connected" : "optional — offline"}</span>
         </li>
       </ul>
       <p className="muted">
@@ -138,20 +138,33 @@ export function ConnectionsSection({
 
       <h3 className="settings__title">Capabilities</h3>
       <ul className="connection-list">
-        {capabilities.map((capability) => (
-          <li key={capability.id}>
-            <StatusDot tone={capability.status === "available" ? "ok" : "warn"} />
-            <span>{capability.label}</span>
-            <span className="connection-list__value">
-              {capability.status === "available"
-                ? "available"
-                : capability.status === "unknown"
-                  ? "configured, not checked"
-                  : "unavailable"}
-              {capability.reason ? ` — ${capability.reason}` : ""}
-            </span>
-          </li>
-        ))}
+        {capabilities.map((capability) => {
+          const isSidecarOptional = capability.id.startsWith("sidecar-");
+          const tone =
+            capability.status === "available"
+              ? "ok"
+              : isSidecarOptional
+                ? "unknown"
+                : "warn";
+          const statusLabel =
+            capability.status === "available"
+              ? "available"
+              : capability.status === "unknown"
+                ? "configured, not checked"
+                : isSidecarOptional
+                  ? "optional (local service)"
+                  : "unavailable";
+          return (
+            <li key={capability.id}>
+              <StatusDot tone={tone} />
+              <span>{capability.label}</span>
+              <span className="connection-list__value">
+                {statusLabel}
+                {capability.reason && !isSidecarOptional ? ` — ${capability.reason}` : ""}
+              </span>
+            </li>
+          );
+        })}
       </ul>
 
       {sidecarKnown === false ? (
