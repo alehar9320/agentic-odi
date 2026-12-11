@@ -31,7 +31,7 @@ const CSP = [
 ].join("; ");
 
 /** The one sentence the Studio owes a person when its own policy says no. */
-const SENTENCE = /This hosted page can only call approved model providers\./;
+const SENTENCE = /This page's security policy can only call approved model providers\./;
 
 test.describe("a host policy that refuses the configured provider", () => {
   test("names the cause in chat and in Settings, and keeps local work available", async ({
