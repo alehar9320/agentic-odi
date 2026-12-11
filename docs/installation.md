@@ -70,6 +70,14 @@ with:
 When running from a non-frozen source install, auto-update is suppressed
 automatically.
 
+An update is installed only when the release's `checksums.txt` carries a
+valid minisign signature from the project updater key (the same key the
+desktop updater trusts, pinned in `apps/studio/src-tauri/tauri.conf.json`).
+The CLI verifies that signature before trusting any checksum in the
+manifest, and verifies the archive against the manifest entry — never
+against a hash of the archive itself. An unsigned or badly signed release
+is refused by name; auto-update simply skips it.
+
 The store records the schema version it was written with. A database newer than
 the installed build is refused on open — the message names the stored version,
 the version the build supports, and `odi update` as the way forward. Nothing is
