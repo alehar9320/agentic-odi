@@ -54,7 +54,9 @@ def _parse_field(field: str, lo: int, hi: int) -> set[int]:
     return values
 
 
-def _parse_cron(expr: str) -> tuple[set[int], set[int], set[int], set[int], set[int]]:
+def _parse_cron(
+    expr: str,
+) -> tuple[set[int], set[int], set[int], set[int], set[int], bool, bool]:
     fields = expr.split()
     if len(fields) != 5:
         raise ValueError("cron expression must have 5 fields")
@@ -63,20 +65,39 @@ def _parse_cron(expr: str) -> tuple[set[int], set[int], set[int], set[int], set[
     dom = _parse_field(fields[2], 1, 31)
     month = _parse_field(fields[3], 1, 12)
     dow = _parse_field(fields[4], 0, 6)
-    return minute, hour, dom, month, dow
+    # Standard cron day rule key: a day field is "restricted" when it is not
+    # the bare wildcard (``*/2`` counts as restricted, as in Vixie cron).
+    dom_restricted = fields[2] != "*"
+    dow_restricted = fields[4] != "*"
+    return minute, hour, dom, month, dow, dom_restricted, dow_restricted
+
+
+def _day_matches(day: datetime, parsed) -> bool:
+    """Month + day-rule match for one calendar day.
+
+    When both day fields are restricted, standard cron fires when *either*
+    matches (OR); when only one is restricted, that one decides; when
+    neither is, every day in a matching month fires.
+    """
+    _minute, _hour, dom, month, dow, dom_restricted, dow_restricted = parsed
+    if day.month not in month:
+        return False
+    # python weekday: Monday=0..Sunday=6; cron dow: Sunday=0
+    cron_dow = (day.weekday() + 1) % 7
+    dom_match = day.day in dom
+    dow_match = cron_dow in dow
+    if dom_restricted and dow_restricted:
+        return dom_match or dow_match
+    if dom_restricted:
+        return dom_match
+    if dow_restricted:
+        return dow_match
+    return True
 
 
 def _cron_matches(dt: datetime, parsed) -> bool:
-    minute, hour, dom, month, dow = parsed
-    # python weekday: Monday=0..Sunday=6; cron dow: Sunday=0
-    cron_dow = (dt.weekday() + 1) % 7
-    return (
-        dt.minute in minute
-        and dt.hour in hour
-        and dt.day in dom
-        and dt.month in month
-        and cron_dow in dow
-    )
+    minute, hour = parsed[0], parsed[1]
+    return dt.minute in minute and dt.hour in hour and _day_matches(dt, parsed)
 
 
 def _parse_relative(expr: str) -> timedelta:
@@ -134,14 +155,23 @@ def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
         return dt.astimezone(timezone.utc)
     except ValueError:
         pass
-    # cron
+    # cron: step by day over a multi-year horizon (Feb-29 recurs every four
+    # years, eight across a non-leap century year), then take the earliest
+    # hour/minute inside the first matching day.
     parsed = _parse_cron(expr)
-    candidate = now.replace(second=0, microsecond=0, tzinfo=timezone.utc) + timedelta(minutes=1)
-    limit = now + timedelta(days=366)
-    while candidate <= limit:
-        if _cron_matches(candidate, parsed):
-            return candidate.astimezone(timezone.utc)
-        candidate += timedelta(minutes=1)
+    minute, hour = parsed[0], parsed[1]
+    start = now.astimezone(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    first_day = start.date()
+    for offset in range(366 * 9 + 1):
+        day = first_day + timedelta(days=offset)
+        probe = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+        if not _day_matches(probe, parsed):
+            continue
+        for h in sorted(hour):
+            for m in sorted(minute):
+                candidate = probe.replace(hour=h, minute=m)
+                if candidate >= start:
+                    return candidate.astimezone(timezone.utc)
     raise ValueError("no upcoming run for schedule expression")
 
 
