@@ -34,7 +34,8 @@ test.describe("the opportunity landscape", () => {
     // The metric label and the chart annotation share this text; the metric
     // label is the first match in the rail.
     await expect(landscape.getByText("Underserved (>10)").first()).toBeVisible();
-    await expect(landscape.getByText("Outcomes")).toBeVisible();
+    // Exact: the search label and map description also contain "outcomes".
+    await expect(landscape.getByText("Outcomes", { exact: true })).toBeVisible();
   });
 
   test("labels an underserved outcome and a served one", async ({ page, request }) => {
