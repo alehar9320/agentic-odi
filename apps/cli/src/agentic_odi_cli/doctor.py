@@ -165,26 +165,66 @@ def _tcp(host: str, port: int, timeout: float) -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
 
 
-def _get(url: str, timeout: float) -> tuple[bool, Any]:
+def _studio_headers() -> dict[str, str]:
+    """The bearer header from the issued studio token file, or ``{}``.
+
+    Load-only (doctor never mints): reads the same env/path convention as
+    every other local client. PR #1463 moves this into
+    ``agentic_odi_core.settings.load_studio_token``; doctor swaps to it on
+    rebase.
+    """
+    env = os.environ.get("AGENTIC_ODI_STUDIO_TOKEN")
+    path = Path(env) if env else Path.home() / ".config" / "agentic-odi" / "studio-token"
     try:
-        response = httpx.get(url, timeout=timeout)
-    except httpx.HTTPError as exc:
-        return False, f"{type(exc).__name__}: {exc}"
+        token = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return {}
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def _unwrap(response: httpx.Response) -> tuple[bool, Any]:
+    """Success payload, or a failure naming the HTTP status.
+
+    A gated sidecar answers 401 with a JSON error body; parsing that as a
+    successful payload made doctor false-pass `studio.api` and
+    false-fail MCP reachability, so status is surfaced before any parsing.
+    """
+    if response.status_code >= 400:
+        detail = ""
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict):
+            error = payload.get("error")
+            if isinstance(error, dict) and error.get("message"):
+                detail = str(error["message"])
+            elif payload.get("message"):
+                detail = str(payload["message"])
+        if not detail:
+            detail = (response.text or "").strip()[:200]
+        suffix = f": {detail}" if detail else ""
+        return False, f"HTTP {response.status_code}{suffix}"
     try:
         return True, response.json()
     except ValueError:
         return True, response.text
+
+
+def _get(url: str, timeout: float) -> tuple[bool, Any]:
+    try:
+        response = httpx.get(url, headers=_studio_headers(), timeout=timeout)
+    except httpx.HTTPError as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+    return _unwrap(response)
 
 
 def _post(url: str, body: dict[str, Any], timeout: float) -> tuple[bool, Any]:
     try:
-        response = httpx.post(url, json=body, timeout=timeout)
+        response = httpx.post(url, json=body, headers=_studio_headers(), timeout=timeout)
     except httpx.HTTPError as exc:
         return False, f"{type(exc).__name__}: {exc}"
-    try:
-        return True, response.json()
-    except ValueError:
-        return True, response.text
+    return _unwrap(response)
 
 
 def _url_port(url: str) -> int | None:
