@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
@@ -58,6 +59,8 @@ from agentic_odi_core.repository import (
     sort_outcomes,
     unread_signals,
 )
+
+log = logging.getLogger(__name__)
 
 #: Writes that are derived from the store rather than inputs to it. Their own
 #: revision must not make a later derivation look stale. Signals are facts
@@ -464,8 +467,21 @@ class SQLiteRepository(Repository):
         current.update(p.get("updates", {}))
         try:
             entities[p["id"]] = model.model_validate(current)
-        except ValidationError:
-            pass
+        except ValidationError as exc:
+            # Drop-and-continue is deliberate (one foreign/corrupt event must
+            # not brick the whole store), but never silently: name the model,
+            # entity, and failure locations/types — never the rejected values,
+            # which can carry statement text.
+            failures = ", ".join(
+                f"{'.'.join(str(part) for part in err['loc'])}: {err['type']}"
+                for err in exc.errors()
+            )
+            log.warning(
+                "dropping unappliable %s update for %s (%s)",
+                model.__name__,
+                p.get("id"),
+                failures or "validation failed",
+            )
 
     def last_event_id(self) -> int:
         """Rowid of the event most recently applied, 0 before any write."""
