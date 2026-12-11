@@ -30,6 +30,8 @@ import { sharedTokenFromPath } from "./lib/share";
 import { useMediaQuery } from "./lib/useMediaQuery";
 import { isTauri } from "./bridge/desktopBridge";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
+import { useOnboarding } from "./onboarding/context";
+import { GuidedTourProvider } from "./onboarding/guidedTour";
 import { StudioRuntimeProvider } from "./assistant/StudioRuntime";
 import { StudioProvider, useStudio } from "./state/StudioContext";
 import type { WorkspacePanelId } from "./types";
@@ -41,12 +43,12 @@ const MOBILE_DRAWER_QUERY = "(max-width: 1023px)";
 
 function readDesktopLeftDrawerPref(): boolean {
   if (typeof window === "undefined") {
-    return true;
+    return false;
   }
   try {
-    return window.localStorage.getItem(LEFT_DRAWER_STORAGE_KEY) !== "false";
+    return window.localStorage.getItem(LEFT_DRAWER_STORAGE_KEY) === "true";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -378,6 +380,7 @@ function StudioShell() {
             rightDrawerOpen={isRightDrawerOpen}
             isMobile={isMobile}
             leftToggleRef={leftToggleRef}
+            onHome={goHome}
             onToggleLeftDrawer={toggleLeftDrawer}
             onToggleRightDrawer={toggleRightDrawer}
           />
@@ -416,6 +419,20 @@ function StudioShell() {
 
 export { StudioShell };
 
+function StudioWithTours() {
+  const { messages, setupOpen, customizeOpen, bootError, threadRestoring } = useStudio();
+  const { open: wizardOpen } = useOnboarding();
+  const autoStart = messages.length === 0 && !threadRestoring && !bootError;
+  const blocked = wizardOpen || setupOpen || customizeOpen;
+
+  return (
+    <GuidedTourProvider autoStart={autoStart} blocked={blocked}>
+      <StudioShell />
+      <FirstRunWizard />
+    </GuidedTourProvider>
+  );
+}
+
 export default function App() {
   // A shared link opens one artifact and nothing else. It must render without
   // the workspace boot — no canvas fetch, no rail, no composer, no sidecar
@@ -438,8 +455,7 @@ export default function App() {
           <BannerProvider>
             <StudioRuntimeProvider>
               <OnboardingProvider>
-                <StudioShell />
-                <FirstRunWizard />
+                <StudioWithTours />
               </OnboardingProvider>
             </StudioRuntimeProvider>
           </BannerProvider>
