@@ -44,9 +44,7 @@ def test_token_path_honours_xdg_config_home(
     assert studio_token_path() == tmp_path / "agentic-odi" / "studio-token"
 
 
-def test_token_path_defaults_under_home(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_token_path_defaults_under_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("AGENTIC_ODI_STUDIO_TOKEN", raising=False)
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -76,9 +74,7 @@ def test_load_tightens_a_loose_existing_token_without_rotating_it(
     assert _mode(path.parent) == TOKEN_DIR_MODE == 0o700
 
 
-def test_load_survives_a_refused_chmod(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_load_survives_a_refused_chmod(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     path = tmp_path / "studio-token"
     path.write_text("a-token", encoding="utf-8")
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(path))
