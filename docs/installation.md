@@ -67,8 +67,8 @@ On macOS there is one **universal** `.dmg` for both Apple Silicon and Intel
 Macs. Download it from the latest release, open it, and drag
 **Living Studio** to Applications. The app runs standalone on your device —
 no server, account, Python, or repo checkout needed; live sidecar data is an
-optional add-on that only a repo checkout provides (see
-[The Living Studio](living-studio.md#3-desktop--tauri-2)).
+optional add-on that only a repo checkout provides (see the desktop section
+of [The Living Studio](living-studio.md)).
 
 The macOS build is **ad-hoc signed but not notarized** — this project has no
 Apple Developer ID certificate, so Gatekeeper cannot verify it and a

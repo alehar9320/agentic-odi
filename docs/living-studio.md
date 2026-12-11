@@ -1004,7 +1004,7 @@ signature (`codesign --verify` passes) instead of the linker's signature
 alone, which Gatekeeper reports as "damaged". Ad-hoc is not notarization —
 this project holds no Apple Developer ID certificate, so a downloaded app
 still needs the first-launch **Open Anyway** step documented in
-[Installation](installation.md#living-studio-desktop-app). When
+[Installation](installation.md) (desktop app section). When
 `APPLE_SIGNING_IDENTITY` is set in the environment it overwrites the config
 value, so adding the Developer ID secrets below upgrades CI builds to real
 signing and notarization with no config edit.
