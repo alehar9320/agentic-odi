@@ -47,7 +47,13 @@ export function canvasHasRecords(data: CanvasData | null | undefined): boolean {
  * so a sidecar write never shows it. Reuses the saved-copy vocabulary rather
  * than adding a second badge.
  */
-export function keptByBrowserCaption(data: CanvasData | null | undefined): string | null {
+export function keptByBrowserCaption(
+  data: CanvasData | null | undefined,
+  sidecarKnown?: boolean | null,
+): string | null {
+  if (sidecarKnown === false) {
+    return null;
+  }
   return data?.provenance?.kept_by_browser ? "Kept by this browser · will sync" : null;
 }
 
