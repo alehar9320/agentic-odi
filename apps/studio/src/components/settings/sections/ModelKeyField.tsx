@@ -99,6 +99,24 @@ export function ModelKeyField() {
     };
   }, []);
 
+  async function onRememberToggle(checked: boolean) {
+    setRemember(checked);
+    // Ticking Remember after a session-only save must persist that saved key,
+    // not just flip local state a reload would lose.
+    if (!checked || !browserOnly || draft.trim() || !status?.configured) {
+      return;
+    }
+    try {
+      const store = await browserSecrets();
+      const existing = await store.get("model-key");
+      if (existing) {
+        await store.set("model-key", existing, { remember: true });
+      }
+    } catch {
+      // Best-effort: the save flow is where a refusal must be surfaced.
+    }
+  }
+
   async function commit() {
     const value = draft.trim();
     if (!value) {
@@ -171,7 +189,7 @@ export function ModelKeyField() {
                 id="api-key-remember"
                 type="checkbox"
                 checked={remember}
-                onChange={(event) => setRemember(event.target.checked)}
+                onChange={(event) => void onRememberToggle(event.target.checked)}
               />
               Remember on this device
             </label>

@@ -41,6 +41,8 @@ export default defineConfig({
             },
             // The desktop shell's API and updater.
             { name: "tauri", test: /[\\/]node_modules[\\/]@tauri-apps[\\/]/ },
+            // Lazy on-device WebGPU LLM runtime (never loaded on cold boot).
+            { name: "webllm", test: /[\\/]node_modules[\\/]@mlc-ai[\\/]/ },
             // Everything else that came from node_modules.
             { name: "vendor", test: /[\\/]node_modules[\\/]/ },
           ],

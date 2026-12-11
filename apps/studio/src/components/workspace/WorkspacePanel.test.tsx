@@ -8,7 +8,7 @@ const studio = vi.hoisted(() => ({
   openPanel: vi.fn(),
   closePanel: vi.fn(),
   sendMessage: vi.fn(async () => undefined),
-  conversationId: "c1",
+  conversationId: "c1" as string | null,
   conversations: [{ id: "c1", title: "Pricing research", turn_count: 2 }],
   memory: [],
   segments: [],
@@ -27,9 +27,11 @@ const studio = vi.hoisted(() => ({
         evidence: "quote",
       },
     ],
+    evidence: [{ id: "E-1", source_kind: "interview", name: "Quote" }],
     source: "seed" as const,
   },
   canvasLoading: false,
+  theses: [],
   canvasState: { kind: "ready", data: null } as unknown,
   canvasError: null,
   refreshCanvas: vi.fn(),
@@ -148,26 +150,47 @@ describe("WorkspacePanel", () => {
   it("names the conversation and artifact in the header (#324)", () => {
     render(<Stage />);
 
-    expect(screen.getByText("Pricing research")).toBeInTheDocument();
+    const crumb = screen.getByRole("navigation", { name: /where you are/i });
+    expect(within(crumb).getByText("Pricing research")).toBeInTheDocument();
+    expect(within(crumb).getByText("Where to focus")).toHaveAttribute("aria-current", "page");
     expect(
       screen.getByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
   });
 
+  it("says New conversation for a thread that is not saved yet (#324)", () => {
+    studio.conversationId = null;
+
+    render(<Stage />);
+
+    const crumb = screen.getByRole("navigation", { name: /where you are/i });
+    expect(within(crumb).getByText("New conversation")).toBeInTheDocument();
+  });
+
   it("lists sibling artifacts with counts and switches without closing (#324)", () => {
     const { rerender } = render(<Stage />);
 
-    const siblingNav = screen.getByRole("navigation", { name: /other views|siblings/i });
+    const switcher = screen.getByRole("navigation", { name: /workspace views/i });
+    // The count is the number the destination's own lens renders — here one step
+    // and one stored evidence record — not a second tally of its own.
     expect(
-      within(siblingNav).getByRole("button", { name: /steps in the job.*1/i }),
+      within(switcher).getByRole("button", { name: /steps in the job.*1/i }),
     ).toBeInTheDocument();
     expect(
-      within(siblingNav).getByRole("button", { name: /what customers said.*1/i }),
+      within(switcher).getByRole("button", { name: /what customers said.*1/i }),
     ).toBeInTheDocument();
+    expect(within(switcher).getByRole("button", { name: /^where to focus/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(switcher).getByRole("button", { name: /steps in the job/i })).not.toHaveAttribute(
+      "aria-current",
+    );
 
-    fireEvent.click(within(siblingNav).getByRole("button", { name: /steps in the job/i }));
+    fireEvent.click(within(switcher).getByRole("button", { name: /steps in the job/i }));
 
     expect(studio.openPanel).toHaveBeenCalledWith("jobmap");
+    expect(studio.openPanel).toHaveBeenCalledTimes(1);
     expect(studio.closePanel).not.toHaveBeenCalled();
 
     studio.activePanel = "jobmap";
@@ -179,6 +202,15 @@ describe("WorkspacePanel", () => {
     expect(
       screen.getByRole("heading", { name: /steps in the job/i }),
     ).toBeInTheDocument();
+  });
+
+  it("does not re-open the view that is already showing (#324)", () => {
+    render(<Stage />);
+
+    const switcher = screen.getByRole("navigation", { name: /workspace views/i });
+    fireEvent.click(within(switcher).getByRole("button", { name: /^where to focus/i }));
+
+    expect(studio.openPanel).not.toHaveBeenCalled();
   });
 
   it("returns focus to the opener on Escape (#324)", () => {
