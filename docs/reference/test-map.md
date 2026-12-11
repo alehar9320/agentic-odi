@@ -94,6 +94,7 @@ isolation, and coverage rules stay in
 | `apps/mcp-server/tests/test_server_tools.py` | — |
 | `apps/mcp-server/tests/test_signals.py` | The three signal tools round-trip through the live MCP registry. |
 | `apps/mcp-server/tests/test_spine_tools.py` | The spine and candidate tools over the MCP boundary. |
+| `apps/mcp-server/tests/test_studio_token.py` | Tests for the MCP server's sidecar-token issuance and its file mode. |
 | `apps/mcp-server/tests/test_tool_branches.py` | Branch coverage for MCP tool prompts, errors, and full updates. |
 | `apps/mcp-server/tests/test_tool_progress.py` | Long tools report progress so the Studio can stop looking hung. |
 | `apps/mcp-server/tests/test_tool_spec_validation.py` | Startup validation refuses a contract that the server cannot serve. |
