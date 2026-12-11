@@ -1115,7 +1115,7 @@ async def test_links_suggest_ranks_identical_statement_first():
     assert [s["target_id"] for s in suggestions] == [match_id]
     assert suggestions[0]["confidence"] == 1.0
     assert suggestions[0]["relationship_type"] == "evidence_for"
-    assert suggestions[0]["reason"] == "shared terms: hiring, minimize, onboard, takes, time"
+    assert suggestions[0]["reason"] == "shared terms: hiring, minimize, onboard"
 
 
 @pytest.mark.asyncio

@@ -109,11 +109,9 @@ def test_entity_schema_field_change_is_detected() -> None:
 
 
 @pytest.mark.asyncio
-async def test_live_registry_parity_rejects_an_undeclared_property(
-    configured_server: None,
-) -> None:
+async def test_live_registry_parity_rejects_an_undeclared_property() -> None:
     """A property on the server but not in the declaration must fail the parity check."""
-    live = await live_tool_surface(configured_server)
+    live = await live_tool_surface()
     live["add_job"]["properties"]["sneaky"] = {"type": "string"}
 
     with pytest.raises(AssertionError):
@@ -123,8 +121,8 @@ async def test_live_registry_parity_rejects_an_undeclared_property(
 
 
 @pytest.mark.asyncio
-async def test_live_registry_parity_rejects_a_missing_tool(configured_server: None) -> None:
-    live = await live_tool_surface(configured_server)
+async def test_live_registry_parity_rejects_a_missing_tool() -> None:
+    live = await live_tool_surface()
     del live["add_job"]
 
     with pytest.raises(AssertionError):
