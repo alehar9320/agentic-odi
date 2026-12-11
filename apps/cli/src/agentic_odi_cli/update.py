@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -21,6 +22,15 @@ from agentic_odi_cli.version import __version__
 RELEASES_API = "https://api.github.com/repos/alehar9320/agentic-odi/releases/latest"
 CHECK_INTERVAL_SECONDS = 86400
 _RELEASES_DOWNLOAD = "https://github.com/alehar9320/agentic-odi/releases/download"
+
+#: Minisign public key pinning the release-signing key. This is the same
+#: blob as ``updater.pubkey`` in ``apps/studio/src-tauri/tauri.conf.json`` —
+#: the desktop updater and this CLI trust one keypair, so rotating it means
+#: updating both places together.
+UPDATE_SIGNING_PUBKEY = (
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4RDFFN0YwQ0ZDMENBNjQK"
+    "UldSa3lzRFA4T2ZSdUhwMXM0K2gyM1ZGc2EvaHJqNDhkTkNYM1BkdU9XMXhWVk5RZXdqalZaTDcK"
+)
 
 _SYSTEM_MAP = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
 _ARCH_MAP = {
@@ -206,25 +216,94 @@ def _parse_checksums(text: str, filename: str) -> str | None:
     return None
 
 
+def _minisign_payload(text: str) -> bytes:
+    """The base64 payload line of a minisign pubkey/signature file (line 2)."""
+    lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
+    if len(lines) < 2:
+        raise UpdateError("malformed minisign data: missing payload line")
+    try:
+        return base64.b64decode(lines[1], validate=True)
+    except ValueError as exc:
+        raise UpdateError("malformed minisign data: payload is not base64") from exc
+
+
+def _pinned_public_key() -> tuple[bytes, bytes]:
+    """``(key_id, public_key_bytes)`` from the pinned minisign pubkey blob.
+
+    The pinned blob is the base64-of-text form ``tauri.conf.json`` carries;
+    a plain two-line pubkey text is accepted too (tests pin their own).
+    """
+    blob = UPDATE_SIGNING_PUBKEY.strip()
+    try:
+        text = blob if "\n" in blob else base64.b64decode(blob, validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise UpdateError("pinned updater public key is malformed") from exc
+    raw = _minisign_payload(text)
+    if len(raw) != 42 or raw[:2] != b"Ed":
+        raise UpdateError("pinned updater public key is malformed")
+    return raw[2:10], raw[10:]
+
+
+def _verify_checksums_signature(checksums: bytes, signature_file: bytes) -> None:
+    """Refuse unless ``signature_file`` is a valid signature over ``checksums``.
+
+    Minisign format: the payload is ``algo(2) + key_id(8) + signature(64)``;
+    ``Ed`` signs the raw bytes, ``ED`` signs BLAKE2b-512 of them (prehashed).
+    The key id must match the pinned public key's.
+    """
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    expected_key_id, public_key_bytes = _pinned_public_key()
+
+    try:
+        signature_text = signature_file.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise UpdateError("invalid checksums.txt signature: not text") from exc
+    raw = _minisign_payload(signature_text)
+    if len(raw) != 74 or raw[:2] not in (b"Ed", b"ED"):
+        raise UpdateError("invalid checksums.txt signature: malformed payload")
+    if raw[2:10] != expected_key_id:
+        raise UpdateError("checksums.txt signature key does not match the pinned key")
+    message = hashlib.blake2b(checksums, digest_size=64).digest() if raw[:2] == b"ED" else checksums
+    try:
+        Ed25519PublicKey.from_public_bytes(public_key_bytes).verify(raw[10:], message)
+    except InvalidSignature as exc:
+        raise UpdateError("checksums.txt signature verification failed") from exc
+
+
 def download(
     version: str,
     dest_dir: Path,
     *,
     fetch_bytes: Callable[[str], bytes] | None = None,
-) -> Path:
-    """Download and verify the release archive for ``version``."""
+) -> tuple[Path, str]:
+    """Download and verify the release archive for ``version``.
+
+    Returns ``(archive_path, manifest_digest)``: the digest comes from the
+    signature-verified ``checksums.txt``, never from hashing the archive
+    itself, so callers thread exactly that value into ``perform_update``.
+    An unsigned or badly signed manifest is refused outright.
+    """
     fetcher = fetch_bytes if fetch_bytes is not None else _default_fetch_bytes
     base = f"{_RELEASES_DOWNLOAD}/v{version}"
     asset = asset_name(version, *current_platform())
 
     try:
-        checksums = fetcher(f"{base}/checksums.txt").decode("utf-8")
+        checksums_bytes = fetcher(f"{base}/checksums.txt")
+        checksums = checksums_bytes.decode("utf-8")
     except Exception as exc:  # noqa: BLE001
         raise UpdateError(f"failed to fetch checksums.txt: {exc}") from exc
 
     expected = _parse_checksums(checksums, asset)
     if expected is None:
         raise UpdateError(f"no checksum entry for {asset}")
+
+    try:
+        signature = fetcher(f"{base}/checksums.txt.minisig")
+    except Exception as exc:  # noqa: BLE001
+        raise UpdateError(f"failed to fetch checksums.txt.minisig signature: {exc}") from exc
+    _verify_checksums_signature(checksums_bytes, signature)
 
     try:
         payload = fetcher(f"{base}/{asset}")
@@ -237,7 +316,7 @@ def download(
     dest.write_bytes(payload)
     if not verify_checksum(dest, expected):
         raise UpdateError(f"checksum mismatch for {asset}")
-    return dest
+    return dest, expected
 
 
 def auto_update_enabled(no_update: bool) -> bool:
@@ -265,8 +344,7 @@ def maybe_auto_update(*, no_update: bool, now: float) -> str | None:
         if version is None:
             return None
         with tempfile.TemporaryDirectory(prefix="odi-update-") as tmp:
-            archive = download(version, Path(tmp))
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            archive, digest = download(version, Path(tmp))
             perform_update(version, archive, digest, root)
         return version
     except Exception:  # noqa: BLE001
