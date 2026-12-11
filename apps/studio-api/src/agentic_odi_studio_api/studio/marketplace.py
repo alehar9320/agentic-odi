@@ -35,27 +35,27 @@ class StudioMarketplace:
             self._last[listing.id] = listing
         return listings
 
-    def search(
+    async def search(
         self, query: str = "", area: str | None = None, limit: int = DEFAULT_LIMIT
     ) -> tuple[list[MarketplaceListing], bool]:
-        listings, from_cache = self._service.search(query, limit)
+        listings, from_cache = await self._service.search(query, limit)
         if area:
             listings = [item for item in listings if item.area == area]
         return self._remember(listings), from_cache
 
-    def featured(self, limit: int = 6) -> list[MarketplaceListing]:
-        listings, _ = self._service.featured(limit)
+    async def featured(self, limit: int = 6) -> list[MarketplaceListing]:
+        listings, _ = await self._service.featured(limit)
         return self._remember(listings)
 
-    def resolve(self, listing_id: str) -> MarketplaceListing | None:
+    async def resolve(self, listing_id: str) -> MarketplaceListing | None:
         listing = self._last.get(listing_id)
         if listing is not None:
             return listing
-        return self._service.resolve(listing_id)
+        return await self._service.resolve(listing_id)
 
-    def config_for(self, listing_id: str) -> ConnectorConfig:
+    async def config_for(self, listing_id: str) -> ConnectorConfig:
         """Turn a listing id into a registry entry, or explain why it cannot be one."""
-        listing = self.resolve(listing_id)
+        listing = await self.resolve(listing_id)
         if listing is None:
             raise ValueError(f"Unknown marketplace listing: {listing_id}")
         return connector_config_from_listing(listing)
