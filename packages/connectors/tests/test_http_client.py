@@ -117,9 +117,7 @@ async def test_request_bytes_returns_status_and_body() -> None:
         calls.append(request)
         return httpx.Response(200, content=b"hello")
 
-    async with ConnectorHTTPClient(
-        transport=httpx.MockTransport(handler), retries=0
-    ) as client:
+    async with ConnectorHTTPClient(transport=httpx.MockTransport(handler), retries=0) as client:
         status, body = await client.request_bytes(
             "GET",
             "https://api.example.test/records",
@@ -135,13 +133,9 @@ async def test_request_bytes_refuses_a_body_over_the_bound() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"x" * 9)
 
-    async with ConnectorHTTPClient(
-        transport=httpx.MockTransport(handler), retries=0
-    ) as client:
+    async with ConnectorHTTPClient(transport=httpx.MockTransport(handler), retries=0) as client:
         with pytest.raises(ValueError, match="exceeds"):
-            await client.request_bytes(
-                "GET", "https://api.example.test/big", max_bytes=8
-            )
+            await client.request_bytes("GET", "https://api.example.test/big", max_bytes=8)
 
 
 @pytest.mark.asyncio
@@ -171,9 +165,7 @@ async def test_request_bytes_does_not_follow_redirects() -> None:
         calls.append(request)
         return httpx.Response(302, headers={"Location": "ftp://127.0.0.1/x"})
 
-    async with ConnectorHTTPClient(
-        transport=httpx.MockTransport(handler), retries=0
-    ) as client:
+    async with ConnectorHTTPClient(transport=httpx.MockTransport(handler), retries=0) as client:
         status, _body = await client.request_bytes("GET", "https://api.example.test/redir")
 
     assert status == 302

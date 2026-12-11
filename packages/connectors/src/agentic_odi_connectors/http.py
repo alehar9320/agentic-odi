@@ -202,9 +202,7 @@ class ConnectorHTTPClient:
                         async for chunk in response.aiter_bytes():
                             body.extend(chunk)
                             if max_bytes is not None and len(body) > max_bytes:
-                                raise ValueError(
-                                    f"Response from {url} exceeds {max_bytes} bytes"
-                                )
+                                raise ValueError(f"Response from {url} exceeds {max_bytes} bytes")
                         return httpx.Response(
                             status_code=response.status_code,
                             headers=response.headers,
