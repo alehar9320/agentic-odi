@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadPrimitive.Empty`",
+  "group": "thread",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Deprecated; `AuiIf` on `state.thread.isEmpty` is the replacement, and `ChatStage` should move to it the next time it changes (see #408 task 6)."
+}
