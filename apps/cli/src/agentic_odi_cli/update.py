@@ -301,7 +301,7 @@ def download(
 
     try:
         signature = fetcher(f"{base}/checksums.txt.minisig")
-    except Exception as exc:  # noqa: BLE001
+    except (OSError, ValueError) as exc:
         raise UpdateError(f"failed to fetch checksums.txt.minisig signature: {exc}") from exc
     _verify_checksums_signature(checksums_bytes, signature)
 
