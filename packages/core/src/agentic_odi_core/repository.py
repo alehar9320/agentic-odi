@@ -41,6 +41,7 @@ from agentic_odi_core.models import (
     Strategy,
     Study,
     SurveyInputSet,
+    Theme,
 )
 
 _Item = TypeVar("_Item")
@@ -222,6 +223,7 @@ class Repository(Protocol):
     candidates: dict[str, CandidateSolution]
     v2mom: dict[str, V2MOM]
     studies: dict[str, Study]
+    themes: dict[str, Theme]
     interviews: dict[str, Interview]
     quotes: dict[str, InterviewQuote]
     outcome_candidates: dict[str, OutcomeCandidate]
@@ -343,12 +345,20 @@ class Repository(Protocol):
     def delete_scheduled_work(self, work_id: str) -> bool: ...
     def add_segment(self, segment: Segment) -> Segment: ...
     def get_segment(self, segment_id: str) -> Segment | None: ...
-    def list_segments(self, job_id: str | None = None) -> list[Segment]: ...
-    def update_segment(self, segment_id: str, updates: dict) -> Segment | None: ...
     def add_study(self, study: Study) -> Study: ...
     def get_study(self, study_id: str) -> Study | None: ...
     def list_studies(self, job_id: str | None = None) -> list[Study]: ...
     def update_study(self, study_id: str, updates: dict) -> Study | None: ...
+    def list_segments(self, job_id: str | None = None) -> list[Segment]: ...
+    def update_segment(self, segment_id: str, updates: dict) -> Segment | None: ...
+    def add_theme(self, theme: Theme) -> Theme: ...
+    def get_theme(self, theme_id: str) -> Theme | None: ...
+    def list_themes(self, job_id: str | None = None) -> list[Theme]: ...
+    def update_theme(self, theme_id: str, updates: dict) -> Theme | None: ...
+    def delete_theme(self, theme_id: str) -> bool: ...
+    def change_theme_membership(
+        self, outcome_id: str, added: list[str], removed: list[str]
+    ) -> Outcome | None: ...
     def add_link(self, link: Link) -> Link: ...
     def get_link(self, link_id: str) -> Link | None: ...
     def list_links(
@@ -448,6 +458,7 @@ class Repository(Protocol):
 
 class InMemoryRepository:
     def __init__(self) -> None:
+        self.studies: dict[str, Study] = {}
         self.jobs: dict[str, Job] = {}
         self.steps: dict[str, Step] = {}
         self.outcomes: dict[str, Outcome] = {}
@@ -466,6 +477,10 @@ class InMemoryRepository:
         self.survey_input_sets: dict[str, SurveyInputSet] = {}
         self.segments: dict[str, Segment] = {}
         self.strategies: dict[str, Strategy] = {}
+        self.themes: dict[str, Theme] = {}
+        #: The store holds one vision; it is keyed by a fixed name rather than a
+        #: generated id because a workspace has exactly one V2MOM.
+        self.v2mom: dict[str, V2MOM] = {}
         #: The store holds one vision, keyed by a fixed name rather than a
         #: Stage 6's candidates: proposed solutions linked to the outcomes they serve.
         self.candidates: dict[str, CandidateSolution] = {}
@@ -677,6 +692,7 @@ class InMemoryRepository:
         self._append_event()
         current = outcome.model_dump(exclude_unset=True)
         current.update(updates)
+        current["id"] = outcome_id
         new_outcome = outcome.model_validate(current)
         self.outcomes[outcome_id] = new_outcome
         return new_outcome
@@ -1087,6 +1103,56 @@ class InMemoryRepository:
         self.segments[segment_id] = new_segment
         return new_segment
 
+    def add_theme(self, theme: Theme) -> Theme:
+        self.themes[theme.id] = theme
+        return theme
+
+    def get_theme(self, theme_id: str) -> Theme | None:
+        return self.themes.get(theme_id)
+
+    def list_themes(self, job_id: str | None = None) -> list[Theme]:
+        items = list(self.themes.values())
+        if job_id is not None:
+            items = [theme for theme in items if theme.job_id in (job_id, None)]
+        return items
+
+    def update_theme(self, theme_id: str, updates: dict) -> Theme | None:
+        theme = self.themes.get(theme_id)
+        if theme is None:
+            return None
+        current = theme.model_dump(exclude_unset=True)
+        current.update(updates)
+        #: exclude_unset drops a default-factory id, so revalidation would mint a
+        #: new uuid and orphan the themes/outcomes that reference this one.
+        current["id"] = theme_id
+        new_theme = theme.model_validate(current)
+        self.themes[theme_id] = new_theme
+        return new_theme
+
+    def delete_theme(self, theme_id: str) -> bool:
+        theme = self.themes.pop(theme_id, None)
+        if theme is None:
+            return False
+        for child in self.themes.values():
+            if child.parent_id == theme_id:
+                self.update_theme(child.id, {"parent_id": theme.parent_id})
+        for outcome in self.outcomes.values():
+            if theme_id in outcome.theme_ids:
+                remaining = [t for t in outcome.theme_ids if t != theme_id]
+                self.update_outcome(outcome.id, {"theme_ids": remaining})
+        return True
+
+    def change_theme_membership(
+        self, outcome_id: str, added: list[str], removed: list[str]
+    ) -> Outcome | None:
+        outcome = self.outcomes.get(outcome_id)
+        if outcome is None:
+            return None
+        current = [t for t in outcome.theme_ids if t not in removed]
+        for theme_id in added:
+            if theme_id not in current:
+                current.append(theme_id)
+        return self.update_outcome(outcome_id, {"theme_ids": current})
     def add_conversation(self, conversation: Conversation) -> Conversation:
         self._append_event()
         self.conversations[conversation.id] = conversation

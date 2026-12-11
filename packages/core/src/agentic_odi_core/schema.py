@@ -38,6 +38,7 @@ from agentic_odi_core.models import (
     Strategy,
     Study,
     SurveyInputSet,
+    Theme,
     ValueMetric,
 )
 
@@ -59,9 +60,10 @@ _SCHEMA_MODELS: dict[str, type[BaseModel]] = {
     "BetRecord": BetRecord,
     "MeasurementRecord": MeasurementRecord,
     "Segment": Segment,
-    "Strategy": Strategy,
     "CandidateSolution": CandidateSolution,
     "Study": Study,
+    "Strategy": Strategy,
+    "Theme": Theme,
     "V2MOM": V2MOM,
     "ScheduledWork": ScheduledWork,
     "ScoreSnapshot": ScoreSnapshot,
