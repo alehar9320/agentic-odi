@@ -26,11 +26,11 @@ def test_a_new_token_is_owner_only_under_a_permissive_umask(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "studio-token"))
-    # A permissive umask is what let the old write_text leave the token
-    # world-readable on a shared machine.
-    monkeypatch.setattr(os, "umask", lambda: 0o000)
-
-    token = _studio_token()
+    old_umask = os.umask(0o000)
+    try:
+        token = _studio_token()
+    finally:
+        os.umask(old_umask)
 
     path = tmp_path / "studio-token"
     assert path.is_file()

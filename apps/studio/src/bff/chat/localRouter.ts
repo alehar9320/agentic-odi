@@ -135,6 +135,7 @@ export class BrowserLlmRouter {
   private webGpu: WebGpuEligibility | null = null;
   private snapshot: RouterSnapshot;
   private probePromise: Promise<RouterSnapshot> | null = null;
+  private loadGeneration = 0;
 
   constructor(deps?: Partial<RouterDeps>) {
     this.deps = {
@@ -280,22 +281,40 @@ export class BrowserLlmRouter {
     ) {
       return;
     }
-    void this.warmStarter();
+    void (async () => {
+      if (this.webGpu === null && this.browserAvail === "unavailable") {
+        await this.probeIdle();
+      }
+      if (
+        !this.snapshot.autoWarmupEnabled ||
+        this.snapshot.blockReason !== null ||
+        this.snapshot.activeTier !== "deterministic" ||
+        this.snapshot.warmup.phase !== "idle"
+      ) {
+        return;
+      }
+      await this.warmStarter({ automatic: true });
+    })();
   }
 
-  async warmStarter(): Promise<void> {
+  async warmStarter(opts?: { automatic?: boolean }): Promise<void> {
     if (this.snapshot.warmup.phase === "downloading") {
       return;
     }
     if (this.browserAvail === "downloadable") {
+      const gen = ++this.loadGeneration;
       this.update({
         warmup: { phase: "downloading", targetLabel: "Browser AI", progress: 0, detail: null },
       });
       const res = await this.deps.warmBrowserModel((fraction) => {
+        if (gen !== this.loadGeneration) return;
         this.update({
           warmup: { phase: "downloading", targetLabel: "Browser AI", progress: fraction, detail: null },
         });
       });
+      if (gen !== this.loadGeneration) {
+        return;
+      }
       this.browserAvail = res;
       if (res === "available") {
         this.update({
@@ -322,6 +341,17 @@ export class BrowserLlmRouter {
       });
       return;
     }
+    if (opts?.automatic && !this.webGpu.autoEligible) {
+      const blockReason: AutoBlockReason = this.webGpu.saveData
+        ? "save-data"
+        : this.webGpu.lowMemory
+          ? "low-memory"
+          : this.webGpu.lowQuota
+            ? "low-quota"
+            : null;
+      this.update({ blockReason });
+      return;
+    }
 
     await this.loadWebLlmModel(
       WEBGPU_STARTER_MODEL.id,
@@ -344,6 +374,7 @@ export class BrowserLlmRouter {
   setAutoWarmup(enabled: boolean): void {
     writeAutoPref(enabled);
     if (!enabled) {
+      this.loadGeneration += 1;
       void this.deps.webLlm.unload();
       this.update({
         autoWarmupEnabled: false,
@@ -364,15 +395,21 @@ export class BrowserLlmRouter {
     tier: "webgpu-starter" | "webgpu-standard",
     targetLabel: string,
   ): Promise<void> {
+    const gen = ++this.loadGeneration;
     this.update({
       warmup: { phase: "downloading", targetLabel, progress: 0, detail: null },
     });
     try {
       await this.deps.webLlm.load(modelId, (p) => {
+        if (gen !== this.loadGeneration) return;
         this.update({
           warmup: { phase: "downloading", targetLabel, progress: p.fraction, detail: p.text || null },
         });
       });
+      if (gen !== this.loadGeneration) {
+        await this.deps.webLlm.unload();
+        return;
+      }
       this.update({
         activeTier: tier,
         modelId,
@@ -381,6 +418,9 @@ export class BrowserLlmRouter {
         canUpgradeStandard: tier === "webgpu-starter",
       });
     } catch (error) {
+      if (gen !== this.loadGeneration) {
+        return;
+      }
       const detail = error instanceof Error ? error.message : "Could not load on-device model.";
       this.update({
         warmup: { phase: "unavailable", targetLabel: null, progress: 0, detail },

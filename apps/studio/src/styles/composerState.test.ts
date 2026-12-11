@@ -36,7 +36,13 @@ describe("composer semantic border and shadow states", () => {
     const block = themeCss.slice(start, themeCss.indexOf("html.theme-dark"));
     expect(block).toContain(".composer__shell");
     expect(block).toContain(".composer__shell::before");
-    expect(block).toContain("animation: none");
+    expect(block).toContain("animation: none !important");
+    expect(block).toContain("transform: none !important");
+  });
+
+  it("does not let idle :focus-within or [data-streaming] overwrite semantic data-state rules", () => {
+    expect(themeCss).not.toMatch(/^\.composer__shell:focus-within::before\s*\{/m);
+    expect(themeCss).not.toMatch(/^\.composer__shell\[data-streaming="true"\]::before\s*\{/m);
   });
 
   it("suppresses active state animations and ::before shimmer while dragging files", () => {
