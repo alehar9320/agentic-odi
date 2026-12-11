@@ -275,3 +275,41 @@ def test_call_mcp_reports_timeouts(monkeypatch) -> None:
 
     with pytest.raises(backend.BackendError, match="timed out after 0s"):
         backend._call_mcp("get_jobs", {}, "http://mcp", 0.001)
+
+
+def test_call_mcp_presents_the_issued_studio_token(monkeypatch, tmp_path) -> None:
+    _Client.error = None
+    seen: dict[str, object] = {}
+
+    class _Capturing(_Client):
+        def __init__(self, transport, **kwargs) -> None:
+            super().__init__(transport, **kwargs)
+            seen["transport"] = transport
+
+    monkeypatch.setattr("fastmcp.Client", _Capturing)
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+
+    assert backend._call_mcp("get_jobs", {}, "http://mcp", 1.0) == "ok"
+
+    transport = seen["transport"]
+    assert transport.headers == {"Authorization": "Bearer tok123"}
+    assert str(transport.url) == "http://mcp"
+
+
+def test_call_mcp_without_a_token_file_sends_no_authorization_header(monkeypatch, tmp_path) -> None:
+    _Client.error = None
+    seen: dict[str, object] = {}
+
+    class _Capturing(_Client):
+        def __init__(self, transport, **kwargs) -> None:
+            super().__init__(transport, **kwargs)
+            seen["transport"] = transport
+
+    monkeypatch.setattr("fastmcp.Client", _Capturing)
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "absent-token"))
+
+    assert backend._call_mcp("get_jobs", {}, "http://mcp", 1.0) == "ok"
+
+    assert "Authorization" not in seen["transport"].headers
