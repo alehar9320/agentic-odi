@@ -56,10 +56,10 @@ Execute strictly one PR at a time:
 4. **Lead QA & local verification (inside the PR worktree):**
    - `cd ../pr-worktrees/pr-<n>` so `git diff`, documentation generation, `verify.py`, and `pr_guards.py` operate on the PR branch.
    - Inspect `git diff origin/main...HEAD` against the linked spec and `CONSTITUTION.md` (honesty, no fabricated scores/data).
-   - Run `uv run python scripts/docs_index.py --write` if any test or doc-indexed file changed.
-   - Run `uv run python scripts/verify.py --changed` (or `--default` for merge-review bar) and `uv run python scripts/pr_guards.py diff-shape --base-ref origin/main --branch <branch>`.
-5. **Commit accepted fixes, push, & watch CI reliably:**
-   - If `git status --porcelain` is non-empty, stage and commit the accepted worker changes and generated-file updates on `<branch>` (skip committing on rebase-only runs).
+   - **Commit accepted worker fixes first** (stage + commit on `<branch>`; skip on rebase-only runs): `verify.py --changed` and `pr_guards.py diff-shape` inspect committed history, so QA run on uncommitted worker changes verifies the wrong tree.
+   - Run `uv run python scripts/docs_index.py --write` if any test or doc-indexed file changed, and commit any generated-file updates it makes.
+   - Run `uv run python scripts/verify.py --changed` (or `--default` for merge-review bar) and `uv run python scripts/pr_guards.py diff-shape --base-ref origin/main --branch <branch>` — now against the committed fixes.
+5. **Push & watch CI reliably:**
    - Return to the primary checkout (`cd -`), then push with explicit SHA lease:
      `git -C ../pr-worktrees/pr-<n> push --force-with-lease=refs/heads/<branch>:<headRefOid> origin <branch>`
    - Do **not** rely on `gh pr checks --required --watch` (exits early when `PR guardrails` finishes before `CI green` starts). Instead:
