@@ -31,7 +31,9 @@ test.describe("the opportunity landscape", () => {
     await expect(landscape).toBeVisible();
 
     await expect(landscape.getByText("Jobs")).toBeVisible();
-    await expect(landscape.getByText("Underserved (>10)")).toBeVisible();
+    // The metric label and the chart annotation share this text; the metric
+    // label is the first match in the rail.
+    await expect(landscape.getByText("Underserved (>10)").first()).toBeVisible();
     await expect(landscape.getByText("Outcomes")).toBeVisible();
   });
 

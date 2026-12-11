@@ -44,18 +44,19 @@ test.describe("capturing an outcome", () => {
     await offlineNotice(page).getByRole("button", { name: "Capture an outcome" }).click();
 
     const panel = page.getByRole("complementary", { name: "Add what you heard" });
-    // The preview sentence is the panel's own readout: "Opportunity 13.5
-    // underserved". The regex anchors both numbers, so "13.50" cannot pass as
-    // "13.5" the way a substring check would.
+    // The preview sentence is the panel's own readout: "Opportunity 14
+    // underserved" (whole-number format). The regex anchors both numbers, so
+    // "140" cannot pass as "14" the way a substring check would.
     const score = panel.getByText(/^Opportunity\s/).first();
 
-    // importance 8.5, satisfaction 3.5 -> 8.5 + max(8.5 - 3.5, 0) = 13.5.
-    await expect(score).toHaveText(/Opportunity\s*13\.5\s*underserved/);
+    // importance 8.5, satisfaction 3.5 -> 8.5 + max(8.5 - 3.5, 0) = 13.5,
+    // which the whole-number format rounds to 14.
+    await expect(score).toHaveText(/Opportunity\s*14\s*underserved/);
 
     await panel.getByLabel(/^Importance/).fill("9.2");
 
-    // 9.2 + max(9.2 - 3.5, 0) = 14.9
-    await expect(score).toHaveText(/Opportunity\s*14\.9\s*underserved/);
+    // 9.2 + max(9.2 - 3.5, 0) = 14.9, rounded to 15.
+    await expect(score).toHaveText(/Opportunity\s*15\s*underserved/);
     // The slider and the label the user reads both follow.
     await expect(panel.getByLabel(/^Importance/)).toHaveValue("9.2");
     await expect(panel.getByText("Importance · 9.2")).toBeVisible();
@@ -69,9 +70,9 @@ test.describe("capturing an outcome", () => {
     await panel.getByLabel(/^Importance/).fill("4");
     await panel.getByLabel(/^Current satisfaction/).fill("9");
 
-    // 4 + max(4 - 9, 0) = 4.0, which is not underserved.
+    // 4 + max(4 - 9, 0) = 4, which is not underserved.
     const score = panel.getByText(/^Opportunity\s/).first();
-    await expect(score).toHaveText(/Opportunity\s*4\.0\s*appropriately served/);
+    await expect(score).toHaveText(/Opportunity\s*4\s*appropriately served/);
   });
 
   test("will not record an outcome without a statement", async ({ page }) => {
