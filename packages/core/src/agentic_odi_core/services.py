@@ -2580,6 +2580,14 @@ class ODIService:
         ``job_id`` narrows the scope to that job's segments. Raises
         :class:`NoStrategyEvidenceError` when no path has evidence: a bet built
         on nothing is the fabrication this stage exists to avoid.
+
+        Only fresh segments are evidence. A segment derived before the latest
+        outcome changes is stale (`freshness.is_stale`): its verdict describes
+        scores the store no longer holds, so feeding it to the builder and
+        stamping the result at the current revision would launder outdated
+        evidence into a current-looking bet. Stale segments are excluded; an
+        explicitly requested stale segment refuses by name instead. Re-running
+        ``segment_market`` refreshes the verdict and the stamp.
         """
         if job_id is not None and self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
@@ -2589,18 +2597,34 @@ class ODIService:
         #: The revision the recommendation was computed from, read once and
         #: stamped so a later score change is what makes it stale.
         stamp = self.repo.last_input_event_id()
-        strategy = build_strategy(segments, jobs, outcomes)
+        stale = [item for item in segments if is_stale(item, stamp)]
+        fresh = [item for item in segments if not is_stale(item, stamp)]
+        if segment_ids is not None and stale:
+            names = ", ".join(item.id for item in stale)
+            raise NoStrategyEvidenceError(
+                f"Segment(s) {names} are stale: they were derived before the latest "
+                "outcome changes, so their verdicts no longer describe the store. "
+                "Re-run segment_market to refresh them before proposing a strategy."
+            )
+        strategy = build_strategy(fresh, jobs, outcomes)
         if strategy is None:
-            underserved = sum(1 for item in segments if item.verdict is SegmentVerdict.UNDERSERVED)
-            overserved = sum(1 for item in segments if item.verdict is SegmentVerdict.OVERSERVED)
+            underserved = sum(1 for item in fresh if item.verdict is SegmentVerdict.UNDERSERVED)
+            overserved = sum(1 for item in fresh if item.verdict is SegmentVerdict.OVERSERVED)
             known = {job.id for job in jobs}
             orphans = [item for item in outcomes if item.job_id not in known]
-            leftover = len(unclustered_outcomes(segments, outcomes))
+            leftover = len(unclustered_outcomes(fresh, outcomes))
+            stale_note = (
+                f" {len(stale)} segment(s) in scope are stale and were not used; "
+                "re-run segment_market to refresh their verdicts."
+                if stale
+                else ""
+            )
             raise NoStrategyEvidenceError(
                 f"No path is supported yet: {len(segments)} segment(s) in scope, "
                 f"{underserved} underserved, {overserved} overserved, "
                 f"{len(orphans)} outcome(s) outside a stored job, {leftover} unclustered. "
                 "Score outcomes against a job map before asking for a strategy."
+                f"{stale_note}"
             )
         return self.save_strategy(strategy.model_copy(update={"computed_at_event_id": stamp}))
 
