@@ -347,7 +347,10 @@ export class ChatOrchestrator {
     onEvent: (event: RawSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const prompt = userMessage?.content ?? "";
+    const historyLines = request.messages
+      .filter((m) => m.role !== "notice" && m.content.trim())
+      .map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${m.content}`);
+    const prompt = historyLines.length > 0 ? historyLines.join("\n\n") : (userMessage?.content ?? "");
     const canvas = await this.data.fetchCanvas();
     const workspaceSummary = [
       `Jobs (${canvas.jobs.length}): ${canvas.jobs.map((j) => j.name).join(", ") || "none"}.`,

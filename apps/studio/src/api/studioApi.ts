@@ -1149,17 +1149,25 @@ export async function fetchBrief(): Promise<StudioBrief | null> {
   );
 }
 
+const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
+
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
   return withLocal(
     () =>
-      putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) =>
-        body.brief ? toBrief(body.brief) : null,
-      ),
+      putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) => {
+        try {
+          globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+        } catch {
+          /* best-effort cleanup */
+        }
+        return body.brief ? toBrief(body.brief) : null;
+      }),
     async () => {
       try {
         globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
+        globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");
       } catch {
-        /* ignore quota/private-mode errors */
+        /* best-effort local copy */
       }
       return brief;
     },
