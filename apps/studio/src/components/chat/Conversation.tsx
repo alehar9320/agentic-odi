@@ -12,6 +12,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState }
 import {
   ActionBarMorePrimitive,
   ActionBarPrimitive,
+  AttachmentPrimitive,
   AuiIf,
   BranchPickerPrimitive,
   ComposerPrimitive,
@@ -37,6 +38,8 @@ import {
 import { downloadMarkdown, messageFilename, messageToMarkdown } from "../../lib/export";
 import { formatDayHeading, formatTurnTime, startsNewDay } from "../../lib/relativeTime";
 import { useStudio } from "../../state/StudioContext";
+import { DEFAULT_USER_PROFILE } from "../../lib/profile";
+import { UserAvatar } from "../profile/UserAvatar";
 import type { ChatMessage, StudioError } from "../../types";
 import { UiActionContext } from "../../ui/actions";
 import { FailurePanel } from "../FailurePanel";
@@ -268,7 +271,7 @@ function AssistantMessage() {
                 )
               }
             >
-              <ActionBarPrimitive.Speak className="quiet-action" aria-label="Read reply aloud">
+              <ActionBarPrimitive.Speak className="quiet-action" aria-label="Read aloud">
                 <SpeakerIcon size={14} />
                 Read aloud
               </ActionBarPrimitive.Speak>
@@ -332,7 +335,7 @@ function AssistantMessage() {
 }
 
 function UserMessage() {
-  const { displayName } = useStudio();
+  const { displayName = "", userProfile = DEFAULT_USER_PROFILE } = useStudio();
   const messageId = useAuiState((state) => state.message.id);
   const copied = useAuiState((state) => state.message.isCopied);
   const stamp = useMessageStamp();
@@ -340,7 +343,6 @@ function UserMessage() {
   // Nobody has named themselves yet, so the turn says "You" rather than
   // inventing a person (#737).
   const name = displayName.trim() || "You";
-  const initial = name.slice(0, 1).toUpperCase();
 
   // A pasted document is a message, not the screen. The bubble starts clamped at
   // eight lines; when the text fits, the clamp and its control disappear. Copy
@@ -393,15 +395,19 @@ function UserMessage() {
           const size = ready ? formatFileSize(ready.size) : "";
 
           return (
-            <span className="attachment-chip" data-aui-quote-selectable="false">
+            <AttachmentPrimitive.Root className="attachment-chip" data-aui-quote-selectable="false">
               {ready?.dataUrl ? (
-                <img className="attachment-chip__thumb" src={ready.dataUrl} alt="" />
+                <AttachmentPrimitive.unstable_Thumb>
+                  <img className="attachment-chip__thumb" src={ready.dataUrl} alt="" />
+                </AttachmentPrimitive.unstable_Thumb>
               ) : null}
               <span className="attachment-chip__meta">
-                <span className="attachment-chip__name">{attachment.name}</span>
+                <span className="attachment-chip__name">
+                  <AttachmentPrimitive.Name />
+                </span>
                 {size ? <span className="attachment-chip__size">{size}</span> : null}
               </span>
-            </span>
+            </AttachmentPrimitive.Root>
           );
         }}
       </MessagePrimitive.Attachments>
@@ -426,9 +432,14 @@ function UserMessage() {
         </ActionBarPrimitive.Copy>
       </ActionBarPrimitive.Root>
       </div>
-      <span className="message__avatar message__avatar--user" aria-hidden="true">
-        {initial}
-      </span>
+      <UserAvatar
+        displayName={displayName}
+        avatarDataUrl={userProfile.avatarDataUrl}
+        tone={userProfile.avatarTone}
+        size="sm"
+        className="message__avatar message__avatar--user"
+        decorative
+      />
       </MessagePrimitive.Root>
     </>
   );

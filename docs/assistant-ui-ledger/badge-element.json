@@ -1,0 +1,8 @@
+{
+  "capability": "`badge` Element",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Pill badge registry Element uses Tailwind/`cva` classes; vendor only with Studio `.aui-badge` classes and a `vendor.lock.json` entry."
+}

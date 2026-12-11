@@ -1,0 +1,8 @@
+{
+  "capability": "`ComposerPrimitive.If`",
+  "group": "composer",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "`AuiIf` is the idiom already in use."
+}

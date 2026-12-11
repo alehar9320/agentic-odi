@@ -1,0 +1,8 @@
+{
+  "capability": "`makeAssistantVisible`",
+  "group": "model-context",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Wrapping canvas cards to make them describable is not needed: the composer already names the focused record from the snapshot it holds, and refuses to name it when the snapshot cannot (`focusedSubjectLabel`). Per-card visibility declarations would be a second description of the same screen."
+}

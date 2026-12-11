@@ -52,9 +52,9 @@ The detail is below; this is the shape the rest of the document explains.
 
 | Layer | Owns | Persists |
 |---|---|---|
-| `packages/core` | `Job`, `Step`, `Outcome`, `CustomerOutcome`, `Signal`, `ODIService`, repository protocol | SQLite event log + snapshots |
+| `packages/core` | `Job`, `Step`, `Outcome`, `CustomerOutcome`, `Signal`, `Conversation`, `Message`, `Observation`, `Brief`, `ODIService`, repository protocol | SQLite event log + snapshots |
 | `apps/mcp-server` | MCP tool adapters over `ODIService` | `build_repository()` selects SQLite in production and in-memory for `AGENTIC_ODI_DB=:memory:` |
-| `apps/studio-api` | Studio API, canvas projection, chat tool loop, conversation history, PM memory | Via the same repository when the local backend is active; conversations and memory in `~/.agentic-odi/studio.db` |
+| `apps/studio-api` | Studio API, canvas projection, chat tool loop, conversation history, PM memory | The same repository for the canvas, the brief and the agent-written observations; the Studio's own thread and memory panel in `~/.agentic-odi/studio.db`; the provider key in the profile directory's `studio-secrets.json` (`0600`) |
 | `packages/connectors` | Connector protocol, presets, record mapping | Shared `connectors.json` registry; ingested batches land in an in-process sink |
 | `apps/studio` | Presentation state, the visible conversation path, optimistic canvas updates; the conversation runtime is assistant-ui | IndexedDB (`agentic-odi-studio`) plus named `localStorage` keys — see Storage facts below |
 | `apps/cli` | Terminal rendering, local/remote backend selection | SQLite directly for `local`, no local writes for `mcp` |
@@ -155,6 +155,11 @@ MCP client / Studio MCP mode / CLI --backend mcp
 
 `apps/mcp-server` builds its repository in `main()` through the composition root `configure()`, not at import: importing the module has no side effects. Production uses SQLite; tests call `configure(InMemoryRepository())` and never depend on import order.
 
+The thread, the observations and the brief are on that contract too —
+`list_conversations`, `get_conversation`, `list_observations` and
+`get_brief`/`save_brief` — and are persisted as events, so a caller that holds
+the ODI service reads them without opening the Studio's own `studio.db`.
+
 ### Studio API
 
 ```text
@@ -175,7 +180,27 @@ apps/studio SPA
 apps/studio SPA
   -> POST /api/models
   -> probes.list_models -> OpenAI-compatible LLM (model ids)
+
+apps/studio SPA
+  -> /api/conversations*, /api/memory/observations*
+  -> StudioMemory -> ~/.agentic-odi/studio.db   (the Studio's own thread and panel)
+
+apps/studio SPA
+  -> GET|PUT /api/brief, GET|POST /api/observations
+  -> ODIService -> Repository (append-only event log; `BRIEF_SAVED`,
+     `OBSERVATION_CREATED`)
+
+apps/studio SPA
+  -> POST /api/settings {api_key}
+  -> StudioSettings -> <profile>/studio.json (0600)   (no LLM, no repository)
+  -> SecretStore    -> <profile>/studio-secrets.json (0600)   (the key, write-only)
 ```
+
+`<profile>` is the directory `config_dir()` resolves (`XDG_CONFIG_HOME` or
+`~/.config`, then `agentic-odi`), the same one `profile_path` returns for every
+other per-install file, so settings and the secret store are never split across
+two directories.
+
 
 `/api/models` is read-only discovery for the composer's picker. It answers the
 SPA rather than the browser because the model server may only be reachable from
@@ -183,8 +208,22 @@ the sidecar's host and is not necessarily CORS-open. A refused connection is
 returned as `error` beside an empty list, not as a 5xx: an unreachable model
 server is a normal state the picker explains.
 
-The studio memory is a separate SQLite file, not an ODI repository. It never
-feeds the canvas; it only supplies bounded context to the next chat turn.
+The Studio's own thread and memory panel are still its SQLite store, not the ODI
+log: `/api/conversations*` and `/api/memory/observations*` read `studio.db`, and
+moving that store onto the log is follow-up #81. The brief and the observations
+written through `/api/observations` do live on the log, beside the canvas
+events. Pointing `AGENTIC_ODI_STUDIO_DB` at a fresh file imports the default
+`studio.db` into it once and renames the old file `studio.db.imported` rather
+than deleting it. Storing or restoring a turn never touches the LLM.
+
+Settings are the exception: the provider key is written to `studio-secrets.json` in
+the install's profile directory instead of the event log, because a secret has no
+place in an append-only stream that other readers can open. The non-secret
+connection fields sit beside it in `studio.json`, and
+`AGENTIC_ODI_STUDIO_SETTINGS` moves that file only — the secret store stays
+in the profile directory. `GET /api/settings` answers with `has_api_key`
+and a mask (`sk-…4f2a`), never the value, and a chat turn left without a key
+gets the stored one substituted server-side.
 
 ### Schema migrations
 
@@ -200,6 +239,15 @@ half-migrated, and a database already at the target version is a no-op.
 fails when the current version is raised without a registered step, and
 `packages/core/tests/test_migrations.py` opens a pre-change fixture and asserts
 its rows survive.
+
+A store written by a newer build is refused on open rather than migrated down:
+`IntentStore` raises `SchemaVersionError` (a `StoreError`, so the HTTP mapping
+keeps it at 500) naming the stored version, the version this build supports, and
+`odi update`. The gate runs before the `journal_mode=WAL` pragma, because that
+pragma rewrites the file header and a refusal must leave the file byte-for-byte
+unchanged. `SchemaVersionError` is distinct from `StoreCorrupt` and
+`MigrationError`, so a surface can say "upgrade this build" rather than "your
+data is broken".
 
 This replaced an older shape where each store compared `PRAGMA table_info`
 against a column list on every open and ran `ALTER TABLE` for each missing one.
@@ -285,14 +333,37 @@ The SPA owns the visible path; the sidecar owns the record. Turns persist with
 ```text
 GET   /api/conversations                       -> every thread, last touch first
 GET   /api/conversations/latest                -> thread + turns (resume)
+POST  /api/conversations                       -> start a thread
+GET   /api/conversations/{id}/messages         -> ordered turns
 GET   /api/conversations/{id}/tree             -> branch tree + head
-PATCH /api/conversations/{id} {"head_id"}      -> record the visible branch
+PATCH /api/conversations/{id}                  -> rename, or record the visible head
 DELETE /api/conversations/{id}                 -> drop the thread and its turns
 ```
+
+A reload restores the exact thread: the same ids, the same parents, and the
+same ordered `parts`, including every `ui` spec that was rendered. The SPA
+re-validates a stored spec on read and degrades an unknown one to the
+`unsupported` card instead of crashing, and a branch that was still running when
+the tab died is restored as declined, not pending. The ODI log records the
+same records as `CONVERSATION_CREATED`, `MESSAGE_APPENDED`,
+`OBSERVATION_CREATED` and `BRIEF_SAVED` events.
 
 A conversation written before ids existed has none, so the tree endpoint
 synthesises a linear chain and old threads still open. `apps/studio` never
 invents a branch the sidecar cannot reproduce.
+
+### What the agent learned
+
+`Observation` is the memory primitive: `text` (≤ 300 chars), a `category`, and a
+`status` of `proposed`, `confirmed`, or `dismissed`, with provenance back to the
+conversation and the message it came from. The `remember` tool can only write a
+proposal — the agent never confirms its own memory — and a `memory` SSE frame
+carries the whole observation so the panel updates without a refresh.
+
+`StudioMemory.memory_context()` puts every confirmed fact into the prompt
+beside at most ten proposals, so a dismissed one is gone from context in this
+session and the next, while still being readable in the log for the person who
+wants to see what was thrown away.
 
 A delete removes the thread and its turns in one transaction, and an unknown
 id answers 404 rather than a silent success. The SPA asks before it sends the
@@ -348,6 +419,8 @@ go down.
 | Variable | Used by | Default |
 |---|---|---|
 | `AGENTIC_ODI_DB` | core SQLite repository | `~/.agentic-odi/odi.db` |
+| `AGENTIC_ODI_WORKSPACE` | core SQLite repository — stamps every conversation, turn, observation, and brief | `local` |
+| `AGENTIC_ODI_DEVICE_ID` | core SQLite repository — otherwise the id created once at `~/.agentic-odi/device_id` (`0600`) | that generated id |
 | `AGENTIC_ODI_BACKEND` | CLI, Studio API | `local` |
 | `AGENTIC_ODI_MCP_URL` | CLI, Studio defaults | `http://localhost:8000/mcp` |
 | `AGENTIC_ODI_MCP_TIMEOUT` | CLI MCP client calls | `30` seconds |
