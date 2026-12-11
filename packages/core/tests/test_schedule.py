@@ -64,3 +64,23 @@ def test_is_due_when_next_run_has_passed():
 def test_is_not_due_when_next_run_is_future():
     now = _utc(2026, 11, 13, 10, 0)
     assert not is_due("@daily", last_run=_utc(2026, 11, 13, 0, 0), now=now)
+
+
+def test_dom_and_dow_both_restricted_fires_on_the_dom():
+    result = compute_next_run("0 0 1 * 1", now=_utc(2025, 12, 31, 0, 0))
+    assert result == _utc(2026, 1, 1, 0, 0)
+
+
+def test_dom_and_dow_both_restricted_fires_on_the_dow():
+    result = compute_next_run("0 0 15 * 5", now=_utc(2025, 12, 31, 0, 0))
+    assert result == _utc(2026, 1, 2, 0, 0)
+
+
+def test_feb_29_schedule_is_found_years_ahead():
+    result = compute_next_run("0 0 29 2 *", now=_utc(2026, 3, 1, 0, 0))
+    assert result == _utc(2028, 2, 29, 0, 0)
+
+
+def test_impossible_date_still_raises():
+    with pytest.raises(ValueError):
+        compute_next_run("0 0 31 2 *", now=_utc(2026, 3, 1, 0, 0))
