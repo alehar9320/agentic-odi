@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from enum import Enum
 from typing import Any
 
@@ -173,6 +174,12 @@ _VALIDATION_MARKERS = (
     "invalid ",
 )
 
+#: The bare pre-envelope not-found shape, anchored at the message start:
+#: ``NotFoundError`` renders as ``"{Kind} not found: {id}"``. Anchoring keeps
+#: successful payloads that merely mention the phrase mid-text (inside JSON
+#: string values or quoted notes) from being read as errors.
+_NOT_FOUND_MESSAGE = re.compile(r"^[A-Za-z][A-Za-z' -]* not found:", re.IGNORECASE)
+
 
 def message_for_code(code: StudioErrorCode) -> str:
     """Return a human-friendly default message for an error code."""
@@ -280,13 +287,11 @@ def parse_tool_result(text: str) -> StudioError | None:
         return envelope
 
     lowered = stripped.lower()
-    is_error = lowered.startswith("error:") or " not found:" in lowered
+    has_error_prefix = lowered.startswith("error:")
+    message = stripped[len("error:") :].strip() if has_error_prefix else stripped
+    is_error = has_error_prefix or _NOT_FOUND_MESSAGE.match(message) is not None
     if not is_error:
         return None
-
-    message = stripped
-    if lowered.startswith("error:"):
-        message = stripped[len("error:") :].strip()
 
     lowered_message = message.lower()
     if "not found" in lowered_message:
