@@ -854,7 +854,7 @@ describe("global command palette (#1181)", () => {
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
     expect(
-      await screen.findByRole("combobox", { name: /search commands and views/i }),
+      await screen.findByRole("combobox", { name: /search commands, views, and conversations/i }),
     ).toBeInTheDocument();
     expect(composer).not.toHaveFocus();
   });
@@ -869,7 +869,7 @@ describe("global command palette (#1181)", () => {
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
     expect(
-      screen.queryByRole("combobox", { name: /search commands and views/i }),
+      screen.queryByRole("combobox", { name: /search commands, views, and conversations/i }),
     ).toBeNull();
   });
 
@@ -882,7 +882,7 @@ describe("global command palette (#1181)", () => {
 
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     const input = await screen.findByRole("combobox", {
-      name: /search commands and views/i,
+      name: /search commands, views, and conversations/i,
     });
 
     fireEvent.change(input, { target: { value: "dashboard" } });
@@ -892,7 +892,7 @@ describe("global command palette (#1181)", () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByRole("combobox", { name: /search commands and views/i }),
+        screen.queryByRole("combobox", { name: /search commands, views, and conversations/i }),
       ).toBeNull(),
     );
     expect(composer).toHaveValue("half-written thought");
@@ -906,7 +906,7 @@ describe("global command palette (#1181)", () => {
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
     const input = await screen.findByRole("combobox", {
-      name: /search commands and views/i,
+      name: /search commands, views, and conversations/i,
     });
     fireEvent.change(input, { target: { value: "new conversation" } });
 
@@ -1208,4 +1208,63 @@ describe("three-pane shell drawers", () => {
       await screen.findByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
   });
+
+  it("toggles drawers and opens panels via keyboard shortcuts", async () => {
+    render(<App />);
+
+    // Ctrl+B toggles left drawer
+    const hideNav = screen.getByRole("button", { name: "Hide navigation" });
+    expect(hideNav).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Hide navigation" })).toBeNull();
+    });
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+
+    // Ctrl+. toggles right drawer
+    fireEvent.keyDown(window, { key: ".", ctrlKey: true });
+    expect(await screen.findByRole("complementary", { name: "Details" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: ".", ctrlKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull();
+    });
+
+    // Ctrl+, opens Settings panel
+    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    expect(await screen.findByRole("heading", { name: /settings/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /close workspace view/i }));
+
+    // Ctrl+/ opens KeyboardShortcutsModal
+    fireEvent.keyDown(window, { key: "/", ctrlKey: true });
+    expect(await screen.findByRole("dialog", { name: /keyboard shortcuts/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /done/i }));
+
+    // Ctrl+Shift+\ toggles Focus mode (collapses drawers and restores them)
+    // First ensure left drawer is open
+    expect(screen.getByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Hide navigation" })).toBeNull();
+    });
+
+    // Second press restores
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+  });
+
+  it("updates document.title with active lens label when a panel is open", async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
+
+    expect(document.title).toContain("Where to focus");
+  });
 });
+

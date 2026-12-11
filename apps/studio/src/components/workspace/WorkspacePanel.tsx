@@ -19,6 +19,7 @@ const MOBILE_QUERY = "(max-width: 1023px)";
 const LENS_WIDTH_KEY = "studio.lensWidth";
 const LENS_WIDTH_MIN = 360;
 const LENS_WIDTH_MAX = 760;
+const DEFAULT_LENS_WIDTH = 480;
 
 function readLensWidth(): number | null {
   try {
@@ -310,7 +311,7 @@ export function WorkspacePanel({
   const panelRef = useRef<PanelImperativeHandle | null>(null);
   const [expanded, setExpanded] = useState(false);
   // The width to open at: the person's last choice, read once.
-  const [chosenWidth] = useState(() => readLensWidth() ?? 480);
+  const [chosenWidth] = useState(() => readLensWidth() ?? DEFAULT_LENS_WIDTH);
   // The width the person was on before Expand, so Restore returns there rather
   // than to the ceiling Expand itself just wrote.
   const preExpandWidthRef = useRef<number | null>(null);
@@ -346,6 +347,35 @@ export function WorkspacePanel({
     document.addEventListener("click", rememberOpener, true);
     return () => document.removeEventListener("click", rememberOpener, true);
   }, []);
+
+  // ⌘[ / ⌘] workspace lens cycling when panel is open
+  useEffect(() => {
+    if (!panel || !WORKSPACE_PANELS.some((p) => p.id === panel.id)) {
+      return;
+    }
+    const currentPanelId = panel.id;
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
+        return;
+      }
+      if (event.key !== "[" && event.key !== "]") {
+        return;
+      }
+      if (isEditableTarget(event.target) || document.querySelector('[role="dialog"]:not(#studio-right-drawer)')) {
+        return;
+      }
+      const currentIndex = WORKSPACE_PANELS.findIndex((p) => p.id === currentPanelId);
+      if (currentIndex < 0) {
+        return;
+      }
+      const delta = event.key === "]" ? 1 : -1;
+      const next = WORKSPACE_PANELS[(currentIndex + delta + WORKSPACE_PANELS.length) % WORKSPACE_PANELS.length];
+      event.preventDefault();
+      openPanel(next.id);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [panel, openPanel]);
 
   // The header says where you are: the conversation this lens belongs to, and
   // the sibling lenses with the count each one holds (#324).
@@ -469,6 +499,13 @@ export function WorkspacePanel({
     setExpanded((value) => !value);
   }
 
+  function resetWidth() {
+    panelRef.current?.resize(DEFAULT_LENS_WIDTH);
+    setExpanded(false);
+    preExpandWidthRef.current = null;
+    writeLensWidth(DEFAULT_LENS_WIDTH);
+  }
+
   function rememberScroll() {
     const body = bodyRef.current;
     if (!body || !panelId) {
@@ -545,7 +582,7 @@ export function WorkspacePanel({
 
   return (
     <>
-      <ResizableHandle withHandle />
+      <ResizableHandle withHandle onDoubleClick={resetWidth} title="Drag to resize · Double-click to reset" />
       <ResizablePanel
         className="lens-panel"
         defaultSize={chosenWidth}
