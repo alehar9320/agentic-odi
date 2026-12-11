@@ -172,7 +172,7 @@ test.describe("the visual harness", () => {
         await openView(page, "Who this is for");
 
         await expect(
-          page.getByText(/the people this job describes/),
+          page.getByRole("heading", { name: /the people this job describes/ }),
         ).toBeVisible();
 
         await expect(page).toHaveScreenshot(
@@ -240,7 +240,7 @@ test.describe("mobile viewport overflow checks", () => {
       await openView(page, "Who this is for");
 
       await expect(
-        page.getByText(/the people this job describes/),
+        page.getByRole("heading", { name: /the people this job describes/ }),
       ).toBeVisible();
 
       await expect(page).toHaveScreenshot(
