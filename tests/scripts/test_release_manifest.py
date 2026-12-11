@@ -93,6 +93,17 @@ def test_select_artifact_universal_bundle_serves_both_darwin_keys():
         assert chosen == "studio_0.12.0_universal.app.tar.gz"
 
 
+def test_select_artifact_tokenless_bundle_serves_both_darwin_keys_only_when_alone():
+    # The bundler names a universal tarball without any architecture token
+    # (`Living Studio.app.tar.gz`); when it is the only macOS bundle it is
+    # the universal artifact by construction. An arch-tokened bundle must
+    # never be reinterpreted this way (covered by the arm/intel tests above).
+    names = ["Living Studio_0.12.0.app.tar.gz"]
+    for key in ("darwin-aarch64", "darwin-x86_64"):
+        chosen = select_artifact(key, names, PLATFORM_SUFFIXES[key])
+        assert chosen == "Living Studio_0.12.0.app.tar.gz"
+
+
 def test_select_artifact_rejects_an_unknown_key():
     with pytest.raises(ValueError, match="unknown platform key"):
         select_artifact("linux-riscv", [], (".AppImage",))

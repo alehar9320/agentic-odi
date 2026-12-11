@@ -132,13 +132,21 @@ def select_artifact(key: str, names: list[str], suffixes: tuple[str, ...]) -> st
             continue
         if arch_tokens:
             # Most specific token first, so a per-architecture bundle wins
-            # over a universal one when both somehow ship. No token match
-            # means this suffix holds only another architecture's bundle:
-            # try the next suffix, and ultimately return None.
+            # over a universal one when both somehow ship.
             for token in arch_tokens:
                 for name in hits:
                     if token in name:
                         return name
+            # No token matched. A candidate carrying *no* architecture token
+            # at all is the bundler's token-less universal tarball
+            # (`Living Studio.app.tar.gz`): it names no architecture, so it
+            # is not another arch's bundle in disguise — serve it. A
+            # candidate carrying a *different* arch's token is never served:
+            # try the next suffix, and ultimately return None.
+            all_tokens = {t for tokens in PLATFORM_ARCH_TOKENS.values() for t in tokens}
+            for name in hits:
+                if not any(token in name for token in all_tokens):
+                    return name
             continue
         return hits[0]
     return None
