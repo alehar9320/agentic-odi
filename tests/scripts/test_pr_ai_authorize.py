@@ -444,6 +444,7 @@ def test_red_main_circuit_breaker_blocks_green_pr() -> None:
     assert red["state"] == "red"
     assert "main is currently red" in red["reason"]
 
+
 # ---------------------------------------------------------------------------
 # Merge readiness — computed, never an input (#1267)
 # ---------------------------------------------------------------------------
