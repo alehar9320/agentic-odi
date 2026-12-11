@@ -167,14 +167,31 @@ def compute_ci_state(facts: dict) -> dict:
         elif any(_run_state(run) == "pending" for run in runs):
             pending.append(name)
 
+    has_main_checks = "main_checks" in facts
     main_checks = [run for run in facts.get("main_checks") or [] if isinstance(run, dict)]
     main_checks_error = bool(facts.get("main_checks_error"))
-    main_red = any(
-        _is_actions_check(run)
-        and str(run.get("name") or "") == "CI green"
-        and _run_state(run) == "blocking"
+    main_ci_green = [
+        run
         for run in main_checks
+        if _is_actions_check(run) and str(run.get("name") or "") == "CI green"
+    ]
+    completed_main = [
+        run for run in main_ci_green if str(run.get("status") or "").strip().lower() == "completed"
+    ]
+    completed_main.sort(
+        key=lambda r: (
+            str(r.get("completed_at") or r.get("started_at") or ""),
+            int(r.get("id") or 0),
+        ),
+        reverse=True,
     )
+    latest_main = completed_main[0] if completed_main else None
+    main_red = latest_main is not None and _run_state(latest_main) == "blocking"
+    main_unconfirmed = has_main_checks and (
+        latest_main is None
+        or (str(latest_main.get("conclusion") or "").strip().lower() != "success" and not main_red)
+    )
+    unresolved_threads = int(facts.get("unresolved_review_threads") or 0)
 
     if blocking:
         state = "red"
@@ -182,9 +199,12 @@ def compute_ci_state(facts: dict) -> dict:
     elif main_red:
         state = "red"
         reason = "base branch main is currently red; pausing auto-merge until main is green"
-    elif main_checks_error:
+    elif main_checks_error or main_unconfirmed:
         state = "pending"
         reason = "could not verify base branch main CI status; pausing auto-merge until verified"
+    elif unresolved_threads > 0:
+        state = "pending"
+        reason = f"{unresolved_threads} unresolved review thread(s) remain"
     elif missing:
         state = "pending"
         reason = "required checks not reported yet: " + ", ".join(sorted(set(missing)))
