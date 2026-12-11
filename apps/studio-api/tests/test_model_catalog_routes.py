@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
-
 from agentic_odi_studio_api.app import create_app
+from fastapi.testclient import TestClient
 
 
 def _client(tmp_path, monkeypatch) -> TestClient:

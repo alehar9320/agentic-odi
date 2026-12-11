@@ -157,6 +157,15 @@ from agentic_odi_core.models import (
     job_stage_catalog,
     utc_now_iso,
 )
+from agentic_odi_core.providers import (
+    BUILTIN_PROVIDERS,
+    DEFAULT_PROVIDER_PRIORITY,
+    CuratedModel,
+    ModelResolution,
+    ProviderSpec,
+    get_provider_spec,
+    rank_local_models,
+)
 from agentic_odi_core.remote import (
     StudioError,
     StudioErrorCode,
@@ -181,15 +190,6 @@ from agentic_odi_core.router import (
     ModelRouter,
     ModelTier,
     RoutingMode,
-)
-from agentic_odi_core.providers import (
-    BUILTIN_PROVIDERS,
-    DEFAULT_PROVIDER_PRIORITY,
-    CuratedModel,
-    ModelResolution,
-    ProviderSpec,
-    get_provider_spec,
-    rank_local_models,
 )
 from agentic_odi_core.schema import odi_schema
 from agentic_odi_core.segmentation import (
@@ -435,6 +435,13 @@ __all__ = [
     "MeasurementRecord",
     "ModelRouter",
     "ModelTier",
+    "BUILTIN_PROVIDERS",
+    "CuratedModel",
+    "DEFAULT_PROVIDER_PRIORITY",
+    "ModelResolution",
+    "ProviderSpec",
+    "get_provider_spec",
+    "rank_local_models",
     "NotFoundError",
     "RESOURCE_SPECS",
     "ResourceName",

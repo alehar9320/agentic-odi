@@ -17,9 +17,13 @@ import socket
 import time
 from collections.abc import AsyncIterator, Callable
 from enum import Enum
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from agentic_odi_core.steve_jobs import generate_steve_jobs_response
+
+if TYPE_CHECKING:
+    from agentic_odi_core.providers import ModelResolution
 
 
 class ModelTier(str, Enum):

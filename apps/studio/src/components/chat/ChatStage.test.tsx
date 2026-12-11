@@ -160,13 +160,13 @@ describe("ChatStage", () => {
     );
 
     expect(screen.queryByText(/for commands/i)).toBeNull();
-    expect(screen.queryByRole("button", { name: /Choose a model/i })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: /Choose a model/i })).toBeNull();
 
     const composer = screen.getByRole("textbox", { name: /message the studio/i });
     fireEvent.change(composer, { target: { value: "Our onboarding" } });
 
     expect(screen.getByText(/for commands/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Choose a model/i })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /Choose a model/i })).toBeInTheDocument();
   });
 
   it("keeps the offline Local guidance indicator visible on an empty stage", () => {
