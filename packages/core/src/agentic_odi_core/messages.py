@@ -69,6 +69,8 @@ Follow this sequence when guiding a user through the ODI process:
 - Always state the strategies you rejected and why.
 - `get_strategy()` reads back the recorded path. When no path has evidence, `propose_strategy`
   refuses and reports what is missing — say so instead of inventing a bet.
+- Segments derived before the latest scores changed are stale, and `propose_strategy` will
+  not build on them: re-run `segment_market` to refresh the verdicts, then propose again.
 
 ### Stage 7: Review the Decision (the loop closes)
 - **When**: A recorded decision is older than a quarter. Offer the review; do not run it unasked.
