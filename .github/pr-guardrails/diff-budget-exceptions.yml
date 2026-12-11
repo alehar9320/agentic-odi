@@ -21,7 +21,7 @@
     apps/studio-api/tests/test_studio_conversations.py and test_studio_memory.py.
 - issue: 331
   branch: feat/studio-design-system-realignment
-  max_deletions: 1500
+  max_deletions: 2100
   reason: >-
     #331's palette work (#542) retires the legacy token declarations and rewrites
     every Studio stylesheet and component onto the canonical assistant-ui /
