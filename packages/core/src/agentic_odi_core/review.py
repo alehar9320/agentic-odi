@@ -23,8 +23,8 @@ from __future__ import annotations
 
 import logging
 
-from agentic_odi_core.errors import ValidationError
-from agentic_odi_core.models import CandidateStatus, ExtractedCandidate, Outcome
+from agentic_odi_core.errors import StoreError, ValidationError
+from agentic_odi_core.models import CandidateStatus, Evidence, ExtractedCandidate, Outcome
 from agentic_odi_core.repository import Repository
 from agentic_odi_core.services import (
     CandidateNotFoundError,
@@ -63,13 +63,13 @@ def _record_quote_evidence(
     candidate: ExtractedCandidate,
     quote: str,
     outcome: Outcome,
-) -> None:
+) -> Evidence:
     """Write the candidate's verbatim quote as an evidence row on ``outcome``."""
     interview = repo.get_interview(candidate.interview_id) if candidate.interview_id else None
     raw = {"candidate_id": candidate.id, "quote_id": candidate.quote_id}
     if candidate.interview_id is not None:
         raw["interview_id"] = candidate.interview_id
-    service.add_evidence(
+    return service.add_evidence(
         source_name=interview.title if interview is not None else "Interview quote",
         source_kind="interview",
         name="quote",
@@ -77,6 +77,27 @@ def _record_quote_evidence(
         item_type="manual",
         raw=raw,
         outcome_id=outcome.id,
+    )
+
+
+def _rollback_acceptance(repo: Repository, outcome: Outcome, evidence: Evidence | None) -> None:
+    """Undo a half-finished acceptance: its evidence row (when this attempt
+    wrote the one tied to ``outcome``) and the outcome itself."""
+    if evidence is not None and evidence.outcome_id == outcome.id:
+        repo.delete_evidence(evidence.id)
+    repo.delete_outcome(outcome.id)
+
+
+def _flip_failure(repo: Repository, candidate_id: str) -> Exception:
+    """Name why a conditional flip did not apply, by re-reading the row."""
+    current = repo.get_extracted_candidate(candidate_id)
+    if current is None:
+        return CandidateNotFoundError(candidate_id)
+    if current.status is not CandidateStatus.PROPOSED:
+        return CandidateAlreadyDecidedError(candidate_id, current.status)
+    return StoreError(
+        f"candidate {candidate_id} could not be flipped from proposed; "
+        "the store did not apply the decision"
     )
 
 
@@ -123,26 +144,34 @@ def accept_candidate(
         satisfaction=satisfaction,
         step_id=step_id if step_id is not None else candidate.step_id,
     )
+    evidence: Evidence | None = None
     try:
-        _record_quote_evidence(service, repo, candidate, quote, outcome)
+        evidence = _record_quote_evidence(service, repo, candidate, quote, outcome)
+        flipped = repo.update_extracted_candidate_if_status(
+            candidate_id,
+            CandidateStatus.PROPOSED,
+            {
+                "status": CandidateStatus.ACCEPTED.value,
+                "statement": resolved_statement,
+                "outcome_id": outcome.id,
+            },
+        )
     except Exception as exc:
-        # An outcome with no evidence is the one state acceptance must never
-        # leave behind, so undo the write and let the caller see the failure.
+        # An outcome with no evidence — or an accepted candidate whose flip
+        # never landed — is the state acceptance must never leave behind, so
+        # undo both writes and let the caller see the failure. A retry then
+        # starts from the clean proposed candidate, not from session debris.
         log.warning(
-            "quote evidence could not be written; rolling back outcome %s (%s)",
+            "acceptance of candidate %s could not complete; rolling back outcome %s (%s)",
+            candidate_id,
             outcome.id,
             type(exc).__name__,
         )
-        repo.delete_outcome(outcome.id)
+        _rollback_acceptance(repo, outcome, evidence)
         raise
-    repo.update_extracted_candidate(
-        candidate_id,
-        {
-            "status": CandidateStatus.ACCEPTED.value,
-            "statement": resolved_statement,
-            "outcome_id": outcome.id,
-        },
-    )
+    if flipped is None:
+        _rollback_acceptance(repo, outcome, evidence)
+        raise _flip_failure(repo, candidate_id)
     return outcome
 
 
@@ -155,14 +184,13 @@ def reject_candidate(repo: Repository, candidate_id: str, *, reason: str) -> Ext
     if not reason or not reason.strip():
         raise ValidationError("A rejection requires a non-empty reason.")
     _require_proposed(repo, candidate_id)
-    updated = repo.update_extracted_candidate(
+    updated = repo.update_extracted_candidate_if_status(
         candidate_id,
+        CandidateStatus.PROPOSED,
         {"status": CandidateStatus.REJECTED.value, "rejection_reason": reason.strip()},
     )
     if updated is None:
-        # _require_proposed proved it exists, so this is a store that lost the
-        # row between the read and the write, not a caller error.
-        raise CandidateNotFoundError(candidate_id)
+        raise _flip_failure(repo, candidate_id)
     return updated
 
 
@@ -183,8 +211,9 @@ def merge_candidate(
         raise OutcomeNotFoundError(merged_into)
     if candidate.job_id is not None and target.job_id != candidate.job_id:
         raise ValidationError("merged_into outcome does not belong to the candidate's job")
-    updated = repo.update_extracted_candidate(
+    updated = repo.update_extracted_candidate_if_status(
         candidate_id,
+        CandidateStatus.PROPOSED,
         {
             "status": CandidateStatus.MERGED.value,
             "merged_into": merged_into,
@@ -192,9 +221,7 @@ def merge_candidate(
         },
     )
     if updated is None:
-        # The candidate was read a moment ago under _require_proposed, so a
-        # missing row here means the store lost it, not that the id was wrong.
-        raise CandidateNotFoundError(candidate_id)
+        raise _flip_failure(repo, candidate_id)
     return updated
 
 
