@@ -53,11 +53,11 @@ export interface StudioSuggestion {
  * and landscape tools. `starterCopy.test.ts` holds these rules.
  */
 export const NOTES_PROMPT =
-  "I have about 40 interview notes from the last month. Help me turn them into one opportunity we can defend: read what I paste, group what customers are trying to do, draft the desired outcomes in ODI form, and tell me which one is most underserved and what evidence is still missing.";
+  "I have notes from customer calls. Read what I paste, pull out what people are trying to accomplish and where they get stuck, and point out what we still need to verify.";
 export const CHURN_PROMPT =
-  "Our churn moved this month and I don't trust the first explanation. Ask me for the segment and the cancellation reasons I have, then help me state the customer's job, draft outcomes, and show which ones the evidence actually supports.";
+  "I have a product and customers I want to understand better. Ask me who they are and what they're trying to accomplish, then walk through their steps to spot where they get stuck.";
 export const ROADMAP_PROMPT =
-  "I've inherited a roadmap. Help me reconstruct the job it assumes, map the steps, and mark which outcomes have evidence and which are guesses, before I commit the team to it.";
+  "I have a product idea I want to test before we build it. Walk through what it assumes about our customers, separate what's backed by evidence from what's still a guess, and tell me what to check first.";
 
 /**
  * Returning-user starters.
@@ -74,7 +74,7 @@ export const PRESSURE_TEST_PROMPT =
 export const CAPTURE_PROMPT =
   "I heard something from a customer that I want to make sense of. Ask me what they said, then help me turn it into something we can act on.";
 export const FRAME_JOB_PROMPT =
-  "Help me name the job I'm trying to win. Ask me who it is for and what they are trying to get done.";
+  "Let's define who we're building for and what they're trying to accomplish.";
 
 /** Starter prompts for the empty state, chosen from what the canvas holds. */
 export function suggestionsFor(state: {
@@ -87,22 +87,22 @@ export function suggestionsFor(state: {
   if (state.jobCount === 0 && state.outcomeCount === 0) {
     return [
       {
-        title: "Turn 40 interview notes into one bet",
-        label: "Paste the notes. Get one scored outcome and the gap that justifies it.",
+        title: "Sort through customer notes",
+        label: "Paste call notes to spot patterns, priorities, and what you still need to learn.",
         prompt: NOTES_PROMPT,
-        artifact: "One outcome · its score · the evidence still missing",
+        artifact: "Key patterns · top priorities · open questions",
       },
       {
-        title: "Find what the churn spike is telling you",
-        label: "Bring the numbers and the complaints. Separate the reason from the noise.",
+        title: "Spot where customers get stuck",
+        label: "Walk through what your customers do today and find the moments that slow them down.",
         prompt: CHURN_PROMPT,
-        artifact: "A segment note · outcomes · which ones have evidence",
+        artifact: "Customer steps · biggest friction · what to explore next",
       },
       {
-        title: "Inherit a roadmap without inheriting its assumptions",
-        label: "Map the job behind the roadmap, then mark what is still a guess.",
+        title: "Test a product idea",
+        label: "See which parts of your plan are backed by customers and which are still guesses.",
         prompt: ROADMAP_PROMPT,
-        artifact: "A job map · steps · what is still a guess",
+        artifact: "Customer steps · backed needs · open guesses",
       },
     ];
   }

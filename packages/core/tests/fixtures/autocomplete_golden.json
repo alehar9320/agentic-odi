@@ -12,8 +12,8 @@
     },
     "draft": "",
     "expected": {
-      "fullText": "Help me name the job my customers are trying to get done.",
-      "suffix": "Help me name the job my customers are trying to get done.",
+      "fullText": "Let's figure out what our customers are struggling with.",
+      "suffix": "Let's figure out what our customers are struggling with.",
       "stage": "no_job",
       "source": "journey"
     }
@@ -31,8 +31,8 @@
     },
     "draft": "",
     "expected": {
-      "fullText": "Help me draft desired outcomes for my job in ODI form.",
-      "suffix": "Help me draft desired outcomes for my job in ODI form.",
+      "fullText": "Turn this into clear goals our customers care about.",
+      "suffix": "Turn this into clear goals our customers care about.",
       "stage": "no_outcomes",
       "source": "journey"
     }
@@ -50,8 +50,8 @@
     },
     "draft": "",
     "expected": {
-      "fullText": "Help me rate the importance and satisfaction of my outcomes.",
-      "suffix": "Help me rate the importance and satisfaction of my outcomes.",
+      "fullText": "Rank what matters most to customers and what frustrates them.",
+      "suffix": "Rank what matters most to customers and what frustrates them.",
       "stage": "unscored_outcomes",
       "source": "journey"
     }
@@ -69,8 +69,8 @@
     },
     "draft": "",
     "expected": {
-      "fullText": "I heard something from a customer. Help me capture it as evidence.",
-      "suffix": "I heard something from a customer. Help me capture it as evidence.",
+      "fullText": "I have notes from a customer call to add.",
+      "suffix": "I have notes from a customer call to add.",
       "stage": "needs_evidence",
       "source": "journey"
     }
@@ -88,8 +88,8 @@
     },
     "draft": "",
     "expected": {
-      "fullText": "Pressure-test a bet on my most underserved outcome.",
-      "suffix": "Pressure-test a bet on my most underserved outcome.",
+      "fullText": "Test our next idea against what customers need most.",
+      "suffix": "Test our next idea against what customers need most.",
       "stage": "underserved_ready",
       "source": "journey"
     }
@@ -107,8 +107,8 @@
     },
     "draft": "",
     "expected": {
-      "fullText": "Show me where the market is most underserved.",
-      "suffix": "Show me where the market is most underserved.",
+      "fullText": "Where are our customers still getting stuck?",
+      "suffix": "Where are our customers still getting stuck?",
       "stage": "explore",
       "source": "journey"
     }
@@ -276,7 +276,7 @@
       "jobNames": [],
       "outcomeStatements": []
     },
-    "draft": "Help me name the job my customers are trying to get done.",
+    "draft": "Let's figure out what our customers are struggling with.",
     "expected": null
   },
   {
