@@ -210,6 +210,50 @@ def test_plan_rejects_a_missing_field_by_line() -> None:
     assert "missing required column" in plan.rows[0].reason
 
 
+def test_aggregate_rejects_a_respondent_who_answered_by_both_reference_kinds() -> None:
+    responses = parse_survey(
+        [
+            {"outcome_id": "o1", "importance": 8, "satisfaction": 4, "respondent_id": "r1"},
+            {
+                "outcome_statement": "Minimize time to onboard",
+                "importance": 2,
+                "satisfaction": 10,
+                "respondent_id": "r1",
+            },
+        ]
+    )
+
+    with pytest.raises(ValidationError, match="already answered"):
+        aggregate_survey(
+            responses,
+            id_by_statement={"Minimize time to onboard": "o1"},
+            known_ids={"o1"},
+        )
+
+
+def test_aggregate_allows_one_respondent_across_different_outcomes() -> None:
+    responses = parse_survey(
+        [
+            {"outcome_id": "o1", "importance": 8, "satisfaction": 4, "respondent_id": "r1"},
+            {
+                "outcome_statement": "Minimize time to onboard",
+                "importance": 2,
+                "satisfaction": 10,
+                "respondent_id": "r1",
+            },
+        ]
+    )
+
+    result = aggregate_survey(
+        responses,
+        id_by_statement={"Minimize time to onboard": "o2"},
+        known_ids={"o1", "o2"},
+    )
+
+    assert result.aggregates["o1"].n == 1
+    assert result.aggregates["o2"].n == 1
+
+
 def test_dry_run_and_real_run_agree_for_the_same_input() -> None:
     rows = _rows(2)
     plan = plan_survey(rows, known_ids={"o-1", "o-2", "o-3"})

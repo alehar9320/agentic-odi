@@ -364,6 +364,7 @@ def aggregate_survey(
     known_ids = known_ids or set()
 
     resolved: list[tuple[str, SurveyResponse]] = []
+    seen: set[tuple[str, str]] = set()
     for response in responses:
         if response.outcome_ref_kind == "outcome_id":
             outcome_id = response.outcome_ref
@@ -378,6 +379,16 @@ def aggregate_survey(
                     f"statement {response.outcome_ref!r} matched no outcome or more than "
                     "one; references must be exact"
                 )
+        # Dedupe after resolution, as plan_survey does: the same respondent
+        # answering by outcome_id and by outcome_statement is one answer
+        # counted twice if keyed on the raw reference (parse_survey's guard).
+        key = (outcome_id, response.respondent)
+        if key in seen:
+            raise ValidationError(
+                f"respondent {response.respondent!r} already answered for {outcome_id!r}; "
+                "a repeated respondent is a conflict, not an overwrite"
+            )
+        seen.add(key)
         resolved.append((outcome_id, response))
 
     return SurveyImportResult(
