@@ -654,6 +654,7 @@ class ODIService:
         # A band describes one exact score and sample. When a caller changes the
         # score without supplying a fresh band, the old band is stale: clear it in
         # the same write rather than letting a new number carry an old range.
+        invalidate_inputs = False
         if "opportunity_low" not in updates and "opportunity_high" not in updates:
             score_changed = (importance, satisfaction) != (
                 existing.importance,
@@ -664,13 +665,18 @@ class ODIService:
                 updates["opportunity_low"] = None
                 updates["opportunity_high"] = None
                 updates["interval_n"] = None
-                # The retained paired inputs described the band that was just
-                # invalidated. Keeping them would let a later reader reproduce a
-                # band for a score that no longer exists, so they go with it.
-                self.repo.delete_survey_input_set(outcome_id)
+                # The retained paired inputs described the band this write is
+                # about to invalidate. They are deleted below, only once the
+                # write itself has been accepted: a rejected update (the
+                # repository validates the merged record after this service's
+                # own checks) must leave the inputs behind the surviving band
+                # untouched, mirroring _retain_inputs' after-success rule.
+                invalidate_inputs = True
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
             raise OutcomeNotFoundError(outcome_id)
+        if invalidate_inputs:
+            self.repo.delete_survey_input_set(outcome_id)
         self._emit_outcome_updates(existing, res)
         self._record_score_snapshot(res, note)
         self._count_outcome_milestones(res)
