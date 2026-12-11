@@ -559,6 +559,12 @@ function expectedSchema() {
       indexes: ["by-job", "by-seq"],
     },
     {
+      store: "feedback",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-message"],
+    },
+    {
       store: "interview_drafts",
       keyPath: "id",
       autoIncrement: false,
