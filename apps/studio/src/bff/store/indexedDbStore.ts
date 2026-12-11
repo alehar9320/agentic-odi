@@ -520,20 +520,37 @@ export class IndexedDbLocalStore implements LocalStore {
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
     return this.write(async () => {
-      await this.clearAll();
+      // Clear and refill in one transaction: clearing first in its own
+      // transaction would leave the workspace empty if the refill failed.
       const tx = this.db.transaction(
         [
+          "meta",
           "jobs",
           "steps",
           "outcomes",
           "evidence",
           "observations",
+          "outbox",
           "conversations",
           "turns",
+          "interview_drafts",
           "score_snapshots",
         ],
         "readwrite",
       );
+      await Promise.all([
+        tx.objectStore("meta").clear(),
+        tx.objectStore("jobs").clear(),
+        tx.objectStore("steps").clear(),
+        tx.objectStore("outcomes").clear(),
+        tx.objectStore("evidence").clear(),
+        tx.objectStore("observations").clear(),
+        tx.objectStore("outbox").clear(),
+        tx.objectStore("conversations").clear(),
+        tx.objectStore("turns").clear(),
+        tx.objectStore("interview_drafts").clear(),
+        tx.objectStore("score_snapshots").clear(),
+      ]);
       await Promise.all([
         ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
         ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
