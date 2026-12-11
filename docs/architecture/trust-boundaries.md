@@ -125,9 +125,11 @@ LLM directly; the sidecar is its only backend.
   profile directory has the same rights as the Studio.
 - It does not yet put the key where every client can find one. The browser
   reads `studio.token` from `localStorage` and nothing in the shipped app
-  writes it, so a launcher or the desktop shell must seed it; the CLI's own MCP
-  clients (`apps/cli/src/agentic_odi_cli/backend.py`, `chat.py`) connect
-  without the header and are refused by a gated server.
+  writes it, so a launcher or the desktop shell must seed it. The CLI's own MCP
+  clients (`apps/cli/src/agentic_odi_cli/backend.py`, `chat.py`) present the
+  issued token when the token file exists; they are still refused by a gated
+  server when no token has been issued yet or the server runs a different
+  install's token.
 - It does not encrypt data at rest. The SQLite databases and the LLM profile are
   plaintext files in the user's home directory.
 - It does not sandbox connector code or the LLM's network egress beyond the
