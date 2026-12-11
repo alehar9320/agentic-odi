@@ -1,8 +1,9 @@
 import type { RefObject } from "react";
 
 import { PRODUCT_NAME } from "../../lib/brand";
+import { shortcutHint } from "../../lib/shortcuts";
 import { useStudio } from "../../state/StudioContext";
-import { PanelLeftIcon, PanelRightIcon, HomeIcon } from "../icons";
+import { PanelLeftIcon, PanelRightIcon, HomeIcon, SearchIcon } from "../icons";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
 
@@ -19,6 +20,7 @@ export function ShellBar({
   onHome,
   onToggleLeftDrawer,
   onToggleRightDrawer,
+  onOpenPalette,
 }: {
   leftDrawerOpen: boolean;
   rightDrawerOpen: boolean;
@@ -27,6 +29,7 @@ export function ShellBar({
   onHome?: () => void;
   onToggleLeftDrawer: () => void;
   onToggleRightDrawer: () => void;
+  onOpenPalette?: () => void;
 }) {
   const {
     unreadSignalCount,
@@ -53,7 +56,7 @@ export function ShellBar({
               aria-label="Show navigation"
               aria-expanded={leftDrawerOpen}
               aria-controls={leftDrawerOpen ? "studio-left-drawer" : undefined}
-              title="Show navigation"
+              title={`Show navigation (${shortcutHint("toggle-left")})`}
               onClick={onToggleLeftDrawer}
             >
               <PanelLeftIcon size={17} />
@@ -75,6 +78,21 @@ export function ShellBar({
       </div>
 
       <div className="bar__right">
+        {!isMobile && onOpenPalette && (
+          <button
+            type="button"
+            className="bar__palette-trigger"
+            aria-label="Open command palette"
+            title={`Command palette (${shortcutHint("palette")})`}
+            onClick={onOpenPalette}
+          >
+            <SearchIcon size={13} />
+            <span className="bar__palette-label">Jump to…</span>
+            <kbd className="bar__palette-kbd" aria-hidden="true">
+              {shortcutHint("palette")}
+            </kbd>
+          </button>
+        )}
         <UpdateIndicator />
         <div data-tour="views-menu">
           <ViewsMenu />
@@ -85,7 +103,7 @@ export function ShellBar({
           aria-label={rightDrawerOpen ? "Hide details panel" : "Show details panel"}
           aria-expanded={rightDrawerOpen}
           aria-controls={rightDrawerOpen ? "studio-right-drawer" : undefined}
-          title={rightDrawerOpen ? "Hide details" : "Show details"}
+          title={`${rightDrawerOpen ? "Hide details" : "Show details"} (${shortcutHint("toggle-right")})`}
           onClick={onToggleRightDrawer}
         >
           <PanelRightIcon size={17} />

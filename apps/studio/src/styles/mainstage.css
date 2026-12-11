@@ -1,3 +1,5 @@
+@import "./desktop.css";
+
 /*
  * The mainstage: the inquiry's own bar above the thread, and the anatomy of a
  * turn inside it (#737). Styles live here, never in `:root` — the type and
@@ -24,7 +26,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-serif, Georgia, "Times New Roman", serif);
+  font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 600;
   letter-spacing: 0.01em;
