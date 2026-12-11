@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
+from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from agentic_odi_studio_api.studio.approvals import ApprovalRegistry
@@ -243,6 +244,23 @@ def _boot_failure_error(error: StoreCorrupt) -> StudioError:
     )
 
 
+def _path_matches_another_method(app: FastAPI, request: Request) -> bool:
+    """True when the request path exists under a different method.
+
+    Starlette reports a partial match for exactly that case; the SPA
+    catch-all consults it so a wrong-method API call reads 405 (as it
+    does when no shell is built) instead of the fallback's 404.
+    """
+    for route in app.routes:
+        matches = getattr(route, "matches", None)
+        if matches is None:
+            continue
+        match, _child = matches(request.scope)
+        if match == Match.PARTIAL:
+            return True
+    return False
+
+
 def create_app(
     repo: Repository | None = None,
     backend: str | None = None,
@@ -394,8 +412,16 @@ def create_app(
         @app.get("/{full_path:path}", response_model=None)
         def spa_fallback(request: Request, full_path: str) -> FileResponse | JSONResponse:
             if full_path == "api" or full_path.startswith("api/"):
+                wrong_method = _path_matches_another_method(app, request)
                 raise StudioHTTPError(
-                    StudioError(code=StudioErrorCode.NOT_FOUND, message="Not Found")
+                    StudioError(
+                        code=(
+                            StudioErrorCode.METHOD_NOT_ALLOWED
+                            if wrong_method
+                            else StudioErrorCode.NOT_FOUND
+                        ),
+                        message="Method Not Allowed" if wrong_method else "Not Found",
+                    )
                 )
             candidate = (SPA_DIST / full_path).resolve()
             if full_path and candidate.is_file() and candidate.is_relative_to(SPA_DIST.resolve()):

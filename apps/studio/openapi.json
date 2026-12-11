@@ -2620,6 +2620,143 @@
         "title": "StudioBrief",
         "type": "object"
       },
+      "ThesisEnvelope": {
+        "description": "One saved bet; ``None`` when the backend has no sidecar to write to.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThesisResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ThesisEnvelope",
+        "type": "object"
+      },
+      "ThesisListEnvelope": {
+        "description": "The bets saved against outcomes, newest first.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/ThesisResponse"
+            },
+            "title": "Result",
+            "type": "array"
+          }
+        },
+        "title": "ThesisListEnvelope",
+        "type": "object"
+      },
+      "ThesisRequest": {
+        "description": "A bet on one outcome.\n\nThe job and the scores come from the outcome the server looks up, so a\nnumber in this body is ignored: a browser cannot claim a score the store does\nnot hold. ``created_at`` is the idempotency key used when a thesis that lived\nin a browser is posted again.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "outcome_id": {
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "rationale": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "statement": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome_id",
+          "statement"
+        ],
+        "title": "ThesisRequest",
+        "type": "object"
+      },
+      "ThesisResponse": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "importance": {
+            "title": "Importance",
+            "type": "number"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "opportunity_score": {
+            "title": "Opportunity Score",
+            "type": "number"
+          },
+          "outcome_id": {
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "satisfaction": {
+            "title": "Satisfaction",
+            "type": "number"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "outcome_id",
+          "job_id",
+          "statement",
+          "rationale",
+          "importance",
+          "satisfaction",
+          "opportunity_score",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ThesisResponse",
+        "type": "object"
+      },
       "TraceabilityReportResponse": {
         "description": "The three failures: orphans, unfunded objectives, and drift.",
         "properties": {
@@ -3082,6 +3219,96 @@
         "title": "V2MOM",
         "type": "object"
       },
+      "V2MOMRequest": {
+        "description": "The four lists and the statement, bounded like every other stored text.\n\n``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to\nfree text; an unbounded body is a body-size bug, so the contract names it.",
+        "properties": {
+          "measures": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "methods": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "obstacles": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Obstacles",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "vision": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Vision",
+            "type": "string"
+          }
+        },
+        "title": "V2MOMRequest",
+        "type": "object"
+      },
+      "V2MOMResponse": {
+        "properties": {
+          "measures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "obstacles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Obstacles",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "vision": {
+            "title": "Vision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vision",
+          "values",
+          "methods",
+          "obstacles",
+          "measures"
+        ],
+        "title": "V2MOMResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -3156,6 +3383,28 @@
           "satisfaction"
         ],
         "title": "ValueMetric",
+        "type": "object"
+      },
+      "VisionEnvelope": {
+        "description": "One vision, or ``None`` before anyone has named it.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V2MOMResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "VisionEnvelope",
         "type": "object"
       }
     }
@@ -7883,6 +8132,99 @@
         "summary": "Get Studies"
       }
     },
+    "/api/theses": {
+      "get": {
+        "operationId": "list_theses_api_theses_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThesisListEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Theses"
+      },
+      "post": {
+        "operationId": "create_thesis_api_theses_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThesisRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThesisEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Thesis"
+      }
+    },
+    "/api/theses/{thesis_id}": {
+      "delete": {
+        "operationId": "delete_thesis_api_theses__thesis_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thesis_id",
+            "required": true,
+            "schema": {
+              "title": "Thesis Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Thesis"
+      }
+    },
     "/api/traceability": {
       "get": {
         "description": "Orphans, unfunded objectives, and links the vision dropped.\n\nRead-only. With no objectives defined the report carries\n``objectives_defined: false`` and a message, not three empty sections that\nwould read as a clean bill of health.",
@@ -7928,6 +8270,60 @@
           }
         },
         "summary": "Get Traceability"
+      }
+    },
+    "/api/vision": {
+      "get": {
+        "operationId": "get_vision_api_vision_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Vision"
+      },
+      "put": {
+        "operationId": "put_vision_api_vision_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2MOMRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Vision"
       }
     },
     "/capabilities": {

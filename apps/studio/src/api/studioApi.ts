@@ -47,6 +47,8 @@ import type {
   SharedArtifactPayload,
   ShareLink,
   StudioError,
+  Thesis,
+  V2MOM,
   Study,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
@@ -1149,17 +1151,25 @@ export async function fetchBrief(): Promise<StudioBrief | null> {
   );
 }
 
+const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
+
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
   return withLocal(
     () =>
-      putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) =>
-        body.brief ? toBrief(body.brief) : null,
-      ),
+      putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) => {
+        try {
+          globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+        } catch {
+          /* best-effort cleanup */
+        }
+        return body.brief ? toBrief(body.brief) : null;
+      }),
     async () => {
       try {
         globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
+        globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");
       } catch {
-        /* ignore quota/private-mode errors */
+        /* best-effort local copy */
       }
       return brief;
     },
@@ -1402,6 +1412,43 @@ export function promoteEvidence(
   return postJson<{ ok: boolean }>(
     `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
     payload,
+  );
+}
+
+export function fetchVision(): Promise<V2MOM | null> {
+  return getJson<{ ok: boolean; result: V2MOM | null }>("/api/vision").then(
+    (body) => body.result
+  );
+}
+
+export function saveVision(v2mom: V2MOM): Promise<V2MOM> {
+  return putJson<V2MOM>("/api/vision", v2mom);
+}
+
+export function fetchTheses(): Promise<Thesis[]> {
+  return getJson<{ ok: boolean; result: Thesis[] }>("/api/theses").then(
+    (body) => body.result
+  );
+}
+
+export function addThesis(
+  payload: {
+    outcome_id: string;
+    job_id: string;
+    statement: string;
+    rationale?: string;
+    importance?: number;
+    satisfaction?: number;
+  },
+): Promise<Thesis> {
+  return postJson<{ ok: boolean; result: Thesis }>("/api/theses", payload).then(
+    (body) => body.result
+  );
+}
+
+export function deleteThesis(thesisId: string): Promise<{ ok: boolean }> {
+  return deleteJson<{ ok: boolean }>(
+    `/api/theses/${encodeURIComponent(thesisId)}`,
   );
 }
 

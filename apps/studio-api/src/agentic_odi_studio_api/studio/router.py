@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import urlparse
 
 import httpx
@@ -23,6 +23,7 @@ from agentic_odi_connectors.registry import (
     DuplicateConnectorError,
 )
 from agentic_odi_core import (
+    V2MOM,
     EvidenceNotFoundError,
     InvalidOutcomeStatementError,
     JobNotFoundError,
@@ -37,6 +38,7 @@ from agentic_odi_core import (
     StepNotFoundError,
     ToolName,
     ValueOutOfRangeError,
+    compute_opportunity_score,
     error_status,
     invalid_strategy_request,
     manual_claim_check,
@@ -71,6 +73,9 @@ from agentic_odi_studio_api.studio.memory import (
     ConversationNotFoundError,
     ObservationNotFoundError,
     StudioMemory,
+)
+from agentic_odi_studio_api.studio.memory import (
+    MemoryError as StudioMemoryError,
 )
 from agentic_odi_studio_api.studio.probes import (
     DEFAULT_BASE_URL,
@@ -136,6 +141,9 @@ from agentic_odi_studio_api.studio.schemas import (
     StoreObservationResponse,
     StoreObservationUpdateRequest,
     StudioBrief,
+    ThesisEnvelope,
+    ThesisListEnvelope,
+    ThesisRequest,
     TraceabilityReportResponse,
     TurnNode,
     UpdateConversationRequest,
@@ -143,6 +151,8 @@ from agentic_odi_studio_api.studio.schemas import (
     UpdateJobRequest,
     UpdateOutcomeRequest,
     UpdateStepRequest,
+    V2MOMRequest,
+    VisionEnvelope,
 )
 from agentic_odi_studio_api.studio.secrets import (
     SecretStoreError,
@@ -2361,6 +2371,131 @@ async def promote_evidence(
     except Exception as exc:  # noqa: BLE001
         raise _as_http_error(exc) from exc
     return {"ok": True, "result": artifact.model_dump(mode="json")}
+
+
+def _refuse_write_without_sidecar(feature: str) -> NoReturn:
+    """Refuse a write the MCP backend has no tool for, naming the reason.
+
+    A quiet ``None`` here would be a save the caller could read as done; #312
+    asks the panel to stay honestly read-only instead.
+    """
+    raise StudioHTTPError(
+        StudioError(
+            code=StudioErrorCode.VALIDATION,
+            message=(
+                f"Saving a {feature} needs the local Studio sidecar; "
+                "the MCP backend has no tool for it."
+            ),
+            suggestion="Point the Studio at its local sidecar to save this.",
+        )
+    )
+
+
+@router.get("/vision", response_model=VisionEnvelope)
+def get_vision(request: Request) -> dict:
+    if _uses_mcp(request):
+        return {"ok": True, "result": None}
+    service = _service(request)
+    v2mom = service.get_v2mom()
+    if v2mom is None:
+        return {"ok": True, "result": None}
+    return {
+        "ok": True,
+        "result": {
+            "vision": v2mom.vision,
+            "values": v2mom.values,
+            "methods": v2mom.methods,
+            "obstacles": v2mom.obstacles,
+            "measures": v2mom.measures,
+        },
+    }
+
+
+@router.put("/vision", response_model=VisionEnvelope)
+def put_vision(body: V2MOMRequest, request: Request) -> dict:
+    if _uses_mcp(request):
+        _refuse_write_without_sidecar("vision")
+    service = _service(request)
+    v2mom = service.save_v2mom(
+        V2MOM(
+            vision=body.vision,
+            values=body.values,
+            methods=body.methods,
+            obstacles=body.obstacles,
+            measures=body.measures,
+        )
+    )
+    return {
+        "ok": True,
+        "result": {
+            "vision": v2mom.vision,
+            "values": v2mom.values,
+            "methods": v2mom.methods,
+            "obstacles": v2mom.obstacles,
+            "measures": v2mom.measures,
+        },
+    }
+
+
+@router.get("/theses", response_model=ThesisListEnvelope)
+def list_theses(request: Request) -> dict:
+    if _uses_mcp(request):
+        return {"ok": True, "result": []}
+    theses = _memory(request).list_theses()
+    return {
+        "ok": True,
+        "result": [thesis.to_dict() for thesis in theses],
+    }
+
+
+@router.post("/theses", response_model=ThesisEnvelope)
+def create_thesis(body: ThesisRequest, request: Request) -> dict:
+    if _uses_mcp(request):
+        _refuse_write_without_sidecar("bet")
+    outcome = _service(request).get_outcome(body.outcome_id)
+    if outcome is None:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.NOT_FOUND,
+                message=f"Outcome {body.outcome_id} not found",
+            )
+        )
+    if outcome.importance is None or outcome.satisfaction is None:
+        # A thesis stores the score it was chosen on. An unscored outcome has
+        # none to freeze, and inventing one would make the bet unfalsifiable.
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message="Score the outcome before saving a bet on it.",
+                suggestion="Add importance and satisfaction to the outcome, then save the thesis.",
+            )
+        )
+    # The job and both scores come from the outcome just read, and the score is
+    # recomputed here: a number in the request body changes nothing.
+    thesis = _memory(request).add_thesis(
+        outcome_id=outcome.id,
+        job_id=outcome.job_id,
+        statement=body.statement,
+        rationale=body.rationale,
+        importance=outcome.importance,
+        satisfaction=outcome.satisfaction,
+        opportunity_score=compute_opportunity_score(outcome.importance, outcome.satisfaction),
+        created_at=body.created_at,
+    )
+    return {"ok": True, "result": thesis.to_dict()}
+
+
+@router.delete("/theses/{thesis_id}", response_model=OkResponse)
+def delete_thesis(thesis_id: str, request: Request) -> dict:
+    if _uses_mcp(request):
+        _refuse_write_without_sidecar("bet")
+    try:
+        _memory(request).delete_thesis(thesis_id)
+    except StudioMemoryError as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message=str(exc))
+        ) from exc
+    return {"ok": True}
 
 
 def _proposal_out(proposal: OutcomeProposal) -> ProposalOut:
