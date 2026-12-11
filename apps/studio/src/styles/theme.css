@@ -10434,11 +10434,11 @@ textarea,
   font-variant-numeric: tabular-nums;
 }
 
-.landscape-table__score--underserved {
+.landscape-table td.landscape-table__score--underserved {
   color: var(--amber);
 }
 
-.landscape-table__muted {
+.landscape-table td.landscape-table__muted {
   color: var(--muted);
   white-space: nowrap;
 }
