@@ -5,7 +5,9 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ConflictError, ValidationError
+from agentic_odi_core.mapping import OutcomeProposal
+from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -15,9 +17,12 @@ from agentic_odi_core.models import (
     CustomerValue,
     Direction,
     Evidence,
+    ExtractedCandidate,
+    Interview,
     Job,
     Link,
     Outcome,
+    OutcomeCandidate,
     RelationshipType,
     Segment,
     SegmentVerdict,
@@ -148,6 +153,98 @@ def test_delete_customer_outcome_reports_missing_id(tmp_path) -> None:
     repo = SQLiteRepository(str(tmp_path / "odi.db"))
 
     assert repo.delete_customer_outcome("missing") is False
+
+
+def test_remaining_update_methods_reject_invalid_updates_on_both_backends(tmp_path) -> None:
+    repos = (InMemoryRepository(), SQLiteRepository(str(tmp_path / "odi.db")))
+    for repo in repos:
+        repo.add_job(Job(id="job-1", name="Valid Job"))
+        repo.add_step(Step(id="step-1", job_id="job-1", name="Step One", order=1))
+        repo.add_outcome(
+            Outcome(
+                id="outcome-1",
+                job_id="job-1",
+                statement="Minimize time",
+                importance=5.0,
+                satisfaction=5.0,
+            )
+        )
+        repo.add_proposal(
+            OutcomeProposal(
+                id="prop-1",
+                evidence_id="ev-1",
+                statement="Minimize time",
+                direction=Direction.MINIMIZE,
+                confidence=0.5,
+                rationale="r",
+                source_name="src",
+            )
+        )
+        repo.add_extracted_candidate(
+            ExtractedCandidate(id="ext-1", quote_id="q-1", statement="stmt")
+        )
+        repo.add_interview(Interview(id="int-1", title="Interview", participant_label="p"))
+        repo.add_outcome_candidate(
+            OutcomeCandidate(
+                id="oc-1", interview_id="int-1", quote_id="q-1", statement="stmt", confidence=0.5
+            )
+        )
+
+        cases = [
+            (lambda: repo.update_job("job-1", {"name": "!!SENTINEL-SECRET!!"}), "name", "SENTINEL"),
+            (lambda: repo.update_step("step-1", {"stage_index": 999}), "stage_index", "999"),
+            (
+                lambda: repo.update_outcome("outcome-1", {"importance": 999.0}),
+                "importance",
+                "999",
+            ),
+            (
+                lambda: repo.update_proposal("prop-1", {"confidence": 999.0}),
+                "confidence",
+                "999",
+            ),
+            (
+                lambda: repo.update_extracted_candidate("ext-1", {"confidence": 999.0}),
+                "confidence",
+                "999",
+            ),
+            (
+                lambda: repo.update_interview("int-1", {"title": ["SENTINEL-TITLE"]}),
+                "title",
+                "SENTINEL",
+            ),
+            (
+                lambda: repo.update_outcome_candidate("oc-1", {"confidence": 999.0}),
+                "confidence",
+                "999",
+            ),
+        ]
+        for call, field, sentinel in cases:
+            with pytest.raises(ValidationError, match=field) as exc_info:
+                call()
+            assert sentinel not in str(exc_info.value)
+
+        job = repo.get_job("job-1")
+        assert job is not None and job.name == "Valid Job"
+        outcome = repo.get_outcome("outcome-1")
+        assert outcome is not None and outcome.importance == 5.0
+        candidate = repo.get_outcome_candidate("oc-1")
+        assert candidate is not None and candidate.confidence == 0.5
+
+
+def test_update_outcome_candidate_preserves_generated_id_on_both_backends(tmp_path) -> None:
+    repos = (InMemoryRepository(), SQLiteRepository(str(tmp_path / "odi.db")))
+    for repo in repos:
+        candidate = OutcomeCandidate(
+            interview_id="i1", quote_id="q1", statement="original", confidence=0.5
+        )
+        repo.add_outcome_candidate(candidate)
+
+        updated = repo.update_outcome_candidate(candidate.id, {"statement": "updated"})
+
+        assert updated is not None and updated.id == candidate.id
+        stored = repo.get_outcome_candidate(candidate.id)
+        assert stored is not None and stored.statement == "updated"
 
 
 def test_clear_removes_all_entities_and_events(tmp_path) -> None:
