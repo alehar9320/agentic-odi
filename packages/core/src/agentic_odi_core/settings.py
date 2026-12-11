@@ -92,7 +92,7 @@ def config_dir() -> Path:
     return Path.home() / ".config" / "agentic-odi"
 
 
-STUDIO_TOKEN_ENV = "AGENTIC_ODI_STUDIO_TOKEN"
+STUDIO_TOKEN_ENV = "AGENTIC_ODI_STUDIO_TOKEN"  # nosec B105 - env var name, not a secret
 
 #: The token file is a bearer credential: owner-only file inside an
 #: owner-only directory, regardless of the process umask.
