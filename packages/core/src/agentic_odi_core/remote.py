@@ -14,6 +14,7 @@ from agentic_odi_core.errors import (
     NotFoundError,
     RateLimitError,
     SerializationError,
+    StoreCorrupt,
     StoreError,
     ValidationError,
 )
@@ -153,6 +154,10 @@ _CODE_BY_ERROR: tuple[tuple[type[BaseException], StudioErrorCode], ...] = (
     (ConflictError, StudioErrorCode.CONFLICT),
     (RateLimitError, StudioErrorCode.RATE_LIMITED),
     (ConsentRequired, StudioErrorCode.CONSENT_REQUIRED),
+    # ``StoreCorrupt`` is a ``StoreError`` with its own wire code and
+    # restore-from-backup guidance; it must precede the generic rung below,
+    # or corruption crosses the wire as an unremarkable internal failure.
+    (StoreCorrupt, StudioErrorCode.STORE_CORRUPT),
     (StoreError, StudioErrorCode.INTERNAL),
     (SerializationError, StudioErrorCode.INTERNAL),
     # Last, because every domain validation error above is also a ValueError
