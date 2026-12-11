@@ -11,10 +11,10 @@ from __future__ import annotations
 import json
 import time
 import urllib.parse
-import urllib.request
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+from agentic_odi_connectors.http import new_http_client
 from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
@@ -26,7 +26,7 @@ from agentic_odi_connectors.paths import cache_path
 from agentic_odi_connectors.protocol import Connector
 
 FetchResult = tuple[int, bytes]
-Fetcher = Callable[[str, str, dict[str, str], bytes | None, float], FetchResult]
+Fetcher = Callable[[str, str, dict[str, str], bytes | None, float], Awaitable[FetchResult]]
 
 # Health probes are harmless but not free: the studio polls connectors often,
 # and two probes within half a minute would report the same system.
@@ -87,16 +87,23 @@ def _store_health(name: str, status: HealthStatus) -> None:
 MAX_PAGES = 100
 
 
-def _default_fetch(
+async def _default_fetch(
     method: str,
     url: str,
     headers: dict[str, str],
     body: bytes | None,
     timeout: float,
 ) -> FetchResult:
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        return int(response.status), response.read()
+    """Fetch via the canonical connector HTTP client.
+
+    Retries, pooling, and the bounded streaming read come from
+    ``agentic_odi_connectors.http``; redirects are not followed there, so
+    a 3xx surfaces as its status for the callers above to refuse.
+    """
+    async with new_http_client() as client:
+        return await client.request_bytes(
+            method, url, headers=headers, content=body, timeout=timeout
+        )
 
 
 def _lookup(payload: Any, path: str) -> Any:
@@ -126,13 +133,13 @@ class RestConnector(Connector):
         self.kind = kind or type(self).kind
         self._fetch = fetcher or _default_fetch
 
-    def _request(self, url: str | None = None) -> FetchResult:
+    async def _request(self, url: str | None = None) -> FetchResult:
         body = None
         headers = dict(self.settings.headers)
         if self.settings.json_body is not None:
             body = json.dumps(self.settings.json_body).encode("utf-8")
             headers.setdefault("Content-Type", "application/json")
-        return self._fetch(
+        return await self._fetch(
             self.settings.method,
             url or self.settings.url,
             headers,
@@ -209,7 +216,7 @@ class RestConnector(Connector):
         """
         url = self._item_url(external_id)
         try:
-            status, body = self._request(url)
+            status, body = await self._request(url)
         except Exception:  # noqa: BLE001
             return None
         if not 200 <= status < 300:
@@ -255,7 +262,7 @@ class RestConnector(Connector):
         if cached is not None:
             return cached
         try:
-            status, _ = self._request()
+            status, _ = await self._request()
         except Exception as exc:  # noqa: BLE001
             result = HealthStatus(ok=False, message=str(exc))
         else:
@@ -274,7 +281,7 @@ class RestConnector(Connector):
         seen: set[str] = set()
         for _ in range(MAX_PAGES):
             try:
-                status, body = self._request(url)
+                status, body = await self._request(url)
             except Exception as exc:  # noqa: BLE001
                 batch.errors.append(str(exc))
                 return batch

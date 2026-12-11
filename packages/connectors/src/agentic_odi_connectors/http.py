@@ -32,6 +32,11 @@ DEFAULT_POOL_SIZE = 10
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_RETRIES = 3
 
+#: One response fits in memory or the fetch refuses it: an unbounded read
+#: lets a hostile endpoint exhaust the process before parsing ever sees it.
+#: Shared by every connector fetcher that reads bodies whole.
+MAX_RESPONSE_BYTES = 10_000_000
+
 POOL_SIZE_ENV = "AGENTIC_ODI_HTTP_POOL_SIZE"
 TIMEOUT_ENV = "AGENTIC_ODI_HTTP_TIMEOUT"
 RETRIES_ENV = "AGENTIC_ODI_HTTP_RETRIES"
@@ -160,7 +165,9 @@ class ConnectorHTTPClient:
             ),
         )
 
-    async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+    async def _send_streaming(
+        self, method: str, url: str, max_bytes: int | None, **kwargs: Any
+    ) -> httpx.Response:
         """Send one request, retrying transient upstream failures.
 
         One budget covers both transient statuses and connection failures. A
@@ -168,6 +175,10 @@ class ConnectorHTTPClient:
         non-idempotent method, only on a failure that happens before the request
         is sent. A streamed body is sent once: httpx cannot rewind a generator,
         so a retry would send an empty body.
+
+        The body is accumulated chunk by chunk; when ``max_bytes`` is given
+        the accumulation stops the moment it is exceeded (``ValueError``),
+        so the bound holds during transfer rather than after.
         """
         replayable = _body_is_replayable(kwargs.get("content")) and _body_is_replayable(
             kwargs.get("data")
@@ -175,8 +186,29 @@ class ConnectorHTTPClient:
         idempotent = method.upper() in IDEMPOTENT_METHODS
         attempt = 0
         while True:
+            delay: float | None = None
             try:
-                response = await self.client.request(method, url, **kwargs)
+                async with self.client.stream(method, url, **kwargs) as response:
+                    if (
+                        replayable
+                        and response.status_code in RETRY_STATUSES
+                        and attempt < self.retries
+                    ):
+                        delay = _retry_after_seconds(response)
+                        if delay is None:
+                            delay = _backoff_delay(attempt)
+                    else:
+                        body = bytearray()
+                        async for chunk in response.aiter_bytes():
+                            body.extend(chunk)
+                            if max_bytes is not None and len(body) > max_bytes:
+                                raise ValueError(f"Response from {url} exceeds {max_bytes} bytes")
+                        return httpx.Response(
+                            status_code=response.status_code,
+                            headers=response.headers,
+                            content=bytes(body),
+                            request=response.request,
+                        )
             except httpx.TransportError as exc:
                 if (
                     not replayable
@@ -184,18 +216,30 @@ class ConnectorHTTPClient:
                     or attempt >= self.retries
                 ):
                     raise
-                await self._sleep(_backoff_delay(attempt))
-                attempt += 1
-                continue
-            if (
-                not replayable
-                or response.status_code not in RETRY_STATUSES
-                or attempt >= self.retries
-            ):
-                return response
-            delay = _retry_after_seconds(response)
+                delay = _backoff_delay(attempt)
             await self._sleep(delay if delay is not None else _backoff_delay(attempt))
             attempt += 1
+
+    async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        return await self._send_streaming(method, url, None, **kwargs)
+
+    async def request_bytes(
+        self,
+        method: str,
+        url: str,
+        *,
+        max_bytes: int = MAX_RESPONSE_BYTES,
+        **kwargs: Any,
+    ) -> tuple[int, bytes]:
+        """Send one request and return ``(status, body)`` with a bounded body.
+
+        Shares :meth:`_request`'s retry policy, but raises ``ValueError``
+        as soon as the streamed body exceeds ``max_bytes`` instead of
+        returning an oversized payload whole. Redirects are not followed
+        (the underlying client's default): a 3xx status is returned.
+        """
+        response = await self._send_streaming(method, url, max_bytes, **kwargs)
+        return response.status_code, response.content
 
     async def get(self, url: str, **kwargs: Any) -> httpx.Response:
         return await self._request("GET", url, **kwargs)

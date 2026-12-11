@@ -42,7 +42,7 @@ def _isolated_health_cache(monkeypatch, tmp_path):
 
 
 def _fetcher(status: int, payload: Any, calls: Calls | None = None):
-    def fetch(
+    async def fetch(
         method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: float
     ) -> tuple[int, bytes]:
         if calls is not None:
@@ -157,7 +157,7 @@ async def test_ingest_follows_the_next_page_until_exhausted() -> None:
     }
     calls: list[str] = []
 
-    def fetch(method, url, headers, body, timeout):
+    async def fetch(method, url, headers, body, timeout):
         calls.append(url)
         return 200, json.dumps(pages[url]).encode("utf-8")
 
@@ -212,7 +212,7 @@ async def test_ingest_treats_plain_text_as_one_record() -> None:
 
 @pytest.mark.asyncio
 async def test_ingest_records_fetch_errors() -> None:
-    def fetch(*_args: Any) -> tuple[int, bytes]:
+    async def fetch(*_args: Any) -> tuple[int, bytes]:
         raise ConnectionError("refused")
 
     connector = RestConnector(
@@ -363,7 +363,7 @@ async def test_preview_returns_none_on_a_non_object_body() -> None:
 
 @pytest.mark.asyncio
 async def test_preview_returns_none_when_the_fetcher_raises() -> None:
-    def fetch(*_args: Any) -> tuple[int, bytes]:
+    async def fetch(*_args: Any) -> tuple[int, bytes]:
         raise ConnectionError("refused")
 
     connector = RestConnector(
@@ -373,6 +373,83 @@ async def test_preview_returns_none_when_the_fetcher_raises() -> None:
     )
 
     assert await connector.preview("ODI-1") is None
+
+
+def _install_default_client(monkeypatch, handler, *, retries: int = 0) -> None:
+    import httpx
+    from agentic_odi_connectors import ConnectorHTTPClient
+    from agentic_odi_connectors.rest import connector as rest_module
+
+    async def _noop_sleep(_delay: float) -> None:
+        return None
+
+    client = ConnectorHTTPClient(
+        transport=httpx.MockTransport(handler), retries=retries, sleep=_noop_sleep
+    )
+    monkeypatch.setattr(rest_module, "new_http_client", lambda: client)
+
+
+@pytest.mark.asyncio
+async def test_default_fetch_runs_on_the_canonical_client(monkeypatch) -> None:
+    import httpx
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"records": [{"name": "one", "content": "first"}]})
+
+    _install_default_client(monkeypatch, handler)
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer T"},
+        ),
+    )
+
+    batch = await connector.ingest()
+
+    assert [record.name for record in batch.records] == ["one"]
+    assert seen[0].method == "GET"
+    assert seen[0].headers["authorization"] == "Bearer T"
+
+
+@pytest.mark.asyncio
+async def test_default_fetch_refuses_an_oversized_body(monkeypatch) -> None:
+    import httpx
+    from agentic_odi_connectors.http import MAX_RESPONSE_BYTES
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * (MAX_RESPONSE_BYTES + 1))
+
+    _install_default_client(monkeypatch, handler)
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(url="https://api.example/records"),
+    )
+
+    assert await connector.preview("1") is None
+
+
+@pytest.mark.asyncio
+async def test_default_fetch_does_not_follow_redirects(monkeypatch) -> None:
+    import httpx
+
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(302, headers={"Location": "ftp://127.0.0.1/x"})
+
+    _install_default_client(monkeypatch, handler)
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(url="https://api.example/records"),
+    )
+
+    assert await connector.preview("1") is None
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio
