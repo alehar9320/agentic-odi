@@ -184,3 +184,54 @@
   backdrop-filter: blur(8px);
   background: color-mix(in srgb, var(--bg-raised) 85%, transparent);
 }
+
+/* 5. Composer drag-and-drop overlay */
+.composer {
+  position: relative;
+}
+
+.composer__drop-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: var(--radius-lg);
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  z-index: 20;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+
+[data-dragging="true"] > .composer__drop-overlay {
+  opacity: 1;
+}
+
+/* 6. Crisp desktop split-pane resize handle hover/active polish */
+[data-slot="resizable-handle"] {
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+[data-slot="resizable-handle"]:hover,
+[data-slot="resizable-handle"][data-panel-group-resize-handle-active] {
+  background-color: var(--accent);
+}
+
+/* 7. Calm, editorial hover-revealed turn action bar polish on desktop fine-pointer devices */
+@media (hover: hover) and (pointer: fine) {
+  .message__actions {
+    opacity: 0.35;
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+
+  .message:hover .message__actions,
+  .message:focus-within .message__actions {
+    opacity: 1;
+  }
+}
