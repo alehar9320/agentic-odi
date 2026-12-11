@@ -727,11 +727,6 @@ export interface ConversationSummary extends Conversation {
   turn_count: number;
 }
 
-/** A conversation as the history list shows it: enough to name it and size it. */
-export interface ConversationSummary extends Conversation {
-  turn_count: number;
-}
-
 export interface ConversationTurn {
   id: string;
   conversation_id: string;

@@ -32,20 +32,36 @@ type Schemas = components["schemas"];
 /** True when `A` is assignable to `B` (every field `B` requires, `A` has). */
 type Extends<A, B> = A extends B ? true : false;
 
+/** Fails to compile unless `T` is `true`. */
+type AssertTrue<T extends true> = T;
+
 /**
  * Response contract: every field the client expects must be provided by the
  * server schema. For API responses, the server type must be a superset of the
  * client type (Server extends Client), so a required field dropped by the
  * server fails the build.
- *
- * Uses a helper that forces the constraint to be checked at the use site.
  */
-type AssertResponse<Server, Client> = Extends<Server, Client> extends true ? true : never;
+type AssertResponse<Server extends Client, Client> = Extends<Server, Client>;
+
+/**
+ * Wire DTO for `ObservationModel`: `category` is derived client-side from
+ * `kind`, and `kind`/`status`/`subject_type` are untyped strings on the wire.
+ */
+type ObservationWire = Omit<
+  Observation,
+  "category" | "kind" | "status" | "subject_type" | "data" | "source_turn"
+> & {
+  kind: string;
+  status: string;
+  subject_type?: string | null;
+  data?: Record<string, unknown>;
+  source_turn?: number | null;
+};
 
 // Core domain response assertions (server extends client)
 export type ObservationMatchesContract = AssertResponse<
   Schemas["ObservationModel"],
-  Observation
+  ObservationWire
 >;
 
 export type ConversationMatchesContract = AssertResponse<
@@ -70,14 +86,11 @@ export type SettingsResponseMatchesContract = AssertResponse<
 >;
 
 // Compile-time negative guard: proves response variance fails when client
-// requires a field the server lacks. For a mismatched pair AssertResponse
-// resolves to `never`; if the variance direction is ever flipped back, this
-// resolves to `false` and the constraint below fails the build. Pure
-// type-level check, so this module stays type-only and emits no JavaScript.
-type _VarianceGuardFail = AssertResponse<{ id: string }, { id: string; missing: string }>;
+// requires a field the server lacks. If the variance direction is ever flipped
+// back, `Extends<{ id: string }, { id: string; missing: string }>` evaluates to
+// `false` and `_AssertTrue` fails the build.
+type _VarianceGuardFail = Extends<{ id: string }, { id: string; missing: string }>;
 
-type _AssertTrue<T extends true> = T;
-
-export type VarianceGuardCheck = _AssertTrue<
-  [_VarianceGuardFail] extends [never] ? true : false
+export type VarianceGuardCheck = AssertTrue<
+  _VarianceGuardFail extends false ? true : false
 >;

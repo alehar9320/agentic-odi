@@ -58,27 +58,16 @@ export function LocalIntelligenceStatus() {
     : snap.shortLabel;
   const triggerClass = `composer__status local-ai-pill${snap.level === 1 ? " is-offline" : ""}`;
 
-  if (!popoverOpen) {
-    return (
-      <button
-        type="button"
-        className={triggerClass}
-        aria-live="polite"
-        aria-haspopup="dialog"
-        aria-expanded={false}
-        onClick={() => {
-          setPopoverOpen(true);
-          void browserLlmRouter.probeIdle?.();
-        }}
-      >
-        <SignalBars level={snap.level} />
-        <span>{triggerText}</span>
-      </button>
-    );
-  }
-
   return (
-    <Popover.Root open={popoverOpen} onOpenChange={setPopoverOpen}>
+    <Popover.Root
+      open={popoverOpen}
+      onOpenChange={(open) => {
+        setPopoverOpen(open);
+        if (open) {
+          void browserLlmRouter.probeIdle?.();
+        }
+      }}
+    >
       <Popover.Trigger asChild>
         <button type="button" className={triggerClass} aria-live="polite">
           <SignalBars level={snap.level} />
@@ -157,7 +146,10 @@ export function LocalIntelligenceStatus() {
             <button
               type="button"
               className="quiet-action"
-              onClick={() => openPanel("settings")}
+              onClick={() => {
+                setPopoverOpen(false);
+                openPanel("settings");
+              }}
             >
               Connect API provider…
             </button>

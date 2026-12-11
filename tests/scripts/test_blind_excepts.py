@@ -65,7 +65,6 @@ ALLOWED: dict[str, str] = {
     "apps/studio-api/src/agentic_odi_studio_api/studio/chat.py::_turn_frames#5": "tool errors are counted and surfaced via counters",
     "apps/studio-api/src/agentic_odi_studio_api/studio/mcp_data.py::call_mcp_tool#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/memory.py::StudioMemory.__init__#1": "BaseException re-raised as StoreCorrupt",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/paths.py::issue_token#1": "reviewed 2026-11-20; inherited from main",
     "apps/studio-api/src/agentic_odi_studio_api/studio/probes.py::_load_profile_fallback#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_diagnostics#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_job#1": "reviewed 2026-11-16; optional context",
