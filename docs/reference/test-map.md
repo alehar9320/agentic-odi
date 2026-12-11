@@ -153,6 +153,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_studies.py` | Studies through the sidecar: the same records under both backends. |
 | `apps/studio-api/tests/test_studio_traceability.py` | The traceability route and the alignment routes. |
 | `apps/studio-api/tests/test_studio_ui_spec.py` | Tests for the catalog-driven UI validator. |
+| `apps/studio-api/tests/test_studio_vision.py` | Vision and the bets saved against it survive the browser (#312). |
 | `apps/studio/src/App.test.tsx` | The probe breaker (#536) asks this to tell a flaky network from a refusal. |
 | `apps/studio/src/api/sse.test.ts` | — |
 | `apps/studio/src/api/studioApi.local.test.ts` | A static host that answered an `/api` call with the SPA shell, not JSON. */ |
