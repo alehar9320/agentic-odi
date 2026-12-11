@@ -30,45 +30,6 @@ change with a recorded decision, not a silent gap.
 A diff that selects no check is a failure. The gate used to print `PASSED`
 having run nothing for a studio-only or website-only diff.
 
-### Workflow files are analyzed, not assumed
-
-`.github/workflows/` and `.github/actions/` are the one part of the repository
-that nothing compiles. The required `workflow-analysis` job runs two pinned
-analyzers over them:
-
-| Tool | Reads | Local command |
-| --- | --- | --- |
-| `actionlint` 1.7.12 | YAML syntax, `${{ }}` expressions, `needs:` graph, and each action's declared inputs | `actionlint` |
-| `zizmor` 1.33.1 | security shape: permissions, template injection into `run:`, credential persistence in artifacts | `zizmor --config .github/zizmor.yml --min-severity high --min-confidence high .github/workflows .github/actions` |
-
-Both are downloaded by exact version and checked against a SHA-256 recorded in
-the job, so a re-tagged release cannot run. The job is required: it is in
-`ci-green.needs`, in the aggregate's result loop, and in its summary table, and
-it declares `contents: read` and a ten-minute timeout.
-
-`zizmor` runs at high severity *and* high confidence. A finding below either bar
-is a hypothesis, and a gate that fails on hypotheses is switched off within a
-week. Accepted findings live in `.github/zizmor.yml`, scoped to a file rather
-than to a rule, each with a reason:
-
-- `unpinned-uses` in every workflow — the pinning debt has its own issue, #1218.
-  Listing the files keeps the audit live for any workflow added before then.
-- `excessive-permissions` in `pages.yml`, `release.yml`, `tauri-release.yml` —
-  each publishes from a job that needs the write scope the workflow declares.
-
-Composite-action findings cannot be listed in that config, so the one accepted
-`uses:` in `.github/actions/setup/action.yml` carries an inline
-`# zizmor: ignore[unpinned-uses]`.
-
-`actionlint` has no config file for this case: its bundled metadata for
-`actions/create-github-app-token@v3` predates that action's published
-`action.yml` (which takes `client-id` and deprecates `app-id`). Two `-ignore`
-patterns, naming that action and that message, are the whole suppression.
-
-`tests/scripts/test_workflow_analysis_gate.py` fails if either analyzer is
-dropped, if a download loses its version or digest, if the job becomes advisory,
-or if it is detached from `CI green`.
-
 ## Commands (reference)
 
 ```bash

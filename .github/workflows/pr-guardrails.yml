@@ -33,43 +33,42 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Fetch the base branch
-        env:
-          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags origin "$BASE_REF:refs/remotes/origin/$BASE_REF"
+          git fetch --no-tags origin \
+            "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
 
       # The diff-shape gate is the only gate that blocks, and it runs on the
       # cumulative diff: a tree-replacement commit in the middle of a branch
-      # stays visible here.
+      # stays visible here. The head branch is passed explicitly because CI
+      # checks out a detached HEAD, and a per-issue budget exception only
+      # applies to the branch it names.
       - name: Diff-shape gate
         if: always()
         env:
-          BASE_REF: ${{ github.base_ref }}
+          HEAD_BRANCH: ${{ github.head_ref }}
         run: |
           uv run python scripts/pr_guards.py diff-shape \
-            --base-ref "origin/$BASE_REF"
+            --base-ref "origin/${{ github.base_ref }}" \
+            --branch "$HEAD_BRANCH"
 
       - name: Body-truth gate
         if: always()
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_TITLE: ${{ github.event.pull_request.title }}
-          BASE_REF: ${{ github.base_ref }}
         run: |
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
           uv run python scripts/pr_guards.py body-truth \
-            --base-ref "origin/$BASE_REF" \
+            --base-ref "origin/${{ github.base_ref }}" \
             --body-file "$RUNNER_TEMP/pr-body.md" \
             --title "$PR_TITLE" \
             --warnings-out "$RUNNER_TEMP/body-warnings.txt"
 
       - name: Fabrication guard
         if: always()
-        env:
-          BASE_REF: ${{ github.base_ref }}
         run: |
           uv run python scripts/pr_guards.py fabrication \
-            --base-ref "origin/$BASE_REF" \
+            --base-ref "origin/${{ github.base_ref }}" \
             --warnings-out "$RUNNER_TEMP/fabrication-warnings.txt"
 
       - name: Publish guardrail warnings

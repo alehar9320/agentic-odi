@@ -11,20 +11,14 @@ runs:
   using: composite
   steps:
     - name: Install uv
-      # A composite action's findings cannot be listed in .github/zizmor.yml, so
-      # the acceptance lives here. #1218 pins every action to an immutable commit.
-      uses: astral-sh/setup-uv@v5  # zizmor: ignore[unpinned-uses]
+      uses: astral-sh/setup-uv@v5
       with:
         version: "0.13.0"
         enable-cache: true
 
     - name: Set up Python
-      # The input reaches the shell through the environment, never through
-      # template expansion inside `run:`.
-      run: uv python install "$PYTHON_VERSION"
+      run: uv python install ${{ inputs.python-version }}
       shell: bash
-      env:
-        PYTHON_VERSION: ${{ inputs.python-version }}
 
     - name: Install dependencies
       run: uv sync --all-packages --locked

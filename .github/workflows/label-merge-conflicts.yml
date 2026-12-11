@@ -63,14 +63,11 @@ jobs:
       - name: Collect target PR numbers
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "$PR_NUMBER" > "$RUNNER_TEMP/pr-numbers.txt"
-          elif [ "$EVENT_NAME" = "workflow_run" ]; then
-            head_sha="$HEAD_SHA"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "${{ github.event.pull_request.number }}" > "$RUNNER_TEMP/pr-numbers.txt"
+          elif [ "${{ github.event_name }}" = "workflow_run" ]; then
+            head_sha="${{ github.event.workflow_run.head_sha }}"
             # `gh pr list` caps at 30 rows before a local filter runs; ask the
             # commit which pull requests contain it instead.
             gh api "repos/$GITHUB_REPOSITORY/commits/$head_sha/pulls" --paginate \
@@ -97,18 +94,19 @@ jobs:
               state="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" \
                 --json mergeStateStatus -q '.mergeStateStatus')"
               [ "$state" != "UNKNOWN" ] && break
+              echo "PR #$number: merge state still UNKNOWN (attempt $attempt/10); retrying in 6s"
               sleep 6
             done
-            [ "$state" = "UNKNOWN" ] && echo "::notice::PR #$number: polled $attempt times, merge state still UNKNOWN"
 
-            case "$state" in
-              dirty)
+            state_upper="$(printf '%s' "$state" | tr '[:lower:]' '[:upper:]')"
+            case "$state_upper" in
+              DIRTY)
                 gh pr edit "$number" --repo "$GITHUB_REPOSITORY" \
                   --add-label merge-conflict >/dev/null
                 gh pr edit "$number" --repo "$GITHUB_REPOSITORY" \
                   --remove-label ready-for-merge >/dev/null || true
                 ;;
-              clean)
+              CLEAN)
                 gh pr edit "$number" --repo "$GITHUB_REPOSITORY" \
                   --add-label ready-for-merge >/dev/null
                 gh pr edit "$number" --repo "$GITHUB_REPOSITORY" \

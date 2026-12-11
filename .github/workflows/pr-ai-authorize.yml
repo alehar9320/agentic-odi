@@ -62,14 +62,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "$PR_NUMBER" > "$RUNNER_TEMP/pr-numbers.txt"
-          elif [ "$EVENT_NAME" = "workflow_run" ]; then
-            head_sha="$HEAD_SHA"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "${{ github.event.pull_request.number }}" > "$RUNNER_TEMP/pr-numbers.txt"
+          elif [ "${{ github.event_name }}" = "workflow_run" ]; then
+            head_sha="${{ github.event.workflow_run.head_sha }}"
             # `gh pr list` caps at 30 rows before a local filter runs; ask the
             # commit which pull requests contain it instead.
             gh api "repos/$REPO/commits/$head_sha/pulls" --paginate \

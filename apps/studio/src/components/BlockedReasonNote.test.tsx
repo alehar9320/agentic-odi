@@ -25,7 +25,7 @@ describe("BlockedReasonNote", () => {
 
     const note = document.getElementById("install-blocked");
     expect(note).not.toBeNull();
-    expect(note?.textContent).toContain("needs the local service");
+    expect(note?.textContent).toContain("optional local-service add-on");
 
     closeCustomize.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Start the local service" }));

@@ -1,8 +1,8 @@
 {
   "capability": "`ComposerPrimitive.AttachmentDropzone`",
   "group": "composer",
-  "status": "Partial",
+  "status": "Adopted",
   "file": "apps/studio/src/components/chat/ThreadComposer.tsx",
-  "delivered": null,
-  "notes": "Dropping works: the composer has its own `onDragOver`/`onDrop` with the same accept rules as `attachmentRejection`. Adopting the primitive would only relocate the same logic."
+  "delivered": "#859",
+  "notes": "Wraps the composer form via `asChild` so drag state rides on `data-dragging`, with synchronous pre-drop filename and legacy `.doc` refusal preserved through `onDropCapture`."
 }
