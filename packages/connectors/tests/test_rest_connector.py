@@ -506,6 +506,58 @@ async def test_preview_returns_none_when_the_fetcher_raises() -> None:
     assert await connector.preview("ODI-1") is None
 
 
+def test_default_fetch_refuses_a_non_http_scheme() -> None:
+    from agentic_odi_connectors.rest.connector import _default_fetch
+
+    with pytest.raises(ValueError, match="non-HTTP"):
+        _default_fetch("GET", "file:///etc/passwd", {}, None, 1.0)
+
+
+def test_redirect_handler_refuses_cross_origin_redirects() -> None:
+    import email.message
+    import urllib.request
+
+    from agentic_odi_connectors.rest.connector import _SameOriginRedirectHandler
+
+    handler = _SameOriginRedirectHandler()
+    request = urllib.request.Request("https://api.example/a")
+    headers = email.message.Message()
+
+    assert (
+        handler.redirect_request(request, None, 302, "Found", headers, "https://attacker.example/b")
+        is None
+    )
+    assert (
+        handler.redirect_request(request, None, 302, "Found", headers, "https://api.example/b")
+        is not None
+    )
+
+
+def test_default_fetch_refuses_an_oversized_response(monkeypatch) -> None:
+    from agentic_odi_connectors.rest import connector as connector_module
+
+    class _Response:
+        status = 200
+
+        def read(self, size: int = -1) -> bytes:
+            return b"x" * (connector_module.MAX_RESPONSE_BYTES + 1)
+
+        def __enter__(self) -> _Response:
+            return self
+
+        def __exit__(self, *exc: Any) -> bool:
+            return False
+
+    class _Opener:
+        def open(self, request: Any, timeout: float = 0) -> _Response:
+            return _Response()
+
+    monkeypatch.setattr("urllib.request.build_opener", lambda *handlers: _Opener())
+
+    with pytest.raises(ValueError, match="exceeds"):
+        connector_module._default_fetch("GET", "https://api.example/records", {}, None, 1.0)
+
+
 @pytest.mark.asyncio
 async def test_preview_defaults_to_none_when_not_overridden() -> None:
     class PlainConnector(Connector):

@@ -86,6 +86,11 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
+#: One response fits in memory or the fetch refuses it: an unbounded
+#: ``response.read()`` lets a hostile endpoint exhaust the process before
+#: JSON parsing ever sees the bytes.
+MAX_RESPONSE_BYTES = 10_000_000
+
 
 def _origin(url: str) -> tuple[str, str, int] | None:
     """The ``(scheme, host, effective port)`` a URL belongs to, or ``None``.
@@ -114,6 +119,29 @@ def _same_origin(candidate: str, base: str) -> bool:
     return candidate_origin is not None and candidate_origin == _origin(base)
 
 
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only within the origin that issued the request.
+
+    The stdlib opener copies request headers (including ``Authorization``)
+    onto redirect targets, so a cross-origin redirect would hand the
+    configured credentials to a server-chosen host. Refusing the redirect
+    surfaces as an ``HTTPError`` the callers already fail closed on.
+    """
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if not _same_origin(newurl, req.full_url):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _default_fetch(
     method: str,
     url: str,
@@ -121,9 +149,17 @@ def _default_fetch(
     body: bytes | None,
     timeout: float,
 ) -> FetchResult:
+    # A URL can arrive from a response or a tool argument; only HTTP may be
+    # fetched (mirrors marketplace._default_fetcher), never file:// etc.
+    if urllib.parse.urlsplit(url).scheme.lower() not in ("http", "https"):
+        raise ValueError(f"Refusing to fetch a non-HTTP URL: {url}")
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        return int(response.status), response.read()
+    opener = urllib.request.build_opener(_SameOriginRedirectHandler())
+    with opener.open(request, timeout=timeout) as response:  # nosec B310
+        payload = response.read(MAX_RESPONSE_BYTES + 1)
+        if len(payload) > MAX_RESPONSE_BYTES:
+            raise ValueError(f"Response from {url} exceeds {MAX_RESPONSE_BYTES} bytes; refusing it")
+        return int(response.status), payload
 
 
 def _lookup(payload: Any, path: str) -> Any:
