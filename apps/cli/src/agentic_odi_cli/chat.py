@@ -282,11 +282,13 @@ async def _try_connect_mcp(mcp_url: str) -> tuple[Any, list[Any], str | None]:
         (mcp_client, tools, None) on success.
         (None, [], error_message) on failure.
     """
+    from agentic_odi_cli.backend import _mcp_transport
+
     try:
-        async with Client(mcp_url) as c:
+        async with Client(_mcp_transport(mcp_url)) as c:
             tools = await c.list_tools()
         # Re-create a fresh context manager for the caller to manage lifetime.
-        return Client(mcp_url), tools, None
+        return Client(_mcp_transport(mcp_url)), tools, None
     except Exception as exc:  # noqa: BLE001
         return None, [], str(exc)
 
@@ -580,7 +582,7 @@ async def _run_chat(config: ChatConfig) -> int:
                 import concurrent.futures  # noqa: PLC0415
 
                 async def _reconnect() -> bool:
-                    _, new_tools, err = await _try_connect_mcp(new_url)
+                    new_client, new_tools, err = await _try_connect_mcp(new_url)
                     if err is not None:
                         return False
                     new_config = ChatConfig(
@@ -590,7 +592,7 @@ async def _run_chat(config: ChatConfig) -> int:
                         mcp_url=new_url,
                     )
                     session.update_config(new_config)
-                    session.mcp_client = Client(new_url)
+                    session.mcp_client = new_client
                     session.tools = _to_openai_tools(new_tools)
                     session.tool_names = [t["function"]["name"] for t in session.tools]
                     session.connection_state.mcp_ok = True
