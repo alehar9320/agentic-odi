@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Protocol, TypeVar
@@ -313,6 +314,20 @@ class Repository(Protocol):
     def update_extracted_candidate(
         self, candidate_id: str, updates: dict
     ) -> ExtractedCandidate | None: ...
+    def update_extracted_candidate_if_status(
+        self,
+        candidate_id: str,
+        expected_status: CandidateStatus,
+        updates: dict,
+    ) -> ExtractedCandidate | None:
+        """Apply ``updates`` only if the candidate is currently ``expected_status``.
+
+        The atomic decision transition: returns the updated candidate, or
+        ``None`` when the row is missing or its status has moved on. Callers
+        re-read to distinguish those two cases.
+        """
+        ...
+
     def add_decision(self, decision: DecisionRecord) -> DecisionRecord: ...
     def get_decision(self, decision_id: str) -> DecisionRecord | None: ...
     def list_decisions(
@@ -485,6 +500,9 @@ class InMemoryRepository:
         self.links: dict[str, Link] = {}
         self._last_event_id = 0
         self._last_input_event_id = 0
+        #: Guards the check-and-set in ``update_extracted_candidate_if_status``
+        #: so two deciders cannot both flip one candidate from ``proposed``.
+        self._candidate_decision_lock = threading.Lock()
 
     def last_event_id(self) -> int:
         """Id of the most recent stored write, 0 before any.
@@ -876,6 +894,23 @@ class InMemoryRepository:
         new_candidate = candidate.model_validate(current)
         self.extracted_candidates[candidate_id] = new_candidate
         return new_candidate
+
+    def update_extracted_candidate_if_status(
+        self,
+        candidate_id: str,
+        expected_status: CandidateStatus,
+        updates: dict,
+    ) -> ExtractedCandidate | None:
+        with self._candidate_decision_lock:
+            candidate = self.extracted_candidates.get(candidate_id)
+            if candidate is None or candidate.status is not expected_status:
+                return None
+            # Full dump so the generated id is preserved, never regenerated.
+            current = candidate.model_dump()
+            current.update(updates)
+            new_candidate = candidate.model_validate(current)
+            self.extracted_candidates[candidate_id] = new_candidate
+            return new_candidate
 
     def add_decision(self, decision: DecisionRecord) -> DecisionRecord:
         self.decisions[decision.id] = decision
