@@ -1,0 +1,8 @@
+{
+  "capability": "`thread` Element",
+  "group": "copy-in-elements",
+  "status": "Partial",
+  "file": "apps/studio/src/vendor/components/assistant/thread.tsx",
+  "delivered": null,
+  "notes": "The frame is copied in: the thread root, the scrolling viewport, and the viewport footer the composer docks into, so the empty stage and a running thread share one layout (#993). The Element's message, composer, attachment, markdown, reasoning, and tool-group sections are not taken — `Conversation`/`parts.tsx`, `ThreadComposer`, and `Markdown.tsx` own those, and the arrival count, branch picker, and part renderers are product concerns the Element would not carry. The copy's provenance header and `vendor.lock.json` entry record exactly what was dropped."
+}
