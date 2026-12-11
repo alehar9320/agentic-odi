@@ -72,6 +72,59 @@ class ModelKeyRequest(BaseModel):
     value: str = Field(min_length=1)
 
 
+class ProviderKeyUpdateRequest(BaseModel):
+    """Write-only API key update for a named provider."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(min_length=1)
+
+
+class ProviderKeyStatusResponse(BaseModel):
+    provider_id: str
+    configured: bool
+    set_at: str | None = None
+
+
+class CustomProviderConfig(BaseModel):
+    base_url: str = ""
+    model: str = ""
+    label: str = "Custom"
+
+
+class ModelPreferencesUpdateRequest(BaseModel):
+    selection: str | None = None
+    provider_priority: list[str] | None = None
+    custom_provider: CustomProviderConfig | None = None
+
+
+class CatalogModelItem(BaseModel):
+    id: str
+    full_id: str
+    name: str
+    description: str = ""
+    is_default: bool = False
+
+
+class CatalogProviderItem(BaseModel):
+    id: str
+    label: str
+    configured: bool
+    set_at: str | None = None
+    is_local: bool = False
+    is_custom: bool = False
+    base_url: str = ""
+    models: list[CatalogModelItem] = Field(default_factory=list)
+    error: str | None = None
+
+
+class ModelCatalogResponse(BaseModel):
+    selection: str
+    priority_order: list[str]
+    active: dict[str, Any]
+    providers: list[CatalogProviderItem]
+
+
 class AddStepRequest(BaseModel):
     mcp_url: str
     job_id: str
@@ -268,6 +321,7 @@ class ChatRequest(BaseModel):
     model: str
     mcp_url: str
     routing_mode: str = "auto"
+    model_selection: str | None = None
     messages: list[ChatMessage] = Field(default_factory=list)
     brief: StudioBrief | None = None
     ui_catalog: UiCatalogRequest | None = None

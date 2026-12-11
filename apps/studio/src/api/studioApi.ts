@@ -550,6 +550,36 @@ export function fetchModels(config: {
   );
 }
 
+export function fetchModelCatalog(): Promise<import("../types").ModelCatalog> {
+  return getJson<import("../types").ModelCatalog>("/api/models/catalog");
+}
+
+export function updateModelPreferences(patch: {
+  selection?: string;
+  provider_priority?: string[];
+  custom_provider?: import("../types").CustomProviderConfig;
+}): Promise<import("../types").ModelCatalog> {
+  return putJson<import("../types").ModelCatalog>("/api/models/preferences", patch);
+}
+
+export function saveProviderKey(
+  providerId: string,
+  value: string,
+): Promise<{ provider_id: string; configured: boolean; set_at: string | null }> {
+  return putJson<{ provider_id: string; configured: boolean; set_at: string | null }>(
+    `/api/providers/${encodeURIComponent(providerId)}/key`,
+    { value },
+  );
+}
+
+export function deleteProviderKey(
+  providerId: string,
+): Promise<{ provider_id: string; configured: boolean; set_at: string | null }> {
+  return deleteJson<{ provider_id: string; configured: boolean; set_at: string | null }>(
+    `/api/providers/${encodeURIComponent(providerId)}/key`,
+  );
+}
+
 export function addStep(payload: AddStepPayload): Promise<Step> {
   return queuedWrite<Step>(
     () => postJson<Step>("/api/steps", payload),

@@ -105,3 +105,65 @@ def model_key_status() -> dict[str, Any]:
         return {"configured": False, "set_at": None}
     set_at = entry.get("set_at")
     return {"configured": True, "set_at": set_at if isinstance(set_at, str) else None}
+
+
+PROVIDER_KEYS_NAME = "provider_keys"
+
+
+def set_provider_key(provider_id: str, value: str) -> str:
+    """Store a per-provider API key and return the ISO timestamp it was set at."""
+    set_at = datetime.now(timezone.utc).isoformat()
+    payload = _read()
+    providers = payload.get(PROVIDER_KEYS_NAME)
+    if not isinstance(providers, dict):
+        providers = {}
+    providers[provider_id] = {"value": value, "set_at": set_at}
+    payload[PROVIDER_KEYS_NAME] = providers
+    _write(payload)
+    return set_at
+
+
+def delete_provider_key(provider_id: str) -> bool:
+    """Remove a stored per-provider API key. Returns True if one was removed."""
+    payload = _read()
+    providers = payload.get(PROVIDER_KEYS_NAME)
+    if not isinstance(providers, dict) or provider_id not in providers:
+        return False
+    del providers[provider_id]
+    payload[PROVIDER_KEYS_NAME] = providers
+    _write(payload)
+    return True
+
+
+def load_provider_key(provider_id: str) -> str | None:
+    """Return the stored key for ``provider_id``, or ``None`` when unset."""
+    providers = _read().get(PROVIDER_KEYS_NAME)
+    if isinstance(providers, dict):
+        entry = providers.get(provider_id)
+        if isinstance(entry, dict):
+            value = entry.get("value")
+            if isinstance(value, str) and value:
+                return value
+    if provider_id == "custom":
+        return load_model_key()
+    return None
+
+
+def provider_keys_status(provider_ids: list[str] | tuple[str, ...]) -> dict[str, dict[str, Any]]:
+    """Return ``{provider_id: {configured, set_at}}`` -- never any key value."""
+    providers = _read().get(PROVIDER_KEYS_NAME)
+    providers_map = providers if isinstance(providers, dict) else {}
+    out: dict[str, dict[str, Any]] = {}
+    for pid in provider_ids:
+        entry = providers_map.get(pid)
+        if isinstance(entry, dict) and entry.get("value"):
+            set_at = entry.get("set_at")
+            out[pid] = {
+                "configured": True,
+                "set_at": set_at if isinstance(set_at, str) else None,
+            }
+        elif pid == "custom":
+            out[pid] = model_key_status()
+        else:
+            out[pid] = {"configured": False, "set_at": None}
+    return out

@@ -87,6 +87,59 @@ class StudioSettings:
                 "masked": "",
             }
 
+    def get_model_preferences(self) -> dict[str, Any]:
+        """Return model selection, provider priority order, and custom endpoint."""
+        from agentic_odi_core import DEFAULT_PROVIDER_PRIORITY
+
+        with self._lock:
+            selection = str(self._values.get("model_selection") or "auto").strip() or "auto"
+            raw_priority = self._values.get("provider_priority")
+            priority = (
+                [str(p) for p in raw_priority if isinstance(p, str) and p.strip()]
+                if isinstance(raw_priority, list)
+                else []
+            )
+            for pid in DEFAULT_PROVIDER_PRIORITY:
+                if pid not in priority:
+                    priority.append(pid)
+
+            raw_custom = self._values.get("custom_provider")
+            custom_map = raw_custom if isinstance(raw_custom, dict) else {}
+            custom = {
+                "base_url": str(custom_map.get("base_url") or ""),
+                "model": str(custom_map.get("model") or ""),
+                "label": str(custom_map.get("label") or "Custom") or "Custom",
+            }
+            return {
+                "selection": selection,
+                "provider_priority": priority,
+                "custom_provider": custom,
+            }
+
+    def update_model_preferences(
+        self,
+        *,
+        selection: str | None = None,
+        provider_priority: list[str] | None = None,
+        custom_provider: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Persist non-secret model selection, priority order, and custom endpoint."""
+        with self._lock:
+            if selection is not None:
+                self._values["model_selection"] = selection.strip() or "auto"
+            if provider_priority is not None:
+                self._values["provider_priority"] = [
+                    p.strip() for p in provider_priority if isinstance(p, str) and p.strip()
+                ]
+            if custom_provider is not None:
+                self._values["custom_provider"] = {
+                    "base_url": str(custom_provider.get("base_url") or "").strip(),
+                    "model": str(custom_provider.get("model") or "").strip(),
+                    "label": str(custom_provider.get("label") or "Custom").strip() or "Custom",
+                }
+            self._write()
+            return self.get_model_preferences()
+
 
 __all__ = [
     "CONFIG_FIELDS",

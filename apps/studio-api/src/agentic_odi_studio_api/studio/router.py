@@ -23,9 +23,11 @@ from agentic_odi_connectors.registry import (
     DuplicateConnectorError,
 )
 from agentic_odi_core import (
+    BUILTIN_PROVIDERS,
     EvidenceNotFoundError,
     InvalidOutcomeStatementError,
     JobNotFoundError,
+    ModelRouter,
     NoStrategyEvidenceError,
     OdiError,
     ODIService,
@@ -33,6 +35,7 @@ from agentic_odi_core import (
     OutcomeProposal,
     OutcomeStatementError,
     ProposalStatus,
+    RoutingMode,
     SegmentNotFoundError,
     StepNotFoundError,
     ToolName,
@@ -94,6 +97,8 @@ from agentic_odi_studio_api.studio.schemas import (
     BriefResponse,
     CapabilitiesResponse,
     CapabilityItem,
+    CatalogModelItem,
+    CatalogProviderItem,
     ChatRequest,
     ClaimOut,
     ConnectorListItem,
@@ -112,8 +117,10 @@ from agentic_odi_studio_api.studio.schemas import (
     MarketplaceSearchResponse,
     McpHealthRequest,
     MintShareRequest,
+    ModelCatalogResponse,
     ModelKeyRequest,
     ModelListRequest,
+    ModelPreferencesUpdateRequest,
     ObservationCreateRequest,
     ObservationListResponse,
     ObservationResponse,
@@ -123,6 +130,8 @@ from agentic_odi_studio_api.studio.schemas import (
     ProposalOut,
     ProposeOutcomeRequest,
     ProposeStrategyRequest,
+    ProviderKeyStatusResponse,
+    ProviderKeyUpdateRequest,
     RejectProposalRequest,
     SaveConfigRequest,
     ScheduleWorkRequest,
@@ -146,9 +155,13 @@ from agentic_odi_studio_api.studio.schemas import (
 )
 from agentic_odi_studio_api.studio.secrets import (
     SecretStoreError,
+    delete_provider_key,
     load_model_key,
+    load_provider_key,
     model_key_status,
+    provider_keys_status,
     set_model_key,
+    set_provider_key,
 )
 from agentic_odi_studio_api.studio.settings import StudioSettings
 from agentic_odi_studio_api.studio.sharing import (
@@ -404,6 +417,24 @@ def get_diagnostics(request: Request) -> dict[str, Any]:
         "observations": len(_memory(request).list_observations(include_dismissed=True)),
     }
     capabilities = get_capabilities(request).capabilities
+    prefs = StudioSettings().get_model_preferences()
+    all_provider_ids = [p.id for p in BUILTIN_PROVIDERS] + ["custom"]
+    try:
+        key_statuses = provider_keys_status(all_provider_ids)
+    except SecretStoreError:
+        key_statuses = {pid: {"configured": False, "set_at": None} for pid in all_provider_ids}
+    configured_map = {pid: bool(st.get("configured")) for pid, st in key_statuses.items()}
+    local_base = defaults().get("base_url") or DEFAULT_BASE_URL
+    local_default = defaults().get("model_name") or "local-tools-model"
+    resolution = ModelRouter(mode=RoutingMode.AUTO).resolve_model(
+        selection=prefs["selection"],
+        configured_providers=configured_map,
+        priority_order=prefs["provider_priority"],
+        local_base_url=local_base,
+        local_default_model=local_default,
+        local_available=is_endpoint_reachable(local_base, timeout=0.2),
+        custom_provider=prefs["custom_provider"],
+    )
     return {
         "version": studio_version,
         "python": sys.version.split()[0],
@@ -412,6 +443,16 @@ def get_diagnostics(request: Request) -> dict[str, Any]:
             "size_bytes": size_bytes,
             "integrity": getattr(request.app.state, "db_integrity", "unknown"),
             "counts": counts,
+        },
+        "model_routing": {
+            "mode": resolution.mode,
+            "tier": resolution.tier.value,
+            "provider_id": resolution.provider_id,
+            "model": resolution.model,
+            "is_local": resolution.is_local,
+            "reason": resolution.reason,
+            "priority_order": resolution.priority_order,
+            "configured_providers": [pid for pid, ok in configured_map.items() if ok],
         },
         "migrations": {"events": "current"},
         "capabilities": [capability.model_dump(mode="json") for capability in capabilities],
@@ -619,6 +660,198 @@ async def post_models(body: ModelListRequest) -> dict:
     """The model ids this backend serves, for the composer's model picker."""
     models, error = await list_models(body.base_url, _with_stored_key(body.api_key, body.base_url))
     return {"models": models, "error": error}
+
+
+_MANAGED_PROVIDER_IDS = frozenset({p.id for p in BUILTIN_PROVIDERS} | {"custom"})
+
+
+def _validate_provider_id(provider_id: str) -> str:
+    if provider_id not in _MANAGED_PROVIDER_IDS:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message=f"Unknown provider '{provider_id}'.",
+                suggestion="Choose one of the supported providers or 'custom'.",
+            ),
+            status_code=422,
+        )
+    return provider_id
+
+
+async def _build_model_catalog() -> ModelCatalogResponse:
+    prefs = StudioSettings().get_model_preferences()
+    all_ids = [p.id for p in BUILTIN_PROVIDERS] + ["custom"]
+    try:
+        key_statuses = provider_keys_status(all_ids)
+    except SecretStoreError:
+        key_statuses = {pid: {"configured": False, "set_at": None} for pid in all_ids}
+
+    configured_map = {pid: bool(st.get("configured")) for pid, st in key_statuses.items()}
+    local_base = defaults().get("base_url") or DEFAULT_BASE_URL
+    local_default = defaults().get("model_name") or "local-tools-model"
+    local_models, local_error = await list_models(local_base, defaults().get("api_key", "local"))
+    local_available = len(local_models) > 0 or is_endpoint_reachable(local_base, timeout=0.2)
+
+    resolution = ModelRouter(mode=RoutingMode.AUTO).resolve_model(
+        selection=prefs["selection"],
+        configured_providers=configured_map,
+        priority_order=prefs["provider_priority"],
+        local_models=local_models,
+        local_base_url=local_base,
+        local_default_model=local_default,
+        local_available=local_available,
+        custom_provider=prefs["custom_provider"],
+    )
+
+    providers: list[CatalogProviderItem] = []
+    for spec in BUILTIN_PROVIDERS:
+        st = key_statuses.get(spec.id, {"configured": False, "set_at": None})
+        providers.append(
+            CatalogProviderItem(
+                id=spec.id,
+                label=spec.label,
+                configured=bool(st.get("configured")),
+                set_at=st.get("set_at"),
+                is_local=False,
+                is_custom=False,
+                base_url=spec.base_url,
+                models=[
+                    CatalogModelItem(
+                        id=m.id,
+                        full_id=f"{spec.id}:{m.id}",
+                        name=m.name,
+                        description=m.description,
+                        is_default=m.is_default,
+                    )
+                    for m in spec.models
+                ],
+            )
+        )
+
+    custom_cfg = prefs["custom_provider"]
+    custom_st = key_statuses.get("custom", {"configured": False, "set_at": None})
+    custom_ready = bool(custom_cfg.get("base_url") and custom_cfg.get("model"))
+    providers.append(
+        CatalogProviderItem(
+            id="custom",
+            label=custom_cfg.get("label") or "Custom",
+            configured=custom_ready,
+            set_at=custom_st.get("set_at"),
+            is_local=False,
+            is_custom=True,
+            base_url=custom_cfg.get("base_url") or "",
+            models=(
+                [
+                    CatalogModelItem(
+                        id=custom_cfg["model"],
+                        full_id=f"custom:{custom_cfg['model']}",
+                        name=custom_cfg["model"],
+                        description="Custom OpenAI-compatible endpoint",
+                        is_default=True,
+                    )
+                ]
+                if custom_ready
+                else []
+            ),
+        )
+    )
+
+    providers.append(
+        CatalogProviderItem(
+            id="local",
+            label="Local",
+            configured=local_available,
+            set_at=None,
+            is_local=True,
+            is_custom=False,
+            base_url=local_base,
+            models=[
+                CatalogModelItem(
+                    id=m,
+                    full_id=f"local:{m}",
+                    name=m,
+                    description="Local OpenAI-compatible model",
+                    is_default=(m == resolution.model and resolution.is_local),
+                )
+                for m in local_models
+            ],
+            error=local_error,
+        )
+    )
+
+    return ModelCatalogResponse(
+        selection=prefs["selection"],
+        priority_order=resolution.priority_order,
+        active=resolution.model_dump(),
+        providers=providers,
+    )
+
+
+@router.get("/models/catalog", response_model=ModelCatalogResponse)
+async def get_models_catalog() -> ModelCatalogResponse:
+    """Return curated providers, local availability, and the active Auto/manual resolution."""
+    return await _build_model_catalog()
+
+
+@router.put("/models/preferences", response_model=ModelCatalogResponse)
+async def put_models_preferences(body: ModelPreferencesUpdateRequest) -> ModelCatalogResponse:
+    """Update model selection, provider priority order, or custom endpoint."""
+    StudioSettings().update_model_preferences(
+        selection=body.selection,
+        provider_priority=body.provider_priority,
+        custom_provider=body.custom_provider.model_dump() if body.custom_provider else None,
+    )
+    invalidate_probe_cache()
+    return await _build_model_catalog()
+
+
+@router.put("/providers/{provider_id}/key", response_model=ProviderKeyStatusResponse)
+def put_provider_key(provider_id: str, body: ProviderKeyUpdateRequest) -> ProviderKeyStatusResponse:
+    """Store a write-only API key for a named provider."""
+    pid = _validate_provider_id(provider_id)
+    value = body.value.strip()
+    if not value:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message="An API key cannot be empty.",
+                suggestion="Paste a valid API key.",
+            ),
+            status_code=422,
+        )
+    try:
+        set_at = set_provider_key(pid, value)
+    except SecretStoreError:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.INTERNAL,
+                message="The secret store is not writable, so the key was not saved.",
+                suggestion="Check permissions on your profile directory, then try again.",
+            )
+        ) from None
+    invalidate_probe_cache()
+    return ProviderKeyStatusResponse(provider_id=pid, configured=True, set_at=set_at)
+
+
+@router.delete("/providers/{provider_id}/key", response_model=ProviderKeyStatusResponse)
+def delete_provider_key_route(provider_id: str) -> ProviderKeyStatusResponse:
+    """Remove a stored API key and revert active selection to Auto if it targeted this provider."""
+    pid = _validate_provider_id(provider_id)
+    try:
+        delete_provider_key(pid)
+    except SecretStoreError:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.INTERNAL,
+                message="The secret store is not writable, so the key was not removed.",
+            )
+        ) from None
+    settings_store = StudioSettings()
+    prefs = settings_store.get_model_preferences()
+    if prefs["selection"].startswith(f"{pid}:"):
+        settings_store.update_model_preferences(selection="auto")
+    invalidate_probe_cache()
+    return ProviderKeyStatusResponse(provider_id=pid, configured=False, set_at=None)
 
 
 @router.get("/connectors/catalog")
@@ -2036,9 +2269,45 @@ async def post_chat(request: Request, body: ChatRequest) -> StreamingResponse:
     # server minted), never one the body claims, so the id in the frames, the
     # header, and the log line are always the same one.
     request_id = request_id_for(request)
-    # The browser no longer holds the model key, so an empty one is filled from
-    # the sidecar's write-only store before the turn is streamed.
-    body = body.model_copy(update={"api_key": _with_stored_key(body.api_key, body.base_url)})
+    resolution = None
+    if body.model_selection is not None:
+        prefs = StudioSettings().get_model_preferences()
+        all_ids = [p.id for p in BUILTIN_PROVIDERS] + ["custom"]
+        try:
+            key_statuses = provider_keys_status(all_ids)
+        except SecretStoreError:
+            key_statuses = {pid: {"configured": False, "set_at": None} for pid in all_ids}
+        configured_map = {pid: bool(st.get("configured")) for pid, st in key_statuses.items()}
+        local_base = defaults().get("base_url") or DEFAULT_BASE_URL
+        local_default = defaults().get("model_name") or "local-tools-model"
+        local_models, _ = await list_models(local_base, defaults().get("api_key", "local"))
+        local_available = len(local_models) > 0 or is_endpoint_reachable(local_base, timeout=0.2)
+        resolution = ModelRouter(mode=RoutingMode.AUTO).resolve_model(
+            selection=body.model_selection,
+            configured_providers=configured_map,
+            priority_order=prefs["provider_priority"],
+            local_models=local_models,
+            local_base_url=local_base,
+            local_default_model=local_default,
+            local_available=local_available,
+            custom_provider=prefs["custom_provider"],
+        )
+        resolved_key = (
+            load_provider_key(resolution.provider_id)
+            if resolution.provider_id not in {"local", "deterministic"}
+            else defaults().get("api_key", "local")
+        )
+        body = body.model_copy(
+            update={
+                "base_url": resolution.base_url or body.base_url,
+                "model": resolution.model or body.model,
+                "api_key": resolved_key or _with_stored_key(body.api_key, body.base_url),
+            }
+        )
+    else:
+        # The browser no longer holds the model key, so an empty one is filled from
+        # the sidecar's write-only store before the turn is streamed.
+        body = body.model_copy(update={"api_key": _with_stored_key(body.api_key, body.base_url)})
     return StreamingResponse(
         stream_chat(
             body,
@@ -2047,6 +2316,7 @@ async def post_chat(request: Request, body: ChatRequest) -> StreamingResponse:
             request_id=request_id,
             approvals=request.app.state.approvals,
             local_service=request.app.state.service,
+            resolution=resolution,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
