@@ -228,9 +228,7 @@ def test_a_preset_listing_is_not_docker_verified() -> None:
 
 
 def test_featured_presets_are_not_verified() -> None:
-    service = MarketplaceService(
-        trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}"))
-    )
+    service = MarketplaceService(trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")))
 
     listings, _ = service.featured(4)
 
