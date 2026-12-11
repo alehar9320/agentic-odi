@@ -155,6 +155,70 @@ def test_a_score_edit_clears_the_stale_band() -> None:
     assert edited.opportunity_score == 11.0
 
 
+def _banded_outcome() -> tuple[ODIService, str]:
+    """An outcome with a stored band and its 40 retained paired inputs (B3/B3.1)."""
+    service, job_id = _service_with_job()
+    outcome = service.add_outcome(
+        job_id,
+        "Minimize the time to publish when a plugin is ready.",
+        7.0,
+        3.0,
+    )
+    service.import_survey(_rows(outcome.id, 40, importance=8.0, satisfaction=4.0))
+    return service, outcome.id
+
+
+def test_a_rejected_update_does_not_delete_retained_survey_inputs() -> None:
+    service, outcome_id = _banded_outcome()
+    assert service.get_outcome_inputs(outcome_id) is not None
+
+    with pytest.raises(Exception) as caught:
+        service.update_outcome(outcome_id, {"importance": 9.0, "importance_n": 0})
+
+    assert "importance_n" in str(caught.value)
+    unchanged = service.get_outcome(outcome_id)
+    assert unchanged is not None
+    assert unchanged.importance == 8.0
+    assert service.get_outcome_interval(outcome_id) is not None
+    inputs = service.get_outcome_inputs(outcome_id)
+    assert inputs is not None
+    assert len(inputs) == 40
+
+
+def test_a_rejected_satisfaction_update_does_not_delete_retained_inputs() -> None:
+    service, outcome_id = _banded_outcome()
+
+    with pytest.raises(Exception) as caught:
+        service.update_outcome(outcome_id, {"satisfaction": 9.0, "satisfaction_n": 0})
+
+    assert "satisfaction_n" in str(caught.value)
+    unchanged = service.get_outcome(outcome_id)
+    assert unchanged is not None
+    assert unchanged.satisfaction == 4.0
+    assert service.get_outcome_interval(outcome_id) is not None
+    inputs = service.get_outcome_inputs(outcome_id)
+    assert inputs is not None
+    assert len(inputs) == 40
+
+
+def test_an_accepted_score_edit_deletes_the_retained_survey_inputs() -> None:
+    service, outcome_id = _banded_outcome()
+
+    service.update_outcome(outcome_id, {"importance": 9.0})
+
+    assert service.get_outcome_interval(outcome_id) is None
+    assert service.get_outcome_inputs(outcome_id) is None
+
+
+def test_an_accepted_method_change_deletes_the_retained_survey_inputs() -> None:
+    service, outcome_id = _banded_outcome()
+
+    service.update_outcome(outcome_id, {"score_method": "import"})
+
+    assert service.get_outcome_interval(outcome_id) is None
+    assert service.get_outcome_inputs(outcome_id) is None
+
+
 # --- B2.2: plan/commit service paths ------------------------------------------
 
 
