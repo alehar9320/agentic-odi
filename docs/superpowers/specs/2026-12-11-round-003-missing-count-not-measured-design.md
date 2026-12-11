@@ -20,7 +20,8 @@ that are present:
 
 ```python
 counts = [c for c in (outcome.importance_n, outcome.satisfaction_n) if c is not None]
-if not counts: return "none"
+if not counts:
+    return "none"
 smallest = min(counts)
 ```
 
