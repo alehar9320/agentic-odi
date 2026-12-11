@@ -161,7 +161,9 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
         </div>
 
         <p className="score-popover__formula" data-testid="score-formula">
-          {Math.round(importance)} + {Math.round(gap)} = <b>{formatOpportunityScore(computed)}</b>
+          {Number.isInteger(importance) ? importance : importance.toFixed(1)} +{" "}
+          {Number.isInteger(gap) ? gap : gap.toFixed(1)} ={" "}
+          <b>{formatOpportunityScore(computed)}</b>
         </p>
         <p className="score-popover__verdict">
           {underserved
