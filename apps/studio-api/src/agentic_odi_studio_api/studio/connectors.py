@@ -49,7 +49,7 @@ class ConnectorService:
         """Return all known presets (recommended first) as plain dicts."""
         return [preset.model_dump() for preset in list_presets()]
 
-    def add(
+    async def add(
         self,
         name: str | None = None,
         preset_id: str | None = None,
@@ -60,7 +60,7 @@ class ConnectorService:
         if marketplace_id is not None:
             if self._marketplace is None:
                 raise ValueError("marketplace is not available in this sidecar")
-            config = self._marketplace.config_for(marketplace_id)
+            config = await self._marketplace.config_for(marketplace_id)
             if name:
                 config = config.model_copy(update={"name": name})
         elif preset_id is not None:

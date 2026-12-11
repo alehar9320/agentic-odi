@@ -43,14 +43,14 @@ class FakeProvider:
     def __init__(self, records: list[dict]) -> None:
         self.records = records
 
-    def search(self, query: str = "", limit: int = 50) -> list[MarketplaceListing]:
+    async def search(self, query: str = "", limit: int = 50) -> list[MarketplaceListing]:
         from agentic_odi_connectors.marketplace import listing_from_registry_record
 
         found = [listing_from_registry_record(record) for record in self.records]
         return [item for item in found if item is not None][:limit]
 
-    def get(self, listing_id: str) -> MarketplaceListing | None:
-        for listing in self.search("", 50):
+    async def get(self, listing_id: str) -> MarketplaceListing | None:
+        for listing in await self.search("", 50):
             if listing.id == listing_id:
                 return listing
         return None
@@ -70,7 +70,7 @@ def _client(tmp_path, provider=None) -> TestClient:
 
 
 class _NoTrust:
-    def lookup(self, listing_name: str):
+    async def lookup(self, listing_name: str):
         return None
 
 
@@ -124,10 +124,10 @@ def test_search_degrades_to_presets_when_the_provider_fails(tmp_path) -> None:
 
 
 class _FailingProvider:
-    def search(self, query: str = "", limit: int = 50):
+    async def search(self, query: str = "", limit: int = 50):
         raise MarketplaceUnavailable("registry down")
 
-    def get(self, listing_id: str):
+    async def get(self, listing_id: str):
         raise MarketplaceUnavailable("registry down")
 
 

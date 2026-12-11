@@ -649,13 +649,13 @@ def _marketplace(request: Request) -> StudioMarketplace:
 
 
 @router.get("/marketplace/servers", response_model=MarketplaceSearchResponse)
-def search_marketplace(
+async def search_marketplace(
     request: Request,
     q: str = Query("", description="Substring to match against name, title, or summary."),
     area: str | None = Query(None, description="Capability area filter."),
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
 ) -> MarketplaceSearchResponse:
-    listings, cached = _marketplace(request).search(q, area, limit)
+    listings, cached = await _marketplace(request).search(q, area, limit)
     return MarketplaceSearchResponse(
         listings=[MarketplaceListingOut.from_listing(item) for item in listings],
         areas=_marketplace(request).catalog_areas(),
@@ -665,11 +665,11 @@ def search_marketplace(
 
 
 @router.get("/marketplace/featured", response_model=MarketplaceSearchResponse)
-def featured_marketplace(
+async def featured_marketplace(
     request: Request,
     limit: int = Query(6, ge=1, le=MAX_LIMIT),
 ) -> MarketplaceSearchResponse:
-    listings = _marketplace(request).featured(limit)
+    listings = await _marketplace(request).featured(limit)
     return MarketplaceSearchResponse(
         listings=[MarketplaceListingOut.from_listing(item) for item in listings],
         areas=_marketplace(request).catalog_areas(),
@@ -688,9 +688,9 @@ def list_connectors(request: Request) -> list[ConnectorListItem]:
 
 
 @router.post("/connectors")
-def add_connector(body: AddConnectorRequest, request: Request) -> ConnectorOperationResponse:
+async def add_connector(body: AddConnectorRequest, request: Request) -> ConnectorOperationResponse:
     try:
-        config = _connectors(request).add(
+        config = await _connectors(request).add(
             name=body.name,
             preset_id=body.preset,
             url=body.url,

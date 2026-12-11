@@ -81,7 +81,7 @@ def _fetcher(payloads: dict[str, object]):
 
     calls: list[str] = []
 
-    def fetch(url: str, timeout: float):  # noqa: ARG001
+    async def fetch(url: str, timeout: float):  # noqa: ARG001
         calls.append(url)
         for needle, payload in payloads.items():
             if needle in url:
@@ -91,6 +91,14 @@ def _fetcher(payloads: dict[str, object]):
 
     fetch.calls = calls  # type: ignore[attr-defined]
     return fetch
+
+
+async def _unavailable_fetch(url: str, timeout: float) -> tuple[int, bytes]:  # noqa: ARG001
+    return 500, b"{}"
+
+
+async def _offline_fetch(url: str, timeout: float) -> tuple[int, bytes]:  # noqa: ARG001
+    raise OSError("network down")
 
 
 def test_http_record_normalizes_to_installable_listing() -> None:
@@ -127,26 +135,29 @@ def test_record_without_a_name_is_skipped() -> None:
     assert listing_from_registry_record({"server": {"description": "nameless"}}) is None
 
 
-def test_provider_search_maps_records_and_remembers_them() -> None:
+@pytest.mark.asyncio
+async def test_provider_search_maps_records_and_remembers_them() -> None:
     fetch = _fetcher({"registry.modelcontextprotocol.io": {"servers": [HTTP_RECORD]}})
     provider = OfficialRegistryProvider(fetcher=fetch)
 
-    listings = provider.search("acme", 10)
+    listings = await provider.search("acme", 10)
 
     assert [item.name for item in listings] == ["com.acme/thing"]
-    assert provider.get("official:com.acme/thing") is not None
+    assert await provider.get("official:com.acme/thing") is not None
     assert "search=acme" in fetch.calls[0]  # type: ignore[attr-defined]
     assert "version=latest" in fetch.calls[0]  # type: ignore[attr-defined]
 
 
-def test_provider_raises_when_the_registry_errors() -> None:
-    provider = OfficialRegistryProvider(fetcher=lambda url, timeout: (503, b"{}"))
+@pytest.mark.asyncio
+async def test_provider_raises_when_the_registry_errors() -> None:
+    provider = OfficialRegistryProvider(fetcher=_unavailable_fetch)
 
     with pytest.raises(MarketplaceUnavailable):
-        provider.search("acme", 10)
+        await provider.search("acme", 10)
 
 
-def test_docker_trust_index_marks_verified_and_counts_pulls() -> None:
+@pytest.mark.asyncio
+async def test_docker_trust_index_marks_verified_and_counts_pulls() -> None:
     fetch = _fetcher(
         {
             "registry.modelcontextprotocol.io": {"servers": [HTTP_RECORD]},
@@ -158,38 +169,38 @@ def test_docker_trust_index_marks_verified_and_counts_pulls() -> None:
         trust=DockerTrustIndex(fetcher=fetch),
     )
 
-    listings, from_cache = service.search("acme", 10)
+    listings, from_cache = await service.search("acme", 10)
 
     assert from_cache is False
     assert listings[0].verified is True
     assert listings[0].pull_count == 153521
 
 
-def test_trust_index_failure_degrades_to_unverified() -> None:
+@pytest.mark.asyncio
+async def test_trust_index_failure_degrades_to_unverified() -> None:
     fetch = _fetcher({"registry.modelcontextprotocol.io": {"servers": [HTTP_RECORD]}})
     service = MarketplaceService(
         provider=OfficialRegistryProvider(fetcher=fetch),
         trust=DockerTrustIndex(fetcher=fetch),
     )
 
-    listings, _ = service.search("acme", 10)
+    listings, _ = await service.search("acme", 10)
 
     assert listings[0].verified is False
     assert listings[0].installable is True
 
 
-def test_network_failure_falls_back_to_the_on_disk_cache(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_network_failure_falls_back_to_the_on_disk_cache(tmp_path) -> None:
     cache = MarketplaceCache(tmp_path / "marketplace.json")
     cache.write([listing_from_registry_record(HTTP_RECORD)])  # type: ignore[list-item]
     service = MarketplaceService(
-        provider=OfficialRegistryProvider(
-            fetcher=lambda url, timeout: (_ for _ in ()).throw(OSError())
-        ),
-        trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")),
+        provider=OfficialRegistryProvider(fetcher=_offline_fetch),
+        trust=DockerTrustIndex(fetcher=_unavailable_fetch),
         cache=cache,
     )
 
-    listings, from_cache = service.search("", 10)
+    listings, from_cache = await service.search("", 10)
 
     assert from_cache is True
     assert [item.name for item in listings] == ["com.acme/thing"]
@@ -202,43 +213,47 @@ def test_stale_cache_is_ignored(tmp_path) -> None:
     assert cache.read() is None
 
 
-def test_no_cache_and_no_network_falls_back_to_presets(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_no_cache_and_no_network_falls_back_to_presets(tmp_path) -> None:
     service = MarketplaceService(
-        provider=OfficialRegistryProvider(fetcher=lambda url, timeout: (500, b"{}")),
-        trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")),
+        provider=OfficialRegistryProvider(fetcher=_unavailable_fetch),
+        trust=DockerTrustIndex(fetcher=_unavailable_fetch),
         cache=MarketplaceCache(tmp_path / "marketplace.json"),
     )
 
-    listings, from_cache = service.search("", 5)
+    listings, from_cache = await service.search("", 5)
 
     assert from_cache is True
     assert listings
     assert all(item.source == "preset" for item in listings)
 
 
-def test_featured_ranks_recommended_presets_first() -> None:
-    service = MarketplaceService(trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")))
+@pytest.mark.asyncio
+async def test_featured_ranks_recommended_presets_first() -> None:
+    service = MarketplaceService(trust=DockerTrustIndex(fetcher=_unavailable_fetch))
 
-    listings, _ = service.featured(4)
+    listings, _ = await service.featured(4)
 
     assert len(listings) == 4
     assert listings[0].is_recommended is True
     assert all(item.source == "preset" for item in listings)
 
 
-def test_resolve_finds_a_preset_listing() -> None:
-    service = MarketplaceService(trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")))
+@pytest.mark.asyncio
+async def test_resolve_finds_a_preset_listing() -> None:
+    service = MarketplaceService(trust=DockerTrustIndex(fetcher=_unavailable_fetch))
 
-    listing = service.resolve("preset:notion")
+    listing = await service.resolve("preset:notion")
 
     assert listing is not None
     assert listing.title == "Notion"
 
 
-def test_resolve_unknown_preset_returns_none() -> None:
-    service = MarketplaceService(trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")))
+@pytest.mark.asyncio
+async def test_resolve_unknown_preset_returns_none() -> None:
+    service = MarketplaceService(trust=DockerTrustIndex(fetcher=_unavailable_fetch))
 
-    assert service.resolve("preset:nope") is None
+    assert await service.resolve("preset:nope") is None
 
 
 def test_connector_config_from_listing_keeps_credentials_as_placeholders() -> None:
@@ -271,8 +286,70 @@ def test_env_vars_in_listing_collects_declared_and_interpolated() -> None:
     assert env_vars_in_listing(listing_from_preset(exa)) == ["EXA_API_KEY"]
 
 
-def test_fetcher_refuses_a_non_http_listing_url() -> None:
+@pytest.mark.asyncio
+async def test_fetcher_refuses_a_non_http_listing_url() -> None:
     # Listing URLs come from a remote registry, so a hostile response could
     # point at file:// and turn a fetch into a local file read.
     with pytest.raises(MarketplaceUnavailable):
-        _default_fetcher("file:///etc/passwd", timeout=1.0)
+        await _default_fetcher("file:///etc/passwd", timeout=1.0)
+
+
+def _install_default_client(monkeypatch, handler, *, retries: int = 0) -> None:
+    import httpx
+    from agentic_odi_connectors import ConnectorHTTPClient
+    from agentic_odi_connectors import marketplace as marketplace_module
+
+    async def _noop_sleep(_delay: float) -> None:
+        return None
+
+    client = ConnectorHTTPClient(
+        transport=httpx.MockTransport(handler), retries=retries, sleep=_noop_sleep
+    )
+    monkeypatch.setattr(marketplace_module, "new_http_client", lambda: client)
+
+
+@pytest.mark.asyncio
+async def test_default_fetcher_returns_a_small_response(monkeypatch) -> None:
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"{}")
+
+    _install_default_client(monkeypatch, handler)
+
+    assert await _default_fetcher("https://registry.example/v0/servers", timeout=1.0) == (
+        200,
+        b"{}",
+    )
+
+
+@pytest.mark.asyncio
+async def test_default_fetcher_refuses_an_oversized_response(monkeypatch) -> None:
+    import httpx
+    from agentic_odi_connectors.http import MAX_RESPONSE_BYTES
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * (MAX_RESPONSE_BYTES + 1))
+
+    _install_default_client(monkeypatch, handler)
+
+    with pytest.raises(MarketplaceUnavailable, match="exceeds"):
+        await _default_fetcher("https://registry.example/v0/servers", timeout=1.0)
+
+
+@pytest.mark.asyncio
+async def test_default_fetcher_does_not_follow_redirects(monkeypatch) -> None:
+    import httpx
+
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(302, headers={"Location": "ftp://127.0.0.1/x"})
+
+    _install_default_client(monkeypatch, handler)
+
+    status, _body = await _default_fetcher("https://registry.example/v0/servers", timeout=1.0)
+
+    assert status == 302
+    assert len(calls) == 1

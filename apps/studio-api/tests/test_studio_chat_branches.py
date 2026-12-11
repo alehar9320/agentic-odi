@@ -7,6 +7,7 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from agentic_odi_studio_api.studio import chat
 from agentic_odi_studio_api.studio.connectors import ConnectorService
 from agentic_odi_studio_api.studio.memory import StudioMemory
@@ -204,10 +205,13 @@ def test_add_connector_tool_is_advertised() -> None:
     assert "preset" in tool["function"]["parameters"]["properties"]
 
 
-def test_apply_add_connector_registers_and_emits_event(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_apply_add_connector_registers_and_emits_event(tmp_path) -> None:
     service = ConnectorService(tmp_path / "connectors.json")
 
-    result_str, events = chat._apply_add_connector({"name": "gong", "preset": "gong"}, service)
+    result_str, events = await chat._apply_add_connector(
+        {"name": "gong", "preset": "gong"}, service
+    )
 
     assert events[0]["event"] == "connector"
     assert events[0]["data"]["action"] == "registered"
@@ -216,10 +220,11 @@ def test_apply_add_connector_registers_and_emits_event(tmp_path) -> None:
     assert "gong" in result_str
 
 
-def test_apply_add_connector_unknown_preset_emits_error(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_apply_add_connector_unknown_preset_emits_error(tmp_path) -> None:
     service = ConnectorService(tmp_path / "connectors.json")
 
-    result_str, events = chat._apply_add_connector({"preset": "nope"}, service)
+    result_str, events = await chat._apply_add_connector({"preset": "nope"}, service)
 
     assert events[0]["event"] == "connector"
     assert events[0]["data"]["status"] == "error"
