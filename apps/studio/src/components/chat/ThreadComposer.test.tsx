@@ -632,3 +632,60 @@ describe("ThreadComposer autocomplete", () => {
     );
   });
 });
+
+describe("ThreadComposer visual state", () => {
+  it("sets data-state=idle at rest", () => {
+    renderComposer();
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("idle");
+  });
+
+  it("sets data-state=offline when unhealthy", () => {
+    renderComposer({ llmHealth: { healthy: false, message: "offline" } });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("offline");
+  });
+
+  it("sets data-state=thinking when running without assistant output", () => {
+    renderComposer({
+      streaming: true,
+      messages: [{ id: "u-1", parentId: null, role: "user", content: "Hello" }],
+    });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("thinking");
+  });
+
+  it("sets data-state=streaming once assistant output arrives", () => {
+    renderComposer({
+      streaming: true,
+      messages: [
+        { id: "u-1", parentId: null, role: "user", content: "Hello" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "Working on it" },
+      ],
+    });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("streaming");
+  });
+
+  it("sets data-state=approval when the last assistant message has a pending tool approval", () => {
+    renderComposer({
+      streaming: false,
+      messages: [
+        { id: "u-1", parentId: null, role: "user", content: "Save it" },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "",
+          parts: [
+            {
+              kind: "tool",
+              id: "tc-1",
+              name: "record_outcome",
+              status: "running",
+              approval: { id: "ap-1", prompt: "Record outcome?", arguments: {} },
+            },
+          ],
+        },
+      ],
+    });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("approval");
+  });
+});
+

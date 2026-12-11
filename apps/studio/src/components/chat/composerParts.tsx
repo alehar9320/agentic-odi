@@ -16,6 +16,7 @@ import { isCommandDraft, STUDIO_COMMANDS } from "../../lib/commands";
 import { groupPaletteItems, type PaletteItem } from "../../lib/palette";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
+import { LocalIntelligenceStatus } from "./LocalIntelligenceStatus";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
 import { BoltIcon, CaptureIcon, SparkIcon } from "../icons";
 
@@ -277,7 +278,7 @@ export function ComposerHint({
   if (minimal && offline) {
     return (
       <div className="composer__hint composer__hint--minimal">
-        <span className="composer__status is-offline">Local guidance</span>
+        <LocalIntelligenceStatus />
       </div>
     );
   }
@@ -290,7 +291,7 @@ export function ComposerHint({
         {brief ? ` · ${brief.product_name || "your job"}` : ""}
       </span>
       <span className="composer__hint-end">
-        {offline ? <span className="composer__status is-offline">Local guidance</span> : null}
+        {offline ? <LocalIntelligenceStatus /> : null}
         {trailing ??
           (offline ? null : <span className="composer__status">{settings.model_name}</span>)}
       </span>

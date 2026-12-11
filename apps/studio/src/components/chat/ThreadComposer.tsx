@@ -48,6 +48,7 @@ import {
 import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
 import { ModelPicker } from "./ModelPicker";
+import { resolveComposerVisualState, selectComposerRuntimeState } from "./composerState";
 
 const acceptedAttachmentTypes = ATTACHMENT_ACCEPT.split(",");
 const acceptedTextExtensions = acceptedAttachmentTypes.filter((type) => type.startsWith("."));
@@ -182,6 +183,8 @@ function ComposerBody({
   const [ghostDismissedFor, setGhostDismissedFor] = useState<string | null>(null);
 
   const offline = llmHealth.healthy === false;
+  const runtimeState = useAuiState(selectComposerRuntimeState);
+  const visualState = resolveComposerVisualState(runtimeState, offline);
   const recents = useMemo(() => readPaletteRecents(), []);
   const paletteItems = useMemo(() => {
     if (!paletteOpenFor(text)) {
@@ -389,7 +392,12 @@ function ComposerBody({
           ✕
         </ComposerPrimitive.QuoteDismiss>
       </ComposerPrimitive.Quote>
-      <div className="composer__shell" data-tour="composer">
+      <div
+        className="composer__shell"
+        data-tour="composer"
+        data-streaming={running ? "true" : undefined}
+        data-state={visualState}
+      >
         <label className="sr-only" htmlFor={inputId}>
           Message the studio
         </label>
