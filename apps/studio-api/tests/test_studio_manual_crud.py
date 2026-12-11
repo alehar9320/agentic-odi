@@ -60,6 +60,27 @@ def test_outcome_accepts_and_returns_sample_metadata() -> None:
     assert body["satisfaction_n"] == 40
 
 
+def test_outcome_keeps_the_step_a_capture_names() -> None:
+    client = _client()
+    job = client.post("/api/jobs", json={"name": "Ship a service"}).json()
+
+    # The step is forwarded rather than silently dropped: an unknown one is
+    # refused, so a replay cannot lose the association it was queued with.
+    refused = client.post(
+        "/api/outcomes",
+        json={
+            "mcp_url": "",
+            "job_id": job["id"],
+            "statement": "Minimize the time it takes to deploy when releasing",
+            "importance": 8.0,
+            "satisfaction": 4.0,
+            "step_id": "does-not-exist",
+        },
+    )
+
+    assert refused.status_code == 404
+
+
 def test_outcome_defaults_to_an_estimate() -> None:
     client = _client()
     job = client.post("/api/jobs", json={"name": "Ship a service"}).json()
@@ -335,3 +356,59 @@ def test_outcome_inputs_reports_the_retained_pairs_after_import() -> None:
 
     assert [item["importance"] for item in inputs] == [8.0, 8.0, 8.0]
     assert [item["respondent_id"] for item in inputs] == ["r0", "r1", "r2"]
+
+
+def test_a_replayed_capture_stores_one_outcome() -> None:
+    """A lost response must not become a second capture (#580)."""
+    client = _client()
+    job = client.post("/api/jobs", json={"name": "Ship a service"}).json()
+    payload = {
+        "mcp_url": "",
+        "job_id": job["id"],
+        "statement": "Minimize the time it takes to deploy when releasing",
+    }
+    headers = {"Idempotency-Key": "cap-6f1c"}
+
+    first = client.post("/api/outcomes", json=payload, headers=headers)
+    replayed = client.post("/api/outcomes", json=payload, headers=headers)
+
+    assert first.status_code == 200
+    assert replayed.status_code == 200
+    assert replayed.json()["id"] == first.json()["id"]
+    assert len(client.get("/api/canvas").json()["outcomes"]) == 1
+
+
+def test_distinct_capture_keys_store_distinct_outcomes() -> None:
+    client = _client()
+    job = client.post("/api/jobs", json={"name": "Ship a service"}).json()
+    payload = {
+        "mcp_url": "",
+        "job_id": job["id"],
+        "statement": "Minimize the time it takes to deploy when releasing",
+    }
+
+    first = client.post("/api/outcomes", json=payload, headers={"Idempotency-Key": "cap-one"})
+    second = client.post("/api/outcomes", json=payload, headers={"Idempotency-Key": "cap-two"})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert second.json()["id"] != first.json()["id"]
+    assert len(client.get("/api/canvas").json()["outcomes"]) == 2
+
+
+def test_an_overlong_capture_key_is_refused_before_writing() -> None:
+    client = _client()
+    job = client.post("/api/jobs", json={"name": "Ship a service"}).json()
+
+    refused = client.post(
+        "/api/outcomes",
+        json={
+            "mcp_url": "",
+            "job_id": job["id"],
+            "statement": "Minimize the time it takes to deploy when releasing",
+        },
+        headers={"Idempotency-Key": "x" * 201},
+    )
+
+    assert refused.status_code == 422
+    assert client.get("/api/canvas").json()["outcomes"] == []

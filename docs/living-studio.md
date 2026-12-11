@@ -233,6 +233,18 @@ Studio says so in one place and keeps going:
   board then says **Kept by this browser · will sync** (`kept_by_browser` on the
   canvas provenance) instead of letting the row read as though the server holds
   it. A write the sidecar accepted sets none of this.
+- A capture made with no sidecar is queued rather than refused.
+  `apps/studio/src/bff/capture.ts` narrows the same outbox to `outcome` create
+  records and mints the record id at capture time. `apps/studio/src/lib/useCaptureQueue.ts`
+  replays the queue when the app loads, when the browser reconnects, and when a
+  probe reports the sidecar reachable again — the sidecar can return while the
+  browser's own connection never changed. `POST /api/outcomes` stores the
+  outcome against the replay's `Idempotency-Key` (one `outcome_idempotency` row
+  in the studio database) and returns that same outcome to every later replay,
+  so a response lost on the wire cannot become a second record. The composer's
+  badge counts what is still waiting (`queue-badge`), and a capture the sidecar
+  refused stays in the store as `failed` and is surfaced in the capture form
+  rather than dropped. The form is never awaited on the network.
 - The outbox is shared by every tab in the origin, so two tabs would otherwise
   drain it and send each record twice. `apps/studio/src/bff/outbox.ts` takes a
   drain guard for the length of a run: `navigator.locks` where the browser has

@@ -186,6 +186,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/store.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
+| `apps/studio/src/bff/capture.test.ts` | A sidecar that stores each capture once, keyed by its idempotency key. */ |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.native.test.ts` | — |
@@ -333,6 +334,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. */ |
 | `apps/studio/src/lib/theme.test.ts` | — |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
+| `apps/studio/src/lib/useCaptureQueue.test.tsx` | A capture queued before a reload is replayed on load, not only when the |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |

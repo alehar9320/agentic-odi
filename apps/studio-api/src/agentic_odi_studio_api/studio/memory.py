@@ -350,6 +350,12 @@ CREATE TABLE IF NOT EXISTS shares (
 );
 
 CREATE INDEX IF NOT EXISTS shares_by_hash ON shares(token_hash);
+
+CREATE TABLE IF NOT EXISTS outcome_idempotency (
+    key TEXT PRIMARY KEY,
+    outcome TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -385,6 +391,17 @@ def _studio_migration_2(connection: sqlite3.Connection) -> None:
     )
 
 
+def _studio_migration_3(connection: sqlite3.Connection) -> None:
+    """Remember the outcome a capture key already stored, so a replay is a read."""
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS outcome_idempotency (\n"
+        "    key TEXT PRIMARY KEY,\n"
+        "    outcome TEXT NOT NULL,\n"
+        "    created_at TEXT NOT NULL\n"
+        ")"
+    )
+
+
 #: Every step for ``studio.db``, keyed by the version it produces. The runner in
 #: ``agentic_odi_core.migrations`` applies the steps newer than the file records.
 STUDIO_MIGRATIONS: tuple[Migration, ...] = (
@@ -392,6 +409,11 @@ STUDIO_MIGRATIONS: tuple[Migration, ...] = (
         1, "Add head_id, message_id, parent_id, and observation subjects.", _studio_migration_1
     ),
     Migration(2, "Index turns by conversation and message id.", _studio_migration_2),
+    Migration(
+        3,
+        "Remember a capture's idempotency key with the outcome it stored.",
+        _studio_migration_3,
+    ),
 )
 
 
@@ -998,6 +1020,39 @@ class StudioMemory:
             self._connection.execute("DELETE FROM turns")
             self._connection.execute("DELETE FROM observations")
             self._connection.execute("DELETE FROM conversations")
+            self._connection.execute("DELETE FROM outcome_idempotency")
+
+    # -- capture idempotency -----------------------------------------------
+
+    def get_idempotent_outcome(self, key: str) -> dict[str, Any] | None:
+        """The outcome a capture key already stored, or ``None`` if it is new.
+
+        A replayed capture carries the key minted at capture time, so a request
+        whose response was lost is a read of what the first request stored —
+        never a second outcome.
+        """
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT outcome FROM outcome_idempotency WHERE key = ?", (key,)
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            stored = json.loads(row["outcome"])
+        except (TypeError, ValueError):
+            # A damaged row must not turn a capture into a 500: fall through and
+            # let the request store its outcome again.
+            return None
+        return stored if isinstance(stored, dict) else None
+
+    def remember_idempotent_outcome(self, key: str, outcome: dict[str, Any]) -> None:
+        """Keep the first outcome stored for ``key``; a later store is ignored."""
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT OR IGNORE INTO outcome_idempotency (key, outcome, created_at) "
+                "VALUES (?, ?, ?)",
+                (key, json.dumps(outcome, sort_keys=True), _now()),
+            )
 
     # -- shares ------------------------------------------------------------
 
