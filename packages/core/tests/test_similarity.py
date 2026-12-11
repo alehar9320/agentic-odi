@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.similarity import normalize, similar, token_overlap
+from agentic_odi_core.similarity import (
+    DUPLICATE_THRESHOLD,
+    duplicate_suggestions,
+    find_duplicate_groups,
+    normalize,
+    similar,
+    token_overlap,
+)
 
 
 def test_normalize_lowercases_and_drops_punctuation() -> None:
@@ -58,24 +65,66 @@ def test_unrelated_statements_score_low() -> None:
     assert similar("Minimize the time to onboard", "Maximize revenue per account") < 0.5
 
 
-def test_token_overlap_identical_returns_one_and_all_terms() -> None:
-    score, shared = token_overlap("minimize time onboard", "minimize time onboard")
+def test_token_overlap_identical_is_one_with_all_terms_shared() -> None:
+    score, shared = token_overlap("Minimize the time to onboard", "minimize time onboard")
     assert score == 1.0
     assert shared == ["minimize", "onboard", "time"]
 
 
-def test_token_overlap_disjoint_returns_zero_and_empty() -> None:
-    score, shared = token_overlap("minimize time", "maximize cost")
+def test_token_overlap_disjoint_is_zero_with_no_shared_terms() -> None:
+    score, shared = token_overlap("Minimize the time to onboard", "Maximize revenue per account")
     assert score == 0.0
     assert shared == []
 
 
-def test_token_overlap_partial_overlap_returns_score_and_shared_terms() -> None:
-    score, shared = token_overlap("minimize time to onboard", "minimize cost of support")
-    assert 0.0 < score < 1.0
-    assert shared == ["minimize"]
+def test_token_overlap_drops_stopwords_and_punctuation() -> None:
+    score, shared = token_overlap("The music, fast!", "find new music")
+    assert shared == ["music"]
+    assert score == 1.0 / 4
 
 
-def test_token_overlap_shared_terms_sorted() -> None:
-    score, shared = token_overlap("alpha beta gamma", "gamma alpha delta")
-    assert shared == ["alpha", "gamma"]
+class _Candidate:
+    """The two attributes duplicate detection reads."""
+
+    def __init__(self, candidate_id: str, statement: str) -> None:
+        self.id = candidate_id
+        self.statement = statement
+
+
+def test_duplicate_groups_link_transitively() -> None:
+    # A~B and B~C but not A~C: all three belong to one group.
+    candidates = [
+        _Candidate("a", "minimize onboarding time for new hires"),
+        _Candidate("b", "minimize onboarding time for new hire"),
+        _Candidate("c", "minimize onboarding times for new hire"),
+    ]
+
+    assert find_duplicate_groups(candidates, threshold=0.8) == [["a", "b", "c"]]
+
+
+def test_duplicate_groups_ignore_a_lone_statement() -> None:
+    assert find_duplicate_groups([_Candidate("a", "minimize onboarding time")]) == []
+
+
+def test_duplicate_groups_are_deterministic_and_sorted() -> None:
+    candidates = [
+        _Candidate("z", "Minimize the time to onboard a new hire"),
+        _Candidate("a", "Minimize the time to onboard a new hire."),
+        _Candidate("m", "Maximize revenue per account"),
+    ]
+
+    assert find_duplicate_groups(candidates) == [["a", "z"]]
+    assert find_duplicate_groups(list(reversed(candidates))) == [["a", "z"]]
+
+
+def test_duplicate_threshold_is_the_documented_default() -> None:
+    assert DUPLICATE_THRESHOLD == 0.82
+
+
+def test_duplicate_suggestions_list_the_other_members_only() -> None:
+    candidates = [
+        _Candidate("a", "Minimize the time to onboard a new hire"),
+        _Candidate("b", "Minimize the time to onboard a new hire."),
+    ]
+
+    assert duplicate_suggestions(candidates) == [("a", ["b"]), ("b", ["a"])]

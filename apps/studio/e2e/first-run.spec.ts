@@ -19,12 +19,13 @@ test.describe("the first-run introduction", () => {
   test("asks five questions and saves the brief in the person's words", { tag: "@smoke" }, async ({
     page,
   }) => {
-    await page.goto("/?flags=firstRunWizard:off");
+    await page.goto("/?flags=firstRunWizard:off,guidedTour:off");
 
     // A fresh studio with no connectors offers one in a modal. That is real
     // product behavior, so it is dismissed the way a person would.
     await dismissConnectorSuggestion(page);
 
+    await page.getByRole("button", { name: "Show navigation" }).click();
     await page.getByRole("button", { name: "Start with you and your team" }).click();
 
     const composer = page.getByRole("textbox", { name: COMPOSER });

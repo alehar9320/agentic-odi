@@ -298,7 +298,7 @@ def read_tools(mcp_server_py: Path, contract_py: Path) -> list[dict[str, Any]]:
             continue
         found[node.name] = {
             "name": node.name,
-            "purpose": TOOL_PURPOSES.get(node.name, "See the MCP server source for details."),
+            "purpose": TOOL_PURPOSES.get(node.name, ""),
             "params": _read_params(node),
         }
 
@@ -457,8 +457,8 @@ TOOL_PURPOSES: dict[str, str] = {
     "links_add": "Create a typed link between two agentic-odi entities.",
     "links_list": "List links, optionally filtered by source, target, or relationship type.",
     "links_remove": "Remove a link by ID.",
+    "links_suggest": "Propose the most likely typed links for one entity, ranked by lexical overlap.",
     "links_traverse": "List the links touching one entity, naming the other endpoint on each row.",
-    "links_suggest": "Propose the typed links one entity is most likely to need, ranked by shared text.",
     "add_job": "Create a Job-to-be-Done.",
     "get_jobs": "List Jobs, one page at a time.",
     "get_job": "Fetch one Job by id.",
@@ -497,6 +497,8 @@ TOOL_PURPOSES: dict[str, str] = {
     "accept_candidate": "Accept a proposed outcome, creating exactly one Outcome.",
     "reject_candidate": "Reject a proposed outcome; the reason is required and kept.",
     "merge_candidate": "Fold a proposed outcome into an existing Outcome; creates none.",
+    "suggest_duplicate_candidates": "Suggest groups of proposed candidates that look like the same need. Read-only.",
+    "merge_candidates": "Absorb proposed candidates' quotes as evidence on one accepted outcome.",
     "get_outcome_score": "Read an outcome's scores as a sample; an unscored outcome reports nothing yet.",
     "get_brief": "Render the brief for a subject; every figure carries its basis.",
     "record_decision": "Record a decision about a subject, with its rationale.",

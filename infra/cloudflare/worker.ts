@@ -26,6 +26,8 @@ interface Env {
    * model endpoint, e.g. "https://api.myprovider.com". Curated defaults are
    * always included. */
   LLM_ORIGINS?: string;
+  /** Set to "1" to omit HuggingFace/GitHub on-device model origins from connect-src. */
+  DISABLE_HOSTED_WEBLLM?: string;
   /** The tag this Worker was deployed from, declared in `wrangler.jsonc`.
    * Answers `GET /api/build`; nothing else about the deployment. */
   RELEASE_VERSION?: string;
@@ -143,17 +145,32 @@ function buildConnectSrc(env: Env): string {
   return connectSrcSources(env).join(" ");
 }
 
+/** On-device WebGPU model weight/WASM origins (kept separate from LLM_ORIGINS). */
+const ON_DEVICE_MODEL_ORIGINS = [
+  "https://huggingface.co",
+  "https://*.hf.co",
+  "https://raw.githubusercontent.com",
+];
+
+function buildHeaderConnectSrc(env: Env): string {
+  const base = connectSrcSources(env);
+  const extra = env.DISABLE_HOSTED_WEBLLM === "1" ? [] : ON_DEVICE_MODEL_ORIGINS;
+  return [...base, ...extra].join(" ");
+}
+
 function securityHeaders(env: Env): Record<string, string> {
   // `style-src 'unsafe-inline'` is required by React's `style` prop, which the
   // Studio uses for a handful of one-off layout values (see EvidenceStream,
   // SkeletonCard). Removing it means moving every one of those into a class in
-  // theme.css first. Scripts are NOT relaxed: `script-src 'self'` stays.
+  // theme.css first. Scripts allow `'wasm-unsafe-eval'` only for lazy
+  // `@mlc-ai/web-llm` WebAssembly compilation; `'unsafe-inline'` and
+  // `'unsafe-eval'` remain forbidden.
   return {
     "Content-Security-Policy": [
       "default-src 'self'",
-      "script-src 'self'",
+      "script-src 'self' 'wasm-unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
-      `connect-src 'self' ${buildConnectSrc(env)}`.replace(/\s+/g, " ").trim(),
+      `connect-src 'self' ${buildHeaderConnectSrc(env)}`.replace(/\s+/g, " ").trim(),
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
       "object-src 'none'",

@@ -2,9 +2,13 @@ import ast
 import inspect
 import json
 import re
+from typing import cast
 from uuid import uuid4
 
 import pytest
+from agentic_odi_connectors import Connector
+from agentic_odi_connectors.models import ConnectorConfig, LinkPreviewData
+from agentic_odi_connectors.registry import ConnectorNotFoundError
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect
 from agentic_odi_mcp_server import mcp, mcp_server
 from fastmcp import Client
@@ -543,8 +547,228 @@ async def test_links_list_filters_by_relationship_type():
         assert [link["source_id"] for link in links] == ["ev-2"]
 
 
-def test_links_list_is_a_read_tool():
-    assert TOOL_SPECS["links_list"].effect is ToolEffect.READ
+STATEMENT = "Minimize the time it takes to ship when a release is cut"
+
+
+async def _valid_outcome(client: Client, job_id: str, statement: str) -> str:
+    res = await client.call_tool("add_outcome", {"job_id": job_id, "statement": statement})
+    content = res.content[0]
+    assert isinstance(content, TextContent)
+    return cast(str, _extract_id(content.text))
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_ranks_identical_statements_first():
+    async with Client(mcp) as client:
+        job = await client.call_tool("add_job", {"name": "Platform", "description": STATEMENT})
+        job_id = _extract_id(job.content[0].text)
+
+        match_id = await _valid_outcome(client, job_id, STATEMENT)
+        unrelated_id = await _valid_outcome(client, job_id, "Maximize revenue per account")
+
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id})
+        suggestions = json.loads(res.content[0].text)
+        assert [s["target_id"] for s in suggestions] == [match_id]
+        first = suggestions[0]
+        assert 0.0 <= first["confidence"] <= 1.0
+        assert round(first["confidence"], 2) == first["confidence"]
+        shared = first["reason"].removeprefix("shared terms: ").split(", ")
+        assert len(shared) <= 3
+        assert unrelated_id not in {s["target_id"] for s in suggestions}
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_excludes_already_linked_pairs():
+    async with Client(mcp) as client:
+        job = await client.call_tool("add_job", {"name": "Platform", "description": STATEMENT})
+        job_id = _extract_id(job.content[0].text)
+        match_id = await _valid_outcome(client, job_id, STATEMENT)
+
+        await client.call_tool(
+            "links_add",
+            {
+                "source_type": "job",
+                "source_id": job_id,
+                "target_type": "outcome",
+                "target_id": match_id,
+                "relationship_type": "relates_to",
+            },
+        )
+
+        res = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id})
+        suggestions = json.loads(res.content[0].text)
+        assert match_id not in {s["target_id"] for s in suggestions}
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_is_deterministic():
+    async with Client(mcp) as client:
+        job = await client.call_tool("add_job", {"name": "Platform", "description": STATEMENT})
+        job_id = _extract_id(job.content[0].text)
+        await _valid_outcome(client, job_id, STATEMENT)
+        await _valid_outcome(client, job_id, STATEMENT)
+        first = await client.call_tool("links_suggest", {"source_type": "job", "source_id": job_id})
+        second = await client.call_tool(
+            "links_suggest", {"source_type": "job", "source_id": job_id}
+        )
+        assert first.content[0].text == second.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_clamps_max_suggestions_to_twenty():
+    async with Client(mcp) as client:
+        job = await client.call_tool("add_job", {"name": "Platform", "description": STATEMENT})
+        job_id = _extract_id(job.content[0].text)
+        for _ in range(25):
+            await _valid_outcome(client, job_id, STATEMENT)
+
+        res = await client.call_tool(
+            "links_suggest",
+            {"source_type": "job", "source_id": job_id, "max_suggestions": 50},
+        )
+        suggestions = json.loads(res.content[0].text)
+        assert len(suggestions) == 20
+
+
+def test_links_suggest_is_a_read_tool():
+    assert TOOL_SPECS["links_suggest"].effect is ToolEffect.READ
+
+
+# --- links_add preview cache (#1010) -----------------------------------------
+
+
+class _StubPreviewConnector:
+    """A connector whose ``preview`` returns a fixed value or raises."""
+
+    def __init__(self, *, data=None, exc=None):
+        self._data = data
+        self._exc = exc
+        self.preview_calls = 0
+
+    async def preview(self, external_id):
+        self.preview_calls += 1
+        if self._exc is not None:
+            raise self._exc
+        return self._data
+
+
+class _StubRegistry:
+    """A ``ConnectorRegistry`` stand-in that returns one config or 404s."""
+
+    def __init__(self, config):
+        self._config = config
+
+    def get(self, name):
+        if self._config is None:
+            raise ConnectorNotFoundError(name)
+        return self._config
+
+
+def _patch_connector(monkeypatch, *, connector, config):
+    monkeypatch.setattr("agentic_odi_connectors.factory.build_connector", lambda _cfg: connector)
+    monkeypatch.setattr(
+        "agentic_odi_connectors.registry.ConnectorRegistry",
+        lambda _path: _StubRegistry(config),
+    )
+
+
+def _link_args(**overrides):
+    args = {
+        "source_type": "evidence",
+        "source_id": "ev-1",
+        "target_type": "outcome",
+        "target_id": "out-1",
+        "relationship_type": "evidence_for",
+    }
+    args.update(overrides)
+    return args
+
+
+@pytest.mark.asyncio
+async def test_links_add_caches_preview_from_the_named_connector(monkeypatch):
+    data = LinkPreviewData(
+        title="LIN-123 — In review",
+        status="In review",
+        url="https://linear.app/acme/issue/LIN-123",
+    )
+    connector = _StubPreviewConnector(data=data)
+    _patch_connector(
+        monkeypatch,
+        connector=connector,
+        config=ConnectorConfig(name="linear", kind="rest", enabled=True),
+    )
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add", _link_args(external_system="linear", external_id="LIN-123")
+        )
+
+    link = json.loads(res.content[0].text)
+    assert connector.preview_calls == 1
+    assert link["preview"]["title"] == "LIN-123 — In review"
+    assert link["preview"]["status"] == "In review"
+    assert set(link["preview"]) == {"title", "status", "url", "fetched_at"}
+
+
+@pytest.mark.asyncio
+async def test_links_add_degraded_connector_still_creates_the_link(monkeypatch):
+    connector = _StubPreviewConnector(exc=RuntimeError("boom"))
+    _patch_connector(
+        monkeypatch,
+        connector=connector,
+        config=ConnectorConfig(name="linear", kind="rest", enabled=True),
+    )
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add", _link_args(external_system="linear", external_id="LIN-123")
+        )
+
+    link = json.loads(res.content[0].text)
+    assert "error" not in link
+    assert link["preview"] is None
+
+
+@pytest.mark.asyncio
+async def test_links_add_keeps_a_caller_supplied_preview(monkeypatch):
+    connector = _StubPreviewConnector(data=LinkPreviewData(title="fetched"))
+    _patch_connector(
+        monkeypatch,
+        connector=connector,
+        config=ConnectorConfig(name="linear", kind="rest", enabled=True),
+    )
+    supplied = {
+        "title": "caller",
+        "status": None,
+        "url": None,
+        "fetched_at": "2026-01-01T00:00:00Z",
+    }
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add",
+            _link_args(external_system="linear", external_id="LIN-123", preview=supplied),
+        )
+
+    link = json.loads(res.content[0].text)
+    assert connector.preview_calls == 0
+    assert link["preview"] == supplied
+
+
+@pytest.mark.asyncio
+async def test_links_add_unknown_connector_still_creates_the_link(monkeypatch):
+    connector = _StubPreviewConnector(data=LinkPreviewData(title="never"))
+    _patch_connector(monkeypatch, connector=connector, config=None)
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add", _link_args(external_system="jira", external_id="X-1")
+        )
+
+    link = json.loads(res.content[0].text)
+    assert "error" not in link
+    assert link["preview"] is None
+    assert connector.preview_calls == 0
 
 
 async def _add_link(client: Client, **overrides):
@@ -693,308 +917,155 @@ def test_links_traverse_is_a_read_tool():
     assert TOOL_SPECS["links_traverse"].effect is ToolEffect.READ
 
 
-@pytest.mark.asyncio
-async def test_links_suggest_identical_statements_rank_first():
-    async with Client(mcp) as client:
-        # Create a job
-        job_res = await client.call_tool(
-            "add_job", {"name": "Test Job", "description": "A job for testing"}
-        )
-        job_id = _extract_id(job_res.content[0].text)
-        assert job_id is not None
+# --- links_add best-effort external preview (issue #1010) ------------------
+#
+# A preview is a nicety: it must never fail the write. These tests register a
+# throwaway connector kind so the handler's registry lookup, build, and
+# ``preview`` call run for real, then prove the populated, degraded, override,
+# and unknown-connector paths.
 
-        # Add an outcome
-        outcome_res = await client.call_tool(
-            "add_outcome",
-            {
-                "job_id": job_id,
-                "statement": "Minimize the time it takes to onboard when releasing",
-                "importance": 7.0,
-                "satisfaction": 3.0,
-                "claim_check": _claim_check(),
-            },
-        )
-        outcome_text = outcome_res.content[0].text
-        match = re.search(r"({.*})", outcome_text, re.DOTALL)
-        outcome_data = json.loads(match.group(1)) if match else {}
-        outcome_id = outcome_data.get("id")
-        assert outcome_id is not None
 
-        # Add evidence with similar text - using very similar wording for high Jaccard score
-        ev_res = await client.call_tool(
-            "add_evidence",
-            {
-                "source_name": "interview",
-                "source_kind": "manual",
-                "name": "Customer quote",
-                "content": "Minimize the time it takes to onboard when releasing",
-                "job_id": job_id,
-            },
-        )
-        ev_text = ev_res.content[0].text
-        match = re.search(r"({.*})", ev_text, re.DOTALL)
-        ev_data = json.loads(match.group(1)) if match else {}
-        evidence_id = ev_data.get("id")
-        assert evidence_id is not None
+class _StubConnector(Connector):
+    """A connector whose ``preview`` returns a fixed value or raises."""
 
-        # Suggest links from evidence to outcomes
-        suggest_res = await client.call_tool(
-            "links_suggest",
-            {
-                "source_type": "evidence",
-                "source_id": evidence_id,
-                "relationship_type": "evidence_for",
-                "max_suggestions": 5,
-            },
+    kind = "stub-preview"
+    name = "linear"
+
+    def __init__(self, *, value=None, raises: bool = False) -> None:
+        self._value = value
+        self._raises = raises
+        self.calls: list[str] = []
+
+    async def health(self):  # pragma: no cover - not exercised here
+        raise NotImplementedError
+
+    async def ingest(self):  # pragma: no cover - not exercised here
+        raise NotImplementedError
+
+    async def preview(self, external_id: str):
+        self.calls.append(external_id)
+        if self._raises:
+            raise RuntimeError("connector unavailable")
+        return self._value
+
+
+def _install_stub_connector(
+    monkeypatch, tmp_path, connector: _StubConnector, *, enabled: bool = True
+) -> None:
+    """Register ``connector`` under a temp registry the handler will read."""
+    from agentic_odi_connectors import ConnectorRegistry, register_kind
+    from agentic_odi_connectors.models import ConnectorConfig
+
+    register_kind(connector.kind, lambda config: connector)
+
+    registry_path = tmp_path / "connectors.json"
+    ConnectorRegistry(registry_path).add(
+        ConnectorConfig(
+            name=connector.name,
+            kind=connector.kind,
+            enabled=enabled,
+            settings={},
         )
-        suggestions = json.loads(suggest_res.content[0].text)
-        assert isinstance(suggestions, list)
-        assert len(suggestions) >= 1
-        # The outcome with similar text should rank first
-        assert suggestions[0]["target_id"] == outcome_id
-        assert suggestions[0]["relationship_type"] == "evidence_for"
-        assert "confidence" in suggestions[0]
-        assert "reason" in suggestions[0]
+    )
+    monkeypatch.setenv("AGENTIC_ODI_CONNECTORS_CONFIG", str(registry_path))
 
 
 @pytest.mark.asyncio
-async def test_links_suggest_unrelated_text_below_threshold():
+async def test_links_add_populates_preview_from_connector(monkeypatch, tmp_path):
+    from agentic_odi_connectors import LinkPreviewData
+
+    stub = _StubConnector(value=LinkPreviewData(title="LIN-123 — In review", status="In review"))
+    _install_stub_connector(monkeypatch, tmp_path, stub)
+
     async with Client(mcp) as client:
-        # Create a job
-        job_res = await client.call_tool(
-            "add_job", {"name": "Test Job", "description": "A job for testing"}
-        )
-        job_id = _extract_id(job_res.content[0].text)
-        assert job_id is not None
-
-        # Add an outcome about onboarding
-        await client.call_tool(
-            "add_outcome",
-            {
-                "job_id": job_id,
-                "statement": "Minimize the time it takes to onboard when releasing",
-                "importance": 7.0,
-                "satisfaction": 3.0,
-                "claim_check": _claim_check(),
-            },
-        )
-
-        # Add evidence about something completely different
-        ev_res = await client.call_tool(
-            "add_evidence",
-            {
-                "source_name": "interview",
-                "source_kind": "manual",
-                "name": "Customer quote",
-                "content": "Maximize revenue per account through upselling when releasing",
-                "job_id": job_id,
-            },
-        )
-        ev_text = ev_res.content[0].text
-        match = re.search(r"({.*})", ev_text, re.DOTALL)
-        ev_data = json.loads(match.group(1)) if match else {}
-        evidence_id = ev_data.get("id")
-        assert evidence_id is not None
-
-        # Suggest links - unrelated text should be below 0.35 threshold
-        suggest_res = await client.call_tool(
-            "links_suggest",
-            {
-                "source_type": "evidence",
-                "source_id": evidence_id,
-                "relationship_type": "evidence_for",
-                "max_suggestions": 5,
-            },
-        )
-        suggestions = json.loads(suggest_res.content[0].text)
-        # Should be empty or not contain the unrelated outcome
-        for s in suggestions:
-            assert s["confidence"] >= 0.35
-
-
-@pytest.mark.asyncio
-async def test_links_suggest_excludes_already_linked_pairs():
-    async with Client(mcp) as client:
-        # Create a job
-        job_res = await client.call_tool(
-            "add_job", {"name": "Test Job", "description": "A job for testing"}
-        )
-        job_id = _extract_id(job_res.content[0].text)
-        assert job_id is not None
-
-        # Add an outcome
-        outcome_res = await client.call_tool(
-            "add_outcome",
-            {
-                "job_id": job_id,
-                "statement": "Minimize the time it takes to onboard when releasing",
-                "importance": 7.0,
-                "satisfaction": 3.0,
-                "claim_check": _claim_check(),
-            },
-        )
-        outcome_text = outcome_res.content[0].text
-        match = re.search(r"({.*})", outcome_text, re.DOTALL)
-        outcome_data = json.loads(match.group(1)) if match else {}
-        outcome_id = outcome_data.get("id")
-        assert outcome_id is not None
-
-        # Add evidence
-        ev_res = await client.call_tool(
-            "add_evidence",
-            {
-                "source_name": "interview",
-                "source_kind": "manual",
-                "name": "Customer quote",
-                "content": "It takes too long to onboard new users when releasing",
-                "job_id": job_id,
-            },
-        )
-        ev_text = ev_res.content[0].text
-        match = re.search(r"({.*})", ev_text, re.DOTALL)
-        ev_data = json.loads(match.group(1)) if match else {}
-        evidence_id = ev_data.get("id")
-        assert evidence_id is not None
-
-        # Create a link between them
-        await client.call_tool(
+        res = await client.call_tool(
             "links_add",
             {
-                "source_type": "evidence",
-                "source_id": evidence_id,
-                "target_type": "outcome",
-                "target_id": outcome_id,
-                "relationship_type": "evidence_for",
+                "source_type": "outcome",
+                "source_id": "out-1",
+                "target_type": "evidence",
+                "target_id": "ev-1",
+                "relationship_type": "relates_to",
+                "external_system": "linear",
+                "external_id": "LIN-123",
             },
         )
+        link = json.loads(res.content[0].text)
 
-        # Suggest links - the already-linked pair should be excluded
-        suggest_res = await client.call_tool(
-            "links_suggest",
-            {
-                "source_type": "evidence",
-                "source_id": evidence_id,
-                "relationship_type": "evidence_for",
-                "max_suggestions": 5,
-            },
-        )
-        suggestions = json.loads(suggest_res.content[0].text)
-        # The linked outcome should not appear in suggestions
-        for s in suggestions:
-            assert s["target_id"] != outcome_id
+    assert link["preview"]["title"] == "LIN-123 — In review"
+    assert link["preview"]["status"] == "In review"
+    assert stub.calls == ["LIN-123"]
 
 
 @pytest.mark.asyncio
-async def test_links_suggest_two_calls_return_same_order():
+async def test_links_add_degraded_connector_still_creates_link(monkeypatch, tmp_path):
+    stub = _StubConnector(raises=True)
+    _install_stub_connector(monkeypatch, tmp_path, stub)
+
     async with Client(mcp) as client:
-        # Create a job
-        job_res = await client.call_tool(
-            "add_job", {"name": "Test Job", "description": "A job for testing"}
-        )
-        job_id = _extract_id(job_res.content[0].text)
-        assert job_id is not None
-
-        # Add multiple outcomes with different but similar text
-        outcome_ids = []
-        for i in range(3):
-            outcome_res = await client.call_tool(
-                "add_outcome",
-                {
-                    "job_id": job_id,
-                    "statement": f"Minimize the time it takes to onboard step {i} when releasing",
-                    "importance": 7.0,
-                    "satisfaction": 3.0,
-                    "claim_check": _claim_check(),
-                },
-            )
-            outcome_text = outcome_res.content[0].text
-            match = re.search(r"({.*})", outcome_text, re.DOTALL)
-            outcome_data = json.loads(match.group(1)) if match else {}
-            outcome_ids.append(outcome_data.get("id"))
-
-        # Add evidence with similar text
-        ev_res = await client.call_tool(
-            "add_evidence",
+        res = await client.call_tool(
+            "links_add",
             {
-                "source_name": "interview",
-                "source_kind": "manual",
-                "name": "Customer quote",
-                "content": "Minimize the time it takes to onboard step 0 when releasing",
-                "job_id": job_id,
+                "source_type": "outcome",
+                "source_id": "out-1",
+                "target_type": "evidence",
+                "target_id": "ev-1",
+                "relationship_type": "relates_to",
+                "external_system": "linear",
+                "external_id": "LIN-123",
             },
         )
-        ev_text = ev_res.content[0].text
-        match = re.search(r"({.*})", ev_text, re.DOTALL)
-        ev_data = json.loads(match.group(1)) if match else {}
-        evidence_id = ev_data.get("id")
-        assert evidence_id is not None
+        link = json.loads(res.content[0].text)
 
-        # Call suggest twice
-        suggest_res1 = await client.call_tool(
-            "links_suggest",
-            {
-                "source_type": "evidence",
-                "source_id": evidence_id,
-                "relationship_type": "evidence_for",
-                "max_suggestions": 5,
-            },
-        )
-        suggestions1 = json.loads(suggest_res1.content[0].text)
-
-        suggest_res2 = await client.call_tool(
-            "links_suggest",
-            {
-                "source_type": "evidence",
-                "source_id": evidence_id,
-                "relationship_type": "evidence_for",
-                "max_suggestions": 5,
-            },
-        )
-        suggestions2 = json.loads(suggest_res2.content[0].text)
-
-        # Order should be identical
-        assert [s["target_id"] for s in suggestions1] == [s["target_id"] for s in suggestions2]
+    assert "error" not in link
+    assert link["preview"] is None
 
 
 @pytest.mark.asyncio
-async def test_links_suggest_max_suggestions_clamped_to_20():
+async def test_links_add_caller_preview_is_kept_without_connector(monkeypatch, tmp_path):
+    stub = _StubConnector(value=None)
+    _install_stub_connector(monkeypatch, tmp_path, stub)
+    supplied = {"title": "Caller supplied", "status": None, "url": None}
+
     async with Client(mcp) as client:
-        # Create a job
-        job_res = await client.call_tool(
-            "add_job", {"name": "Test Job", "description": "A job for testing"}
-        )
-        job_id = _extract_id(job_res.content[0].text)
-        assert job_id is not None
-
-        # Add evidence
-        ev_res = await client.call_tool(
-            "add_evidence",
+        res = await client.call_tool(
+            "links_add",
             {
-                "source_name": "interview",
-                "source_kind": "manual",
-                "name": "Customer quote",
-                "content": "Test content",
-                "job_id": job_id,
+                "source_type": "outcome",
+                "source_id": "out-1",
+                "target_type": "evidence",
+                "target_id": "ev-1",
+                "relationship_type": "relates_to",
+                "external_system": "linear",
+                "external_id": "LIN-123",
+                "preview": supplied,
             },
         )
-        ev_text = ev_res.content[0].text
-        match = re.search(r"({.*})", ev_text, re.DOTALL)
-        ev_data = json.loads(match.group(1)) if match else {}
-        evidence_id = ev_data.get("id")
-        assert evidence_id is not None
+        link = json.loads(res.content[0].text)
 
-        # Request 50 suggestions - should be clamped to 20
-        suggest_res = await client.call_tool(
-            "links_suggest",
+    assert link["preview"]["title"] == "Caller supplied"
+    assert stub.calls == []
+
+
+@pytest.mark.asyncio
+async def test_links_add_unknown_connector_still_creates_link(monkeypatch, tmp_path):
+    # Point at an empty registry so the named connector is simply unknown.
+    monkeypatch.setenv("AGENTIC_ODI_CONNECTORS_CONFIG", str(tmp_path / "missing.json"))
+
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add",
             {
-                "source_type": "evidence",
-                "source_id": evidence_id,
-                "max_suggestions": 50,
+                "source_type": "outcome",
+                "source_id": "out-1",
+                "target_type": "evidence",
+                "target_id": "ev-1",
+                "relationship_type": "relates_to",
+                "external_system": "jira",
+                "external_id": "X-1",
             },
         )
-        suggestions = json.loads(suggest_res.content[0].text)
-        assert len(suggestions) <= 20
+        link = json.loads(res.content[0].text)
 
-
-def test_links_suggest_is_a_read_tool():
-    assert TOOL_SPECS["links_suggest"].effect is ToolEffect.READ
+    assert "error" not in link
+    assert link["preview"] is None

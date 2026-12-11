@@ -15,6 +15,13 @@ from agentic_odi_core.alternatives import (
     render_alternative_lines,
     solution_label,
 )
+from agentic_odi_core.autocomplete import (
+    AutocompleteSuggestion,
+    JourneyStage,
+    JourneyState,
+    detect_journey_stage,
+    suggest_completion,
+)
 from agentic_odi_core.connection import MCPConnectionConfig
 from agentic_odi_core.contract import (
     RESOURCE_SPECS,
@@ -103,6 +110,7 @@ from agentic_odi_core.models import (
     AlternativeKind,
     AlternativeLink,
     BetRecord,
+    Brief,
     BusinessImpactCategory,
     BusinessValue,
     CandidateSolution,
@@ -207,7 +215,6 @@ from agentic_odi_core.services import (
     manual_claim_check,
     require_claim_check,
 )
-from agentic_odi_core.similarity import normalize, token_overlap
 from agentic_odi_core.spine import (
     DEMO_SEAM,
     SEAM_OWNERS,
@@ -290,6 +297,7 @@ from agentic_odi_core.trust import (
 )
 
 __all__ = [
+    "Brief",
     "Bet",
     "BetRecord",
     "BetTracker",
@@ -349,6 +357,11 @@ __all__ = [
     "format_alternative_line",
     "render_alternative_lines",
     "solution_label",
+    "AutocompleteSuggestion",
+    "JourneyStage",
+    "JourneyState",
+    "detect_journey_stage",
+    "suggest_completion",
     "CustomerOutcomeNotFoundError",
     "CustomerValue",
     "DeltaDirection",
@@ -521,8 +534,6 @@ __all__ = [
     "evaluate_outcome_statement",
     "evidence_not_found",
     "format_opportunity_score_insight",
-    "normalize",
-    "token_overlap",
     "missing_stages",
     "error_envelope",
     "generate_steve_jobs_response",
