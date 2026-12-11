@@ -34,7 +34,7 @@
 
 **Files:**
 - Modify: `packages/core/src/agentic_odi_core/settings.py` (constants + `studio_token_path`/`load_studio_token`/`issue_studio_token` + private read/await/tighten helpers)
-- Create: `packages/core/tests/test_studio_token.py`
+- Create: `packages/core/tests/test_core_studio_token.py`
 
 **Interfaces:**
 - Consumes: `config_dir()` (same module), `_raw()` env discipline (same module).
@@ -68,7 +68,7 @@ abandoned-empty recovery; refused chmod does not raise.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest packages/core/tests/test_studio_token.py -q`
+Run: `uv run pytest packages/core/tests/test_core_studio_token.py -q`
 Expected: FAIL — helpers do not exist yet (ImportError/AttributeError).
 
 - [ ] **Step 3: Implement in `settings.py`**
@@ -82,13 +82,13 @@ guarded, parent-chmod guarded), generation `secrets.token_urlsafe(32)`.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `uv run pytest packages/core/tests/test_studio_token.py packages/core/tests/test_settings.py -q`
+Run: `uv run pytest packages/core/tests/test_core_studio_token.py packages/core/tests/test_settings.py -q`
 Expected: PASS (adjust filename if the settings suite is named differently).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/core/src/agentic_odi_core/settings.py packages/core/tests/test_studio_token.py
+git add packages/core/src/agentic_odi_core/settings.py packages/core/tests/test_core_studio_token.py
 git commit -m "feat(core): one unified per-install token helper in settings"
 ```
 
