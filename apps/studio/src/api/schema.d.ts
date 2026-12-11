@@ -354,6 +354,26 @@ export interface paths {
         patch: operations["patch_conversation_api_conversations__conversation_id__patch"];
         trace?: never;
     };
+    "/api/conversations/{conversation_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Conversation Feedback
+         * @description The stored verdicts for one conversation, newest first.
+         */
+        get: operations["list_conversation_feedback_api_conversations__conversation_id__feedback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations/{conversation_id}/tree": {
         parameters: {
             query?: never;
@@ -533,6 +553,46 @@ export interface paths {
          * @description Promote a record into a Job or a Desired Outcome.
          */
         post: operations["promote_evidence_api_evidence__evidence_id__promote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Feedback
+         * @description Store one verdict on one reply. A later verdict on the same reply replaces it.
+         */
+        post: operations["record_feedback_api_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/feedback/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Feedback Summary
+         * @description Counts by verdict for the current month, computed from stored rows only.
+         */
+        get: operations["feedback_summary_api_feedback_summary_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2029,6 +2089,53 @@ export interface components {
          * @enum {string}
          */
         Direction: "minimize" | "maximize";
+        /** FeedbackListResponse */
+        FeedbackListResponse: {
+            /** Feedback */
+            feedback?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * FeedbackRequest
+         * @description One verdict on one reply. `message_id` is the reply's stable client id.
+         */
+        FeedbackRequest: {
+            /** Comment */
+            comment?: string | null;
+            /** Conversation Id */
+            conversation_id: string;
+            /** Message Id */
+            message_id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "positive" | "negative";
+        };
+        /** FeedbackResponse */
+        FeedbackResponse: {
+            /** Feedback */
+            feedback: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * FeedbackSummaryResponse
+         * @description Counts by verdict, computed from stored rows for the current month.
+         */
+        FeedbackSummaryResponse: {
+            /**
+             * Negative
+             * @default 0
+             */
+            negative: number;
+            /**
+             * Positive
+             * @default 0
+             */
+            positive: number;
+        };
         /**
          * FocusRef
          * @description Which record the person is looking at, as a pointer and nothing more.
@@ -3618,6 +3725,37 @@ export interface operations {
             };
         };
     };
+    list_conversation_feedback_api_conversations__conversation_id__feedback_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     conversation_tree_api_conversations__conversation_id__tree_get: {
         parameters: {
             query?: never;
@@ -4075,6 +4213,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_feedback_api_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    feedback_summary_api_feedback_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackSummaryResponse"];
                 };
             };
         };

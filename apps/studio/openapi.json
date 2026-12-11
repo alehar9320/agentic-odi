@@ -1190,6 +1190,93 @@
         "title": "Direction",
         "type": "string"
       },
+      "FeedbackListResponse": {
+        "properties": {
+          "feedback": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Feedback",
+            "type": "array"
+          }
+        },
+        "title": "FeedbackListResponse",
+        "type": "object"
+      },
+      "FeedbackRequest": {
+        "description": "One verdict on one reply. `message_id` is the reply's stable client id.",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "conversation_id": {
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "message_id": {
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "positive",
+              "negative"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "message_id",
+          "type"
+        ],
+        "title": "FeedbackRequest",
+        "type": "object"
+      },
+      "FeedbackResponse": {
+        "properties": {
+          "feedback": {
+            "additionalProperties": true,
+            "title": "Feedback",
+            "type": "object"
+          }
+        },
+        "required": [
+          "feedback"
+        ],
+        "title": "FeedbackResponse",
+        "type": "object"
+      },
+      "FeedbackSummaryResponse": {
+        "description": "Counts by verdict, computed from stored rows for the current month.",
+        "properties": {
+          "negative": {
+            "default": 0,
+            "title": "Negative",
+            "type": "integer"
+          },
+          "positive": {
+            "default": 0,
+            "title": "Positive",
+            "type": "integer"
+          }
+        },
+        "title": "FeedbackSummaryResponse",
+        "type": "object"
+      },
       "FocusRef": {
         "additionalProperties": false,
         "description": "Which record the person is looking at, as a pointer and nothing more.\n\nThe client names the id; only the store has the words. Extra keys are\nrejected so a browser cannot slip its own label into the prompt.",
@@ -4095,6 +4182,46 @@
         "summary": "Patch Conversation"
       }
     },
+    "/api/conversations/{conversation_id}/feedback": {
+      "get": {
+        "description": "The stored verdicts for one conversation, newest first.",
+        "operationId": "list_conversation_feedback_api_conversations__conversation_id__feedback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conversation Feedback"
+      }
+    },
     "/api/conversations/{conversation_id}/tree": {
       "get": {
         "description": "The whole branch tree, so a reload reopens the branch that was on screen.",
@@ -4780,6 +4907,64 @@
           }
         },
         "summary": "Promote Evidence"
+      }
+    },
+    "/api/feedback": {
+      "post": {
+        "description": "Store one verdict on one reply. A later verdict on the same reply replaces it.",
+        "operationId": "record_feedback_api_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Feedback"
+      }
+    },
+    "/api/feedback/summary": {
+      "get": {
+        "description": "Counts by verdict for the current month, computed from stored rows only.",
+        "operationId": "feedback_summary_api_feedback_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackSummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Feedback Summary"
       }
     },
     "/api/health/llm": {

@@ -128,6 +128,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_error_status_map.py` | Status-to-error-code mapping and retryability for sidecar HTTP errors. |
 | `apps/studio-api/tests/test_studio_errors.py` | HTTP error shape, status mapping, and request-id correlation. |
 | `apps/studio-api/tests/test_studio_evidence.py` | The evidence routes: capture with a link, promote it, delete it. |
+| `apps/studio-api/tests/test_studio_feedback.py` | Message feedback stays local: one row per reply, replaceable, summarised honestly. |
 | `apps/studio-api/tests/test_studio_focus.py` | The record a PM is looking at must reach the model — in the store's own words. |
 | `apps/studio-api/tests/test_studio_funnel.py` | The sidecar is the thing that launches, so the sidecar is the thing that counts. |
 | `apps/studio-api/tests/test_studio_llm_proxy.py` | Tests for the sidecar LLM chat proxy. |

@@ -671,6 +671,7 @@ class StoreObservationUpdateRequest(BaseModel):
     data: dict[str, Any] | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
 
+
 class FeedbackRequest(BaseModel):
     """One verdict on one reply. `message_id` is the reply's stable client id."""
 
