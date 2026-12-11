@@ -1751,18 +1751,13 @@ html.theme-light .composer__shell[data-state="offline"] {
 }
 
 .composer__starters {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
   list-style: none;
-  margin: 0 0 2px 0;
+  margin: 12px 0 0 0;
   padding: 0;
-}
-
-@media (min-width: 720px) {
-  .composer__starters {
-    grid-template-columns: repeat(3, 1fr);
-  }
 }
 
 .composer__starter--link {

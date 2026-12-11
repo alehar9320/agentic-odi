@@ -358,6 +358,11 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("scroll-snap-type: x proximity");
     expect(block).toContain(".suggestion--pill");
     expect(block).toContain("white-space: nowrap");
+    // The mobile rail's flex properties are no-ops unless the base rule is a
+    // flex container; a grid base stacks the pills into one row per pill.
+    const baseStarters = readBlock(".composer__starters");
+    expect(baseStarters).toContain("display: flex");
+    expect(baseStarters).not.toContain("display: grid");
   });
 
   it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {
