@@ -48,6 +48,7 @@ fn splash_enabled() -> bool {
 /// measuring from builder time would eat into the minimum display before the
 /// splash ever painted.
 struct Splash {
+    boot: Instant,
     shown: Mutex<Instant>,
     revealed: AtomicBool,
 }
@@ -76,17 +77,17 @@ fn reveal(app: &tauri::AppHandle) {
 /// neither side can hang the launch on the other.
 #[tauri::command]
 fn set_complete(app: tauri::AppHandle, splash: tauri::State<'_, Splash>) {
-    let elapsed = splash
+    let visible_elapsed = splash
         .shown
         .lock()
         .map(|shown| shown.elapsed())
         .unwrap_or(Duration::ZERO);
     // A boot under the skip threshold means the splash barely painted; waiting
     // out the minimum would only slow a fast machine down.
-    let remaining = if elapsed < SPLASH_SKIP_BELOW {
+    let remaining = if splash.boot.elapsed() < SPLASH_SKIP_BELOW {
         Duration::ZERO
     } else {
-        SPLASH_MIN_VISIBLE.saturating_sub(elapsed)
+        SPLASH_MIN_VISIBLE.saturating_sub(visible_elapsed)
     };
     std::thread::spawn(move || {
         if !remaining.is_zero() {
@@ -165,6 +166,7 @@ pub fn run() {
         )
         .manage(Sidecars(Mutex::new(Vec::new())))
         .manage(Splash {
+            boot: Instant::now(),
             shown: Mutex::new(Instant::now()),
             revealed: AtomicBool::new(false),
         })
