@@ -66,6 +66,20 @@ def test_missing_studio_assets_keys_on_installer_type():
     assert "*.AppImage" not in missing
 
 
+def test_missing_studio_assets_requires_the_updater_manifest():
+    # Bundles without latest.json cannot update anybody; a release carrying
+    # every installer type but no manifest is missing an asset and must
+    # rebuild on the next run instead of being pronounced complete.
+    present = [
+        "studio_0.12.0_amd64.deb",
+        "studio_0.12.0_amd64.AppImage",
+        "studio_0.12.0_universal.dmg",
+        "studio_0.12.0_x64-setup.exe",
+    ]
+    assert "latest.json" in missing_assets("studio", "0.12.0", present)
+    assert missing_assets("studio", "0.12.0", present + ["latest.json"]) == []
+
+
 def test_should_build_only_when_something_is_missing_or_forced():
     assert should_build(["install.sh"], force=False) is True
     assert should_build([], force=False) is False

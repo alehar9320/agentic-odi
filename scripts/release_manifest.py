@@ -96,14 +96,17 @@ PLATFORM_SUFFIXES: dict[str, tuple[str, ...]] = {
 }
 
 # Architecture tokens that may appear in a bundle's file name for each platform
-# key. Two keys can share a suffix set (macOS ships both ``.app.tar.gz`` and
-# ``.dmg`` for aarch64 and x86_64), so discovery must disambiguate by the
-# architecture token in the name: an Intel Mac must never be offered the Apple
-# Silicon bundle, and vice versa. Keys with no entry keep the legacy
-# first-suffix-match behavior.
+# key, most specific first. Two keys can share a suffix set (macOS ships both
+# ``.app.tar.gz`` and ``.dmg`` for aarch64 and x86_64), so discovery must
+# disambiguate by the architecture token in the name: an Intel Mac must never
+# be offered the Apple Silicon bundle, and vice versa. ``universal`` matches
+# both macOS keys — the single universal build is the one bundle either
+# architecture runs. A key with tokens that match no candidate gets nothing
+# (discovery fails), never a fallback to another architecture's bundle. Keys
+# with no entry keep the legacy first-suffix-match behavior.
 PLATFORM_ARCH_TOKENS: dict[str, tuple[str, ...]] = {
-    "darwin-aarch64": ("aarch64", "arm64"),
-    "darwin-x86_64": ("x86_64", "x64", "amd64"),
+    "darwin-aarch64": ("aarch64", "arm64", "universal"),
+    "darwin-x86_64": ("x86_64", "x64", "amd64", "universal"),
 }
 
 
@@ -128,11 +131,16 @@ def select_artifact(key: str, names: list[str], suffixes: tuple[str, ...]) -> st
         if not hits:
             continue
         if arch_tokens:
-            arch_hits = [name for name in hits if any(token in name for token in arch_tokens)]
-            chosen = arch_hits[0] if arch_hits else hits[0]
-        else:
-            chosen = hits[0]
-        return chosen
+            # Most specific token first, so a per-architecture bundle wins
+            # over a universal one when both somehow ship. No token match
+            # means this suffix holds only another architecture's bundle:
+            # try the next suffix, and ultimately return None.
+            for token in arch_tokens:
+                for name in hits:
+                    if token in name:
+                        return name
+            continue
+        return hits[0]
     return None
 
 

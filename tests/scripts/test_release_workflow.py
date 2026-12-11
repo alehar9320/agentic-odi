@@ -10,6 +10,7 @@ make asset attachment independent of who created the tag.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -22,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 TAURI = ROOT / ".github" / "workflows" / "tauri-release.yml"
 BUILD_BINARY = ROOT / "scripts" / "build_binary.sh"
+TAURI_CONF = ROOT / "apps" / "studio" / "src-tauri" / "tauri.conf.json"
 
 RELEASE_PLEASE_WORKFLOW = '"release-please"'
 RESOLVED_TAG = "${{ needs.resolve.outputs.tag }}"
@@ -140,3 +142,51 @@ def test_build_binary_zips_windows_archive_with_python_stdlib(tmp_path: Path) ->
     assert archive.is_file()
     with zipfile.ZipFile(archive) as zf:
         assert "odi.exe" in zf.namelist()
+
+
+def test_tauri_builds_one_universal_macos_bundle() -> None:
+    """One universal dmg serves Apple Silicon and Intel; no per-arch leg to cancel."""
+    text = TAURI.read_text(encoding="utf-8")
+    assert "--target universal-apple-darwin" in text
+    assert "--target aarch64-apple-darwin" not in text
+    assert "--target x86_64-apple-darwin" not in text
+    assert text.count("platform: macos-latest") == 1
+
+
+def test_tauri_preflight_warns_instead_of_failing_without_a_signing_key() -> None:
+    """#1279: no updater key means unsigned bundles, not a suppressed release."""
+    text = TAURI.read_text(encoding="utf-8")
+    normalized = _normalized(TAURI)
+    assert "signed_updater=false" in text
+    assert "signed_updater=true" in text
+    assert "steps.check-key.outputs.signed_updater" in normalized
+    # The manifest and its verifier only make sense for a signed release.
+    manifest_block = text.split("\n  manifest:\n", 1)[1].split("\n  # A release without", 1)[0]
+    verify_block = text.split("\n  verify:\n", 1)[1]
+    assert "needs.preflight.outputs.signed_updater == 'true'" in manifest_block
+    assert "needs.preflight.outputs.signed_updater == 'true'" in verify_block
+    # Unsigned desktop bundles still build: updater artifacts are dropped via
+    # config override when the key is absent (the CLI errors otherwise).
+    assert "createUpdaterArtifacts" in text
+
+
+def test_tauri_macos_bundle_is_sealed_with_an_adhoc_identity_by_default() -> None:
+    """Without a Developer ID secret the bundle is adhoc-sealed, never linker-only.
+
+    A linker-signed-only bundle fails `codesign --verify` and Gatekeeper
+    calls it "damaged". The env var APPLE_SIGNING_IDENTITY overwrites this
+    config value in Tauri, so a future Developer ID build needs no edit.
+    """
+    conf = json.loads(TAURI_CONF.read_text(encoding="utf-8"))
+    assert conf["bundle"]["macOS"]["signingIdentity"] == "-"
+    # ...and the workflow still feeds the env override when a cert is present.
+    assert "APPLE_SIGNING_IDENTITY" in TAURI.read_text(encoding="utf-8")
+
+
+def test_tauri_csp_allows_the_users_own_loopback_model_on_any_port() -> None:
+    """Desktop users point the model at Ollama/LM Studio on arbitrary ports."""
+    conf = json.loads(TAURI_CONF.read_text(encoding="utf-8"))
+    csp = conf["app"]["security"]["csp"]
+    connect_src = next(d for d in csp.split(";") if d.strip().startswith("connect-src"))
+    assert "http://localhost:*" in connect_src
+    assert "http://127.0.0.1:*" in connect_src

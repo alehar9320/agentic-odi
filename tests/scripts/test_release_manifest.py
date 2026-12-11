@@ -72,6 +72,27 @@ def test_select_artifact_returns_none_when_the_platform_has_no_bundle():
     )
 
 
+def test_select_artifact_never_hands_the_arm_bundle_to_intel():
+    # Only an Apple Silicon bundle is attached: the Intel key must come back
+    # empty so discovery fails loudly instead of pointing Intel Macs at an
+    # arm binary their updater cannot install.
+    names = ["studio_0.12.0_aarch64.app.tar.gz", "studio_0.12.0_aarch64.dmg"]
+    assert select_artifact("darwin-x86_64", names, PLATFORM_SUFFIXES["darwin-x86_64"]) is None
+
+
+def test_select_artifact_never_hands_the_intel_bundle_to_arm():
+    names = ["studio_0.12.0_x64.app.tar.gz", "studio_0.12.0_x64.dmg"]
+    assert select_artifact("darwin-aarch64", names, PLATFORM_SUFFIXES["darwin-aarch64"]) is None
+
+
+def test_select_artifact_universal_bundle_serves_both_darwin_keys():
+    # The single universal build is the one bundle both Mac architectures run.
+    names = ["studio_0.12.0_universal.app.tar.gz", "studio_0.12.0_universal.dmg"]
+    for key in ("darwin-aarch64", "darwin-x86_64"):
+        chosen = select_artifact(key, names, PLATFORM_SUFFIXES[key])
+        assert chosen == "studio_0.12.0_universal.app.tar.gz"
+
+
 def test_select_artifact_rejects_an_unknown_key():
     with pytest.raises(ValueError, match="unknown platform key"):
         select_artifact("linux-riscv", [], (".AppImage",))
