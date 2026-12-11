@@ -1,3 +1,11 @@
+---
+title: Agent Assignment
+blurb: Which agents take issues, how to claim one, and when a claim expires.
+nav_group: Operate
+nav_order: 3
+slug: agents
+---
+
 # Agent Assignment
 
 Who can take a GitHub issue in this repository, how an agent records that it has
@@ -278,7 +286,11 @@ Two practical consequences:
 - Read `AGENTS.md` and `.agents/rules/agent_instructions.md` before writing code.
   Kiro additionally reads `.kiro/steering/`; Qoder Action reads `AGENTS.md`.
 - Never push to `main` and never merge. Agents open pull requests; a human merges.
-  The `main-requires-ci-green` ruleset requires `CI green` and `PR guardrails`.
+  The `main-requires-ci-green` ruleset requires `CI green` and `PR guardrails`
+  before a merge to `main` can complete, and `protect-main` refuses direct pushes,
+  deletions, and force pushes. A ruleset cannot require a label, so `ai-merge-safe`
+  is enforced by the merge path (`scripts/pr_ai_authorize.py`) rather than by
+  GitHub settings; see [ADR 0007](architecture/adr/0007-branch-protection-enforces-checks-not-labels.md).
 - Fill in the pull request template truthfully, including the machine-readable
   diff summary and the `AGENT_METADATA` block. The guardrails compare the claims
   with the actual diff.
@@ -374,3 +386,10 @@ These are real limits of the current setup, not aspirations:
   — announcement on 2026-10-29.
 - Repository evidence: `gh api repos/alehar9320/agentic-odi/assignees`, issue
   labels, issue comments, and the branch list, all read on 2026-10-31.
+
+
+## Automated issue claims (canonical)
+
+Use the branch-based claim primitive documented in [agents_claim.md](agents_claim.md).  
+Pre-flight: `gh pr list --repo alehar9320/agentic-odi --state open --search '<issue> in:body,title'` and inspect the issue labels/comments.  
+Claims expire after 24 hours of inactivity with no open PR progress. Legacy labels `agent-claim/*`, `claimed/*` are retired for new claims.

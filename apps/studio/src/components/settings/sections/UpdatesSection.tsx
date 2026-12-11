@@ -1,48 +1,17 @@
-import { useUpdateService, useUpdateSnapshot } from "../../../updater";
+import { UpdateSettings } from "../../../updater";
 
 /**
- * Updates in Settings: the current state and at most one action.
- * The banner handles urgent restart flows elsewhere; this row is the
- * configuration-facing summary.
+ * Updates: the update row and nothing else.
+ *
+ * The updater owns its own provider-backed state, so a failure to check for an
+ * update never reaches the sections beside it. The tour and the essay about how
+ * the studio works live in About, so updater state is not repeated beside it and
+ * the tour keeps exactly one entry point (#533).
  */
 export function UpdatesSection() {
-  const service = useUpdateService();
-  const snapshot = useUpdateSnapshot();
-  const supported = snapshot.phase !== "unsupported";
-  const busy =
-    snapshot.phase === "checking" ||
-    snapshot.phase === "downloading" ||
-    snapshot.phase === "installing";
-
-  const action =
-    !supported ? null : snapshot.phase === "ready" ? (
-      <button type="button" className="button button--ghost" onClick={() => void service.installAndRestart()}>
-        Restart to update
-      </button>
-    ) : snapshot.phase === "error" ? (
-      <button type="button" className="button button--ghost" onClick={() => void service.retry()}>
-        Try again
-      </button>
-    ) : (
-      <button
-        type="button"
-        className="button button--ghost"
-        disabled={busy}
-        onClick={() => void service.check()}
-      >
-        {snapshot.phase === "checking" ? "Checking…" : "Check for updates"}
-      </button>
-    );
-
   return (
-    <section className="settings__section settings__updates" aria-labelledby="settings-updates-heading">
-      <h3 className="settings__title" id="settings-updates-heading">
-        Updates
-      </h3>
-      <p className="settings__updates-row">
-        <span>{service.statusLine()}</span>
-        {action}
-      </p>
-    </section>
+    <div className="settings__section">
+      <UpdateSettings />
+    </div>
   );
 }

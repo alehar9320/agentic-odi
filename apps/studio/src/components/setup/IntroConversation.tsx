@@ -23,6 +23,7 @@ import {
 } from "../../lib/intro";
 import { isSavePhrase } from "../../lib/setup";
 import { useStudio } from "../../state/StudioContext";
+import { addPaletteRecent } from "../../lib/paletteRecents";
 import type { StudioBrief, WorkspacePanelId } from "../../types";
 import { Composer } from "../chat/Composer";
 import { Markdown } from "../chat/Markdown";
@@ -410,6 +411,7 @@ export function IntroConversation() {
   function handleCommand(command: StudioCommand) {
     if (PANEL_COMMANDS.has(command.id)) {
       openPanel(command.id as WorkspacePanelId);
+      addPaletteRecent(command.id as WorkspacePanelId);
       return;
     }
     if (command.id === "impact") {

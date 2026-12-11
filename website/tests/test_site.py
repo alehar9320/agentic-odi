@@ -51,11 +51,16 @@ ALLOWED_EXTERNAL_PREFIXES = (
     "https://pypi.org/project/",
     "https://codecov.io",
     "https://developers.cloudflare.com",
+    "https://img.shields.io",
     "https://docs.entire.io",
     "https://www.chromatic.com",
     "https://playwright.dev",
     "https://freebuff.com",
     "https://pi.dev",
+    # Composio's hosted MCP endpoint and its session API, which the connector
+    # guide documents for the `composio` preset.
+    "https://connect.composio.dev/mcp",
+    "https://backend.composio.dev",
     # The agent vendors whose docs the assignment guide cites as sources.
     "https://docs.openhands.dev",
     "https://kiro.dev",
@@ -66,6 +71,11 @@ ALLOWED_EXTERNAL_PREFIXES = (
     # A placeholder in the connector documentation. It is not routable, and
     # it is shown as an example of what a connector URL looks like.
     "https://mcp.internal.example",
+    # Composio's documented MCP entry points, cited as sources by the
+    # connectors guide: the shared OAuth URL the preset encodes, and the
+    # session-create endpoint the session-scoped recipe calls.
+    "https://connect.composio.dev/mcp",
+    "https://backend.composio.dev/api/v3.1/tool_router/session",
     # The local endpoints, which the site points developers at.
     "http://localhost:8000/mcp",
     "http://localhost:8000",
@@ -407,11 +417,13 @@ def test_the_landing_carries_complete_social_metadata():
     assert _meta(html, "og:type") == "website"
     assert _meta(html, "og:site_name") == "Agentic ODI"
     assert _meta(html, "og:url") == PAGES_URL
-    assert _meta(html, "og:image") == PAGES_URL + "assets/og.png"
+    image = _meta(html, "og:image")
+    assert image is not None and image.startswith(f"{PAGES_URL}og/") and image.endswith(".png")
+    assert _meta(html, "og:image:alt"), "the card needs a text equivalent"
     assert _meta(html, "twitter:card") == "summary_large_image"
     assert _meta(html, "twitter:title")
     assert _meta(html, "twitter:description")
-    assert _meta(html, "twitter:image") == PAGES_URL + "assets/og.png"
+    assert _meta(html, "twitter:image") == image
     assert f'<link rel="canonical" href="{PAGES_URL}">' in html
     assert html.count('name="theme-color"') == 1
 
@@ -506,16 +518,22 @@ def test_every_page_resolves_its_own_assets(page: str):
 @pytest.mark.parametrize("page", all_pages())
 def test_page_weights_are_within_budget(page: str):
     size = _built_root(page).stat().st_size
-    # The MCP reference was the long pole: every tool's argument table and the
-    # whole ODI schema live on that one page, so it grows with each paginated
-    # list tool and each entity we add. The V2MOM entity, the five
-    # scheduled-work tools, and the three signal tools bring the page to ~78 KB;
-    # the four Stage 5 and 6 tools (segment_market, get_segments, get_strategy,
-    # propose_strategy) bring it to ~80 KB; the four outcome-proposal tools
-    # (propose_outcome, list_proposals, approve_proposal, reject_proposal)
-    # bring it to ~85 KB. The assistant-ui ledger (issue #429) puts 129 rows
-    # on the Development page, which now reaches ~93 KB and is the new long
-    # pole; it is a coverage record, not decoration, so the ceiling moves.
-    # The Study entity and its two tools (open_study, list_studies) add the
-    # last few KB to the MCP reference page.
-    assert size <= 100 * 1024, f"{page}: {size} bytes"
+    # The page budget is a soft ceiling: individual pages are coverage records
+    # (ledgers, entity docs, schema references), not decoration, so the ceiling
+    # moves with legitimate content growth rather than trimming reference
+    # material. The MCP reference is the long pole at ~142 KB: it lists every
+    # tool's schema, and the merged interview, candidate and trust surfaces add
+    # dozens of entries. It grew ~28 KB when those branches landed together, so
+    # the ceiling moves once more -- and the next growth should extract the tool
+    # list into its own page rather than raise this number again.
+    assert size <= 170 * 1024, f"{page}: {size} bytes"
+
+
+def test_assistant_ui_ledger_and_projection_render_at_build_time():
+    ledger_html = read_page("docs/assistant-ui-ledger/index.html")
+    assert "The count" in ledger_html
+    assert "useExternalStoreRuntime" in ledger_html
+
+    studio_html = read_page("docs/studio/index.html")
+    assert "useExternalStoreRuntime" in studio_html
+    assert "BUILD_TIME" not in studio_html
