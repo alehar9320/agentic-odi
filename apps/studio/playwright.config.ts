@@ -104,12 +104,10 @@ export default defineConfig({
       // with animation disabled. It is a screenshot contract, so it compares
       // every test and keeps the images under version control.
       //
-      // It is deliberately NOT part of `npm run test:e2e`. A comparison needs a
-      // committed baseline rendered on the same browser build, and this
-      // repository has none yet; running it in the product lane made the lane
-      // red on every push for a reason no test could fix. It runs when asked
-      // for (`npm run test:e2e:visual`), and joins the product lane once its
-      // baselines are committed and reviewed.
+      // It is deliberately NOT part of `npm run test:e2e`: the product lane
+      // stays the behavioural suite, and the pixel contract runs in its own
+      // required `visual` CI job (`npm run test:e2e:visual`) now that its
+      // Linux baselines are committed under `e2e/visual.spec.ts-snapshots/`.
       name: "visual",
       use: {
         ...devices["Desktop Chrome"],

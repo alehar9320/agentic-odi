@@ -14,7 +14,7 @@ import { MULTI_JOB, RECORD_JOB, seedCanvas, seedSegments } from "./visual/fixtur
  * it records what the Studio looks like and fails when the rendering changes.
  *
  * Run it with `playwright test --project=visual` and review the diffs in
- * `e2e/__screenshots__/visual.spec.ts-snapshots/`.
+ * `e2e/visual.spec.ts-snapshots/`.
  */
 const VIEWPORTS = [
   { name: "desktop", width: 1280, height: 800 },

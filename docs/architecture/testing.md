@@ -419,7 +419,7 @@ The project is called `visual` and runs with `npm run test:e2e:visual`
 (`playwright test --project=visual`). It is a **required** CI job (`.github/workflows/ci.yml`
 job `visual`) and blocks merges when rendering changes.
 
-**Baselines** live under `e2e/__screenshots__/visual.spec.ts-snapshots/` and are
+**Baselines** live under `e2e/visual.spec.ts-snapshots/` and are
 committed to the repository. They are rendered on Linux (the CI runner) with
 `animations: "disabled"`, `caret: "hide"`, and `scale: "css"` from
 `playwright.config.ts`. A baseline change must be reviewed by eye before the
