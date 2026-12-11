@@ -63,9 +63,7 @@ def test_issuing_twice_keeps_the_same_token(
     assert _studio_token() == _studio_token()
 
 
-def test_a_refused_chmod_does_not_raise(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_refused_chmod_does_not_raise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "studio-token"))
 
     def refuse(*args: object, **kwargs: object) -> None:

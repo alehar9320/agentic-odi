@@ -154,6 +154,7 @@ def _studio_token() -> str:
             path.unlink()
         except OSError:
             pass
+        log.warning("Failed to write the sidecar token file; removing the partial token.")
         raise
     # Covers a pre-existing loose (e.g. empty) file, whose mode ``os.open``
     # does not change, and an already-existing loose directory.
