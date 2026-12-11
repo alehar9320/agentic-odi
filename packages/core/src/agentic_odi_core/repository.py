@@ -8,6 +8,7 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Protocol, TypeVar
 
+from agentic_odi_core.briefing import Briefing
 from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
@@ -217,6 +218,7 @@ class Repository(Protocol):
     scheduled_work: dict[str, ScheduledWork]
     score_snapshots: list[ScoreSnapshot]
     survey_input_sets: dict[str, SurveyInputSet]
+    briefings: dict[str, Briefing]
     segments: dict[str, Segment]
     strategies: dict[str, Strategy]
     candidates: dict[str, CandidateSolution]
@@ -341,6 +343,9 @@ class Repository(Protocol):
     ) -> list[ScheduledWork]: ...
     def update_scheduled_work(self, work_id: str, updates: dict) -> ScheduledWork | None: ...
     def delete_scheduled_work(self, work_id: str) -> bool: ...
+    def add_briefing(self, briefing: Briefing) -> Briefing: ...
+    def get_briefing(self, run_id: str) -> Briefing | None: ...
+    def latest_briefing(self) -> Briefing | None: ...
     def add_segment(self, segment: Segment) -> Segment: ...
     def get_segment(self, segment_id: str) -> Segment | None: ...
     def list_segments(self, job_id: str | None = None) -> list[Segment]: ...
@@ -464,6 +469,7 @@ class InMemoryRepository:
         self.scheduled_work: dict[str, ScheduledWork] = {}
         self.score_snapshots: list[ScoreSnapshot] = []
         self.survey_input_sets: dict[str, SurveyInputSet] = {}
+        self.briefings: dict[str, Briefing] = {}
         self.segments: dict[str, Segment] = {}
         self.strategies: dict[str, Strategy] = {}
         #: The store holds one vision, keyed by a fixed name rather than a
@@ -1033,6 +1039,24 @@ class InMemoryRepository:
             return True
         return False
 
+    def add_briefing(self, briefing: Briefing) -> Briefing:
+        self._append_event()
+        self.briefings[briefing.run_id] = briefing
+        return briefing
+
+    def get_briefing(self, run_id: str) -> Briefing | None:
+        return self.briefings.get(run_id)
+
+    def latest_briefing(self) -> Briefing | None:
+        """The most recently created briefing, or None before any run finished.
+
+        Ties are broken by run id so two briefings written in the same instant
+        still order the same way every read.
+        """
+        if not self.briefings:
+            return None
+        return max(self.briefings.values(), key=lambda item: (item.created_at, item.run_id))
+
     def add_score_snapshot(self, snapshot: ScoreSnapshot) -> ScoreSnapshot:
         self.score_snapshots.append(snapshot)
         return snapshot
@@ -1410,6 +1434,7 @@ class InMemoryRepository:
         self._last_input_event_id = 0
         self.jobs.clear()
         self.scheduled_work.clear()
+        self.briefings.clear()
         self.steps.clear()
         self.outcomes.clear()
         self.customer_outcomes.clear()

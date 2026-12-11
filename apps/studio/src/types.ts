@@ -610,6 +610,27 @@ export interface Signal {
   fingerprint: string;
 }
 
+/** What a briefing line says happened. The product knows only these three moves. */
+export type BriefingKind = "added" | "changed" | "failed";
+
+/**
+ * One line of the morning briefing, always naming the record behind it, so a
+ * rendered line can open exactly what it describes.
+ */
+export interface BriefingItem {
+  kind: BriefingKind;
+  text: string;
+  record_id: string;
+  record_kind: SignalSubjectKind;
+}
+
+/** The last finished run's briefing. Zero items is the honest empty night. */
+export interface Briefing {
+  run_id: string;
+  created_at: string;
+  items: BriefingItem[];
+}
+
 export interface ChatStreamRequest {
   base_url: string;
   api_key: string;

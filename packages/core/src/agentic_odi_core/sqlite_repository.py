@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from agentic_odi_core.briefing import Briefing, briefing_from_dict
 from agentic_odi_core.errors import ConflictError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE, Event
@@ -117,6 +118,7 @@ class SQLiteRepository(Repository):
         self.scheduled_work: dict[str, ScheduledWork] = {}
         self.score_snapshots: list[ScoreSnapshot] = []
         self.survey_input_sets: dict[str, SurveyInputSet] = {}
+        self.briefings: dict[str, Briefing] = {}
         self.segments: dict[str, Segment] = {}
         self.strategies: dict[str, Strategy] = {}
         self.candidates: dict[str, CandidateSolution] = {}
@@ -338,6 +340,8 @@ class SQLiteRepository(Repository):
             self._merge_updates(self.scheduled_work, p, ScheduledWork)
         elif et == "SCHEDULED_WORK_DELETED":
             self.scheduled_work.pop(p["id"], None)
+        elif et == "BRIEFING_WRITTEN":
+            self.briefings[p["run_id"]] = briefing_from_dict(p)
 
         elif et == "INTERVIEW_DELETED":
             interview_id = p["id"]
@@ -1273,6 +1277,29 @@ class SQLiteRepository(Repository):
                 self._sync()
                 return True
             return False
+
+    def add_briefing(self, briefing: Briefing) -> Briefing:
+        with self._lock:
+            self.store.append(
+                "BRIEFING_WRITTEN",
+                briefing.as_dict(),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return briefing
+
+    def get_briefing(self, run_id: str) -> Briefing | None:
+        with self._lock:
+            self._sync()
+            return self.briefings.get(run_id)
+
+    def latest_briefing(self) -> Briefing | None:
+        with self._lock:
+            self._sync()
+            if not self.briefings:
+                return None
+            return max(self.briefings.values(), key=lambda item: (item.created_at, item.run_id))
 
     def add_segment(self, segment: Segment) -> Segment:
         with self._lock:

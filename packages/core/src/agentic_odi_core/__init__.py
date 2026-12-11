@@ -22,6 +22,12 @@ from agentic_odi_core.autocomplete import (
     detect_journey_stage,
     suggest_completion,
 )
+from agentic_odi_core.briefing import (
+    BRIEFING_KINDS,
+    Briefing,
+    BriefingItem,
+    build_briefing,
+)
 from agentic_odi_core.connection import MCPConnectionConfig
 from agentic_odi_core.contract import (
     RESOURCE_SPECS,
@@ -297,6 +303,7 @@ from agentic_odi_core.trust import (
 )
 
 __all__ = [
+    "BRIEFING_KINDS",
     "Brief",
     "Bet",
     "BetRecord",
@@ -304,13 +311,13 @@ __all__ = [
     "BriefDocument",
     "BriefFigure",
     "BriefRenderer",
+    "Briefing",
+    "BriefingItem",
     "ScheduledWork",
     "ScheduledWorkNotFoundError",
     "OutcomeScoreMismatchError",
     "CandidateSolution",
     "CandidateStatus",
-    "assert_outcome_scores_match",
-    "load_score_fixture",
     "ScheduledWorkStatus",
     "ScheduledWorkTriggerType",
     "Segment",
@@ -326,6 +333,9 @@ __all__ = [
     "Study",
     "StudyNotFoundError",
     "StudyStatus",
+    "assert_outcome_scores_match",
+    "build_briefing",
+    "load_score_fixture",
     "scheduled_work_not_found",
     "segment_verdict",
     "unclustered_outcomes",

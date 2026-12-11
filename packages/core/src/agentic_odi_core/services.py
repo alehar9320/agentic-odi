@@ -13,6 +13,7 @@ from typing import Any, Literal, TypeVar
 
 from pydantic import ValidationError as PydanticValidationError
 
+from agentic_odi_core.briefing import Briefing, build_briefing
 from agentic_odi_core.errors import AlreadyPromotedError, NotFoundError, ValidationError
 from agentic_odi_core.evaluation import (
     OutcomeStatementError,
@@ -2474,7 +2475,29 @@ class ODIService:
         updated = self.repo.update_scheduled_work(work_id, updates)
         if updated is None:
             raise ScheduledWorkNotFoundError(work_id)
+        # A dispatched run is a finished run from the store's point of view: no
+        # executor is installed, so nothing changed, and the briefing says so
+        # rather than inventing a line. The run id is fresh, so a later dispatch
+        # is its own briefing and never overwrites this one.
+        self.complete_run({"run_id": str(uuid.uuid4()), "changes": []})
         return updated
+
+    def complete_run(self, run_result: Mapping[str, Any] | None) -> Briefing:
+        """Store the briefing for a finished run and return it.
+
+        One briefing per run: the store is keyed by ``run_id``, so a rerun of
+        the same id replaces its own record and every other run keeps its own.
+        A run that found nothing stores a briefing with zero items.
+        """
+        briefing = build_briefing(run_result)
+        return self.repo.add_briefing(briefing)
+
+    def get_briefing(self, run_id: str) -> Briefing | None:
+        return self.repo.get_briefing(run_id)
+
+    def latest_briefing(self) -> Briefing | None:
+        """The most recently created briefing, or None before any run finished."""
+        return self.repo.latest_briefing()
 
     # -- Stage 5: outcome-based segments -------------------------------------
 

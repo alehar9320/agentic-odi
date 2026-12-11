@@ -6515,6 +6515,106 @@ details[open] summary {
   letter-spacing: -0.01em;
 }
 
+/* ------------------------------------------------------------------ */
+/* Morning briefing: the last run, in a line a person can read        */
+/* ------------------------------------------------------------------ */
+.briefing-banner {
+  flex: none;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto 10px;
+  padding: 14px 18px;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(255, 255, 255, 0.01) 100%);
+  border-color: rgba(139, 140, 248, 0.25);
+  animation: fade-in var(--motion-slow) var(--ease-out);
+}
+
+/* A reader who asked for less motion gets the card without the fade. */
+.briefing-banner--still {
+  animation: none;
+}
+
+.briefing-banner__title {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.briefing-banner__empty {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.briefing-banner__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.briefing-banner__line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-in-out);
+}
+
+.briefing-banner__line:hover {
+  background: var(--surface-hover);
+}
+
+.briefing-banner__line:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.briefing-banner__kind {
+  flex: none;
+  min-width: 62px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.briefing-banner__kind--added {
+  color: var(--green);
+}
+
+.briefing-banner__kind--changed {
+  color: var(--accent);
+}
+
+.briefing-banner__kind--failed {
+  color: var(--red);
+}
+
+.briefing-banner__text {
+  font-size: 0.88rem;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.briefing-banner__line:hover .briefing-banner__text {
+  text-decoration-color: var(--accent);
+}
+
 
 /* ------------------------------------------------------------------ */
 /* Memory: what the agent believes, open to correction                */

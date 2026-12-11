@@ -467,6 +467,24 @@ number with nothing behind it says so rather than borrowing a measured claim's
 look. On the card the indicator is itself the control that reveals the linked
 quotes, through the same reveal path the **Evidence** button drives.
 
+### Since you were away
+
+A background run leaves one briefing: what the overnight run changed and what
+needs a decision. The studio renders it once, on open, as a card headed
+**Since you were away** above the transcript — at most four lines, each a
+button that opens the record it names through the same lens-and-focus path the
+signal inbox uses, plus **Dismiss**. It appears without animation under
+`prefers-reduced-motion`.
+
+The briefing is data, not prose. Every line carries the id and kind of the
+record behind it, and a line with no record is not a line: where an item cannot
+point at a stored record it is dropped rather than dressed up. A run that found
+nothing stores a briefing with zero items, and the card says *Nothing changed
+overnight* instead of inventing activity. Dismissal is per `run_id`, so a later
+run's briefing still shows after an earlier one is dismissed. The read route is
+`GET /api/briefings/latest`, which answers `204` before any run has finished —
+the absence of a record is not a record.
+
 ### The thread is the room
 
 Capture, scoring, simulation, and decisions are conversations. The storefront
