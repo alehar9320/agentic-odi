@@ -121,7 +121,14 @@ describe("buildPaletteItems", () => {
   });
 
   it("exposes a stable GROUP_ORDER", () => {
-    expect(GROUP_ORDER).toEqual(["Recents", "Start", "Explore", "Act", "Studio"]);
+    expect(GROUP_ORDER).toEqual([
+      "Recents",
+      "Conversations",
+      "Start",
+      "Explore",
+      "Act",
+      "Studio",
+    ]);
   });
 
   it("recents group appears first when present with query results", () => {
@@ -150,3 +157,67 @@ describe("groupPaletteItems / paletteOptionId", () => {
     expect(paletteOptionId("list", [], 0)).toBeUndefined();
   });
 });
+
+describe("conversations search", () => {
+  it("maintains backwards compatibility when conversations is omitted", () => {
+    const items = buildPaletteItems("help");
+    expect(items.length).toBeGreaterThan(0);
+    expect(items[0].id).toBe("help");
+  });
+
+  it("matches conversations by title (exact, prefix, substring)", () => {
+    const conversations = [
+      { id: "c1", title: "Exact Match" },
+      { id: "c2", title: "Prefix Matcher" },
+      { id: "c3", title: "Some Substring Match" },
+    ];
+    
+    const exactItems = buildPaletteItems("exact match", [], new Set(), conversations);
+    expect(exactItems.some(i => i.id === "conversation:c1")).toBe(true);
+
+    const prefixItems = buildPaletteItems("prefix", [], new Set(), conversations);
+    expect(prefixItems.some(i => i.id === "conversation:c2")).toBe(true);
+
+    const subItems = buildPaletteItems("substring", [], new Set(), conversations);
+    expect(subItems.some(i => i.id === "conversation:c3")).toBe(true);
+  });
+
+  it("places Conversations group before Start/Explore/Act/Studio", () => {
+    const conversations = [{ id: "c1", title: "Test Conversation" }];
+    const items = buildPaletteItems("test", [], new Set(), conversations);
+    const groups = items.map(i => i.group);
+    const convIndex = groups.indexOf("Conversations");
+    const startIndex = groups.indexOf("Start");
+    if (startIndex !== -1) {
+      expect(convIndex).toBeLessThan(startIndex);
+    }
+  });
+
+  it("falls back to Untitled conversation when title is empty or whitespace", () => {
+    const conversations = [
+      { id: "c1", title: "" },
+      { id: "c2", title: "   " },
+    ];
+    const items = buildPaletteItems("untitled", [], new Set(), conversations);
+    expect(items.length).toBe(2);
+    expect(items[0].title).toBe("Untitled conversation");
+    expect(items[1].title).toBe("Untitled conversation");
+  });
+
+  it("caps conversation results to at most 8", () => {
+    const conversations = Array.from({ length: 12 }, (_, i) => ({
+      id: `c${i}`,
+      title: `Meeting ${i}`,
+    }));
+    const items = buildPaletteItems("meeting", [], new Set(), conversations);
+    const convItems = items.filter(i => i.group === "Conversations");
+    expect(convItems.length).toBe(8);
+  });
+
+  it("does not dump conversations on empty query when recents is empty", () => {
+    const conversations = [{ id: "c1", title: "Important Chat" }];
+    const items = buildPaletteItems("", [], new Set(), conversations);
+    expect(items.some(i => i.group === "Conversations")).toBe(false);
+  });
+});
+
