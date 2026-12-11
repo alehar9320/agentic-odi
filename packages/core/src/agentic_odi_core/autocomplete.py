@@ -17,12 +17,12 @@ JourneyStage = Literal[
 SuggestionSource = Literal["journey", "odi", "entity"]
 
 _STAGE_HINTS: dict[JourneyStage, str] = {
-    "no_job": "Help me name the job my customers are trying to get done.",
-    "no_outcomes": "Help me draft desired outcomes for my job in ODI form.",
-    "unscored_outcomes": "Help me rate the importance and satisfaction of my outcomes.",
-    "needs_evidence": "I heard something from a customer. Help me capture it as evidence.",
-    "underserved_ready": "Pressure-test a bet on my most underserved outcome.",
-    "explore": "Show me where the market is most underserved.",
+    "no_job": "Let's figure out what our customers are struggling with.",
+    "no_outcomes": "Turn this into clear goals our customers care about.",
+    "unscored_outcomes": "Rank what matters most to customers and what frustrates them.",
+    "needs_evidence": "I have notes from a customer call to add.",
+    "underserved_ready": "Test our next idea against what customers need most.",
+    "explore": "Where are our customers still getting stuck?",
 }
 
 _ODI_OPENERS: tuple[str, ...] = (

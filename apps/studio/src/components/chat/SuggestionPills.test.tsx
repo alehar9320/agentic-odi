@@ -11,7 +11,7 @@ vi.mock("../../state/StudioContext", () => ({
 
 import { useStudio } from "../../state/StudioContext";
 
-const FIRST_STARTER = "Turn 40 interview notes into one bet";
+const FIRST_STARTER = "Sort through customer notes";
 
 const stubContext = (overrides: Record<string, unknown> = {}) =>
   ({
@@ -128,7 +128,7 @@ describe("SuggestionPills starters", () => {
     renderPills();
 
     const card = screen.getByRole("button", { name: new RegExp(FIRST_STARTER) });
-    expect(card).toHaveAccessibleName(/Turn 40 interview notes into one bet/);
-    expect(card).toHaveAccessibleName(/Example: One outcome/);
+    expect(card).toHaveAccessibleName(/Sort through customer notes/);
+    expect(card).toHaveAccessibleName(/Example: Key patterns/);
   });
 });
