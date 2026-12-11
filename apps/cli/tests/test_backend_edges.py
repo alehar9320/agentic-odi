@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import typer
@@ -279,7 +280,7 @@ def test_call_mcp_reports_timeouts(monkeypatch) -> None:
 
 def test_call_mcp_presents_the_issued_studio_token(monkeypatch, tmp_path) -> None:
     _Client.error = None
-    seen: dict[str, object] = {}
+    seen: dict[str, Any] = {}
 
     class _Capturing(_Client):
         def __init__(self, transport, **kwargs) -> None:
@@ -300,7 +301,7 @@ def test_call_mcp_presents_the_issued_studio_token(monkeypatch, tmp_path) -> Non
 
 def test_call_mcp_without_a_token_file_sends_no_authorization_header(monkeypatch, tmp_path) -> None:
     _Client.error = None
-    seen: dict[str, object] = {}
+    seen: dict[str, Any] = {}
 
     class _Capturing(_Client):
         def __init__(self, transport, **kwargs) -> None:
