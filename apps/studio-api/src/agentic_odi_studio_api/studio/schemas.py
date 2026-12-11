@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from agentic_odi_core import BusinessValue, ClaimCheck, CustomerValue
 from agentic_odi_core.models import JobStage
@@ -542,6 +542,77 @@ class PromoteEvidenceRequest(BaseModel):
     satisfaction: float | None = None
     force: bool = False
     mcp_url: str = ""
+
+
+class V2MOMRequest(BaseModel):
+    """The four lists and the statement, bounded like every other stored text.
+
+    ``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to
+    free text; an unbounded body is a body-size bug, so the contract names it.
+    """
+
+    vision: str = Field(default="", max_length=2_000)
+    values: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    methods: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    obstacles: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    measures: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+
+
+class ThesisRequest(BaseModel):
+    """A bet on one outcome.
+
+    The job and the scores come from the outcome the server looks up, so a
+    number in this body is ignored: a browser cannot claim a score the store does
+    not hold. ``created_at`` is the idempotency key used when a thesis that lived
+    in a browser is posted again.
+    """
+
+    outcome_id: str
+    statement: str = Field(min_length=1, max_length=2_000)
+    rationale: str = Field(default="", max_length=2_000)
+    created_at: str | None = None
+
+
+class ThesisResponse(BaseModel):
+    id: str
+    outcome_id: str
+    job_id: str
+    statement: str
+    rationale: str
+    importance: float
+    satisfaction: float
+    opportunity_score: float
+    created_at: str
+    updated_at: str
+
+
+class V2MOMResponse(BaseModel):
+    vision: str
+    values: list[str]
+    methods: list[str]
+    obstacles: list[str]
+    measures: list[str]
+
+
+class VisionEnvelope(BaseModel):
+    """One vision, or ``None`` before anyone has named it."""
+
+    ok: bool = True
+    result: V2MOMResponse | None = None
+
+
+class ThesisListEnvelope(BaseModel):
+    """The bets saved against outcomes, newest first."""
+
+    ok: bool = True
+    result: list[ThesisResponse] = Field(default_factory=list)
+
+
+class ThesisEnvelope(BaseModel):
+    """One saved bet; ``None`` when the backend has no sidecar to write to."""
+
+    ok: bool = True
+    result: ThesisResponse | None = None
 
 
 class ProposeOutcomeRequest(BaseModel):

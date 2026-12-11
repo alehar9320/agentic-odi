@@ -252,6 +252,34 @@ class Observation:
 
 
 @dataclass
+class Thesis:
+    id: str
+    outcome_id: str
+    job_id: str
+    statement: str
+    rationale: str = ""
+    importance: float = 5.0
+    satisfaction: float = 5.0
+    opportunity_score: float = 5.0
+    created_at: str = ""
+    updated_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "outcome_id": self.outcome_id,
+            "job_id": self.job_id,
+            "statement": self.statement,
+            "rationale": self.rationale,
+            "importance": self.importance,
+            "satisfaction": self.satisfaction,
+            "opportunity_score": self.opportunity_score,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+
+@dataclass
 class Share:
     """One scoped, expiring, read-only capability.
 
@@ -330,6 +358,24 @@ CREATE TABLE IF NOT EXISTS observations (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS theses (
+    id TEXT PRIMARY KEY,
+    outcome_id TEXT,
+    job_id TEXT,
+    statement TEXT NOT NULL,
+    rationale TEXT NOT NULL DEFAULT '',
+    importance REAL NOT NULL DEFAULT 5.0,
+    satisfaction REAL NOT NULL DEFAULT 5.0,
+    opportunity_score REAL NOT NULL DEFAULT 5.0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS theses_by_outcome ON theses(outcome_id);
+CREATE INDEX IF NOT EXISTS theses_by_job ON theses(job_id);
+-- A thesis is identified by the outcome it bets on and the moment it was saved,
+-- so re-posting a migrated thesis updates nothing and adds no duplicate.
+CREATE UNIQUE INDEX IF NOT EXISTS theses_by_outcome_created ON theses(outcome_id, created_at);
 CREATE INDEX IF NOT EXISTS observations_by_status ON observations(status);
 
 CREATE TABLE IF NOT EXISTS brief (
@@ -992,11 +1038,83 @@ class StudioMemory:
             if cursor.rowcount == 0:
                 raise ObservationNotFoundError(observation_id)
 
+    def list_theses(self) -> list[Thesis]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM theses ORDER BY created_at DESC"
+            ).fetchall()
+        return [self._thesis_from_row(row) for row in rows]
+
+    def add_thesis(
+        self,
+        outcome_id: str,
+        job_id: str,
+        statement: str,
+        rationale: str = "",
+        importance: float = 5.0,
+        satisfaction: float = 5.0,
+        *,
+        opportunity_score: float,
+        created_at: str | None = None,
+    ) -> Thesis:
+        """Record one bet on an outcome, once.
+
+        The scores are the caller's recomputation from the live outcome, never a
+        number the browser sent. ``(outcome_id, created_at)`` is the idempotency
+        key: posting the same bet again returns the row already stored instead of
+        a second copy, which is what makes re-running the browser migration safe.
+        """
+        now = _now()
+        stamped = created_at or now
+        thesis = Thesis(
+            id=uuid.uuid4().hex,
+            outcome_id=outcome_id,
+            job_id=job_id,
+            statement=statement[:2000],
+            rationale=rationale[:1000],
+            importance=max(1.0, min(10.0, float(importance))),
+            satisfaction=max(1.0, min(10.0, float(satisfaction))),
+            opportunity_score=float(opportunity_score),
+            created_at=stamped,
+            updated_at=now,
+        )
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT INTO theses "
+                "(id, outcome_id, job_id, statement, rationale, importance, satisfaction, opportunity_score, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(outcome_id, created_at) DO NOTHING",
+                (
+                    thesis.id,
+                    thesis.outcome_id,
+                    thesis.job_id,
+                    thesis.statement,
+                    thesis.rationale,
+                    thesis.importance,
+                    thesis.satisfaction,
+                    thesis.opportunity_score,
+                    thesis.created_at,
+                    thesis.updated_at,
+                ),
+            )
+            row = self._connection.execute(
+                "SELECT * FROM theses WHERE outcome_id = ? AND created_at = ?",
+                (outcome_id, stamped),
+            ).fetchone()
+        return self._thesis_from_row(row)
+
+    def delete_thesis(self, thesis_id: str) -> None:
+        with self._lock, self._connection:
+            cursor = self._connection.execute("DELETE FROM theses WHERE id = ?", (thesis_id,))
+            if cursor.rowcount == 0:
+                raise MemoryError(f"Thesis {thesis_id} not found")
+
     def clear_memory(self) -> None:
         with self._lock, self._connection:
             self._connection.execute("DELETE FROM turn_citations")
             self._connection.execute("DELETE FROM turns")
             self._connection.execute("DELETE FROM observations")
+            self._connection.execute("DELETE FROM theses")
             self._connection.execute("DELETE FROM conversations")
 
     # -- shares ------------------------------------------------------------
@@ -1195,6 +1313,21 @@ class StudioMemory:
             updated_at=row["updated_at"],
         )
 
+    @staticmethod
+    def _thesis_from_row(row: sqlite3.Row) -> Thesis:
+        return Thesis(
+            id=row["id"],
+            outcome_id=row["outcome_id"],
+            job_id=row["job_id"],
+            statement=row["statement"],
+            rationale=row["rationale"],
+            importance=row["importance"],
+            satisfaction=row["satisfaction"],
+            opportunity_score=row["opportunity_score"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
 
 #: The pre-core Studio tables, named literally so no SQL is built from a value.
 _LEGACY_QUERIES = (
@@ -1286,6 +1419,7 @@ __all__ = [
     "ObservationNotFoundError",
     "Share",
     "StudioMemory",
+    "Thesis",
     "Turn",
     "TurnCitation",
     "default_db_path",
