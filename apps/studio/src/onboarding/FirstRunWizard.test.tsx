@@ -131,7 +131,7 @@ describe("FirstRunWizard", () => {
 
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
     const heading = screen.getByRole("heading", { level: 2 });
-    expect(heading).toHaveTextContent("What do you want to win?");
+    expect(heading).toHaveTextContent("Find what's worth building.");
     expect(heading).toHaveFocus();
   });
 
@@ -358,7 +358,7 @@ describe("FirstRunWizard", () => {
     renderWizard();
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "What do you want to win?",
+      "Find what's worth building.",
     );
   });
 
@@ -454,7 +454,7 @@ describe("FirstRunWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replay tour" }));
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "What do you want to win?",
+      "Find what's worth building.",
     );
     await waitFor(() =>
       expect(stored()).toMatchObject({ status: "active", step: 0, goal: null }),

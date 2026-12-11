@@ -58,7 +58,7 @@ export function greetingCandidates(context: GreetingContext): Greeting[] {
   // The first frame is an invitation, not a clock. A greeting is warm but it
   // says nothing about why the person is here; the question does.
   const candidates: Greeting[] = [
-    { id: "capability-win", text: "What do you want to win?", kind: "capability" },
+    { id: "anchor-build", text: "Find what's worth building.", kind: "capability" },
     {
       id: "greeting",
       text: name ? `${greeting}, ${name}` : greeting,
@@ -91,12 +91,12 @@ export function greetingCandidates(context: GreetingContext): Greeting[] {
   candidates.push(
     {
       id: "capability-opportunity",
-      text: "What opportunity is on your mind?",
+      text: "See where people get stuck.",
       kind: "capability",
     },
     {
       id: "capability-bet",
-      text: "Tell me the bet you're weighing. I'll tell you what would have to be true.",
+      text: "Test an idea before you build it.",
       kind: "capability",
     },
   );
