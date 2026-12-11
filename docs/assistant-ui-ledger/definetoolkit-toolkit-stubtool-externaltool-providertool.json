@@ -1,0 +1,8 @@
+{
+  "capability": "`defineToolkit` / `Toolkit` / `stubTool` / `externalTool` / `providerTool`",
+  "group": "tools-and-toolkits",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Same. Two tool registries is the failure mode."
+}

@@ -1,16 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { isEditableTarget } from "../../lib/commands";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { buildRecords } from "../../lib/records";
 import { useStudio } from "../../state/StudioContext";
+import { useNavigationCounts, type CountedPanelId, type NavigationCounts } from "../../state/useNavigationCounts";
 import { useMediaQuery } from "../../lib/useMediaQuery";
-import { CloseIcon, ExpandIcon } from "../icons";
+import { CloseIcon, ExpandIcon, PanelRightIcon } from "../icons";
 import { PanelBoundary } from "./PanelBoundary";
 import type { WorkspacePanelId } from "../../types";
 import { stepContextLine } from "./panelContext";
-import { findPanel, WORKSPACE_PANELS, type PanelDefinition } from "./panels";
+import { findPanel, SETTINGS_PANEL, WORKSPACE_PANELS, type PanelDefinition } from "./panels";
 
 const MOBILE_QUERY = "(max-width: 1023px)";
 
@@ -53,7 +54,7 @@ function PanelBody({ panel }: { panel: PanelDefinition }) {
 interface LensChromeProps {
   panel: PanelDefinition;
   conversationTitle: string;
-  siblingCounts: Partial<Record<WorkspacePanelId, number>>;
+  counts: NavigationCounts;
   onOpenPanel: (id: WorkspacePanelId) => void;
   /** The "Step 2 of 4 • Locate" line, when a real step backs it. */
   contextLine: string | null;
@@ -73,7 +74,7 @@ interface LensChromeProps {
 function LensChrome({
   panel,
   conversationTitle,
-  siblingCounts,
+  counts,
   onOpenPanel,
   contextLine,
   onClose,
@@ -87,10 +88,16 @@ function LensChrome({
   return (
     <>
       <header className="lens__head">
+        <nav className="lens__crumb" aria-label="Where you are">
+          <span className="lens__crumb-thread">{conversationTitle}</span>
+          <span className="lens__crumb-sep" aria-hidden="true">
+            ›
+          </span>
+          <span className="lens__crumb-view" aria-current="page">
+            {panel.label}
+          </span>
+        </nav>
         <div className="lens__heading">
-          <p className="lens__where" aria-label={`In ${conversationTitle}`}>
-            {conversationTitle}
-          </p>
           <span className="lens__icon" aria-hidden="true">
             {panel.icon}
           </span>
@@ -107,18 +114,33 @@ function LensChrome({
             <p className="lens__blurb">{panel.blurb}</p>
           </div>
         </div>
-        <nav className="lens__siblings" aria-label="Other views">
-          {WORKSPACE_PANELS.filter((item) => item.id !== panel.id).map((item) => {
-            const count = siblingCounts[item.id];
-            const label = typeof count === "number" ? `${item.label} (${count})` : item.label;
+        {/* Every destination the registry knows, with the same count the rail
+            prints. The open one is marked rather than dropped, so the row says
+            where you are as well as where you can go (#324). */}
+        <nav className="lens__views" aria-label="Workspace views">
+          {WORKSPACE_PANELS.map((item) => {
+            const current = item.id === panel.id;
+            const count = counts[item.id as CountedPanelId];
             return (
               <button
                 key={item.id}
                 type="button"
-                className="lens__sibling"
-                onClick={() => onOpenPanel(item.id)}
+                className={`lens__view${current ? " is-current" : ""}`}
+                aria-current={current ? "page" : undefined}
+                aria-label={typeof count === "number" ? `${item.label}, ${count}` : item.label}
+                onClick={() => {
+                  if (!current) {
+                    onOpenPanel(item.id);
+                  }
+                }}
               >
-                {label}
+                <span className="lens__view-icon" aria-hidden="true">
+                  {item.icon}
+                </span>
+                {item.label}
+                {typeof count === "number" ? (
+                  <span className="lens__view-count">{count}</span>
+                ) : null}
               </button>
             );
           })}
@@ -167,6 +189,81 @@ function LensChrome({
 }
 
 /**
+ * Empty Details state rendered when the right drawer is toggled open without an
+ * active lens, offering direct quick-open controls for workspace views.
+ */
+function EmptyDetailsChrome({
+  onOpenPanel,
+  onClose,
+  headingRef,
+}: {
+  onOpenPanel: (id: WorkspacePanelId) => void;
+  onClose: () => void;
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+}) {
+  const quickPanels = [...WORKSPACE_PANELS, SETTINGS_PANEL];
+
+  return (
+    <>
+      <div className="lens__head">
+        <div className="lens__heading">
+          <span className="lens__icon" aria-hidden="true">
+            <PanelRightIcon size={16} />
+          </span>
+          <div className="lens__heading-text">
+            <h2 id="lens-title-empty" className="lens__title" tabIndex={-1} ref={headingRef}>
+              Details
+            </h2>
+            <p className="lens__blurb">
+              Contextual views appear here when selected from the conversation or navigation.
+            </p>
+          </div>
+        </div>
+        <div className="lens__controls">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close workspace view"
+            title="Close"
+            onClick={onClose}
+          >
+            <CloseIcon size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="lens__body">
+        <div className="lens__content">
+          <div className="lens__empty">
+            <p className="lens__empty-note">
+              Choose a workspace lens to inspect beside the conversation.
+            </p>
+            <div className="lens__empty-list">
+              {quickPanels.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="lens__empty-item"
+                  onClick={() => onOpenPanel(item.id)}
+                >
+                  <span className="lens__empty-icon" aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  <span className="lens__empty-meta">
+                    <span className="lens__empty-label">{item.title}</span>
+                    <span className="lens__empty-blurb">{item.blurb}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/**
  * A lens on the conversation, not a place you go.
  *
  * On a wide screen it docks to the right as the second panel of the split, so
@@ -176,23 +273,35 @@ function LensChrome({
  * handling, and sibling hiding are the primitive's job, not a bespoke DOM walk
  * (#407).
  */
-export function WorkspacePanel() {
+export function WorkspacePanel({
+  open = false,
+  onClose,
+  fallbackFocusRef,
+}: {
+  open?: boolean;
+  onClose?: () => void;
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>;
+} = {}) {
   const {
     activePanel,
     openPanel,
     closePanel,
     sendMessage,
-    streaming,
+    streaming = false,
     canvas,
-    conversations,
-    conversationId,
-    memory,
-    segments,
+    conversations = [],
+    conversationId = null,
     detail,
   } = useStudio();
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const panel = activePanel ? findPanel(activePanel) : null;
   const panelId = panel?.id ?? null;
+  const isOpen = Boolean(panel) || open;
+  const activeKey = panel?.id ?? (open ? "__empty__" : null);
+  const handleClose = useCallback(() => {
+    closePanel();
+    onClose?.();
+  }, [closePanel, onClose]);
   const contextLine = stepContextLine(detail, canvas);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -209,6 +318,8 @@ export function WorkspacePanel() {
   // has to outlive the DOM to come back with it — per panel, never global (#696).
   const scrollByPanel = useRef(new Map<WorkspacePanelId, number>());
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const prevMobileKeyRef = useRef<string | null>(null);
+  const mobileOpenerRef = useRef<HTMLElement | null>(null);
   // Which element had focus when the panel opened, so closing the lens can
   // return focus there instead of stealing it for the composer (#696).
   // Never capture a textbox (a textarea or a text-type input) as the return
@@ -239,44 +350,54 @@ export function WorkspacePanel() {
   // The header says where you are: the conversation this lens belongs to, and
   // the sibling lenses with the count each one holds (#324).
   const conversationTitle = useMemo(() => {
+    // A lens on an unsaved thread still says where it is rather than showing a
+    // blank crumb; a saved thread with no name says so instead of inventing one.
+    if (!conversationId) {
+      return "New conversation";
+    }
     const current = conversations.find((item) => item.id === conversationId);
-    const title = current?.title?.trim();
-    return title || "This conversation";
+    return current?.title?.trim() || "Untitled conversation";
   }, [conversations, conversationId]);
 
-  const siblingCounts = useMemo(() => {
-    const outcomes = canvas?.outcomes ?? [];
-    const steps = canvas?.steps ?? [];
-    const evidence = outcomes.filter((outcome) => outcome.evidence?.trim()).length;
-    const records = buildRecords(canvas);
-    return {
-      records: records.length,
-      landscape: outcomes.length,
-      jobmap: steps.length,
-      segments: segments.length,
-      evidence,
-      memory: memory.length,
-    } as Partial<Record<WorkspacePanelId, number>>;
-  }, [canvas, memory, segments]);
+  // The header and the rail print the same numbers because they read the same
+  // derivation. A second counting pass here is how the two drifted apart: the
+  // evidence lens lists stored evidence records, so counting outcomes that
+  // carry a quote promised a number the lens never showed.
+  const counts = useNavigationCounts();
 
   // On a wide screen the lens opens under the keyboard, so focus goes to the
   // heading and comes back to the control that opened it. The composer is
   // autofocused, so recording "whatever held focus" would pull the caret out
   // of the lens and into the thread on Escape; only a lens with no distinct
   // opener falls back to the previously focused element. The mobile sheet
-  // keeps its own trap and return path; this stays out of its way (#696).
+  // keeps its own trap and return path; when transitioning between lenses inside
+  // the already-open mobile sheet, move focus to the new heading (#696).
   useEffect(() => {
-    if (!panelId) {
+    if (!activeKey) {
       const target = returnFocusRef.current;
       returnFocusRef.current = null;
-      if (target?.isConnected) {
+      prevMobileKeyRef.current = null;
+      if (target?.isConnected && !isEditableTarget(target)) {
         target.focus();
+      } else if (target && fallbackFocusRef?.current?.isConnected) {
+        fallbackFocusRef.current.focus();
       }
       return;
     }
     if (isMobile) {
+      if (prevMobileKeyRef.current === null) {
+        const opener = openerRef.current;
+        openerRef.current = null;
+        const active = document.activeElement;
+        mobileOpenerRef.current =
+          opener ?? (active instanceof HTMLElement && !isTextbox(active) ? active : null);
+      } else if (prevMobileKeyRef.current !== activeKey) {
+        headingRef.current?.focus();
+      }
+      prevMobileKeyRef.current = activeKey;
       return;
     }
+    prevMobileKeyRef.current = null;
     if (!returnFocusRef.current) {
       const opener = openerRef.current;
       openerRef.current = null;
@@ -289,27 +410,30 @@ export function WorkspacePanel() {
           : null;
     }
     headingRef.current?.focus();
-  }, [panelId, isMobile]);
+  }, [activeKey, isMobile, fallbackFocusRef]);
 
   // Escape closes the open lens and returns focus to its opener. Captured so it
   // never reaches the app-level handler. A running reply is the exception: Escape
   // stops the stream first and leaves the lens open, which is the order the app
   // shell promises (#324, #692).
   useEffect(() => {
-    if (!activePanel) {
+    if (!isOpen) {
       return;
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape" || streaming) {
         return;
       }
+      if (document.querySelector('[role="dialog"]:not(#studio-right-drawer)')) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
-      closePanel();
+      handleClose();
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [activePanel, streaming, closePanel]);
+  }, [isOpen, streaming, handleClose]);
 
   // A lens opens where it was left; a different lens starts at its top.
   useLayoutEffect(() => {
@@ -357,7 +481,7 @@ export function WorkspacePanel() {
     if (!panel?.talk) {
       return;
     }
-    closePanel();
+    handleClose();
     void sendMessage(panel.talk.intent);
   }
 
@@ -365,10 +489,10 @@ export function WorkspacePanel() {
     <LensChrome
       panel={panel}
       conversationTitle={conversationTitle}
-      siblingCounts={siblingCounts}
+      counts={counts}
       onOpenPanel={openPanel}
       contextLine={contextLine}
-      onClose={closePanel}
+      onClose={handleClose}
       onTalk={talk}
       onExpand={toggleExpand}
       expanded={expanded}
@@ -376,30 +500,46 @@ export function WorkspacePanel() {
       bodyRef={bodyRef}
       onScroll={rememberScroll}
     />
+  ) : open ? (
+    <EmptyDetailsChrome onOpenPanel={openPanel} onClose={handleClose} headingRef={headingRef} />
   ) : null;
 
   // The sheet stays mounted while the lens is closed so the copied primitive
-  // owns its own open/close transition and returns focus to the trigger. An
-  // always-`open` sheet would bypass that lifecycle and strand focus on `<body>`.
+  // owns its own open/close transition and returns focus to the trigger. Keeping
+  // SheetContent mounted across panel transitions (keying only the inner
+  // content shell) preserves the live focus trap and aria-hidden boundaries.
   if (isMobile) {
     return (
-      <Sheet open={Boolean(panel)} onOpenChange={(open) => !open && closePanel()}>
-        {panel ? (
+      <Sheet open={isOpen} onOpenChange={(next) => !next && handleClose()}>
+        {isOpen ? (
           <SheetContent
-            className="lens lens--sheet"
+            id="studio-right-drawer"
+            className={panel ? "lens lens--sheet" : "lens lens--sheet lens--empty"}
             side="right"
             showCloseButton={false}
-            aria-label={panel.title}
+            aria-label={panel ? panel.title : "Details"}
+            onCloseAutoFocus={(event) => {
+              const opener = mobileOpenerRef.current;
+              mobileOpenerRef.current = null;
+              if (opener && !opener.isConnected && fallbackFocusRef?.current?.isConnected) {
+                event.preventDefault();
+                fallbackFocusRef.current.focus();
+              }
+            }}
           >
-            <SheetTitle className="sr-only">{panel.title}</SheetTitle>
-            {chrome}
+            <SheetTitle className="sr-only" asChild>
+              <span>{panel ? panel.title : "Details"}</span>
+            </SheetTitle>
+            <div className="lens__shell" key={activeKey}>
+              {chrome}
+            </div>
           </SheetContent>
         ) : null}
       </Sheet>
     );
   }
 
-  if (!panel) {
+  if (!isOpen) {
     return null;
   }
 
@@ -413,14 +553,16 @@ export function WorkspacePanel() {
         maxSize={LENS_WIDTH_MAX}
         panelRef={panelRef}
         onResize={rememberWidth}
-        key={panel.id}
       >
         <aside
-          className="lens lens--docked"
+          id="studio-right-drawer"
+          className={panel ? "lens lens--docked" : "lens lens--docked lens--empty"}
           role="complementary"
-          aria-labelledby={`lens-title-${panel.id}`}
+          aria-labelledby={panel ? `lens-title-${panel.id}` : "lens-title-empty"}
         >
-          {chrome}
+          <div className="lens__shell" key={activeKey}>
+            {chrome}
+          </div>
         </aside>
       </ResizablePanel>
     </>

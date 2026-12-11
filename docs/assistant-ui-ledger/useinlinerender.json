@@ -1,0 +1,8 @@
+{
+  "capability": "`useInlineRender`",
+  "group": "state-hooks-and-utilities",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Belongs to frontend tools, which the MCP server owns."
+}
