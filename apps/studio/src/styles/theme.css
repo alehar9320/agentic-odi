@@ -186,18 +186,18 @@
 
   .composer__shell[data-state="thinking"],
   .composer__shell[data-state="streaming"] {
-    border-color: rgba(139, 140, 248, 0.42);
-    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.10), 0 14px 34px rgba(0, 0, 0, 0.28);
+    border-color: color-mix(in srgb, var(--aura-indigo) 42%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--aura-anchor) 10%, transparent), 0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   }
 
   .composer__shell[data-state="approval"] {
-    border-color: rgba(240, 179, 74, 0.48);
-    box-shadow: 0 0 0 2px rgba(240, 179, 74, 0.10), 0 14px 34px rgba(0, 0, 0, 0.28);
+    border-color: color-mix(in srgb, var(--warning) 48%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 10%, transparent), 0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   }
 
   .composer__shell[data-state="dictating"] {
-    border-color: rgba(248, 113, 113, 0.48);
-    box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.10), 0 14px 34px rgba(0, 0, 0, 0.28);
+    border-color: color-mix(in srgb, var(--destructive) 48%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--destructive) 10%, transparent), 0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   }
 }
 
@@ -1169,9 +1169,9 @@ a {
     color-mix(in srgb, var(--aura-indigo) 75%, transparent),
     color-mix(in srgb, var(--aura-violet) 55%, transparent)
   );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask: linear-gradient(var(--foreground) 0 0) content-box, linear-gradient(var(--foreground) 0 0);
   -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(var(--foreground) 0 0) content-box, linear-gradient(var(--foreground) 0 0);
   mask-composite: exclude;
   opacity: 0;
   pointer-events: none;
@@ -1371,7 +1371,7 @@ a {
   background: var(--composer-surface);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   transition:
     border-color var(--motion-slow) var(--ease-out),
     box-shadow var(--motion-slow) var(--ease-out),
@@ -1397,9 +1397,9 @@ a {
     color-mix(in srgb, var(--aura-violet) 86%, transparent) 330deg,
     color-mix(in srgb, var(--aura-anchor) 86%, transparent) 360deg
   );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask: linear-gradient(var(--foreground) 0 0) content-box, linear-gradient(var(--foreground) 0 0);
   -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(var(--foreground) 0 0) content-box, linear-gradient(var(--foreground) 0 0);
   mask-composite: exclude;
   opacity: var(--aura-border-rest);
   pointer-events: none;
@@ -1441,10 +1441,10 @@ a {
 }
 
 .composer__shell[data-state="thinking"] {
-  border-color: rgba(139, 140, 248, 0.22);
+  border-color: color-mix(in srgb, var(--aura-indigo) 22%, transparent);
   box-shadow:
-    0 10px 30px -8px rgba(99, 102, 241, 0.18),
-    0 14px 34px rgba(0, 0, 0, 0.28);
+    0 10px 30px -8px color-mix(in srgb, var(--aura-anchor) 18%, transparent),
+    0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
 }
 
 .composer__shell[data-state="thinking"]::before {
@@ -1453,19 +1453,19 @@ a {
     from var(--composer-angle),
     var(--border) 0deg,
     var(--border) 230deg,
-    rgba(139, 140, 248, 0.25) 285deg,
-    rgba(165, 180, 252, 0.72) 325deg,
-    rgba(139, 140, 248, 0.20) 350deg,
+    color-mix(in srgb, var(--aura-indigo) 25%, transparent) 285deg,
+    color-mix(in srgb, var(--aura-indigo) 72%, transparent) 325deg,
+    color-mix(in srgb, var(--aura-indigo) 20%, transparent) 350deg,
     var(--border) 360deg
   );
   animation: composer-orbit calc(var(--motion-loop) * 3.5) linear infinite;
 }
 
 html.theme-light .composer__shell[data-state="thinking"] {
-  border-color: rgba(79, 70, 229, 0.24);
+  border-color: color-mix(in srgb, var(--aura-anchor) 24%, transparent);
   box-shadow:
-    0 10px 28px -8px rgba(79, 70, 229, 0.14),
-    0 10px 28px rgba(15, 23, 42, 0.06);
+    0 10px 28px -8px color-mix(in srgb, var(--aura-anchor) 14%, transparent),
+    0 10px 28px color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 
 html.theme-light .composer__shell[data-state="thinking"]::before {
@@ -1473,46 +1473,46 @@ html.theme-light .composer__shell[data-state="thinking"]::before {
     from var(--composer-angle),
     var(--border) 0deg,
     var(--border) 230deg,
-    rgba(79, 70, 229, 0.22) 285deg,
-    rgba(79, 70, 229, 0.68) 325deg,
-    rgba(79, 70, 229, 0.18) 350deg,
+    color-mix(in srgb, var(--aura-anchor) 22%, transparent) 285deg,
+    color-mix(in srgb, var(--aura-anchor) 68%, transparent) 325deg,
+    color-mix(in srgb, var(--aura-anchor) 18%, transparent) 350deg,
     var(--border) 360deg
   );
 }
 
 .composer__shell[data-state="streaming"] {
-  border-color: rgba(139, 140, 248, 0.24);
+  border-color: color-mix(in srgb, var(--aura-indigo) 24%, transparent);
   transform: translateY(-1px);
   box-shadow:
-    0 0 0 1px rgba(139, 140, 248, 0.08),
-    0 16px 38px -8px rgba(99, 102, 241, 0.22),
-    0 16px 36px rgba(0, 0, 0, 0.34);
+    0 0 0 1px color-mix(in srgb, var(--aura-indigo) 8%, transparent),
+    0 16px 38px -8px color-mix(in srgb, var(--aura-anchor) 22%, transparent),
+    0 16px 36px color-mix(in srgb, var(--shadow-color) 34%, transparent);
 }
 
 .composer__shell[data-state="streaming"]::before {
   opacity: 1;
   background: radial-gradient(
     180px 44px at var(--composer-sheen-x) 0%,
-    rgba(199, 210, 254, 0.78),
-    rgba(139, 140, 248, 0.16) 55%,
+    color-mix(in srgb, var(--aura-indigo) 78%, transparent),
+    color-mix(in srgb, var(--aura-indigo) 16%, transparent) 55%,
     transparent 100%
   );
   animation: composer-sheen calc(var(--motion-loop) * 2.2) var(--ease-in-out) infinite;
 }
 
 html.theme-light .composer__shell[data-state="streaming"] {
-  border-color: rgba(79, 70, 229, 0.26);
+  border-color: color-mix(in srgb, var(--aura-anchor) 26%, transparent);
   box-shadow:
-    0 0 0 1px rgba(79, 70, 229, 0.07),
-    0 14px 32px -8px rgba(79, 70, 229, 0.16),
-    0 10px 26px rgba(15, 23, 42, 0.07);
+    0 0 0 1px color-mix(in srgb, var(--aura-anchor) 7%, transparent),
+    0 14px 32px -8px color-mix(in srgb, var(--aura-anchor) 16%, transparent),
+    0 10px 26px color-mix(in srgb, var(--foreground) 7%, transparent);
 }
 
 html.theme-light .composer__shell[data-state="streaming"]::before {
   background: radial-gradient(
     180px 44px at var(--composer-sheen-x) 0%,
-    rgba(79, 70, 229, 0.72),
-    rgba(79, 70, 229, 0.14) 55%,
+    color-mix(in srgb, var(--aura-anchor) 72%, transparent),
+    color-mix(in srgb, var(--aura-anchor) 14%, transparent) 55%,
     transparent 100%
   );
 }
@@ -1522,7 +1522,7 @@ html.theme-light .composer__shell[data-state="streaming"]::before {
 }
 
 html.theme-light .composer__shell[data-state="approval"] {
-  border-color: rgba(154, 74, 6, 0.34);
+  border-color: color-mix(in srgb, var(--warning) 34%, transparent);
 }
 
 .composer__shell[data-state="dictating"] {
@@ -1530,21 +1530,21 @@ html.theme-light .composer__shell[data-state="approval"] {
 }
 
 html.theme-light .composer__shell[data-state="dictating"] {
-  border-color: rgba(185, 28, 28, 0.34);
+  border-color: color-mix(in srgb, var(--destructive) 34%, transparent);
 }
 
 .composer__shell[data-state="offline"] {
-  border-color: rgba(240, 179, 74, 0.32);
+  border-color: color-mix(in srgb, var(--warning) 32%, transparent);
   box-shadow:
-    0 0 0 1px rgba(240, 179, 74, 0.08),
-    0 14px 34px rgba(0, 0, 0, 0.28);
+    0 0 0 1px color-mix(in srgb, var(--warning) 8%, transparent),
+    0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
 }
 
 html.theme-light .composer__shell[data-state="offline"] {
-  border-color: rgba(154, 74, 6, 0.34);
+  border-color: color-mix(in srgb, var(--warning) 34%, transparent);
   box-shadow:
-    0 0 0 1px rgba(154, 74, 6, 0.08),
-    0 10px 28px rgba(15, 23, 42, 0.06);
+    0 0 0 1px color-mix(in srgb, var(--warning) 8%, transparent),
+    0 10px 28px color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 
 @keyframes composer-orbit {
@@ -1560,35 +1560,35 @@ html.theme-light .composer__shell[data-state="offline"] {
 
 @keyframes composer-breath-amber {
   0%, 100% {
-    border-color: rgba(240, 179, 74, 0.28);
+    border-color: color-mix(in srgb, var(--warning) 28%, transparent);
     box-shadow:
-      0 0 0 1px rgba(240, 179, 74, 0.06),
-      0 10px 26px -6px rgba(240, 179, 74, 0.12),
-      0 14px 34px rgba(0, 0, 0, 0.28);
+      0 0 0 1px color-mix(in srgb, var(--warning) 6%, transparent),
+      0 10px 26px -6px color-mix(in srgb, var(--warning) 12%, transparent),
+      0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   }
   50% {
-    border-color: rgba(240, 179, 74, 0.48);
+    border-color: color-mix(in srgb, var(--warning) 48%, transparent);
     box-shadow:
-      0 0 0 3px rgba(240, 179, 74, 0.09),
-      0 12px 32px -4px rgba(240, 179, 74, 0.20),
-      0 14px 34px rgba(0, 0, 0, 0.28);
+      0 0 0 3px color-mix(in srgb, var(--warning) 9%, transparent),
+      0 12px 32px -4px color-mix(in srgb, var(--warning) 20%, transparent),
+      0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   }
 }
 
 @keyframes composer-breath-dictating {
   0%, 100% {
-    border-color: rgba(248, 113, 113, 0.28);
+    border-color: color-mix(in srgb, var(--destructive) 28%, transparent);
     box-shadow:
-      0 0 0 1px rgba(248, 113, 113, 0.07),
-      0 10px 26px -6px rgba(248, 113, 113, 0.12),
-      0 14px 34px rgba(0, 0, 0, 0.28);
+      0 0 0 1px color-mix(in srgb, var(--destructive) 7%, transparent),
+      0 10px 26px -6px color-mix(in srgb, var(--destructive) 12%, transparent),
+      0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   }
   50% {
-    border-color: rgba(248, 113, 113, 0.48);
+    border-color: color-mix(in srgb, var(--destructive) 48%, transparent);
     box-shadow:
-      0 0 0 3px rgba(248, 113, 113, 0.10),
-      0 12px 30px -4px rgba(248, 113, 113, 0.20),
-      0 14px 34px rgba(0, 0, 0, 0.28);
+      0 0 0 3px color-mix(in srgb, var(--destructive) 10%, transparent),
+      0 12px 30px -4px color-mix(in srgb, var(--destructive) 20%, transparent),
+      0 14px 34px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   }
 }
 
@@ -1843,11 +1843,11 @@ html.theme-light .composer__shell[data-state="offline"] {
   z-index: 60;
   width: min(300px, calc(100vw - 24px));
   padding: 12px 14px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 12px;
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow-color) 35%, transparent);
   font-size: var(--text-sm);
 }
 
@@ -4563,12 +4563,6 @@ button.message__tag:hover {
   .views-menu__trigger {
     height: 36px;
     padding: 0 10px;
-  }
-}
-
-@media (hover: none) {
-  .message__actions {
-    opacity: 1;
   }
 }
 
