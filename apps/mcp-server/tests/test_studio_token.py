@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 import stat
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -61,6 +63,44 @@ def test_issuing_twice_keeps_the_same_token(
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "studio-token"))
 
     assert _studio_token() == _studio_token()
+
+
+def test_studio_token_converges_on_a_concurrent_issuers_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "studio-token"
+    path.touch()  # the winner has created the file but not yet written it
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(path))
+    real = os.urandom
+
+    def slow(n: int) -> bytes:
+        time.sleep(0.3)
+        return real(n)
+
+    monkeypatch.setattr(os, "urandom", slow)
+    result: dict[str, str] = {}
+    thread = threading.Thread(target=lambda: result.update(token=_studio_token()))
+    thread.start()
+    time.sleep(0.05)
+    path.write_text("winner-token", encoding="utf-8")
+    thread.join(timeout=5)
+
+    assert result["token"] == "winner-token"
+    assert path.read_text(encoding="utf-8") == "winner-token"
+
+
+def test_studio_token_recovers_an_abandoned_empty_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "studio-token"
+    path.touch()
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(path))
+
+    token = _studio_token()
+
+    assert token
+    assert path.read_text(encoding="utf-8") == token
+    assert _mode(path) == 0o600
 
 
 def test_a_refused_chmod_does_not_raise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
