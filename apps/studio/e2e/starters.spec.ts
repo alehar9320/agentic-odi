@@ -8,9 +8,9 @@ import { CONVERSATION, openStudio } from "./helpers";
  * into the thread.
  */
 const STARTERS = [
-  "Turn 40 interview notes into one bet",
-  "Find what the churn spike is telling you",
-  "Inherit a roadmap without inheriting its assumptions",
+  "Sort through customer notes",
+  "Spot where customers get stuck",
+  "Test a product idea",
 ];
 
 test.describe("the starters", () => {
@@ -37,11 +37,11 @@ test.describe("the starters", () => {
       .getByRole("button", { name: STARTERS[0] })
       .click();
 
-    // The count is the person's own material, not a figure the studio reports.
+    // The prompt opens with the material the person brings.
     const log = page.getByRole("log", { name: CONVERSATION });
-    await expect(log).toContainText("I have about 40 interview notes from the last month.");
+    await expect(log).toContainText("I have notes from customer calls.");
     await expect(log).toContainText(
-      "Help me turn them into one opportunity we can defend",
+      "pull out what people are trying to accomplish and where they get stuck",
     );
   });
 });
