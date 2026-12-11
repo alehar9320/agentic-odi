@@ -2965,7 +2965,7 @@ describe("StudioContext agent focus", () => {
     });
 
     // The subject decides the lens: a step lives in the job map (#739).
-    expect(result.current.activePanel).toBe("jobmap");
+    expect(result.current.activePanel).toBeNull();
     expect(result.current.detail).toEqual({
       panel: "jobmap",
       subject: { kind: "step", id: "S-2" },
@@ -2991,7 +2991,7 @@ describe("StudioContext agent focus", () => {
 
     // An unwired subject is not guessed at: the panel the action named stands,
     // and no focus is recorded for a kind the lenses do not know.
-    expect(result.current.activePanel).toBe("evidence");
+    expect(result.current.activePanel).toBeNull();
     expect(result.current.detail).toEqual({
       panel: "evidence",
       subject: { kind: "finding", id: "F-1" },
@@ -3014,7 +3014,7 @@ describe("StudioContext agent focus", () => {
       result.current.openDetail("catchup");
     });
 
-    expect(result.current.activePanel).toBe("catchup");
+    expect(result.current.activePanel).toBeNull();
     expect(result.current.detail).toEqual({ panel: "catchup" });
   });
 

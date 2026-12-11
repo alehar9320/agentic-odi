@@ -4,10 +4,10 @@ import { isEditableTarget } from "../../lib/commands";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { buildRecords } from "../../lib/records";
 import { useStudio } from "../../state/StudioContext";
-import { useNavigationCounts, type CountedPanelId, type NavigationCounts } from "../../state/useNavigationCounts";
 import { useMediaQuery } from "../../lib/useMediaQuery";
-import { CloseIcon, ExpandIcon, PanelRightIcon } from "../icons";
+import { ArrowLeftIcon, CloseIcon, ExpandIcon, PanelRightIcon } from "../icons";
 import { PanelBoundary } from "./PanelBoundary";
 import type { WorkspacePanelId } from "../../types";
 import { stepContextLine } from "./panelContext";
@@ -54,13 +54,14 @@ function PanelBody({ panel }: { panel: PanelDefinition }) {
 interface LensChromeProps {
   panel: PanelDefinition;
   conversationTitle: string;
-  counts: NavigationCounts;
+  siblingCounts: Partial<Record<WorkspacePanelId, number>>;
   onOpenPanel: (id: WorkspacePanelId) => void;
   /** The "Step 2 of 4 • Locate" line, when a real step backs it. */
   contextLine: string | null;
   onClose: () => void;
   onTalk: () => void;
   onExpand: () => void;
+  onPromote: () => void;
   expanded: boolean;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   bodyRef: React.RefObject<HTMLDivElement | null>;
@@ -74,12 +75,13 @@ interface LensChromeProps {
 function LensChrome({
   panel,
   conversationTitle,
-  counts,
+  siblingCounts,
   onOpenPanel,
   contextLine,
   onClose,
   onTalk,
   onExpand,
+  onPromote,
   expanded,
   headingRef,
   bodyRef,
@@ -88,16 +90,10 @@ function LensChrome({
   return (
     <>
       <header className="lens__head">
-        <nav className="lens__crumb" aria-label="Where you are">
-          <span className="lens__crumb-thread">{conversationTitle}</span>
-          <span className="lens__crumb-sep" aria-hidden="true">
-            ›
-          </span>
-          <span className="lens__crumb-view" aria-current="page">
-            {panel.label}
-          </span>
-        </nav>
         <div className="lens__heading">
+          <p className="lens__where" aria-label={`In ${conversationTitle}`}>
+            {conversationTitle}
+          </p>
           <span className="lens__icon" aria-hidden="true">
             {panel.icon}
           </span>
@@ -114,38 +110,32 @@ function LensChrome({
             <p className="lens__blurb">{panel.blurb}</p>
           </div>
         </div>
-        {/* Every destination the registry knows, with the same count the rail
-            prints. The open one is marked rather than dropped, so the row says
-            where you are as well as where you can go (#324). */}
-        <nav className="lens__views" aria-label="Workspace views">
-          {WORKSPACE_PANELS.map((item) => {
-            const current = item.id === panel.id;
-            const count = counts[item.id as CountedPanelId];
+        <nav className="lens__siblings" aria-label="Other views">
+          {WORKSPACE_PANELS.filter((item) => item.id !== panel.id).map((item) => {
+            const count = siblingCounts[item.id];
+            const label = typeof count === "number" ? `${item.label} (${count})` : item.label;
             return (
               <button
                 key={item.id}
                 type="button"
-                className={`lens__view${current ? " is-current" : ""}`}
-                aria-current={current ? "page" : undefined}
-                aria-label={typeof count === "number" ? `${item.label}, ${count}` : item.label}
-                onClick={() => {
-                  if (!current) {
-                    onOpenPanel(item.id);
-                  }
-                }}
+                className="lens__sibling"
+                onClick={() => onOpenPanel(item.id)}
               >
-                <span className="lens__view-icon" aria-hidden="true">
-                  {item.icon}
-                </span>
-                {item.label}
-                {typeof count === "number" ? (
-                  <span className="lens__view-count">{count}</span>
-                ) : null}
+                {label}
               </button>
             );
           })}
         </nav>
         <div className="lens__controls">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Open in center stage"
+            title="Open in center stage"
+            onClick={onPromote}
+          >
+            <ArrowLeftIcon size={16} />
+          </button>
           <button
             type="button"
             className="icon-button"
@@ -283,25 +273,28 @@ export function WorkspacePanel({
   fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 } = {}) {
   const {
-    activePanel,
-    openPanel,
-    closePanel,
+    detail,
+    openDetail,
+    closeDetail,
+    promoteDetailToStage,
+    closeStageView,
     sendMessage,
     streaming = false,
     canvas,
     conversations = [],
     conversationId = null,
-    detail,
+    memory = [],
+    segments = [],
   } = useStudio();
   const isMobile = useMediaQuery(MOBILE_QUERY);
-  const panel = activePanel ? findPanel(activePanel) : null;
+  const panel = detail ? findPanel(detail.panel) : null;
   const panelId = panel?.id ?? null;
   const isOpen = Boolean(panel) || open;
   const activeKey = panel?.id ?? (open ? "__empty__" : null);
   const handleClose = useCallback(() => {
-    closePanel();
+    closeDetail();
     onClose?.();
-  }, [closePanel, onClose]);
+  }, [closeDetail, onClose]);
   const contextLine = stepContextLine(detail, canvas);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -350,20 +343,25 @@ export function WorkspacePanel({
   // The header says where you are: the conversation this lens belongs to, and
   // the sibling lenses with the count each one holds (#324).
   const conversationTitle = useMemo(() => {
-    // A lens on an unsaved thread still says where it is rather than showing a
-    // blank crumb; a saved thread with no name says so instead of inventing one.
-    if (!conversationId) {
-      return "New conversation";
-    }
     const current = conversations.find((item) => item.id === conversationId);
-    return current?.title?.trim() || "Untitled conversation";
+    const title = current?.title?.trim();
+    return title || "This conversation";
   }, [conversations, conversationId]);
 
-  // The header and the rail print the same numbers because they read the same
-  // derivation. A second counting pass here is how the two drifted apart: the
-  // evidence lens lists stored evidence records, so counting outcomes that
-  // carry a quote promised a number the lens never showed.
-  const counts = useNavigationCounts();
+  const siblingCounts = useMemo(() => {
+    const outcomes = canvas?.outcomes ?? [];
+    const steps = canvas?.steps ?? [];
+    const evidence = outcomes.filter((outcome) => outcome.evidence?.trim()).length;
+    const records = buildRecords(canvas);
+    return {
+      records: records.length,
+      landscape: outcomes.length,
+      jobmap: steps.length,
+      segments: segments.length,
+      evidence,
+      memory: memory.length,
+    } as Partial<Record<WorkspacePanelId, number>>;
+  }, [canvas, memory, segments]);
 
   // On a wide screen the lens opens under the keyboard, so focus goes to the
   // heading and comes back to the control that opened it. The composer is
@@ -482,6 +480,7 @@ export function WorkspacePanel({
       return;
     }
     handleClose();
+    closeStageView();
     void sendMessage(panel.talk.intent);
   }
 
@@ -489,19 +488,24 @@ export function WorkspacePanel({
     <LensChrome
       panel={panel}
       conversationTitle={conversationTitle}
-      counts={counts}
-      onOpenPanel={openPanel}
+      siblingCounts={siblingCounts}
+      onOpenPanel={(id) => openDetail(id)}
       contextLine={contextLine}
       onClose={handleClose}
       onTalk={talk}
       onExpand={toggleExpand}
+      onPromote={promoteDetailToStage}
       expanded={expanded}
       headingRef={headingRef}
       bodyRef={bodyRef}
       onScroll={rememberScroll}
     />
   ) : open ? (
-    <EmptyDetailsChrome onOpenPanel={openPanel} onClose={handleClose} headingRef={headingRef} />
+    <EmptyDetailsChrome
+      onOpenPanel={(id) => openDetail(id)}
+      onClose={handleClose}
+      headingRef={headingRef}
+    />
   ) : null;
 
   // The sheet stays mounted while the lens is closed so the copied primitive
