@@ -1714,9 +1714,7 @@ def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> 
         typer.echo(f"[debug] MCP call: {tool} args={args}", err=True)
 
     async def _run() -> str:
-        async with Client(
-            _mcp_transport(mcp_url), timeout=timeout, init_timeout=timeout
-        ) as client:
+        async with Client(_mcp_transport(mcp_url), timeout=timeout, init_timeout=timeout) as client:
             result = await client.call_tool(tool, args)
             return result.content[0].text  # type: ignore[index]
 
