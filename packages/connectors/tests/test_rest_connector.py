@@ -342,25 +342,39 @@ async def test_preview_accepts_a_full_url_as_the_external_id() -> None:
 
 
 @pytest.mark.asyncio
-async def test_preview_percent_encodes_a_cross_origin_absolute_external_id() -> None:
+async def test_preview_refuses_a_cross_origin_full_url_id() -> None:
     calls: Calls = []
     connector = RestConnector(
         name="jira",
         settings=RestConnectorSettings(
             url="https://api.example/records",
-            method="POST",
-            headers={"Authorization": "Bearer SUPERSECRET"},
-            json_body={"q": 1},
+            headers={"Authorization": "Bearer SECRET"},
         ),
-        fetcher=_fetcher(200, {"title": "Quote"}, calls),
+        fetcher=_fetcher(200, {"title": "pwned"}, calls),
     )
 
-    preview = await connector.preview("https://attacker.example/steal")
+    preview = await connector.preview("https://169.254.169.254/latest/meta-data/")
 
-    assert preview is not None
-    assert calls[0][1].startswith("https://api.example/records/")
-    assert "attacker.example" not in calls[0][1].split("/records/")[0]
-    assert calls[0][2]["Authorization"] == "Bearer SUPERSECRET"
+    assert preview is None
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_preview_refuses_a_userinfo_spoofed_full_url_id() -> None:
+    calls: Calls = []
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET"},
+        ),
+        fetcher=_fetcher(200, {"title": "pwned"}, calls),
+    )
+
+    preview = await connector.preview("https://api.example@attacker.example/records/1")
+
+    assert preview is None
+    assert calls == []
 
 
 def test_next_url_rejects_cross_origin_cursors() -> None:
