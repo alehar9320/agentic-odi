@@ -21,7 +21,12 @@ On Windows (PowerShell):
 iex (Invoke-WebRequest -Uri https://github.com/alehar9320/agentic-odi/releases/latest/download/install.ps1 -UseBasicParsing)
 ```
 
-Both installers verify the download against `checksums.txt`. The installer places
+Both installers verify the download against `checksums.txt`. `install.sh`
+also verifies `checksums.txt.minisig` against the pinned updater pubkey
+whenever a signature is published — a bad signature or a missing `minisign`
+binary fails the install closed; releases published before signing existed
+install with a warning, unless `AGENTIC_ODI_REQUIRE_SIGNATURE=1` demands a
+signature. (`install.ps1` does not verify signatures yet.) The installer places
 the binary under `~/.local/share/agentic-odi/versions/<version>/`, creates a
 `current` symlink, and symlinks `odi`, `odipm`, `odi-cli`, and `agentic-odi` into
 `~/.local/bin/`.
