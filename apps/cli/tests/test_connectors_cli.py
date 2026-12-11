@@ -393,7 +393,7 @@ def test_connectors_health_no_cache_forces_a_fresh_check(tmp_path: Path, monkeyp
     )
     calls: list[str] = []
 
-    def fetch(method, url, headers, body, timeout):
+    async def fetch(method, url, headers, body, timeout):
         calls.append(url)
         return 200, b"{}"
 
