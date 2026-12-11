@@ -996,6 +996,34 @@ class SQLiteRepository(Repository):
             self._sync()
             return new_candidate
 
+    def update_extracted_candidate_if_status(
+        self,
+        candidate_id: str,
+        expected_status: CandidateStatus,
+        updates: dict,
+    ) -> ExtractedCandidate | None:
+        with self._lock:
+            # BEGIN IMMEDIATE serializes the read-decide-append sequence
+            # across connections: a second decider syncs only after this
+            # flip is durable, so it observes the decided status.
+            with self.store.write_transaction():
+                self._sync()
+                candidate = self.extracted_candidates.get(candidate_id)
+                if candidate is None or candidate.status is not expected_status:
+                    return None
+                # Full dump so the generated id is preserved, never regenerated.
+                current = candidate.model_dump()
+                current.update(updates)
+                new_candidate = candidate.model_validate(current)
+                self.store.append(
+                    "EXTRACTED_CANDIDATE_UPDATED",
+                    {"id": candidate_id, "updates": updates},
+                    workspace_id=self._workspace_id,
+                    device_id=self._device_id,
+                )
+                self._sync()
+                return new_candidate
+
     def get_alternative(self, alternative_id: str) -> Alternative | None:
         with self._lock:
             self._sync()
