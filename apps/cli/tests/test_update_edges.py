@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import tarfile
 from pathlib import Path
@@ -128,8 +129,8 @@ class _Response:
     def __exit__(self, *exc) -> None:
         return None
 
-    def read(self) -> bytes:
-        return self._payload
+    def read(self, size: int = -1) -> bytes:
+        return self._payload[:size] if size >= 0 else self._payload
 
 
 def test_default_fetchers_read_https_responses(monkeypatch) -> None:
@@ -166,13 +167,70 @@ def test_download_requires_a_checksum_entry(tmp_path: Path) -> None:
 def test_download_wraps_an_archive_fetch_failure(tmp_path: Path) -> None:
     asset = _asset("0.2.0")
 
-    def _fetch(url: str) -> bytes:
-        if url.endswith("checksums.txt"):
-            return f"{'0' * 64}  {asset}\n".encode()
+    def _fetch_bytes(url: str) -> bytes:
+        return f"{'0' * 64}  {asset}\n".encode()
+
+    def _fetch_stream(url: str) -> io.BytesIO:
         raise OSError("offline")
 
     with pytest.raises(update.UpdateError, match=f"failed to fetch {asset}"):
-        update.download("0.2.0", tmp_path, fetch_bytes=_fetch)
+        update.download("0.2.0", tmp_path, fetch_bytes=_fetch_bytes, fetch_stream=_fetch_stream)
+
+
+def test_default_fetch_refuses_an_oversized_text_body(monkeypatch) -> None:
+    oversized = b"x" * (update.MAX_TEXT_BYTES + 1)
+    monkeypatch.setattr(update.urllib.request, "urlopen", lambda url, timeout: _Response(oversized))
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update._default_fetch("https://example.test/data")
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update._default_fetch_bytes("https://example.test/data")
+
+
+def test_download_refuses_an_oversized_archive_stream(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    payload = b"x" * 2048
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", 1024)
+
+    def _fetch_bytes(url: str) -> bytes:
+        return f"{digest}  {asset}\n".encode()
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=_fetch_bytes,
+            fetch_stream=lambda url: io.BytesIO(payload),
+        )
+    assert not (tmp_path / asset).exists()
+
+
+def test_download_removes_the_partial_archive_on_stream_failure(tmp_path: Path) -> None:
+    asset = _asset("0.2.0")
+
+    class _FailingStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(b"part")
+            self._sent = False
+
+        def read(self, size: int | None = -1) -> bytes:
+            if self._sent:
+                raise OSError("connection reset")
+            self._sent = True
+            return super().read(size)
+
+    def _fetch_bytes(url: str) -> bytes:
+        return f"{'0' * 64}  {asset}\n".encode()
+
+    with pytest.raises(update.UpdateError, match=f"failed to fetch {asset}"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=_fetch_bytes,
+            fetch_stream=lambda url: _FailingStream(),
+        )
+    assert not (tmp_path / asset).exists()
 
 
 def _auto_update_paths(monkeypatch, root: Path) -> None:
