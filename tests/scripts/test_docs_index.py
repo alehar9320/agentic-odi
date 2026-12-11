@@ -51,9 +51,9 @@ def test_collect_guides_finds_all_front_matter(tmp_path: Path) -> None:
     finally:
         docs_index.DOCS_DIR = original_docs_dir
 
-    assert len(guides) == 4
+    assert len(guides) == 5
     slugs = {g["slug"] for g in guides}
-    assert slugs == {"guide-one", "guide-two", "quick-start", "mcp"}
+    assert slugs == {"guide-one", "guide-two", "quick-start", "mcp", "odi-schema"}
     for guide in guides:
         assert "title" in guide
         assert "blurb" in guide
@@ -105,9 +105,9 @@ def test_collect_guides_excludes_superpowers(tmp_path: Path) -> None:
     finally:
         docs_index.DOCS_DIR = original_docs_dir
 
-    assert len(guides) == 3
+    assert len(guides) == 4
     slugs = {g["slug"] for g in guides}
-    assert slugs == {"guide", "quick-start", "mcp"}
+    assert slugs == {"guide", "quick-start", "mcp", "odi-schema"}
     assert guides[0]["slug"] == "guide"
 
 
@@ -384,9 +384,9 @@ def test_slug_defaults_to_filename(tmp_path: Path) -> None:
     finally:
         docs_index.DOCS_DIR = original_docs_dir
 
-    assert len(guides) == 3
+    assert len(guides) == 4
     slugs = {g["slug"] for g in guides}
-    assert slugs == {"my-guide", "quick-start", "mcp"}
+    assert slugs == {"my-guide", "quick-start", "mcp", "odi-schema"}
     assert guides[0]["slug"] == "my-guide"
 
 
@@ -560,65 +560,82 @@ def test_the_committed_test_map_matches_a_fresh_render() -> None:
     assert docs_index.check(ROOT) == []
 
 
-# --- assistant-ui ledger blocks (issue #1046) ---
-
-_LEDGER = """# The assistant-ui ledger
-
-### Runtime
-
-| Capability | Status | File | Delivered | Where / why |
-|---|---|---|---|---|
-| `aThing` | Adopted | `pkg/a.ts` | #7 | Does A. |
-| `bThing` | Partial | — | — | Does B. |
-| `cThing` | Planned | — | #9 | Later. |
-"""
+# --- cli-downloads block (#1044) ---
 
 
-def _write_ledger(root: Path, text: str) -> None:
-    (root / "docs").mkdir(parents=True, exist_ok=True)
-    (root / docs_index.LEDGER_REL).write_text(text, encoding="utf-8")
-
-
-def test_count_block_is_generated_from_the_rows(tmp_path: Path) -> None:
-    _write_ledger(tmp_path, _LEDGER)
-    rendered = docs_index.render_assistant_ui_count(tmp_path)
-    assert "| Adopted | 1 |" in rendered
-    assert "| Partial | 1 |" in rendered
-    assert "| Planned | 1 |" in rendered
-    assert "| Total | 3 |" in rendered
-    assert "Read it as: **2** of the library's 3 relevant capabilities" in rendered
-
-
-def test_projection_block_lists_adopted_and_partial_only(tmp_path: Path) -> None:
-    _write_ledger(tmp_path, _LEDGER)
-    rendered = docs_index.render_living_studio_projection(tmp_path)
-    assert "| `aThing` | Adopted | Does A. | #7 |" in rendered
-    assert "| `bThing` | Partial | Does B. | — |" in rendered
-    assert "`cThing`" not in rendered
-
-
-def test_stale_count_block_is_detected(tmp_path: Path) -> None:
-    _write_ledger(
-        tmp_path,
-        _LEDGER + "<!-- BEGIN GENERATED: assistant-ui-count -->\n"
-        "| Adopted | 99 |\n"
-        "<!-- END GENERATED: assistant-ui-count -->\n",
+def _cli_downloads_fixture(tmp_path: Path) -> tuple[Path, Path]:
+    """A README.md fixture with cli-downloads markers, plus a manifest."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "1.2.3" }\n', encoding="utf-8")
+    # Also add a dummy packages block so expected() doesn't fail
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{docs_index.BEGIN.format(name='packages')}\n"
+        "| Path | Distribution | Description |\n|---|---|---|\n"
+        f"{docs_index.END.format(name='packages')}\n"
+        f"{docs_index.BEGIN.format(name='cli-downloads')}\nplaceholder\n"
+        f"{docs_index.END.format(name='cli-downloads')}\n",
+        encoding="utf-8",
     )
-    path = tmp_path / docs_index.LEDGER_REL
-    stale = path.read_text(encoding="utf-8")
-    filled = docs_index.replace_block(
-        stale, "assistant-ui-count", docs_index.render_assistant_ui_count(tmp_path)
-    )
-    assert filled != stale
-    assert "| Adopted | 1 |" in filled
-    assert "| Adopted | 99 |" not in filled
+    return readme, manifest
 
 
-def test_generated_blocks_are_byte_stable(tmp_path: Path) -> None:
-    _write_ledger(tmp_path, _LEDGER)
-    assert docs_index.render_assistant_ui_count(tmp_path) == docs_index.render_assistant_ui_count(
-        tmp_path
+def test_cli_downloads_renders_four_badges_with_manifest_version(tmp_path: Path) -> None:
+    """render_cli_downloads emits four badges, all carrying the manifest version."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "1.2.3" }\n', encoding="utf-8")
+
+    rendered = docs_index.render_cli_downloads(tmp_path)
+    lines = rendered.strip().split("\n")
+    assert len(lines) == 4
+    for line in lines:
+        assert "odi_1.2.3_" in line
+    # Order is load-bearing: Linux, macOS Arm, macOS Intel, Windows
+    assert "linux_x86_64.tar.gz" in lines[0]
+    assert "macos_arm64.tar.gz" in lines[1]
+    assert "macos_x86_64.tar.gz" in lines[2]
+    assert "windows_x86_64.zip" in lines[3]
+    # Badge text, colour, logo, style preserved
+    assert "style=for-the-badge" in lines[0]
+    assert "logo=linux" in lines[0]
+    assert "logo=apple" in lines[1]
+    assert "logo=apple" in lines[2]
+    assert "logo=windows" in lines[3]
+
+
+def test_cli_downloads_write_is_byte_stable(tmp_path: Path) -> None:
+    """Two --write runs produce no second diff."""
+    readme, _ = _cli_downloads_fixture(tmp_path)
+
+    assert docs_index.write(tmp_path) == ["README.md"]
+    first = readme.read_text(encoding="utf-8")
+
+    assert docs_index.write(tmp_path) == []
+    assert readme.read_text(encoding="utf-8") == first
+
+
+def test_cli_downloads_check_names_readme_when_stale(tmp_path: Path) -> None:
+    """--check fails and names README.md when the badge version is stale."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "2.0.0" }\n', encoding="utf-8")
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{docs_index.BEGIN.format(name='packages')}\n"
+        "| Path | Distribution | Description |\n|---|---|---|\n"
+        f"{docs_index.END.format(name='packages')}\n"
+        f"{docs_index.BEGIN.format(name='cli-downloads')}\n"
+        "[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_1.0.0_linux_x86_64.tar.gz)\n"
+        f"{docs_index.END.format(name='cli-downloads')}\n",
+        encoding="utf-8",
     )
-    assert docs_index.render_living_studio_projection(
-        tmp_path
-    ) == docs_index.render_living_studio_projection(tmp_path)
+
+    issues = docs_index.check(tmp_path)
+    assert any("cli-downloads" in issue for issue in issues)
+
+
+def test_manifest_version_reads_from_release_please_manifest(tmp_path: Path) -> None:
+    """_manifest_version reads the version from the manifest JSON."""
+    manifest = tmp_path / ".release-please-manifest.json"
+    manifest.write_text('{ ".": "3.2.1" }\n', encoding="utf-8")
+
+    assert docs_index._manifest_version(tmp_path) == "3.2.1"
