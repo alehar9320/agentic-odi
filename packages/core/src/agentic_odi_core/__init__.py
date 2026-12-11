@@ -15,18 +15,18 @@ from agentic_odi_core.alternatives import (
     render_alternative_lines,
     solution_label,
 )
-from agentic_odi_core.briefing import (
-    BRIEFING_KINDS,
-    Briefing,
-    BriefingItem,
-    build_briefing,
-)
 from agentic_odi_core.autocomplete import (
     AutocompleteSuggestion,
     JourneyStage,
     JourneyState,
     detect_journey_stage,
     suggest_completion,
+)
+from agentic_odi_core.briefing import (
+    BRIEFING_KINDS,
+    Briefing,
+    BriefingItem,
+    build_briefing,
 )
 from agentic_odi_core.connection import MCPConnectionConfig
 from agentic_odi_core.contract import (
