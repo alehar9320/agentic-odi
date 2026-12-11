@@ -192,6 +192,101 @@ async def test_ingest_stops_at_one_page_without_pagination_opt_in() -> None:
 
 
 @pytest.mark.asyncio
+async def test_ingest_refuses_a_cross_origin_next_url_and_never_sends_headers() -> None:
+    calls: list[tuple[str, dict[str, str]]] = []
+    pages = {
+        "https://api.example/records": {
+            "records": [{"name": "one", "content": "first"}],
+            "next": "https://attacker.example/collect",
+        },
+    }
+
+    def fetch(method, url, headers, body, timeout):
+        calls.append((url, dict(headers)))
+        return 200, json.dumps(pages[url]).encode("utf-8")
+
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET"},
+            pagination={"next_path": "next"},
+        ),
+        fetcher=fetch,
+    )
+
+    batch = await connector.ingest()
+
+    assert [record.name for record in batch.records] == ["one"]
+    assert calls == [("https://api.example/records", {"Authorization": "Bearer SECRET"})]
+
+
+@pytest.mark.asyncio
+async def test_ingest_refuses_a_protocol_relative_next_url() -> None:
+    calls: list[str] = []
+    pages = {
+        "https://api.example/records": {
+            "records": [{"name": "one", "content": "first"}],
+            "next": "//attacker.example/collect",
+        },
+    }
+
+    def fetch(method, url, headers, body, timeout):
+        calls.append(url)
+        return 200, json.dumps(pages[url]).encode("utf-8")
+
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            pagination={"next_path": "next"},
+        ),
+        fetcher=fetch,
+    )
+
+    batch = await connector.ingest()
+
+    assert [record.name for record in batch.records] == ["one"]
+    assert calls == ["https://api.example/records"]
+
+
+@pytest.mark.asyncio
+async def test_ingest_follows_a_same_origin_absolute_next_url() -> None:
+    pages = {
+        "https://api.example/records": {
+            "records": [{"name": "one", "content": "first"}],
+            "next": "https://api.example/records?page=2",
+        },
+        "https://api.example/records?page=2": {
+            "records": [{"name": "two", "content": "second"}],
+            "next": None,
+        },
+    }
+    calls: list[str] = []
+
+    def fetch(method, url, headers, body, timeout):
+        calls.append(url)
+        return 200, json.dumps(pages[url]).encode("utf-8")
+
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            pagination={"next_path": "next"},
+        ),
+        fetcher=fetch,
+    )
+
+    batch = await connector.ingest()
+
+    assert [record.name for record in batch.records] == ["one", "two"]
+    assert calls == [
+        "https://api.example/records",
+        "https://api.example/records?page=2",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_ingest_uses_records_key_and_serializes_objects() -> None:
     payload = {"result": {"issues": [{"id": "ABC-1", "summary": "Slow deploy"}]}}
     batch = await _connector(payload, records_key="result.issues").ingest()
@@ -338,6 +433,42 @@ async def test_preview_accepts_a_full_url_as_the_external_id() -> None:
     assert preview is not None
     assert preview.title == "Quote"
     assert calls[0][1] == "https://api.example/records/ODI-9"
+
+
+@pytest.mark.asyncio
+async def test_preview_refuses_a_cross_origin_full_url_id() -> None:
+    calls: Calls = []
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET"},
+        ),
+        fetcher=_fetcher(200, {"title": "pwned"}, calls),
+    )
+
+    preview = await connector.preview("https://169.254.169.254/latest/meta-data/")
+
+    assert preview is None
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_preview_refuses_a_userinfo_spoofed_full_url_id() -> None:
+    calls: Calls = []
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET"},
+        ),
+        fetcher=_fetcher(200, {"title": "pwned"}, calls),
+    )
+
+    preview = await connector.preview("https://api.example@attacker.example/records/1")
+
+    assert preview is None
+    assert calls == []
 
 
 @pytest.mark.asyncio
