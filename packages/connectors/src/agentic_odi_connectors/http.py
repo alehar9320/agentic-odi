@@ -32,6 +32,11 @@ DEFAULT_POOL_SIZE = 10
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_RETRIES = 3
 
+#: One response fits in memory or the fetch refuses it: an unbounded read
+#: lets a hostile endpoint exhaust the process before parsing ever sees it.
+#: Shared by every connector fetcher that reads bodies whole.
+MAX_RESPONSE_BYTES = 10_000_000
+
 POOL_SIZE_ENV = "AGENTIC_ODI_HTTP_POOL_SIZE"
 TIMEOUT_ENV = "AGENTIC_ODI_HTTP_TIMEOUT"
 RETRIES_ENV = "AGENTIC_ODI_HTTP_RETRIES"
