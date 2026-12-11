@@ -90,6 +90,7 @@ export interface StudioDb extends DBSchema {
     key: string;
     value: StoredScoreSnapshot;
     indexes: { "by-outcome": string };
+  };
   feedback: {
     key: string;
     value: StoredFeedback;
