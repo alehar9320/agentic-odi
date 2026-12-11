@@ -1163,8 +1163,12 @@ export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
         return body.brief ? toBrief(body.brief) : null;
       }),
     async () => {
-      globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
-      globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");
+      try {
+        globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
+        globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");
+      } catch {
+        /* best-effort local copy */
+      }
       return brief;
     },
   );
