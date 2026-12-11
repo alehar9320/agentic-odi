@@ -26,6 +26,7 @@ import typer
 
 if TYPE_CHECKING:
     from agentic_odi_core import ODIService
+    from fastmcp.client.transports import StreamableHttpTransport
 
 # Kept as literals so importing the CLI does not pull in the core package
 # (``agentic-odi --version`` must stay lightweight). ``tests/contract`` asserts
@@ -1677,6 +1678,27 @@ class MCPBackend(Backend):
         return _parse_remote(tool_name, text)
 
 
+def _mcp_headers() -> dict[str, str] | None:
+    """The bearer header from the issued per-install token, or ``None``.
+
+    Loads through the one core helper (``agentic_odi_core.settings``) —
+    never mints, and never reads the token path itself, so the CLI cannot
+    drift from the sidecar/MCP resolution again. The core import stays
+    lazy for the lightweight-import reason at the top of this module.
+    """
+    from agentic_odi_core.settings import load_studio_token
+
+    token = load_studio_token()
+    return {"Authorization": f"Bearer {token}"} if token else None
+
+
+def _mcp_transport(url: str) -> StreamableHttpTransport:
+    """The HTTP transport every CLI MCP client uses, token header attached."""
+    from fastmcp.client.transports import StreamableHttpTransport
+
+    return StreamableHttpTransport(url=url, headers=_mcp_headers())
+
+
 def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> str:
     from fastmcp import Client
 
@@ -1686,7 +1708,7 @@ def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> 
         typer.echo(f"[debug] MCP call: {tool} args={args}", err=True)
 
     async def _run() -> str:
-        async with Client(mcp_url, timeout=timeout, init_timeout=timeout) as client:
+        async with Client(_mcp_transport(mcp_url), timeout=timeout, init_timeout=timeout) as client:
             result = await client.call_tool(tool, args)
             return result.content[0].text  # type: ignore[index]
 
