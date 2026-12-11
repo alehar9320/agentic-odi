@@ -146,7 +146,9 @@ def test_provider_raises_when_the_registry_errors() -> None:
         provider.search("acme", 10)
 
 
-def test_docker_trust_index_marks_verified_and_counts_pulls() -> None:
+def test_a_slug_collision_does_not_mark_verified_or_transfer_pulls() -> None:
+    # com.acme/thing merely shares the slug "thing" with a Docker catalog
+    # entry: that collision must not forge the reviewed badge or the pulls.
     fetch = _fetcher(
         {
             "registry.modelcontextprotocol.io": {"servers": [HTTP_RECORD]},
@@ -161,8 +163,34 @@ def test_docker_trust_index_marks_verified_and_counts_pulls() -> None:
     listings, from_cache = service.search("acme", 10)
 
     assert from_cache is False
-    assert listings[0].verified is True
-    assert listings[0].pull_count == 153521
+    assert listings[0].verified is False
+    assert listings[0].pull_count == 0
+
+
+def test_a_docker_published_listing_matching_the_catalog_is_verified() -> None:
+    def _record(name: str) -> dict:
+        return {**HTTP_RECORD, "server": {**HTTP_RECORD["server"], "name": name}}
+
+    fetch = _fetcher(
+        {
+            "registry.modelcontextprotocol.io": {
+                "servers": [_record("com.docker/thing"), _record("io.github.docker/thing")]
+            },
+            "hub.docker.com": {"results": [{"name": "thing", "pull_count": 153521}]},
+        }
+    )
+    service = MarketplaceService(
+        provider=OfficialRegistryProvider(fetcher=fetch),
+        trust=DockerTrustIndex(fetcher=fetch),
+    )
+
+    listings, _ = service.search("thing", 10)
+
+    by_name = {listing.name: listing for listing in listings}
+    assert by_name["com.docker/thing"].verified is True
+    assert by_name["com.docker/thing"].pull_count == 153521
+    assert by_name["io.github.docker/thing"].verified is True
+    assert by_name["io.github.docker/thing"].pull_count == 153521
 
 
 def test_trust_index_failure_degrades_to_unverified() -> None:
