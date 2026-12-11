@@ -7,8 +7,10 @@ frozen at build time. Two public, unauthenticated sources back it:
   install source. Its ``remotes`` entries are real streamable-HTTP endpoints,
   which is exactly what :class:`MCPClientConnector` can talk to.
 * **Docker's reviewed MCP registry** (``hub.docker.com/u/mcp``) is the trust
-  signal. Every entry there passed a review, so a listing that appears in both
-  is marked ``verified`` and carries a pull count as a popularity hint.
+  signal. Every entry there passed a review, so a listing earns ``verified``
+  (and the catalog pull count) only when Docker itself is the publisher —
+  a Docker publisher namespace in the official registry *and* a catalog
+  slug match. A slug shared with an unrelated publisher proves nothing.
 
 Nothing here installs or runs anything: a listing is only ever a config row.
 The transport is injectable so tests never touch the network.
@@ -41,15 +43,29 @@ FetchResult = tuple[int, bytes]
 Fetcher = Callable[[str, float], FetchResult]
 
 # Docker's catalog keys are slugs ("github", "aws-s3"); registry names are
-# reverse-DNS paths ("com.acme/thing") or plain slugs. Comparing the last path
-# segment, lowercased and stripped of punctuation, matches the common cases
-# without pretending to be an exact identity.
+# reverse-DNS paths ("com.acme/thing") or plain slugs. The slug comparison is
+# only ever half of the identity: any publisher can claim any last segment,
+# so it must be paired with the publisher check below before it means Docker
+# reviewed *this* listing.
 _SLUG_STRIP = re.compile(r"[^a-z0-9]+")
 _ENV_VAR_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+#: Provisional convention: the only official-registry publisher namespaces
+#: Docker itself can publish under — the reverse DNS of docker.com and of
+#: the github.com/docker account. A listing earns the verified badge only
+#: from one of these namespaces *and* a Docker catalog slug match; extend
+#: this tuple if Docker publishes under another namespace of its own.
+DOCKER_PUBLISHER_NAMESPACES = ("com.docker", "io.github.docker")
 
 
 def _slug(value: str) -> str:
     return _SLUG_STRIP.sub("", value.lower())
+
+
+def _docker_publisher(listing_name: str) -> bool:
+    """True when the registry name sits in a namespace Docker controls."""
+    namespace = listing_name.rsplit("/", 1)[0].lower() if "/" in listing_name else ""
+    return namespace in DOCKER_PUBLISHER_NAMESPACES
 
 
 class MarketplaceListing(BaseModel):
@@ -357,6 +373,10 @@ class MarketplaceService:
 
     def _decorate(self, listings: list[MarketplaceListing]) -> list[MarketplaceListing]:
         for listing in listings:
+            # Slug collision is not identity: only Docker's own publisher
+            # namespaces may claim the reviewed badge and the pull count.
+            if not _docker_publisher(listing.name):
+                continue
             match = self._trust.lookup(listing.name)
             if match:
                 listing.verified = True
@@ -454,6 +474,7 @@ __all__ = [
     "AREA_LABELS",
     "DEFAULT_LIMIT",
     "DOCKER_HUB_NAMESPACE_URL",
+    "DOCKER_PUBLISHER_NAMESPACES",
     "DockerTrustIndex",
     "MARKETPLACE_CACHE_TTL_SECONDS",
     "MarketplaceCache",
