@@ -33,11 +33,16 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
   resolve:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -154,6 +159,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Build
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: |
