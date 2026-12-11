@@ -357,6 +357,7 @@ def test_default_fetcher_refuses_an_oversized_response(monkeypatch) -> None:
 
 
 def test_default_fetcher_refuses_an_oversized_error_body(monkeypatch) -> None:
+    import email.message
     import io
     import urllib.error
 
@@ -364,7 +365,11 @@ def test_default_fetcher_refuses_an_oversized_error_body(monkeypatch) -> None:
 
     oversized = b"x" * (MAX_RESPONSE_BYTES + 1)
     error = urllib.error.HTTPError(
-        "https://registry.example/v0/servers", 500, "err", {}, io.BytesIO(oversized)
+        "https://registry.example/v0/servers",
+        500,
+        "err",
+        email.message.Message(),
+        io.BytesIO(oversized),
     )
     _install_fake_opener(monkeypatch, error=error)
 
