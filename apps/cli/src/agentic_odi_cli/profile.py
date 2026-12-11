@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 from dataclasses import dataclass
@@ -14,8 +15,26 @@ import typer
 
 app = typer.Typer(name="profile", help="Profile management commands")
 
+log = logging.getLogger(__name__)
+
 BASELINE_FILE_NAME = "baseline.json"
 BASELINE_BACKUP_KEEP = 5
+
+
+def _split_known_keys(cls: type, d: object, label: str) -> dict:
+    """Refuse a non-mapping root, then split ``d`` into known and dropped keys.
+
+    Unknown keys never raise: forward compatibility is deliberate, so the
+    dropped keys are named once at DEBUG instead of failing the load.
+    """
+    if not isinstance(d, dict):
+        raise TypeError(f"{cls.__name__}.from_dict: expected a dict, got {type(d).__name__}")
+    fields = set(cls.__dataclass_fields__)  # type: ignore[attr-defined]
+    known = {k: v for k, v in d.items() if k in fields}
+    dropped = sorted(set(d) - fields)
+    if dropped:
+        log.debug("ignoring unknown %s keys: %s", label, ", ".join(dropped))
+    return known
 
 
 class ProfileFileError(ValueError):
@@ -72,13 +91,7 @@ class Baseline:
 
     @classmethod
     def from_dict(cls, d: dict) -> Baseline:
-        fields = set(cls.__dataclass_fields__)  # type: ignore[attr-defined]
-        unknown = sorted(k for k in d if k not in fields)
-        if unknown:
-            raise ValueError(
-                f"Baseline.from_dict: unknown key(s) {unknown}; valid fields: {sorted(fields)}"
-            )
-        return cls(**{k: v for k, v in d.items() if k in fields})
+        return cls(**_split_known_keys(cls, d, "baseline"))
 
 
 _CLEARABLE_PROFILE_FIELDS = (
@@ -220,8 +233,7 @@ class LLMProfile:
 
     @classmethod
     def from_dict(cls, d: dict) -> LLMProfile:
-        kwargs = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}  # type: ignore[attr-defined]
-        return cls(**kwargs)
+        return cls(**_split_known_keys(cls, d, "llm_profile"))
 
 
 def llm_profile_file() -> Path:

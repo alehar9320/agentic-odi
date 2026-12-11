@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 from pathlib import Path
@@ -180,15 +181,44 @@ def test_profile_file_error_is_a_value_error(monkeypatch, tmp_path):
         raise AssertionError("expected ValueError")
 
 
-def test_from_dict_rejects_unknown_keys(monkeypatch, tmp_path):
-    _isolate(monkeypatch, tmp_path)
-    try:
-        profile.Baseline.from_dict({"product_name": "Acme", "made_up_field": 1})
-    except ValueError as exc:
-        assert "made_up_field" in str(exc)
-        assert "valid fields" in str(exc)
-    else:  # pragma: no cover - unknown keys must raise
-        raise AssertionError("expected ValueError for unknown keys")
+def test_unknown_keys_are_ignored():
+    b = profile.Baseline.from_dict({"product_name": "Acme", "from_the_future": 1})
+    assert b.product_name == "Acme"
+
+
+def test_unknown_keys_are_named_at_debug(caplog):
+    with caplog.at_level(logging.DEBUG):
+        profile.Baseline.from_dict({"product_name": "Acme", "from_the_future": 1})
+    assert "from_the_future" in caplog.text
+    assert "ignoring unknown baseline keys" in caplog.text
+
+
+def test_no_debug_line_when_nothing_is_dropped(caplog):
+    with caplog.at_level(logging.DEBUG):
+        profile.Baseline.from_dict({"product_name": "Acme"})
+    assert "ignoring unknown baseline keys" not in caplog.text
+
+
+def test_a_non_dict_mapping_root_is_refused():
+    with pytest.raises(TypeError):
+        profile.Baseline.from_dict([])
+
+
+def test_llm_profile_unknown_keys_are_ignored():
+    p = profile.LLMProfile.from_dict({"base_url": "https://example.com", "from_the_future": 1})
+    assert p.base_url == "https://example.com"
+
+
+def test_llm_profile_unknown_keys_are_named_at_debug(caplog):
+    with caplog.at_level(logging.DEBUG):
+        profile.LLMProfile.from_dict({"base_url": "https://example.com", "from_the_future": 1})
+    assert "from_the_future" in caplog.text
+    assert "ignoring unknown llm_profile keys" in caplog.text
+
+
+def test_llm_profile_a_non_dict_mapping_root_is_refused():
+    with pytest.raises(TypeError):
+        profile.LLMProfile.from_dict([])
 
 
 def test_from_dict_accepts_known_keys(monkeypatch, tmp_path):
