@@ -44,3 +44,13 @@
     pointers) with no URL in .gitmodules; they break `actions/checkout`
     submodule auth cleanup during CI. PR #1101 removes them and gitignores
     `.qoder/` to prevent recurrence.
+- path: "apps/studio/src/updater/UpdateBanner.tsx"
+  issue: 1410
+  reason: >-
+    Replaced by the quiet ShellBar UpdateIndicator and unified transient corner
+    toast in BannerBridge in PR #1410.
+- path: "apps/studio/src/updater/UpdateBanner.test.tsx"
+  issue: 1410
+  reason: >-
+    Tests for UpdateBanner.tsx, replaced by UpdateIndicator.test.tsx and
+    BannerBridge.test.tsx in PR #1410.

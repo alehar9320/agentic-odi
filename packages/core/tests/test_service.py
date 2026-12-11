@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import pytest
+from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.evaluation import classify_opportunity
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
+    CandidateSolution,
+    CandidateStatus,
     CustomerValue,
     Direction,
     Job,
@@ -14,6 +17,7 @@ from agentic_odi_core.models import (
 )
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import (
+    CandidateNotFoundError,
     CustomerOutcomeNotFoundError,
     EvidenceNotFoundError,
     JobNotFoundError,
@@ -601,3 +605,55 @@ def test_clearing_both_ratings_reads_the_same_as_never_having_scored(tmp_path) -
             None,
         )
         assert classify_opportunity(outcome.opportunity_score) == "unscored"
+
+
+def _add_solution(
+    service: ODIService, title: str, outcome_ids: list[str], status: str = "proposed"
+) -> CandidateSolution:
+    return service.repo.add_candidate(
+        CandidateSolution(
+            title=title,
+            hypothesis=f"{title} serves the job",
+            outcome_ids=outcome_ids,
+            status=status,
+        )
+    )
+
+
+def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: ODIService) -> None:
+    served_job = service.add_job("Onboard a customer")
+    other_job = service.add_job("Renew a contract")
+    served = service.add_outcome(
+        served_job.id, "Minimize the time it takes to onboard when signing up"
+    )
+    elsewhere = service.add_outcome(other_job.id, "Minimize the cost of renewal when the term ends")
+
+    inside = _add_solution(service, "Guided setup", [served.id])
+    outside = _add_solution(service, "Renewal reminder", [elsewhere.id])
+    _add_solution(service, "Both jobs", [served.id, elsewhere.id], status="accepted")
+
+    titles = [solution.title for solution in service.list_solutions(job_id=served_job.id)]
+    assert titles == ["Both jobs", "Guided setup"]
+    assert outside.id not in {
+        solution.id for solution in service.list_solutions(job_id=served_job.id)
+    }
+    assert inside.id in {solution.id for solution in service.list_solutions()}
+    assert [s.title for s in service.list_solutions(status="accepted")] == ["Both jobs"]
+
+
+def test_update_solution_persists_the_transition_and_refuses_bad_input(service: ODIService) -> None:
+    job = service.add_job("Onboard a customer")
+    outcome = service.add_outcome(job.id, "Minimize the time it takes to onboard when signing up")
+    solution = _add_solution(service, "Guided setup", [outcome.id])
+
+    updated = service.update_solution(solution.id, {"status": "accepted"})
+    assert updated.status == CandidateStatus.ACCEPTED
+    assert service.list_solutions(status="accepted")[0].id == solution.id
+
+    with pytest.raises(ValidationError) as unknown_status:
+        service.update_solution(solution.id, {"status": "shipped"})
+    assert "accepted" in str(unknown_status.value)
+    with pytest.raises(ValidationError):
+        service.update_solution(solution.id, {})
+    with pytest.raises(CandidateNotFoundError):
+        service.update_solution("missing-solution", {"status": "accepted"})
