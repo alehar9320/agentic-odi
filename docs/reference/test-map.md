@@ -297,7 +297,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/diagnostics/bundle.test.ts` | #800: About and diagnostics must report the same runtime facts, and those |
 | `apps/studio/src/diagnostics/redact.test.ts` | — |
 | `apps/studio/src/features/flags.test.ts` | — |
-| `apps/studio/src/install.test.ts` | `isInstalled()` answers one question — is the page running as its own |
+| `apps/studio/src/install.test.ts` | A storage double that only needs the two methods the controller uses. */ |
 | `apps/studio/src/lib/autocomplete.test.ts` | — |
 | `apps/studio/src/lib/blockedReason.test.ts` | Every id the capability registry models, spelled out so a new one fails here. */ |
 | `apps/studio/src/lib/boot.test.ts` | — |
