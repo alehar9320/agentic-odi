@@ -327,8 +327,8 @@ class _FakeOpenAI:
 class _FakeMcpClient:
     calls: list[tuple[str, dict[str, Any]]] = []
 
-    def __init__(self, url: str) -> None:
-        self.url = url
+    def __init__(self, transport: object) -> None:
+        self.transport = transport
 
     async def __aenter__(self) -> _FakeMcpClient:
         return self
@@ -354,6 +354,7 @@ def test_chat_live_tool_loop_emits_tool_and_final_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import agentic_odi_studio_api.studio.chat as chat
+    import agentic_odi_studio_api.studio.mcp_data as mcp_data
 
     async def _healthy(*args: Any, **kwargs: Any) -> tuple[bool, str]:
         return True, "ok"
@@ -370,7 +371,7 @@ def test_chat_live_tool_loop_emits_tool_and_final_message(
     _FakeMcpClient.calls = []
 
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _FakeMcpClient)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeMcpClient)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeOpenAI(streams, **kwargs))
 
@@ -388,6 +389,7 @@ def test_chat_live_without_tools_streams_plain_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import agentic_odi_studio_api.studio.chat as chat
+    import agentic_odi_studio_api.studio.mcp_data as mcp_data
 
     async def _healthy(*args: Any, **kwargs: Any) -> tuple[bool, str]:
         return True, "ok"
@@ -395,7 +397,7 @@ def test_chat_live_without_tools_streams_plain_reply(
     streams = [_FakeStream([_delta_chunk("Just "), _delta_chunk("talking.")])]
 
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _FakeMcpClient)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeMcpClient)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeOpenAI(streams, **kwargs))
 
