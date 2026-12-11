@@ -97,6 +97,8 @@ test.describe("the visual harness", () => {
 
         await openView(page, "Where to focus");
 
+        await expect(page.getByText("Opportunity Landscape")).toBeVisible();
+
         await expect(page).toHaveScreenshot(
           `landscape-${viewport.name}-${theme}.png`,
         );
@@ -169,6 +171,10 @@ test.describe("the visual harness", () => {
 
         await openView(page, "Who this is for");
 
+        await expect(
+          page.getByText(/the people this job describes/),
+        ).toBeVisible();
+
         await expect(page).toHaveScreenshot(
           `segments-${viewport.name}-${theme}.png`,
           {
@@ -215,6 +221,8 @@ test.describe("mobile viewport overflow checks", () => {
 
       await openView(page, "Where to focus");
 
+      await expect(page.getByText("Opportunity Landscape")).toBeVisible();
+
       await expect(page).toHaveScreenshot(
         `landscape-mobile-${theme}-overflow.png`,
       );
@@ -230,6 +238,10 @@ test.describe("mobile viewport overflow checks", () => {
       await page.setViewportSize(mobileViewport);
 
       await openView(page, "Who this is for");
+
+      await expect(
+        page.getByText(/the people this job describes/),
+      ).toBeVisible();
 
       await expect(page).toHaveScreenshot(
         `segments-mobile-${theme}-overflow.png`,
@@ -255,6 +267,8 @@ test.describe("mobile viewport overflow checks", () => {
       await page.setViewportSize(mobileViewport);
 
       await openView(page, "Where to focus");
+
+      await expect(page.getByText("Opportunity Landscape")).toBeVisible();
 
       // This test captures the deliberate overflow behaviour; the baseline
       // documents how the layout handles a long name at 390px.
