@@ -168,8 +168,18 @@ def test_a_slug_collision_does_not_mark_verified_or_transfer_pulls() -> None:
 
 
 def test_a_docker_published_listing_matching_the_catalog_is_verified() -> None:
-    def _record(name: str) -> dict:
-        return {**HTTP_RECORD, "server": {**HTTP_RECORD["server"], "name": name}}
+    def _record(name: str) -> dict[str, object]:
+        return {
+            "server": {
+                "name": name,
+                "title": "Acme Thing",
+                "description": "Does a thing.",
+                "version": "1.2.3",
+                "repository": {"url": "https://github.com/acme/thing", "source": "github"},
+                "websiteUrl": "https://acme.example/docs",
+                "remotes": [{"type": "streamable-http", "url": "https://mcp.acme.example/mcp"}],
+            }
+        }
 
     fetch = _fetcher(
         {
