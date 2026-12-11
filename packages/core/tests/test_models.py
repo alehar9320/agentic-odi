@@ -137,6 +137,8 @@ def test_shared_fixture_rows_are_explained_by_python() -> None:
         explanation = explain_opportunity_score(row["importance"], row["satisfaction"])
         assert explanation["score"] == pytest.approx(row["score"], abs=0.001), row
         assert explanation["underserved"] is row["underserved"], row
+
+
 def test_evidence_defaults_to_medium_impact_and_claimed_confidence() -> None:
     evidence = Evidence(
         source_name="demo",

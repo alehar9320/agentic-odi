@@ -124,6 +124,8 @@ def explain_opportunity_score(
         "inputs_present": inputs_present,
         "method": "importance + max(importance - satisfaction, 0)",
     }
+
+
 #: Where a row came from. ``user`` is a row a person entered; ``demo`` is the
 #: deliberate sample workspace; ``sample`` is the site sample; ``imported`` is
 #: an imported record. One vocabulary serves the demo loader, the site sample

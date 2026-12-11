@@ -1211,6 +1211,7 @@ class LocalBackend(Backend):
         if not (1.0 <= importance <= 10.0) or not (1.0 <= satisfaction <= 10.0):
             raise BackendError(_VALUE_RANGE_ERROR)
         return explain_opportunity_score(importance, satisfaction)
+
     def _accept_candidate(self, args: dict[str, Any]) -> dict[str, Any]:
         from agentic_odi_core import (
             CandidateAlreadyDecidedError,
