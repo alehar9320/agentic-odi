@@ -2548,6 +2548,7 @@ def merge_candidates(target_id: str, merged_ids: list[str]) -> str:
     )
 
 
+@mcp.tool
 def list_signals(
     unread_only: bool = False,
     limit: int = 50,
