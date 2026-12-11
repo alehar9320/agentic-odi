@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import time
 from pathlib import Path
 
 from agentic_odi_core.settings import config_dir
@@ -66,27 +67,68 @@ def load_token() -> str | None:
     return token
 
 
+def _read_token(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _await_token(path: Path) -> str:
+    """Poll for a concurrent issuer's write to land (~0.5s budget)."""
+    for _ in range(50):
+        token = _read_token(path)
+        if token:
+            return token
+        time.sleep(0.01)
+    return ""
+
+
 def issue_token() -> str:
-    """Issue (or return) the per-install sidecar token."""
+    """Issue (or return) the per-install sidecar token.
+
+    Issuance is create-exclusive: exactly one concurrent first-launch
+    process creates the file, and every other issuer converges on that
+    winner's token instead of truncate-writing its own — the check-then-
+    truncate shape let two processes hold different tokens for one install
+    (split-brain 401s) until restart. An empty file left by a crashed
+    issuer is recovered by unlink-if-still-empty and retry.
+    """
     path = token_path()
-    if path.is_file():
-        existing = path.read_text(encoding="utf-8").strip()
+    for _attempt in range(3):
+        existing = _read_token(path)
         if existing:
             _tighten(path)
             return existing
-    token = secrets.token_urlsafe(32)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.parent.chmod(TOKEN_DIR_MODE)
-    # Write with an explicit mode rather than relying on the process umask,
-    # so the token is never world- or group-readable on a shared machine.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, TOKEN_FILE_MODE)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(token)
-    except BaseException:
+        token = secrets.token_urlsafe(32)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.chmod(TOKEN_DIR_MODE)
+        # Create with an explicit mode rather than relying on the process
+        # umask, so the token is never world- or group-readable even briefly.
         try:
-            path.unlink()
-        except OSError:
-            pass
-        raise
-    return token
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, TOKEN_FILE_MODE)
+        except FileExistsError:
+            winner = _await_token(path)
+            if winner:
+                try:
+                    _tighten(path)
+                except OSError:
+                    pass
+                return winner
+            try:
+                if not _read_token(path):
+                    path.unlink()
+            except OSError:
+                pass
+            continue
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(token)
+        except BaseException:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            raise
+        return token
+    raise RuntimeError("could not issue the sidecar token: issuers did not converge")
