@@ -67,6 +67,7 @@ from agentic_odi_core import (
     error_envelope,
     evaluate_outcome_statement,
     evidence_not_found,
+    explain_opportunity_score,
     invalid_strategy_request,
     job_not_found,
     odi_schema,
