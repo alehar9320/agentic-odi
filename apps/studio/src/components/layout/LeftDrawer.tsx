@@ -684,7 +684,7 @@ export function LeftDrawer({
             tone={
               retryCountdown !== null || status === "Local mode"
                 ? "warn"
-                : status === "Connecting"
+                : status === "Connecting" || status === "Local"
                   ? "unknown"
                   : "ok"
             }

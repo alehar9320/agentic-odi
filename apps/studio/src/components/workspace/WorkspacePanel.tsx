@@ -62,6 +62,7 @@ interface LensChromeProps {
   onTalk: () => void;
   onExpand: () => void;
   expanded: boolean;
+  isMobile?: boolean;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   bodyRef: React.RefObject<HTMLDivElement | null>;
   onScroll: () => void;
@@ -81,10 +82,20 @@ function LensChrome({
   onTalk,
   onExpand,
   expanded,
+  isMobile = false,
   headingRef,
   bodyRef,
   onScroll,
 }: LensChromeProps) {
+  const activeViewRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const el = activeViewRef.current;
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ inline: "center", block: "nearest", behavior: "auto" });
+    }
+  }, [panel.id]);
+
   return (
     <>
       <header className="lens__head">
@@ -124,6 +135,7 @@ function LensChrome({
             return (
               <button
                 key={item.id}
+                ref={current ? activeViewRef : undefined}
                 type="button"
                 className={`lens__view${current ? " is-current" : ""}`}
                 aria-current={current ? "page" : undefined}
@@ -137,25 +149,29 @@ function LensChrome({
                 <span className="lens__view-icon" aria-hidden="true">
                   {item.icon}
                 </span>
-                {item.label}
+                <span>{item.label}</span>
                 {typeof count === "number" ? (
-                  <span className="lens__view-count">{count}</span>
+                  <span className="lens__view-count" aria-hidden="true">
+                    {count}
+                  </span>
                 ) : null}
               </button>
             );
           })}
         </nav>
         <div className="lens__controls">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={expanded ? "Restore workspace view" : "Expand workspace view"}
-            aria-pressed={expanded}
-            title={expanded ? "Restore" : "Expand"}
-            onClick={onExpand}
-          >
-            <ExpandIcon size={16} />
-          </button>
+          {!isMobile && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={expanded ? "Restore workspace view" : "Expand workspace view"}
+              aria-pressed={expanded}
+              title={expanded ? "Restore" : "Expand"}
+              onClick={onExpand}
+            >
+              <ExpandIcon size={16} />
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"
@@ -496,6 +512,7 @@ export function WorkspacePanel({
       onTalk={talk}
       onExpand={toggleExpand}
       expanded={expanded}
+      isMobile={isMobile}
       headingRef={headingRef}
       bodyRef={bodyRef}
       onScroll={rememberScroll}

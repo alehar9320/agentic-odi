@@ -59,7 +59,13 @@ export function CustomizePage() {
 
   useEffect(() => {
     void refreshFeatured();
-    searchRef.current?.focus();
+    const isCoarsePointer =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    if (!isCoarsePointer) {
+      searchRef.current?.focus();
+    }
   }, [refreshFeatured]);
 
   // Debounced so typing does not fire a request per keystroke.
