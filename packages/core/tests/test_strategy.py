@@ -161,9 +161,7 @@ def test_the_rejected_reason_names_an_underserved_segment_with_no_current_gap() 
     cheap_b = _outcome("Minimize the time to produce a report", 4, 8, "b")
     overserved = _segment(SegmentVerdict.OVERSERVED, ["a", "b"], segment_id="seg-o")
 
-    strategy = propose_strategy(
-        [underserved, overserved], [_job()], [served_gap, cheap_a, cheap_b]
-    )
+    strategy = propose_strategy([underserved, overserved], [_job()], [served_gap, cheap_a, cheap_b])
 
     assert strategy is not None
     assert strategy.kind is StrategyKind.DISRUPTIVE
