@@ -147,6 +147,30 @@ def test_nothing_is_recommended_when_no_path_has_evidence() -> None:
     assert propose_strategy([], [], []) is None
 
 
+def test_an_underserved_segment_with_no_current_gap_is_not_a_differentiated_bet() -> None:
+    served_gap = _outcome("Minimize the time to rotate the secret", 9, 9, "gap")
+    segment = _segment(SegmentVerdict.UNDERSERVED, ["gap"])
+
+    assert propose_strategy([segment], [_job()], [served_gap, _SERVED]) is None
+
+
+def test_the_rejected_reason_names_an_underserved_segment_with_no_current_gap() -> None:
+    served_gap = _outcome("Minimize the time to rotate the secret", 9, 9, "gap")
+    underserved = _segment(SegmentVerdict.UNDERSERVED, ["gap"], segment_id="seg-u")
+    cheap_a = _outcome("Minimize the number of clicks to rotate", 3, 9, "a")
+    cheap_b = _outcome("Minimize the time to produce a report", 4, 8, "b")
+    overserved = _segment(SegmentVerdict.OVERSERVED, ["a", "b"], segment_id="seg-o")
+
+    strategy = propose_strategy(
+        [underserved, overserved], [_job()], [served_gap, cheap_a, cheap_b]
+    )
+
+    assert strategy is not None
+    assert strategy.kind is StrategyKind.DISRUPTIVE
+    rejection = next(entry for entry in strategy.rejected if entry["kind"] == "differentiated")
+    assert "no outcome that still scores above the line" in rejection["why"]
+
+
 def test_the_strategy_id_is_stable_for_the_same_bet() -> None:
     segment = _segment(SegmentVerdict.UNDERSERVED, ["gap"])
 

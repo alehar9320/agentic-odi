@@ -104,10 +104,10 @@ def _differentiated(facts: _Facts) -> tuple[StrategyKind, str, list[str], str | 
         served = _served_outcomes(job_outcomes)
         if not served:
             continue
-        gap = facts.gap(segment) or [
-            outcome for outcome in facts.outcomes if outcome.id == segment.outcome_ids[0]
-        ]
-        target = gap[0] if gap else None
+        gap = facts.gap(segment)
+        if not gap:
+            continue
+        target = gap[0]
         thesis = (
             f"{segment.people} are underserved on {_statement(target)} while the same job is "
             f"already served on {_statement(served[0])}. Improve the existing product against the "
@@ -183,6 +183,11 @@ def _rejected_reason(kind: StrategyKind, facts: _Facts) -> str:
             return (
                 "no segment is underserved, so there is nothing for an existing product to "
                 "improve against"
+            )
+        if not any(facts.gap(segment) for segment in facts.underserved):
+            return (
+                "the underserved segment(s) have no outcome that still scores above the "
+                "line, so there is no current gap to improve against"
             )
         if not any(
             _served_outcomes(facts.outcomes_by_job.get(segment.job_id or "", []))
