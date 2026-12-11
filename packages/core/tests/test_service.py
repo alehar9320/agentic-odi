@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.evaluation import classify_opportunity
 from agentic_odi_core.models import (
     BusinessImpactCategory,
@@ -852,7 +851,9 @@ def _add_solution(
     )
 
 
-def test_list_candidate_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: ODIService) -> None:
+def test_list_candidate_solutions_narrows_by_job_outcomes_not_by_a_stored_column(
+    service: ODIService,
+) -> None:
     served_job = service.add_job("Onboard a customer")
     other_job = service.add_job("Renew a contract")
     served = service.add_outcome(
@@ -873,7 +874,9 @@ def test_list_candidate_solutions_narrows_by_job_outcomes_not_by_a_stored_column
     assert [s.title for s in service.list_candidate_solutions(status="accepted")] == ["Both jobs"]
 
 
-def test_update_candidate_solution_persists_the_transition_and_refuses_bad_input(service: ODIService) -> None:
+def test_update_candidate_solution_persists_the_transition_and_refuses_bad_input(
+    service: ODIService,
+) -> None:
     job = service.add_job("Onboard a customer")
     outcome = service.add_outcome(job.id, "Minimize the time it takes to onboard when signing up")
     solution = _add_solution(service, "Guided setup", [outcome.id])
