@@ -19,16 +19,16 @@ from __future__ import annotations
 import json
 import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 
+import httpx
 from pydantic import BaseModel, Field
 
 from agentic_odi_connectors.catalog import AREA_LABELS, PRESETS, ConnectorPreset
+from agentic_odi_connectors.http import new_sync_http_client
 from agentic_odi_connectors.models import ConnectorConfig
 
 OFFICIAL_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
@@ -98,13 +98,11 @@ def _default_fetcher(url: str, timeout: float) -> FetchResult:
     # response could point at file:// and turn a fetch into a local file read.
     if urllib.parse.urlparse(url).scheme not in {"http", "https"}:
         raise MarketplaceUnavailable(f"Refusing to fetch a non-HTTP listing URL: {url}")
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:  # pragma: no cover - network path
-        return exc.code, exc.read()
-    except OSError as exc:  # pragma: no cover - network path
+        with new_sync_http_client() as client:
+            response = client.get(url, headers={"Accept": "application/json"}, timeout=timeout)
+            return response.status_code, response.content
+    except httpx.RequestError as exc:
         raise MarketplaceUnavailable(str(exc)) from exc
 
 

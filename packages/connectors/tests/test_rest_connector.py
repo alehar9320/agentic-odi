@@ -4,6 +4,7 @@ import json
 import time
 from typing import Any
 
+import httpx
 import pytest
 from agentic_odi_connectors.models import (
     HealthStatus,
@@ -11,6 +12,7 @@ from agentic_odi_connectors.models import (
     RestConnectorSettings,
 )
 from agentic_odi_connectors.protocol import Connector
+from agentic_odi_connectors.rest import connector as rest_module
 from agentic_odi_connectors.rest.connector import (
     RestConnector,
     WebhookConnector,
@@ -390,3 +392,33 @@ async def test_preview_defaults_to_none_when_not_overridden() -> None:
     connector = PlainConnector()
 
     assert await connector.preview("anything") is None
+
+
+def test_default_fetch_returns_status_and_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b'{"ok": true}')
+
+    monkeypatch.setattr(
+        rest_module,
+        "new_sync_http_client",
+        lambda **kwargs: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    assert rest_module._default_fetch("GET", "http://example.test/records", {}, None, 5.0) == (
+        200,
+        b'{"ok": true}',
+    )
+
+
+def test_default_fetch_raises_on_an_http_error_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, content=b"nope")
+
+    monkeypatch.setattr(
+        rest_module,
+        "new_sync_http_client",
+        lambda **kwargs: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    with pytest.raises(httpx.HTTPStatusError):
+        rest_module._default_fetch("GET", "http://example.test/records", {}, None, 5.0)

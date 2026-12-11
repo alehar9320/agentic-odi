@@ -120,23 +120,25 @@ def test_activate_version_replaces_a_stale_symlink(tmp_path: Path) -> None:
 
 class _Response:
     def __init__(self, payload: bytes) -> None:
-        self._payload = payload
+        self.content = payload
 
-    def __enter__(self) -> _Response:
-        return self
-
-    def __exit__(self, *exc) -> None:
+    def raise_for_status(self) -> None:
         return None
-
-    def read(self) -> bytes:
-        return self._payload
 
 
 def test_default_fetchers_read_https_responses(monkeypatch) -> None:
-    monkeypatch.setattr(update.urllib.request, "urlopen", lambda url, timeout: _Response(b"body"))
+    seen: dict = {}
+
+    def fake_get(url, timeout=None, follow_redirects=None):
+        seen["timeout"] = timeout
+        seen["follow_redirects"] = follow_redirects
+        return _Response(b"body")
+
+    monkeypatch.setattr(update.httpx, "get", fake_get)
 
     assert update._default_fetch("https://example.test") == "body"
     assert update._default_fetch_bytes("https://example.test") == b"body"
+    assert seen == {"timeout": 10, "follow_redirects": True}
 
 
 def test_parse_checksums_returns_none_without_a_match() -> None:

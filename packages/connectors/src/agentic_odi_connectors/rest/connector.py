@@ -11,10 +11,10 @@ from __future__ import annotations
 import json
 import time
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from agentic_odi_connectors.http import new_sync_http_client
 from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
@@ -94,9 +94,12 @@ def _default_fetch(
     body: bytes | None,
     timeout: float,
 ) -> FetchResult:
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        return int(response.status), response.read()
+    with new_sync_http_client() as client:
+        response = client.request(method, url, content=body, headers=headers, timeout=timeout)
+        # An HTTP error status raised out of urllib; raise_for_status keeps
+        # that contract instead of handing an error body back as records.
+        response.raise_for_status()
+        return response.status_code, response.content
 
 
 def _lookup(payload: Any, path: str) -> Any:
