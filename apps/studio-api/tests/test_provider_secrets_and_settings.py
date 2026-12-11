@@ -47,7 +47,11 @@ def test_studio_settings_model_preferences_default_to_auto(tmp_path) -> None:
     updated = settings.update_model_preferences(
         selection="openai:gpt-5",
         provider_priority=["openai", "anthropic"],
-        custom_provider={"base_url": "https://example.com/v1", "model": "my-model", "label": "Corp"},
+        custom_provider={
+            "base_url": "https://example.com/v1",
+            "model": "my-model",
+            "label": "Corp",
+        },
     )
     assert updated["selection"] == "openai:gpt-5"
     assert updated["provider_priority"][:2] == ["openai", "anthropic"]

@@ -231,9 +231,7 @@ class ModelRouter:
                     priority_order=merged_priority,
                     candidates_considered=candidates,
                 )
-            fallback_note = (
-                f"Requested {normalized} is unavailable; fell back to Auto. "
-            )
+            fallback_note = f"Requested {normalized} is unavailable; fell back to Auto. "
 
         for index, pid in enumerate(merged_priority, start=1):
             spec = get_provider_spec(pid)

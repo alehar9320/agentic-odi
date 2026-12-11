@@ -35,9 +35,9 @@ export function ProviderKeysDialog({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const customProvider = catalog?.providers.find((p) => p.id === "custom");
+  const customProvider = catalog?.providers?.find((p) => p.id === "custom");
   const [customBaseUrl, setCustomBaseUrl] = useState(customProvider?.base_url ?? "");
-  const [customModel, setCustomModel] = useState(customProvider?.models[0]?.id ?? "");
+  const [customModel, setCustomModel] = useState(customProvider?.models?.[0]?.id ?? "");
   const [customKey, setCustomKey] = useState("");
   const [savingCustom, setSavingCustom] = useState(false);
 

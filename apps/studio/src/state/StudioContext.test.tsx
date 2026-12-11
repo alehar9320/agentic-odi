@@ -465,6 +465,44 @@ function route(
     signalFetches += 1;
     return json([]);
   }
+  if (url === "/api/models/catalog" || url === "/api/models/preferences") {
+    return json({
+      selection: "auto",
+      priority_order: ["local"],
+      active: {
+        mode: "auto",
+        tier: "local",
+        provider_id: "local",
+        provider_label: "Local",
+        model: "local-tools-model",
+        base_url: "http://localhost:8001/v1",
+        is_local: true,
+        reason: "Local model.",
+        priority_order: ["local"],
+        candidates_considered: ["local"],
+      },
+      providers: [
+        {
+          id: "local",
+          label: "Local",
+          configured: true,
+          set_at: null,
+          is_local: true,
+          is_custom: false,
+          base_url: "http://localhost:8001/v1",
+          models: [
+            {
+              id: "local-tools-model",
+              full_id: "local:local-tools-model",
+              name: "Local model",
+              description: "Local",
+              is_default: true,
+            },
+          ],
+        },
+      ],
+    });
+  }
   return json({});
 }
 

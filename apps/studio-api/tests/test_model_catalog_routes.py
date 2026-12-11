@@ -37,7 +37,9 @@ def test_catalog_defaults_to_auto_and_never_leaks_keys(tmp_path, monkeypatch) ->
     assert "local" in provider_ids
 
 
-def test_put_and_delete_provider_key_updates_catalog_and_resets_selection(tmp_path, monkeypatch) -> None:
+def test_put_and_delete_provider_key_updates_catalog_and_resets_selection(
+    tmp_path, monkeypatch
+) -> None:
     monkeypatch.setattr(
         "agentic_odi_studio_api.studio.router.list_models",
         lambda *_args, **_kwargs: _async_return(([], "offline")),
@@ -54,7 +56,9 @@ def test_put_and_delete_provider_key_updates_catalog_and_resets_selection(tmp_pa
     assert "sk-ant-topsecret" not in put_res.text
 
     # Select an Anthropic model explicitly
-    pref_res = client.put("/api/models/preferences", json={"selection": "anthropic:claude-opus-4-1"})
+    pref_res = client.put(
+        "/api/models/preferences", json={"selection": "anthropic:claude-opus-4-1"}
+    )
     assert pref_res.status_code == 200
     assert pref_res.json()["selection"] == "anthropic:claude-opus-4-1"
     assert pref_res.json()["active"]["provider_id"] == "anthropic"

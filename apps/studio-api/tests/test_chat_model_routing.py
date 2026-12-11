@@ -27,7 +27,9 @@ def _parse_sse(raw: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-def test_chat_auto_without_keys_or_local_emits_deterministic_with_reason(tmp_path, monkeypatch) -> None:
+def test_chat_auto_without_keys_or_local_emits_deterministic_with_reason(
+    tmp_path, monkeypatch
+) -> None:
     monkeypatch.setattr(
         "agentic_odi_studio_api.studio.router.list_models",
         lambda *_args, **_kwargs: _async_return(([], "offline")),
@@ -54,7 +56,9 @@ def test_chat_auto_without_keys_or_local_emits_deterministic_with_reason(tmp_pat
     )
     assert res.status_code == 200
     events = _parse_sse(res.text)
-    tier_frames = [data for name, data in events if name == "status" and data.get("phase") == "tier"]
+    tier_frames = [
+        data for name, data in events if name == "status" and data.get("phase") == "tier"
+    ]
     assert tier_frames
     frame = tier_frames[0]
     assert frame["tier"] == "deterministic"

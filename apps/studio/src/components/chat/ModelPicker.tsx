@@ -63,11 +63,14 @@ export function ModelSelector() {
   }, [open]);
 
   const configuredCloudProviders = useMemo(
-    () => (catalog?.providers ?? []).filter((p) => !p.is_local && p.configured && p.models.length > 0),
+    () =>
+      (catalog?.providers ?? []).filter(
+        (p) => !p.is_local && p.configured && (p.models?.length ?? 0) > 0,
+      ),
     [catalog],
   );
   const localProvider = useMemo(
-    () => catalog?.providers.find((p) => p.is_local) ?? null,
+    () => catalog?.providers?.find((p) => p.is_local) ?? null,
     [catalog],
   );
 
@@ -82,7 +85,7 @@ export function ModelSelector() {
       },
     ];
     for (const provider of configuredCloudProviders) {
-      for (const model of provider.models) {
+      for (const model of provider.models ?? []) {
         list.push({
           id: model.full_id,
           label: model.name,
@@ -91,7 +94,7 @@ export function ModelSelector() {
       }
     }
     if (showRoutingDetails && localProvider) {
-      for (const model of localProvider.models) {
+      for (const model of localProvider.models ?? []) {
         list.push({
           id: model.full_id,
           label: model.name,
@@ -170,7 +173,7 @@ export function ModelSelector() {
       return "Auto";
     }
     for (const provider of catalog?.providers ?? []) {
-      const match = provider.models.find((m) => m.full_id === currentSelection);
+      const match = (provider.models ?? []).find((m) => m.full_id === currentSelection);
       if (match) {
         return match.name;
       }
@@ -309,9 +312,9 @@ export function ModelSelector() {
               {showRoutingDetails && catalog?.active ? (
                 <div className="model-picker__explain-body">
                   <p>{catalog.active.reason}</p>
-                  {localProvider && localProvider.models.length > 0 ? (
+                  {localProvider && (localProvider.models?.length ?? 0) > 0 ? (
                     <div role="group" aria-label="Local models">
-                      {localProvider.models.map((model) => {
+                      {(localProvider.models ?? []).map((model) => {
                         const idx = optionCursor++;
                         const selected = currentSelection === model.full_id;
                         return (

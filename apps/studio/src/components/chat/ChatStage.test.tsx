@@ -152,7 +152,7 @@ describe("ChatStage", () => {
     expect(container.querySelector(".chat__restore-note")).toBeNull();
   });
 
-  it("hides shortcut hint and model picker on an empty stage with an online model, and discloses them on typing", () => {
+  it("hides the shortcut hint on an empty stage with an online model and discloses it on typing; the model selector stays in the composer actions", () => {
     render(
       <StudioRuntimeProvider>
         <ChatStage />
@@ -160,7 +160,7 @@ describe("ChatStage", () => {
     );
 
     expect(screen.queryByText(/for commands/i)).toBeNull();
-    expect(screen.queryByRole("combobox", { name: /Choose a model/i })).toBeNull();
+    expect(screen.getByRole("combobox", { name: /Choose a model/i })).toBeInTheDocument();
 
     const composer = screen.getByRole("textbox", { name: /message the studio/i });
     fireEvent.change(composer, { target: { value: "Our onboarding" } });
