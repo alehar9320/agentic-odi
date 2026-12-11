@@ -69,6 +69,8 @@ Follow this sequence when guiding a user through the ODI process:
 - Always state the strategies you rejected and why.
 - `get_strategy()` reads back the recorded path. When no path has evidence, `propose_strategy`
   refuses and reports what is missing — say so instead of inventing a bet.
+- Segments derived before the latest scores changed are stale, and `propose_strategy` will
+  not build on them: re-run `segment_market` to refresh the verdicts, then propose again.
 
 ### General Rule
 Never skip stages. Always confirm the user has a Job defined (Stage 1) before capturing Outcomes (Stage 2), always capture Outcomes (Stage 2) before building the Job Map (Stage 3), and always score outcomes (Stage 2) before computing opportunity (Stage 4). If a tool rejects a write, read the message, fix the statement or the numbers, and try once. Do not retry the same call unchanged."""
