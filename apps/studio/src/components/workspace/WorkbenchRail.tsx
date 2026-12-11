@@ -103,6 +103,7 @@ export function WorkbenchRail({
 
   return (
     <nav className={variant === "drawer" ? "rail rail--drawer" : "rail"} aria-label="Your work">
+      {variant === "drawer" && <p className="drawer__heading">Your work</p>}
       <ul className="rail__list">
         {status ? (
           <li>
@@ -149,7 +150,7 @@ export function WorkbenchRail({
                 <span className="rail__icon" aria-hidden="true">
                   {item.icon}
                 </span>
-                {item.label}
+                {item.label}{" "}
                 <span className="rail__count">{item.count}</span>
                 {showing && (
                   <span id={`rail-tip-${item.id}`} className="rail__tip" role="tooltip">

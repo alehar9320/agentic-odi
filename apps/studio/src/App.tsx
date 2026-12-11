@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -11,11 +11,14 @@ import { BootFailurePage } from "./components/BootFailurePage";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ChatStage } from "./components/chat/ChatStage";
 import { ConnectorSuggestionModal } from "./components/customize/ConnectorSuggestionModal";
-import { CustomizePage } from "./components/customize/CustomizePage";
+const CustomizePage = lazy(() =>
+  import("./components/customize/CustomizePage").then((m) => ({ default: m.CustomizePage })),
+);
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LeftDrawer } from "./components/layout/LeftDrawer";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
+import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
 import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
@@ -24,10 +27,12 @@ import { sharedTokenFromPath } from "./lib/share";
 import { useMediaQuery } from "./lib/useMediaQuery";
 import { isTauri } from "./bridge/desktopBridge";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
+import { useOnboarding } from "./onboarding/context";
+import { GuidedTourProvider } from "./onboarding/guidedTour";
 import { StudioRuntimeProvider } from "./assistant/StudioRuntime";
 import { StudioProvider, useStudio } from "./state/StudioContext";
 import type { WorkspacePanelId } from "./types";
-import { UpdateBanner, UpdateProvider } from "./updater";
+import { UpdateProvider } from "./updater";
 import { initInstall } from "./install";
 
 const LEFT_DRAWER_STORAGE_KEY = "studio.layout.leftDrawerOpen";
@@ -35,12 +40,12 @@ const MOBILE_DRAWER_QUERY = "(max-width: 1023px)";
 
 function readDesktopLeftDrawerPref(): boolean {
   if (typeof window === "undefined") {
-    return true;
+    return false;
   }
   try {
-    return window.localStorage.getItem(LEFT_DRAWER_STORAGE_KEY) !== "false";
+    return window.localStorage.getItem(LEFT_DRAWER_STORAGE_KEY) === "true";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -74,6 +79,7 @@ function StudioShell() {
   const { view, raise, resolve } = useBanner();
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
   const [showChangelog, setShowChangelog] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const isMobile = useMediaQuery(MOBILE_DRAWER_QUERY);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(() => {
@@ -203,13 +209,15 @@ function StudioShell() {
     function onKeyDown(event: KeyboardEvent) {
       const modifier = event.metaKey || event.ctrlKey;
 
+      // ⌘/Ctrl+K opens the one palette from every view (#1181). A dialog
+      // already on screen keeps the keyboard; the palette itself is a dialog,
+      // so a second press while it is open is a no-op.
       if (modifier && !event.altKey && event.key.toLowerCase() === "k") {
         if (dialogOpen()) {
           return;
         }
-        if (focusComposer()) {
-          event.preventDefault();
-        }
+        event.preventDefault();
+        setPaletteOpen(true);
         return;
       }
 
@@ -336,7 +344,6 @@ function StudioShell() {
         onAction={onAction}
         onIntent={onIntent}
       />
-      <UpdateBanner />
       <div className="shell">
         <LeftDrawer
           open={leftDrawerOpen}
@@ -353,6 +360,7 @@ function StudioShell() {
             rightDrawerOpen={isRightDrawerOpen}
             isMobile={isMobile}
             leftToggleRef={leftToggleRef}
+            onHome={goHome}
             onToggleLeftDrawer={toggleLeftDrawer}
             onToggleRightDrawer={toggleRightDrawer}
           />
@@ -361,7 +369,9 @@ function StudioShell() {
               <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
                 <ResizablePanel className="stage__thread" minSize="40%">
                   {customizeOpen ? (
-                    <CustomizePage />
+                    <Suspense fallback={null}>
+                      <CustomizePage />
+                    </Suspense>
                   ) : (
                     <ChatStage onClearWorkspace={closeRightDrawer} />
                   )}
@@ -376,6 +386,7 @@ function StudioShell() {
           </main>
         </div>
       </div>
+      <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <ConnectorSuggestionModal />
     </div>
@@ -383,6 +394,20 @@ function StudioShell() {
 }
 
 export { StudioShell };
+
+function StudioWithTours() {
+  const { messages, setupOpen, customizeOpen, bootError, threadRestoring } = useStudio();
+  const { open: wizardOpen } = useOnboarding();
+  const autoStart = messages.length === 0 && !threadRestoring && !bootError;
+  const blocked = wizardOpen || setupOpen || customizeOpen;
+
+  return (
+    <GuidedTourProvider autoStart={autoStart} blocked={blocked}>
+      <StudioShell />
+      <FirstRunWizard />
+    </GuidedTourProvider>
+  );
+}
 
 export default function App() {
   // A shared link opens one artifact and nothing else. It must render without
@@ -406,8 +431,7 @@ export default function App() {
           <BannerProvider>
             <StudioRuntimeProvider>
               <OnboardingProvider>
-                <StudioShell />
-                <FirstRunWizard />
+                <StudioWithTours />
               </OnboardingProvider>
             </StudioRuntimeProvider>
           </BannerProvider>

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ThreadPrimitive, useThreadViewport } from "@assistant-ui/react";
 
@@ -27,6 +27,7 @@ import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
+import { registerCommandRunner } from "../../lib/composerFocus";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
@@ -193,6 +194,10 @@ export function ChatStage({
     }
   }
 
+  // The global palette reaches this stage's command dispatcher from any view;
+  // it re-registers each render so the closure never sees stale canvas data.
+  useEffect(() => registerCommandRunner(runCommand));
+
   function submitCommand(text: string) {
     if (!isSlashCommand(text)) {
       return false;
@@ -226,6 +231,14 @@ export function ChatStage({
     <BlockedReasonNote capability="endpoint-model" />
   ) : null;
 
+  const auraBackdrop = (
+    <div className="chat__aura" aria-hidden="true">
+      <div className="chat__aura-orb chat__aura-orb--indigo" />
+      <div className="chat__aura-orb chat__aura-orb--sky" />
+      <div className="chat__aura-orb chat__aura-orb--violet" />
+    </div>
+  );
+
   // One assistant-ui thread frame for both states: the Element owns the root,
   // the viewport, and the footer the composer docks into, so an empty stage and
   // a running thread share the same layout instead of two hand-built ones.
@@ -235,6 +248,7 @@ export function ChatStage({
         empty
         className="chat--empty"
         aria-label="Studio conversation"
+        backdrop={auraBackdrop}
         welcome={
           <>
             {/* Hold the hero until boot has looked for a stored thread, so a
@@ -261,6 +275,7 @@ export function ChatStage({
   return (
     <ThreadElement
       aria-label="Studio conversation"
+      backdrop={auraBackdrop}
       header={
         <>
           {/* Outside the viewport, so the toolbar is never clipped by the scroll

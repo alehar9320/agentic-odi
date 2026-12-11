@@ -167,9 +167,24 @@ def compute_ci_state(facts: dict) -> dict:
         elif any(_run_state(run) == "pending" for run in runs):
             pending.append(name)
 
+    main_checks = [run for run in facts.get("main_checks") or [] if isinstance(run, dict)]
+    main_checks_error = bool(facts.get("main_checks_error"))
+    main_red = any(
+        _is_actions_check(run)
+        and str(run.get("name") or "") == "CI green"
+        and _run_state(run) == "blocking"
+        for run in main_checks
+    )
+
     if blocking:
         state = "red"
         reason = "failing checks: " + ", ".join(sorted(set(blocking)))
+    elif main_red:
+        state = "red"
+        reason = "base branch main is currently red; pausing auto-merge until main is green"
+    elif main_checks_error:
+        state = "pending"
+        reason = "could not verify base branch main CI status; pausing auto-merge until verified"
     elif missing:
         state = "pending"
         reason = "required checks not reported yet: " + ", ".join(sorted(set(missing)))
