@@ -83,6 +83,22 @@ def test_token_overlap_drops_stopwords_and_punctuation() -> None:
     assert score == 1.0 / 4
 
 
+def test_token_overlap_partial_overlap_is_between_zero_and_one() -> None:
+    score, shared = token_overlap("Minimize the time to onboard", "Minimize time and cost")
+    assert 0.0 < score < 1.0
+    assert shared == ["minimize", "time"]
+
+
+def test_token_overlap_stopword_only_is_zero() -> None:
+    assert token_overlap("the and of", "to with") == (0.0, [])
+
+
+def test_token_overlap_is_symmetric() -> None:
+    left = "Minimize the time it takes to onboard a new hire"
+    right = "Minimize onboarding time for new hires"
+    assert token_overlap(left, right) == token_overlap(right, left)
+
+
 class _Candidate:
     """The two attributes duplicate detection reads."""
 

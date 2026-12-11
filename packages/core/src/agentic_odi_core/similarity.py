@@ -88,8 +88,12 @@ def token_overlap(left: str, right: str) -> tuple[float, list[str]]:
     can render a human reason without recomputing the tokens. Two statements
     that normalise to empty overlap on nothing: score ``0.0``, no shared terms.
     """
-    left_tokens = set(normalize(left).split())
-    right_tokens = set(normalize(right).split())
+    left_normalized = normalize(left)
+    right_normalized = normalize(right)
+    if not left_normalized or not right_normalized:
+        return 0.0, []
+    left_tokens = set(left_normalized.split())
+    right_tokens = set(right_normalized.split())
     shared = sorted(left_tokens & right_tokens)
     union = left_tokens | right_tokens
     score = len(shared) / len(union) if union else 0.0

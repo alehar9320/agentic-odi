@@ -1069,3 +1069,158 @@ async def test_links_add_unknown_connector_still_creates_link(monkeypatch, tmp_p
 
     assert "error" not in link
     assert link["preview"] is None
+
+
+async def _add_job(client, name: str, description: str = "") -> str:
+    res = await client.call_tool("add_job", {"name": name, "description": description})
+    return _extract_id(res.content[0].text)
+
+
+async def _add_evidence(client, name: str, content: str) -> str:
+    res = await client.call_tool(
+        "add_evidence",
+        {
+            "source_name": "research",
+            "source_kind": "interview",
+            "name": name,
+            "content": content,
+        },
+    )
+    return _extract_id(res.content[0].text)
+
+
+async def _add_outcome(client, job_id: str, statement: str) -> str:
+    res = await client.call_tool("add_outcome", {"job_id": job_id, "statement": statement})
+    return _extract_id(res.content[0].text)
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_ranks_identical_statement_first():
+    async with Client(mcp) as client:
+        job_id = await _add_job(client, "Music")
+        ev_id = await _add_evidence(client, "Minimize", "the time it takes to onboard when hiring")
+        match_id = await _add_outcome(client, job_id, "Minimize the time it takes to onboard when hiring")
+        await _add_outcome(client, job_id, "Maximize the number of features when releasing")
+
+        res = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": ev_id,
+                "relationship_type": "evidence_for",
+            },
+        )
+        suggestions = json.loads(res.content[0].text)
+
+    assert [s["target_id"] for s in suggestions] == [match_id]
+    assert suggestions[0]["confidence"] == 1.0
+    assert suggestions[0]["relationship_type"] == "evidence_for"
+    assert suggestions[0]["reason"] == "shared terms: hiring, minimize, onboard, takes, time"
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_excludes_below_threshold():
+    async with Client(mcp) as client:
+        job_id = await _add_job(client, "Music")
+        ev_id = await _add_evidence(client, "Minimize", "the time it takes to onboard when hiring")
+        match_id = await _add_outcome(client, job_id, "Minimize the time it takes to onboard when hiring")
+        low_id = await _add_outcome(client, job_id, "Maximize the number of features when releasing")
+
+        res = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": ev_id,
+                "relationship_type": "evidence_for",
+            },
+        )
+        suggestions = json.loads(res.content[0].text)
+
+    ids = [s["target_id"] for s in suggestions]
+    assert match_id in ids
+    assert low_id not in ids
+    assert all(s["confidence"] >= 0.35 for s in suggestions)
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_excludes_already_linked_pair():
+    async with Client(mcp) as client:
+        job_id = await _add_job(client, "Music")
+        ev_id = await _add_evidence(client, "Minimize", "the time it takes to onboard when hiring")
+        match_id = await _add_outcome(client, job_id, "Minimize the time it takes to onboard when hiring")
+        await client.call_tool(
+            "links_add",
+            {
+                "source_type": "evidence",
+                "source_id": ev_id,
+                "target_type": "outcome",
+                "target_id": match_id,
+                "relationship_type": "evidence_for",
+            },
+        )
+
+        res = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": ev_id,
+                "relationship_type": "evidence_for",
+            },
+        )
+        suggestions = json.loads(res.content[0].text)
+
+    assert all(s["target_id"] != match_id for s in suggestions)
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_is_deterministic():
+    async with Client(mcp) as client:
+        job_id = await _add_job(client, "Music")
+        ev_id = await _add_evidence(client, "Minimize", "the time it takes to onboard when hiring")
+        await _add_outcome(client, job_id, "Minimize the time it takes to onboard when hiring")
+        await _add_outcome(client, job_id, "Maximize the number of features when releasing")
+
+        first = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": ev_id,
+                "relationship_type": "evidence_for",
+            },
+        )
+        second = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": ev_id,
+                "relationship_type": "evidence_for",
+            },
+        )
+
+    assert first.content[0].text == second.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_links_suggest_clamps_max_suggestions_to_twenty():
+    async with Client(mcp) as client:
+        job_id = await _add_job(client, "Music")
+        ev_id = await _add_evidence(client, "Minimize", "the time it takes to onboard when hiring")
+        for _ in range(25):
+            await _add_outcome(client, job_id, "Minimize the time it takes to onboard when hiring")
+
+        res = await client.call_tool(
+            "links_suggest",
+            {
+                "source_type": "evidence",
+                "source_id": ev_id,
+                "relationship_type": "evidence_for",
+                "max_suggestions": 50,
+            },
+        )
+        suggestions = json.loads(res.content[0].text)
+
+    assert len(suggestions) == 20
+
+
+def test_links_suggest_is_a_read_tool():
+    assert TOOL_SPECS["links_suggest"].effect is ToolEffect.READ
