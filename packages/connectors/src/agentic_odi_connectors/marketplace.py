@@ -295,7 +295,9 @@ def listing_from_preset(preset: ConnectorPreset) -> MarketplaceListing:
         headers=dict(preset.headers),
         auth=preset.auth,
         installable=True,
-        verified=True,
+        # Deliberately not verified: presets are our curation, not a Docker
+        # review. ``verified`` is reserved for listings whose publisher
+        # identity and catalog slug both match in _decorate.
         is_recommended=preset.is_recommended,
     )
 

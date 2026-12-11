@@ -216,6 +216,29 @@ def test_no_cache_and_no_network_falls_back_to_presets(tmp_path) -> None:
     assert all(item.source == "preset" for item in listings)
 
 
+def test_a_preset_listing_is_not_docker_verified() -> None:
+    preset = next(p for p in PRESETS if p.id == "github")
+
+    listing = listing_from_preset(preset)
+
+    assert listing.source == "preset"
+    # Presets are our curation, not a Docker review: the verified flag is
+    # reserved for the publisher-identity match _decorate grants.
+    assert listing.verified is False
+
+
+def test_featured_presets_are_not_verified() -> None:
+    service = MarketplaceService(
+        trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}"))
+    )
+
+    listings, _ = service.featured(4)
+
+    assert listings
+    assert all(listing.verified is False for listing in listings)
+    assert listings[0].is_recommended is True
+
+
 def test_featured_ranks_recommended_presets_first() -> None:
     service = MarketplaceService(trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")))
 
