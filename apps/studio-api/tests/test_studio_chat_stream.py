@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from agentic_odi_studio_api.studio import chat
+from agentic_odi_studio_api.studio import chat, mcp_data
 from agentic_odi_studio_api.studio.approvals import (
     ApprovalDecision,
     ApprovalRegistry,
@@ -59,8 +59,8 @@ class _Mcp:
     calls: list[tuple[str, dict[str, Any]]] = []
     tool_result: str = "ok"
 
-    def __init__(self, url: str) -> None:
-        self.url = url
+    def __init__(self, transport: object) -> None:
+        self.transport = transport
 
     async def __aenter__(self) -> _Mcp:
         return self
@@ -130,7 +130,8 @@ def _install(monkeypatch, streams: list[_FakeStream]) -> None:
     _Mcp.calls = []
     _Mcp.tool_result = "ok"
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _Mcp)
+    monkeypatch.setattr(mcp_data, "McpClient", _Mcp)
+    monkeypatch.setattr(mcp_data, "load_token", lambda: None)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeOpenAI(streams, **kwargs))
 
@@ -174,6 +175,25 @@ def _collect_answering(
         return frames
 
     return asyncio.run(_run())
+
+
+def test_the_chat_turn_builds_its_mcp_client_through_the_token_client(monkeypatch) -> None:
+    _install(
+        monkeypatch,
+        [_FakeStream([_chunk(content="Done.")])],
+    )
+    seen: list[str] = []
+
+    def _recording_client(url: str) -> _Mcp:
+        seen.append(url)
+        return _Mcp(object())
+
+    monkeypatch.setattr(chat, "_mcp_client", _recording_client)
+
+    events = _parse(_collect(_request()))
+
+    assert seen == ["http://mcp"]
+    assert any(name == "message" for name, _ in events)
 
 
 def test_reasoning_is_streamed_separately_from_the_answer(monkeypatch) -> None:
@@ -861,7 +881,8 @@ def test_a_rejected_include_usage_is_retried_without_it(monkeypatch, caplog) -> 
         return True, "ok"
 
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _Mcp)
+    monkeypatch.setattr(mcp_data, "McpClient", _Mcp)
+    monkeypatch.setattr(mcp_data, "load_token", lambda: None)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _Rejecting(**kwargs))
 

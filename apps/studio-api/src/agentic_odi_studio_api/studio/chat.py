@@ -33,7 +33,6 @@ from agentic_odi_core.remote import (
     tool_result_text,
 )
 from agentic_odi_core.steve_jobs import generate_steve_jobs_response
-from fastmcp import Client as McpClient
 from openai import AsyncOpenAI
 
 from agentic_odi_studio_api.studio.approvals import (
@@ -47,6 +46,7 @@ from agentic_odi_studio_api.studio.claims import (
     split_claims,
 )
 from agentic_odi_studio_api.studio.connectors import ConnectorService
+from agentic_odi_studio_api.studio.mcp_data import _client as _mcp_client
 from agentic_odi_studio_api.studio.memory import MAX_TEXT as MAX_OBSERVATION_TEXT
 from agentic_odi_studio_api.studio.memory import OBSERVATION_KINDS, StudioMemory, Turn
 from agentic_odi_studio_api.studio.observability import log_turn
@@ -971,7 +971,7 @@ async def _turn_frames(
 
     async with AsyncExitStack() as stack:
         try:
-            mcp_client = await stack.enter_async_context(McpClient(request.mcp_url))
+            mcp_client = await stack.enter_async_context(_mcp_client(request.mcp_url))
             mcp_tools = await mcp_client.list_tools()
         except Exception as exc:  # noqa: BLE001
             # The reason stays in the log: the client gets the request id.
