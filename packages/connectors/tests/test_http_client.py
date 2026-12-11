@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+import httpx
 import pytest
 from agentic_odi_connectors import ConnectorHTTPClient, new_http_client
 
@@ -102,3 +103,78 @@ async def test_the_client_is_usable_as_an_async_context_manager() -> None:
     async with ConnectorHTTPClient(pool_size=4) as client:
         assert client.client.is_closed is False
     assert client.client.is_closed is True
+
+
+async def _noop_sleep(_delay: float) -> None:
+    return None
+
+
+@pytest.mark.asyncio
+async def test_request_bytes_returns_status_and_body() -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, content=b"hello")
+
+    async with ConnectorHTTPClient(
+        transport=httpx.MockTransport(handler), retries=0
+    ) as client:
+        status, body = await client.request_bytes(
+            "GET",
+            "https://api.example.test/records",
+            headers={"Authorization": "Bearer tok"},
+        )
+
+    assert (status, body) == (200, b"hello")
+    assert calls[0].headers["authorization"] == "Bearer tok"
+
+
+@pytest.mark.asyncio
+async def test_request_bytes_refuses_a_body_over_the_bound() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * 9)
+
+    async with ConnectorHTTPClient(
+        transport=httpx.MockTransport(handler), retries=0
+    ) as client:
+        with pytest.raises(ValueError, match="exceeds"):
+            await client.request_bytes(
+                "GET", "https://api.example.test/big", max_bytes=8
+            )
+
+
+@pytest.mark.asyncio
+async def test_request_bytes_retries_a_transient_status() -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, content=b"ok")
+
+    async with ConnectorHTTPClient(
+        transport=httpx.MockTransport(handler), retries=1, sleep=_noop_sleep
+    ) as client:
+        status, body = await client.request_bytes("GET", "https://api.example.test/records")
+
+    assert (status, body) == (200, b"ok")
+    assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_request_bytes_does_not_follow_redirects() -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(302, headers={"Location": "ftp://127.0.0.1/x"})
+
+    async with ConnectorHTTPClient(
+        transport=httpx.MockTransport(handler), retries=0
+    ) as client:
+        status, _body = await client.request_bytes("GET", "https://api.example.test/redir")
+
+    assert status == 302
+    assert len(calls) == 1
