@@ -363,6 +363,7 @@ function ComposerBody({
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
+        onClose={() => setDismissedFor(text)}
       />
       <ConnectorChips />
       <ContextChip />

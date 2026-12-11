@@ -23,6 +23,7 @@ import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
 import { SearchBox } from "./components/search/SearchBox";
+import { PanelBoundary } from "./components/workspace/PanelBoundary";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
 import { findPanel } from "./components/workspace/panels";
 const WorkspaceStage = lazy(() =>
@@ -541,13 +542,17 @@ function StudioShell() {
               <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
                 <ResizablePanel className="stage__thread" minSize="40%">
                   {customizeOpen ? (
-                    <Suspense fallback={null}>
-                      <CustomizePage />
-                    </Suspense>
+                    <PanelBoundary name="customize">
+                      <Suspense fallback={null}>
+                        <CustomizePage />
+                      </Suspense>
+                    </PanelBoundary>
                   ) : stageView ? (
-                    <Suspense fallback={null}>
-                      <WorkspaceStage panelId={stageView} />
-                    </Suspense>
+                    <PanelBoundary name={stageView}>
+                      <Suspense fallback={null}>
+                        <WorkspaceStage panelId={stageView} />
+                      </Suspense>
+                    </PanelBoundary>
                   ) : (
                     <ChatStage onClearWorkspace={closeRightDrawer} />
                   )}
@@ -596,7 +601,8 @@ export { StudioShell };
 function StudioWithTours() {
   const { messages, setupOpen, customizeOpen, bootError, threadRestoring } = useStudio();
   const { open: wizardOpen } = useOnboarding();
-  const autoStart = messages.length === 0 && !threadRestoring && !bootError;
+  const isNarrowMobile = useMediaQuery("(max-width: 767px)");
+  const autoStart = messages.length === 0 && !threadRestoring && !bootError && !isNarrowMobile;
   const blocked = wizardOpen || setupOpen || customizeOpen;
 
   return (
