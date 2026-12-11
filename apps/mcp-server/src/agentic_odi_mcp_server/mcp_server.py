@@ -100,18 +100,6 @@ def _token_path() -> Path:
     return Path.home() / ".config" / "agentic-odi" / "studio-token"
 
 
-def _configured_token() -> str:
-    """The token a studio has already minted, or "" when none has been.
-
-    ``_studio_token`` issues one; this only reports, so starting the server is
-    not itself the act of turning the gate on.
-    """
-    path = _token_path()
-    if path.is_file():
-        return path.read_text(encoding="utf-8").strip()
-    return ""
-
-
 # Mirrors ``TOKEN_FILE_MODE``/``TOKEN_DIR_MODE`` in the studio-api sidecar
 # (``studio/paths.py``): the token file is the sidecar's bearer credential, so
 # it must not be group- or world-readable on a shared machine. This module
@@ -2667,6 +2655,18 @@ def validate_at_startup() -> None:
     sys.exit(1)
 
 
+def _http_app() -> _AuthMiddleware:
+    """The HTTP app, gated on the per-install token from the first boot.
+
+    The token is issued-or-loaded here, by whichever local process starts
+    first (the trust-boundaries contract), so the endpoint answers 401 to
+    unauthenticated callers even when this server is the first process a
+    fresh install starts — the documented launcher starts MCP before the
+    sidecar mints its own copy of the same file.
+    """
+    return _AuthMiddleware(mcp.http_app(), _studio_token())
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run the Agentic ODI MCP server over HTTP.")
     parser.add_argument(
@@ -2680,13 +2680,7 @@ def main(argv: list[str] | None = None) -> None:
     configure_logging()
     validate_at_startup()
     setup_graceful_shutdown()
-    # Gate only a token a studio has already minted. Minting one here would 401
-    # every documented boot (smoke, `python -m agentic_odi_mcp_server`, the
-    # dev script) on a machine that has never paired a studio, which is the
-    # opposite of what those instructions promise.
-    token = _configured_token()
-    app = _AuthMiddleware(mcp.http_app(), token) if token else mcp.http_app()
-    uvicorn.run(app, host="127.0.0.1", port=resolve_port(args.port))
+    uvicorn.run(_http_app(), host="127.0.0.1", port=resolve_port(args.port))
 
 
 def setup_graceful_shutdown() -> None:
