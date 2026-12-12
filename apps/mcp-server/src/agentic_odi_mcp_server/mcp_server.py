@@ -133,33 +133,71 @@ def _tighten_token(path: Path) -> None:
             pass
 
 
+def _read_token_file(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _await_token_file(path: Path) -> str:
+    """Poll for a concurrent issuer's write to land (~0.5s budget)."""
+    for _ in range(50):
+        token = _read_token_file(path)
+        if token:
+            return token
+        time.sleep(0.01)
+    return ""
+
+
 def _studio_token() -> str:
-    """Issue (or return) the per-install sidecar token shared with the sidecar."""
+    """Issue (or return) the per-install sidecar token shared with the sidecar.
+
+    Issuance is create-exclusive, mirroring ``studio/paths.issue_token``:
+    exactly one concurrent first-launch process creates the file and every
+    other issuer converges on that winner's token, instead of the old
+    check-then-truncate shape that let two processes hold different
+    tokens for one install (split-brain 401s) until restart. An empty
+    file left by a crashed issuer is recovered by unlink-if-still-empty
+    and retry.
+    """
     path = _token_path()
-    if path.is_file():
-        existing = path.read_text(encoding="utf-8").strip()
+    for _attempt in range(3):
+        existing = _read_token_file(path)
         if existing:
             _tighten_token(path)
             return existing
-    token = os.urandom(24).hex()
-    path.parent.mkdir(parents=True, exist_ok=True, mode=_TOKEN_DIR_MODE)
-    # Create with an explicit mode rather than relying on the process umask,
-    # so the token is never world- or group-readable, even briefly.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _TOKEN_FILE_MODE)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(token)
-    except BaseException:
+        token = os.urandom(24).hex()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=_TOKEN_DIR_MODE)
+        # Create with an explicit mode rather than relying on the process
+        # umask, so the token is never world- or group-readable, even briefly.
         try:
-            path.unlink()
-        except OSError:
-            pass
-        log.warning("Failed to write the sidecar token file; removing the partial token.")
-        raise
-    # Covers a pre-existing loose (e.g. empty) file, whose mode ``os.open``
-    # does not change, and an already-existing loose directory.
-    _tighten_token(path)
-    return token
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _TOKEN_FILE_MODE)
+        except FileExistsError:
+            winner = _await_token_file(path)
+            if winner:
+                _tighten_token(path)
+                return winner
+            try:
+                if not _read_token_file(path):
+                    path.unlink()
+            except OSError:
+                pass
+            continue
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(token)
+        except BaseException:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            log.warning("Failed to write the sidecar token file; removing the partial token.")
+            raise
+        # Covers an already-existing loose directory.
+        _tighten_token(path)
+        return token
+    raise RuntimeError("could not issue the sidecar token: issuers did not converge")
 
 
 class _AuthMiddleware:
