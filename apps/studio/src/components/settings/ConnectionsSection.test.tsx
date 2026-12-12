@@ -84,7 +84,7 @@ describe("ConnectionsSection", () => {
     expect(screen.getByText("Sidecar").closest("li")).toHaveTextContent("unknown");
     expect(screen.getByText("Local FastMCP server").closest("li")).toHaveTextContent("offline");
     expect(screen.getByText(/local canvas data/i).closest("li")).toHaveTextContent("available");
-    expect(screen.getByText(/sidecar model proxy/i).closest("li")).toHaveTextContent(/unavailable/);
+    expect(screen.getByText(/sidecar model proxy/i).closest("li")?.textContent).toMatch(/optional \(local service\)/i);
   });
 
   it("shows the connector list failure with a retry instead of an empty list", () => {

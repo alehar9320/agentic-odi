@@ -1,8 +1,10 @@
 import type { ComponentType } from "react";
 
 import {
+  CandidateQueue,
   DecisionRecord,
   EvidenceQuote,
+  FindingCard,
   ImpactSimulation,
   JobMap,
   OpportunityBoard,
@@ -45,8 +47,10 @@ export const NODE_COMPONENTS: Record<string, ComponentType<NodeProps>> = {
   "opportunity-thesis": OpportunityThesis,
   "impact-simulation": ImpactSimulation,
   "evidence-quote": EvidenceQuote,
+  "finding-card": FindingCard,
   "job-map": JobMap,
   "decision-record": DecisionRecord,
   "segment-card": SegmentCard,
   "strategy-card": StrategyCard,
+  "candidate-queue": CandidateQueue,
 };

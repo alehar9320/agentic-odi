@@ -1165,6 +1165,45 @@ html[data-theme="light"] .theme-toggle__moon {
   font-size: 0.9375rem;
 }
 
+.run__downloads {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.run__download-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.badge-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+.badge-link img {
+  display: block;
+  height: 28px;
+  border-radius: 4px;
+  transition: opacity 0.15s var(--ease-tactile), transform 0.15s var(--ease-tactile);
+}
+
+.badge-link:hover img {
+  opacity: 0.85;
+  transform: translateY(-1px);
+}
+
+.badge-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
 .copy-btn--inline {
   position: static;
   flex: none;
@@ -1894,6 +1933,35 @@ html[data-theme="light"] .theme-toggle__moon {
   margin-top: 8px;
   color: var(--faint);
   font-size: 0.6875rem;
+}
+
+/* ---------------------------------------------------------------- */
+/* Candidate review queue                                           */
+/* ---------------------------------------------------------------- */
+
+.queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.queue__item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+
+.queue__item .evidence__quote {
+  margin: 0;
+}
+
+.queue__item .evidence__meta {
+  margin-top: 0;
 }
 
 /* ---------------------------------------------------------------- */

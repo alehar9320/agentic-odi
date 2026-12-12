@@ -12,12 +12,18 @@
  */
 
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui/react";
+import {
+  AssistantRuntimeProvider,
+  useExternalStoreRuntime,
+  type ExternalStoreThreadData,
+  type ExternalStoreThreadListAdapter,
+} from "@assistant-ui/react";
 
 import { useStudio } from "../state/StudioContext";
 import type { ChatMessage } from "../types";
+
 import { createAttachmentAdapter, preparedAttachments } from "./attachments";
 import { textOf, toThreadMessageLike } from "./convert";
 import { createDictationAdapter } from "./dictation";
@@ -137,6 +143,14 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     messages,
     streaming,
     canvas,
+    conversationId,
+    conversations,
+    openConversation,
+    startNewThread,
+    closePanel,
+    closeSetup,
+    closeCustomize,
+    pushToast,
     sendMessage,
     regenerateFrom,
     editFrom,
@@ -144,10 +158,6 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     respondToApproval,
     stopStreaming,
     queue,
-    conversationId,
-    conversations,
-    startNewThread,
-    openConversation,
   } = useStudio();
 
   const attachments = useMemo(() => createAttachmentAdapter(), []);
@@ -162,22 +172,57 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     () => suggestionsFor({ jobCount, outcomeCount }),
     [jobCount, outcomeCount],
   );
+  const handlersRef = useRef({
+    conversationId,
+    openConversation,
+    startNewThread,
+    closePanel,
+    closeSetup,
+    closeCustomize,
+    pushToast,
+  });
+  useLayoutEffect(() => {
+    handlersRef.current = {
+      conversationId,
+      openConversation,
+      startNewThread,
+      closePanel,
+      closeSetup,
+      closeCustomize,
+      pushToast,
+    };
+  });
 
-  const threadList = useMemo(
+  // Newest first, with an untitled thread named, lives in `threadList.ts` so
+  // the mapping has one tested owner instead of a second copy here.
+  const threads = useMemo<readonly ExternalStoreThreadData<"regular">[]>(
+    () => toThreadData(conversations),
+    [conversations],
+  );
+  const threadList = useMemo<ExternalStoreThreadListAdapter>(
     () => ({
       threadId: conversationId ?? undefined,
-      threads: toThreadData(conversations),
+      threads,
       onSwitchToNewThread: () => {
-        const handle = startNewThread();
-        if (handle) {
-          handle.commit();
-        }
+        const latest = handlersRef.current;
+        latest.startNewThread?.();
+        latest.closePanel?.();
+        latest.closeSetup?.();
+        latest.closeCustomize?.();
       },
-      onSwitchToThread: async (threadId: string) => {
-        await openConversation(threadId);
+      onSwitchToThread: async (id) => {
+        const latest = handlersRef.current;
+        latest.closeSetup?.();
+        latest.closeCustomize?.();
+        if (id === latest.conversationId || !latest.openConversation) {
+          return;
+        }
+        await latest.openConversation(id).catch(() =>
+          latest.pushToast?.("error", "I couldn't open that conversation."),
+        );
       },
     }),
-    [conversationId, conversations, startNewThread, openConversation],
+    [conversationId, threads],
   );
 
   const runtime = useExternalStoreRuntime<ChatMessage>({
@@ -190,9 +235,9 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     queue: queue ?? undefined,
     adapters: {
       attachments,
+      threadList,
       ...(dictation ? { dictation } : {}),
       ...(speech ? { speech } : {}),
-      threadList,
     },
     onNew: async (message) => {
       // assistant-ui attaches the composer quote as message metadata. The turn
@@ -212,6 +257,19 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     onCancel: async () => {
       stopStreaming();
     },
+    ...(conversationId && openConversation
+      ? {
+          // Re-reading the thread must not cost a reply in flight:
+          // `openConversation` aborts the run and replaces the transcript with
+          // the sidecar's, so a reload waits until nothing is streaming.
+          onRefetchThread: async () => {
+            if (streaming) {
+              return;
+            }
+            await openConversation(conversationId);
+          },
+        }
+      : {}),
     setMessages: (next) => {
       switchBranch([...next]);
     },
@@ -219,6 +277,15 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
       await respondToApproval(approvalId, approved, reason);
     },
   });
+
+  useEffect(() => {
+    attachments.setAttachmentCountReader(
+      () => runtime.thread.composer.getState().attachments.length,
+    );
+    return () => {
+      attachments.setAttachmentCountReader(null);
+    };
+  }, [attachments, runtime]);
 
   return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>;
 }

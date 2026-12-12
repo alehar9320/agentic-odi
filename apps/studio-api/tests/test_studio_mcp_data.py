@@ -428,7 +428,7 @@ def test_call_mcp_tool_presents_the_sidecar_token_to_the_server(
     seen = _recorded_transports(monkeypatch)
     monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
 
-    asyncio.run(mcp_data.call_mcp_tool("http://mcp", "get_jobs", {}))
+    asyncio.run(mcp_data.call_mcp_tool("http://127.0.0.1:8000/mcp", "get_jobs", {}))
 
     assert seen[0].headers == {"Authorization": "Bearer shared-token"}
 
@@ -439,7 +439,7 @@ def test_fetch_canvas_presents_the_sidecar_token_to_the_server(
     seen = _recorded_transports(monkeypatch)
     monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
 
-    asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+    asyncio.run(mcp_data.fetch_canvas("http://127.0.0.1:8000/mcp"))
 
     assert seen[0].headers == {"Authorization": "Bearer shared-token"}
 
@@ -448,6 +448,36 @@ def test_no_token_means_no_authorization_header(monkeypatch: pytest.MonkeyPatch)
     seen = _recorded_transports(monkeypatch)
     monkeypatch.setattr(mcp_data, "load_token", lambda: None)
 
-    asyncio.run(mcp_data.call_mcp_tool("http://mcp", "get_jobs", {}))
+    asyncio.run(mcp_data.call_mcp_tool("http://127.0.0.1:8000/mcp", "get_jobs", {}))
 
     assert seen[0].headers == {}
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://evil.example/mcp", "http://192.168.1.5:8000/mcp"],
+)
+def test_sidecar_token_is_not_sent_to_a_non_loopback_mcp_origin(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    seen = _recorded_transports(monkeypatch)
+    monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
+
+    asyncio.run(mcp_data.call_mcp_tool(url, "get_jobs", {}))
+
+    assert seen[0].headers == {}
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://localhost:8000/mcp", "http://[::1]:8000/mcp"],
+)
+def test_sidecar_token_is_sent_to_loopback_mcp_origins(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    seen = _recorded_transports(monkeypatch)
+    monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
+
+    asyncio.run(mcp_data.call_mcp_tool(url, "get_jobs", {}))
+
+    assert seen[0].headers == {"Authorization": "Bearer shared-token"}

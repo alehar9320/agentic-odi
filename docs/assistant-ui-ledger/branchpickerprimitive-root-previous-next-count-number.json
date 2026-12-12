@@ -1,0 +1,8 @@
+{
+  "capability": "`BranchPickerPrimitive.Root` / `.Previous` / `.Next` / `.Count` / `.Number`",
+  "group": "branch-picker",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Conversation.tsx",
+  "delivered": "#238",
+  "notes": "Exposed only when `branchCount > 1`. Branching, editing, and regenerating round-trip through the sidecar's `head_id`."
+}

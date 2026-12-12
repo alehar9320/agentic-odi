@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadHistoryAdapter` / persistence adapters",
+  "group": "runtime-store-and-adapters",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "The sidecar persists turns and branches; adopting this would double-write. Only the list adapter is adopted (#408)."
+}

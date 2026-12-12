@@ -1,0 +1,8 @@
+{
+  "capability": "`minimal` template",
+  "group": "templates",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "A stripped thread with no canvas, no sidecar integration, and no ODI surfaces. The Studio is not a thin wrapper."
+}

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Observation } from "../../types";
+import type { CanvasData, Observation } from "../../types";
 import { MemoryPanel } from "./MemoryPanel";
 
 const mocks = vi.hoisted(() => ({
@@ -9,15 +9,20 @@ const mocks = vi.hoisted(() => ({
   updateObservation: vi.fn().mockResolvedValue({}),
   deleteObservation: vi.fn().mockResolvedValue(undefined),
   clearMemory: vi.fn().mockResolvedValue(undefined),
+  focusSubject: vi.fn(),
 }));
 
 let mockMemory: Observation[] = [];
 let mockMemoryLoading = false;
+let mockMessages: { id: string; role: string; content: string }[] = [];
+let mockCanvas: CanvasData | null = null;
 
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => ({
     memory: mockMemory,
     memoryLoading: mockMemoryLoading,
+    messages: mockMessages,
+    canvas: mockCanvas,
     ...mocks,
   }),
 }));
@@ -26,13 +31,33 @@ function observation(overrides: Partial<Observation>): Observation {
   return {
     id: "o-1",
     kind: "career",
+    category: "career",
     text: "Accountable for activation.",
     data: {},
     status: "confirmed",
     confidence: 0.9,
-    source_turn: 1,
+    source_turn: null,
     created_at: "2026-10-22T10:00:00+00:00",
     updated_at: "2026-10-22T10:00:00+00:00",
+    ...overrides,
+  };
+}
+
+function canvas(overrides: Partial<CanvasData> = {}): CanvasData {
+  return {
+    jobs: [{ id: "JOB-1", name: "Onboarding", description: "First run" }],
+    steps: [],
+    outcomes: [
+      {
+        id: "O-12",
+        job_id: "JOB-1",
+        statement: "service onboarding time",
+        importance: 8,
+        satisfaction: 3,
+      },
+    ],
+    evidence: [],
+    source: "seed",
     ...overrides,
   };
 }
@@ -41,6 +66,8 @@ describe("MemoryPanel", () => {
   beforeEach(() => {
     mockMemory = [];
     mockMemoryLoading = false;
+    mockMessages = [];
+    mockCanvas = null;
     vi.clearAllMocks();
   });
 
@@ -58,7 +85,7 @@ describe("MemoryPanel", () => {
   });
 
   it("asks about a guess and confirms it", () => {
-    mockMemory = [observation({ status: "suggested", text: "You own activation." })];
+    mockMemory = [observation({ status: "proposed", text: "You own activation." })];
     render(<MemoryPanel />);
 
     expect(screen.getByText("Did I get this right?")).toBeInTheDocument();
@@ -69,7 +96,7 @@ describe("MemoryPanel", () => {
   });
 
   it("dismisses a wrong guess", () => {
-    mockMemory = [observation({ status: "suggested" })];
+    mockMemory = [observation({ status: "proposed" })];
     render(<MemoryPanel />);
 
     fireEvent.click(screen.getByRole("button", { name: "That's not it" }));
@@ -113,10 +140,26 @@ describe("MemoryPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     expect(mocks.addObservation).toHaveBeenCalledWith({
-      kind: "constraint",
+      category: "constraint",
       text: "We can't change pricing this quarter.",
       confirmed: true,
     });
+  });
+
+  it("shows the line a guess came from, so it can be judged", () => {
+    mockMessages = [{ id: "m-1", role: "user", content: "We always plan on Mondays." }];
+    mockMemory = [
+      observation({
+        status: "proposed",
+        category: "preference",
+        text: "Plans on Mondays.",
+        source_message_id: "m-1",
+      }),
+    ];
+    render(<MemoryPanel />);
+
+    expect(screen.getByText("You said: We always plan on Mondays.")).toBeInTheDocument();
+    expect(screen.getByText("How you work")).toBeInTheDocument();
   });
 
   it("clears everything only after a second confirmation", () => {
@@ -128,5 +171,45 @@ describe("MemoryPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Forget everything" }));
     expect(mocks.clearMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the record a note is about and focuses it on click", () => {
+    mockCanvas = canvas();
+    mockMemory = [
+      observation({
+        status: "confirmed",
+        subject_type: "outcome",
+        subject_id: "O-12",
+      }),
+    ];
+    render(<MemoryPanel />);
+
+    const subject = screen.getByRole("button", {
+      name: "About Onboarding · O-12 · service onboarding time",
+    });
+    fireEvent.click(subject);
+    expect(mocks.focusSubject).toHaveBeenCalledWith("outcome", "O-12");
+  });
+
+  it("says Not attached for a note with no subject", () => {
+    mockCanvas = canvas();
+    mockMemory = [observation({ status: "confirmed" })];
+    render(<MemoryPanel />);
+
+    expect(screen.getByText("Not attached")).toBeInTheDocument();
+    expect(mocks.focusSubject).not.toHaveBeenCalled();
+  });
+
+  it("says a subject is gone instead of showing a bare id", () => {
+    mockCanvas = canvas({ outcomes: [] });
+    mockMemory = [
+      observation({ status: "confirmed", subject_type: "outcome", subject_id: "O-99" }),
+    ];
+    render(<MemoryPanel />);
+
+    expect(
+      screen.getByText("About a outcome that is no longer on this canvas · O-99"),
+    ).toBeInTheDocument();
+    expect(mocks.focusSubject).not.toHaveBeenCalled();
   });
 });

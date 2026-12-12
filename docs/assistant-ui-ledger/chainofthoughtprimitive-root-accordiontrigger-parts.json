@@ -1,0 +1,8 @@
+{
+  "capability": "`ChainOfThoughtPrimitive.Root` / `.AccordionTrigger` / `.Parts`",
+  "group": "reasoning-and-work",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Checked against the installed 0.15.31 rather than the docs: `groupMessageParts` starts a run at any adjacent `tool-call` or `reasoning` part, so its one disclosure would gather a write that is still asking. `GroupedParts` with `workGrouping` ends a run at an unanswered approval."
+}

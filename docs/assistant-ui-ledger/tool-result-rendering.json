@@ -1,0 +1,8 @@
+{
+  "capability": "Tool result rendering",
+  "group": "tools-and-toolkits",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/parts.tsx",
+  "delivered": "#238",
+  "notes": "`tools: { Fallback: ToolPart }`."
+}

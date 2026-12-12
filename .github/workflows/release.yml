@@ -33,11 +33,16 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
   resolve:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -53,6 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           DISPATCH_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           FORCE: ${{ inputs.force }}
         run: |
@@ -60,7 +66,7 @@ jobs:
           tag=""
           case "$EVENT" in
             push)              tag="${GITHUB_REF_NAME}" ;;
-            release)           tag="${GITHUB_REF_NAME}" ;;
+            release)           tag="${RELEASE_TAG:-$GITHUB_REF_NAME}" ;;
             workflow_dispatch) tag="$DISPATCH_TAG" ;;
             workflow_run)      tag="$RUN_BRANCH" ;;
           esac
@@ -151,6 +157,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Build
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: |
