@@ -78,6 +78,12 @@ _DERIVED_EVENT_TYPES = frozenset(
     }
 )
 
+#: Non-entity events that share the log by design. FUNNEL_EVENT analytics are
+#: replayed straight from the store by the funnel reader; repository replay
+#: intentionally does nothing with them (and must not warn -- every CLI
+#: command that syncs would otherwise print it).
+_IGNORED_EVENT_TYPES = frozenset({"FUNNEL_EVENT"})
+
 
 class SQLiteRepository(Repository):
     def __init__(
@@ -421,6 +427,8 @@ class SQLiteRepository(Repository):
             self.links[p["id"]] = Link.model_validate(p)
         elif et == "LINK_DELETED":
             self.links.pop(p["id"], None)
+        elif et in _IGNORED_EVENT_TYPES:
+            pass
         else:
             # Forward compatibility: an older binary opening a newer store
             # skips event types it does not know (pinned semantics) -- but

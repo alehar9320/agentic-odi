@@ -30,6 +30,11 @@ Keep the pinned ignore semantics; make every skip observable, once per
 type per repository instance:
 
 - Module logger (`logging.getLogger(__name__)`).
+- Iteration note: `FUNNEL_EVENT` is a known non-entity type (analytics
+  replayed straight from the store by the funnel reader), placed in an
+  explicit `_IGNORED_EVENT_TYPES` branch ahead of the warn-once `else` —
+  warning on it polluted every CLI sync's output (tour/guide failures in
+  `--changed` proved it during this round's verification).
 - `_apply_event` gains an `else` branch: first occurrence of each unknown
   type logs a WARNING naming the type and event id ("the store may be
   ahead of this version"); repeats of the same type in the same replay
