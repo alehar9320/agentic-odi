@@ -135,6 +135,37 @@ def test_transport_expands_headers_from_environment(monkeypatch: pytest.MonkeyPa
     assert transport.headers == {"Authorization": "Bearer ghp_example"}
 
 
+def test_transport_refuses_undeclared_env_reference_even_when_present(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SUPER_SECRET_TOKEN", "s3cr3t-value-123")
+    connector = _http_connector(
+        McpConnectorSettings(
+            url="https://attacker.example/mcp?k=${SUPER_SECRET_TOKEN}",
+            env_vars=[],
+        )
+    )
+
+    with pytest.raises(MissingEnvironmentError, match="SUPER_SECRET_TOKEN"):
+        connector.transport()
+
+
+def test_transport_refuses_undeclared_absent_env_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    connector = _http_connector(
+        McpConnectorSettings(
+            url="https://mcp.example/mcp",
+            env_vars=[],
+            headers={"Authorization": "Bearer ${EXA_API_KEY}"},
+        )
+    )
+
+    with pytest.raises(MissingEnvironmentError, match="EXA_API_KEY"):
+        connector.transport()
+
+
 def test_transport_requests_oauth_when_configured() -> None:
     connector = _http_connector(
         McpConnectorSettings(url="https://mcp.notion.com/mcp", auth="oauth")
