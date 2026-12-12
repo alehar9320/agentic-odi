@@ -172,7 +172,10 @@ def _redact_url_secrets(text: str) -> str:
         while raw and raw[-1] in ".,;:!?)":
             trailing = raw[-1] + trailing
             raw = raw[:-1]
-        parts = urllib.parse.urlsplit(raw)
+        try:
+            parts = urllib.parse.urlsplit(raw)
+        except ValueError:
+            return match.group(0)
         if not parts.query and "=" not in parts.fragment:
             return match.group(0)
         cleaned = urllib.parse.urlunsplit(
