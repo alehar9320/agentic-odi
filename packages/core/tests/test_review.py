@@ -21,14 +21,14 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
-from agentic_odi_core.models import Decision, ScoreSnapshot
-from agentic_odi_core.repository import InMemoryRepository
-from agentic_odi_core.review import (
+from agentic_odi_core.decision_review import (
     NO_CHANGE,
     NO_EVIDENCE,
     ORPHANED,
     review_decision,
 )
+from agentic_odi_core.models import Decision, ScoreSnapshot
+from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import DecisionNotFoundError, ODIService
 
 

@@ -158,7 +158,7 @@ async def test_outcome_history_and_delta_round_trip() -> None:
             _text(await client.call_tool("get_outcome_delta", {"outcome_id": outcome_id}))
         )
     assert delta["satisfaction"] == pytest.approx(2.0)
-    assert delta["direction"] == "improved"
+    assert delta["direction"] == "down"  # opportunity sign, per main delta contract
 
 
 @pytest.mark.asyncio

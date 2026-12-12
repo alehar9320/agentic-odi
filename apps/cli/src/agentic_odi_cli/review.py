@@ -32,7 +32,7 @@ def _to_review(payload: dict[str, Any]) -> Any:
     rather than recomputing one. The core import is deferred so ``--help`` does
     not pull in the domain layer.
     """
-    from agentic_odi_core.review import DecisionReview, OutcomeReview
+    from agentic_odi_core.decision_review import DecisionReview, OutcomeReview
 
     return DecisionReview(
         decision_id=payload["decision_id"],
@@ -77,6 +77,6 @@ def show(
         typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
         return
 
-    from agentic_odi_core.review import render_review
+    from agentic_odi_core.decision_review import render_review
 
     typer.echo(render_review(_to_review(payload)), nl=False)

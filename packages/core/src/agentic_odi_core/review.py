@@ -1,225 +1,207 @@
-"""Review a past decision against today's numbers (C8/ALH-39).
+"""Turn a proposed candidate into a real outcome — or record why it is not one.
 
-Pure and clock-explicit: the derivation takes supplied snapshots, decisions, and
-outcomes, plus an explicit ``today``. It never reads the store, fetches, or
-writes. A review that needs data from outside the supplied records is not a
-review.
+This is the *acceptance* half of the product's first rule: the machine proposes,
+a person decides. Acceptance is the only path from a candidate to an
+:class:`~agentic_odi_core.models.Outcome`, and it goes through
+:meth:`~agentic_odi_core.services.ODIService.add_outcome`, so the statement
+validator and the score rules still apply. A candidate can never smuggle an
+unparseable statement into the store.
 
-Readiness choices pinned here (recorded in ``test_review.py``):
+Four verbs are four states, and none of them is deletion:
 
-* **Five states, not three.** Each chosen outcome is ``improved``, ``degraded``,
-  ``no_evidence``, ``no change``, or ``orphaned``. The description first declared
-  three but the acceptance criteria require the literal ``no change`` and
-  ``orphaned``, so all five exist rather than dropping a required state.
-* **Direction is satisfaction's.** A rise in the opportunity score is not a
-  satisfaction rise, so ``improved``/``degraded`` follow satisfaction. The
-  components still travel so a caller can disagree.
-* **Missing evidence is not zero movement.** No snapshot for a chosen outcome is
-  ``no_evidence``, never ``no change`` and never ``degraded``.
-* **An outcome that no longer exists is ``orphaned``**, reported rather than
-  crashing the review.
-* **Days elapsed is computed at read time** from ``decided_at`` against the
-  supplied ``today`` (a date), so tests use a fixed clock.
-* **A decision older than a quarter** means more than one calendar quarter has
-  elapsed; the prompt offers the review on that basis.
+* **accept** — create exactly one outcome, link it, write its verbatim quote as
+  evidence, then flip the candidate.
+* **edit** — change the statement, then accept.
+* **merge** — fold into an existing outcome (``merged_into``), creating no new one.
+* **reject** — record a required non-empty reason; the candidate is kept.
+
+Rejecting or merging does not remove the candidate: a rejection is information
+about the extractor, and a merge is information about duplicates.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import date, datetime, timezone
-from typing import Protocol, runtime_checkable
+import logging
 
-from agentic_odi_core.history import (
-    IMPROVED,
-    NO_EVIDENCE,
-    SnapshotRecord,
-    parse_at,
-)
-from agentic_odi_core.history import (
-    outcome_delta as _outcome_delta,
+from agentic_odi_core.errors import ValidationError
+from agentic_odi_core.models import CandidateStatus, ExtractedCandidate, Outcome
+from agentic_odi_core.repository import Repository
+from agentic_odi_core.services import (
+    CandidateNotFoundError,
+    JobNotFoundError,
+    ODIService,
+    OutcomeNotFoundError,
 )
 
-
-@runtime_checkable
-class DecisionRecord(Protocol):
-    """The decision attributes the review reads, and nothing else."""
-
-    id: str
-    job_id: str
-    decided_at: str
-    chosen_outcome_ids: list[str]
+log = logging.getLogger(__name__)
 
 
-@runtime_checkable
-class OutcomeRecord(Protocol):
-    """The outcome attributes the review reads, and nothing else."""
+class CandidateAlreadyDecidedError(ValidationError):
+    """The candidate is not in ``proposed``, so it cannot be decided again."""
 
-    id: str
-    statement: str
-
-
-#: A chosen outcome whose record no longer exists.
-ORPHANED = "orphaned"
-#: A measured outcome whose satisfaction is unchanged.
-NO_CHANGE = "no change"
-
-REVIEW_STATES = (IMPROVED, "degraded", NO_EVIDENCE, NO_CHANGE, ORPHANED)
-
-
-@dataclass(frozen=True)
-class OutcomeReview:
-    """One chosen outcome, compared against today's numbers."""
-
-    outcome_id: str
-    statement: str | None
-    state: str
-    satisfaction_change: float | None = None
-    importance_change: float | None = None
-    opportunity_change: float | None = None
-
-
-@dataclass(frozen=True)
-class DecisionReview:
-    """A decision re-examined, with how long ago it was made."""
-
-    decision_id: str
-    job_id: str
-    decided_at: str
-    days_elapsed: int
-    outcomes: tuple[OutcomeReview, ...] = ()
-
-    @property
-    def stale(self) -> bool:
-        """Whether more than one calendar quarter has passed (the review offer)."""
-        return self.days_elapsed > 91
-
-    @property
-    def moved_count(self) -> int:
-        return sum(1 for o in self.outcomes if o.state in (IMPROVED, "degraded"))
-
-    def summary(self) -> str:
-        """One line naming what changed and what could not be measured."""
-        if not self.outcomes:
-            return "This decision chose no outcomes."
-        parts: list[str] = []
-        improved = sum(1 for o in self.outcomes if o.state == IMPROVED)
-        degraded = sum(1 for o in self.outcomes if o.state == "degraded")
-        no_change = sum(1 for o in self.outcomes if o.state == NO_CHANGE)
-        no_evidence = sum(1 for o in self.outcomes if o.state == NO_EVIDENCE)
-        orphaned = sum(1 for o in self.outcomes if o.state == ORPHANED)
-        if improved:
-            parts.append(f"{improved} improved")
-        if degraded:
-            parts.append(f"{degraded} degraded")
-        if no_change:
-            parts.append(f"{no_change} with no change")
-        if no_evidence:
-            parts.append(f"{no_evidence} with no evidence")
-        if orphaned:
-            parts.append(f"{orphaned} orphaned")
-        return f"{self.days_elapsed} day(s) on: " + ", ".join(parts) + "."
-
-
-def _days_between(decided_at: str, today: date) -> int:
-    moment = parse_at(decided_at)
-    end = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
-    return max(0, (end - moment).days)
-
-
-def review_decision(
-    decision: DecisionRecord,
-    outcomes: Sequence[OutcomeRecord],
-    snapshots: Sequence[SnapshotRecord],
-    *,
-    today: date,
-) -> DecisionReview:
-    """Compare a decision's chosen outcomes against the latest snapshots.
-
-    ``decision`` and ``outcomes`` are supplied records; the caller owns the
-    fetch. Each chosen outcome resolves to one of the five states, and a chosen
-    outcome that no longer exists is ``orphaned`` rather than a crash.
-    """
-    job_id = decision.job_id
-    decided_at = decision.decided_at
-    decision_id = decision.id
-    chosen = list(decision.chosen_outcome_ids)
-    by_id = {o.id: o for o in outcomes}
-
-    reviews: list[OutcomeReview] = []
-    for outcome_id in chosen:
-        record = by_id.get(outcome_id)
-        if record is None:
-            reviews.append(OutcomeReview(outcome_id=outcome_id, statement=None, state=ORPHANED))
-            continue
-        statement = record.statement
-        # The comparison point is never after the decision: a snapshot taken
-        # later cannot be the "then" side of "then vs now". With no snapshot at
-        # or before the decision there is nothing to compare against, which is
-        # no evidence, not zero movement.
-        at_or_before = [
-            s
-            for s in snapshots
-            if s.outcome_id == outcome_id and parse_at(s.at) <= parse_at(decided_at)
-        ]
-        if not at_or_before:
-            reviews.append(
-                OutcomeReview(outcome_id=outcome_id, statement=statement, state=NO_EVIDENCE)
-            )
-            continue
-        delta = _outcome_delta(snapshots, outcome_id, since=decided_at)
-        if delta is None or delta.satisfaction is None:
-            reviews.append(
-                OutcomeReview(outcome_id=outcome_id, statement=statement, state=NO_EVIDENCE)
-            )
-            continue
-        if delta.satisfaction == 0:
-            state = NO_CHANGE
-        else:
-            state = delta.direction
-        reviews.append(
-            OutcomeReview(
-                outcome_id=outcome_id,
-                statement=statement,
-                state=state,
-                satisfaction_change=delta.satisfaction,
-                importance_change=delta.importance,
-                opportunity_change=delta.opportunity,
-            )
+    def __init__(self, candidate_id: str, status: CandidateStatus) -> None:
+        self.candidate_id = candidate_id
+        self.status = status
+        super().__init__(
+            f"Candidate {candidate_id} is already {status.value}; "
+            "only a proposed candidate can be decided."
         )
 
-    return DecisionReview(
-        decision_id=decision_id,
-        job_id=job_id,
-        decided_at=decided_at,
-        days_elapsed=_days_between(decided_at, today),
-        outcomes=tuple(reviews),
+
+def _require_proposed(repo: Repository, candidate_id: str) -> ExtractedCandidate:
+    candidate = repo.get_extracted_candidate(candidate_id)
+    if candidate is None:
+        raise CandidateNotFoundError(candidate_id)
+    if candidate.status is not CandidateStatus.PROPOSED:
+        raise CandidateAlreadyDecidedError(candidate_id, candidate.status)
+    return candidate
+
+
+def _record_quote_evidence(
+    service: ODIService,
+    repo: Repository,
+    candidate: ExtractedCandidate,
+    quote: str,
+    outcome: Outcome,
+) -> None:
+    """Write the candidate's verbatim quote as an evidence row on ``outcome``."""
+    interview = repo.get_interview(candidate.interview_id) if candidate.interview_id else None
+    raw = {"candidate_id": candidate.id, "quote_id": candidate.quote_id}
+    if candidate.interview_id is not None:
+        raw["interview_id"] = candidate.interview_id
+    service.add_evidence(
+        source_name=interview.title if interview is not None else "Interview quote",
+        source_kind="interview",
+        name="quote",
+        content=quote,
+        item_type="manual",
+        raw=raw,
+        outcome_id=outcome.id,
     )
 
 
-def _fmt(value: float | None) -> str:
-    if value is None:
-        return "not measured"
-    return f"{value:+g}"
+def accept_candidate(
+    service: ODIService,
+    repo: Repository,
+    candidate_id: str,
+    *,
+    statement: str | None = None,
+    importance: float,
+    satisfaction: float,
+    step_id: str | None = None,
+) -> Outcome:
+    """Accept a proposed candidate, creating exactly one outcome with its evidence.
+
+    An edited ``statement`` replaces the proposed one; the outcome still passes
+    the format validator via :meth:`ODIService.add_outcome`. The verbatim quote
+    is written as an ``Evidence`` row tied to that outcome *before* the
+    candidate is flipped, so a failure can never leave an accepted candidate
+    without the sentence that produced it. A candidate that lost its quote is
+    refused rather than accepted without provenance. The caller supplies the
+    scores, because a person judges importance and satisfaction — the extractor
+    does not invent them.
+    """
+    candidate = _require_proposed(repo, candidate_id)
+    if candidate.job_id is None:
+        raise ValidationError(
+            f"Candidate {candidate_id} has no job_id; acceptance needs a job to attach to."
+        )
+    if repo.get_job(candidate.job_id) is None:
+        raise JobNotFoundError(candidate.job_id)
+    quote = (candidate.quote_text or "").strip()
+    if not quote:
+        raise ValidationError(
+            f"Candidate {candidate_id} has no stored verbatim quote, so accepting it would "
+            "lose its evidence. Re-extract it from its quote first."
+        )
+
+    resolved_statement = statement if statement is not None else candidate.statement
+    outcome = service.add_outcome(
+        job_id=candidate.job_id,
+        statement=resolved_statement,
+        importance=importance,
+        satisfaction=satisfaction,
+        step_id=step_id if step_id is not None else candidate.step_id,
+    )
+    try:
+        _record_quote_evidence(service, repo, candidate, quote, outcome)
+    except Exception as exc:
+        # An outcome with no evidence is the one state acceptance must never
+        # leave behind, so undo the write and let the caller see the failure.
+        log.warning(
+            "quote evidence could not be written; rolling back outcome %s (%s)",
+            outcome.id,
+            type(exc).__name__,
+        )
+        repo.delete_outcome(outcome.id)
+        raise
+    repo.update_extracted_candidate(
+        candidate_id,
+        {
+            "status": CandidateStatus.ACCEPTED.value,
+            "statement": resolved_statement,
+            "outcome_id": outcome.id,
+        },
+    )
+    return outcome
 
 
-def render_review(review: DecisionReview) -> str:
-    """Render a decision review as markdown, deterministically."""
-    lines: list[str] = [f"# Decision review — `{review.decision_id}`", ""]
-    lines.append(f"Decided {review.decided_at} ({review.days_elapsed} day(s) ago).")
-    lines.append("")
-    for outcome in review.outcomes:
-        label = outcome.statement or outcome.outcome_id
-        if outcome.state == ORPHANED:
-            lines.append(f"- **{label}** — orphaned (the outcome no longer exists)")
-            continue
-        if outcome.state == NO_EVIDENCE:
-            lines.append(f"- **{label}** — no evidence (no score recorded since the decision)")
-            continue
-        change = _fmt(outcome.satisfaction_change)
-        lines.append(f"- **{label}** — {outcome.state} (satisfaction {change})")
-    lines.append("")
-    lines.append(review.summary())
-    lines.append("")
-    return "\n".join(lines).rstrip("\n") + "\n"
+def reject_candidate(repo: Repository, candidate_id: str, *, reason: str) -> ExtractedCandidate:
+    """Reject a proposed candidate. The reason is required and kept.
+
+    Rejection is information about the extractor, so the candidate is retained
+    with ``status='rejected'`` rather than deleted.
+    """
+    if not reason or not reason.strip():
+        raise ValidationError("A rejection requires a non-empty reason.")
+    _require_proposed(repo, candidate_id)
+    updated = repo.update_extracted_candidate(
+        candidate_id,
+        {"status": CandidateStatus.REJECTED.value, "rejection_reason": reason.strip()},
+    )
+    if updated is None:
+        # _require_proposed proved it exists, so this is a store that lost the
+        # row between the read and the write, not a caller error.
+        raise CandidateNotFoundError(candidate_id)
+    return updated
+
+
+def merge_candidate(
+    repo: Repository,
+    candidate_id: str,
+    *,
+    merged_into: str,
+) -> ExtractedCandidate:
+    """Fold a proposed candidate into an existing outcome. Creates no outcome.
+
+    ``merged_into`` must be an outcome that exists; the candidate is flipped to
+    ``merged`` and links the outcome via ``merged_into`` and ``outcome_id``.
+    """
+    candidate = _require_proposed(repo, candidate_id)
+    target = repo.get_outcome(merged_into)
+    if target is None:
+        raise OutcomeNotFoundError(merged_into)
+    if candidate.job_id is not None and target.job_id != candidate.job_id:
+        raise ValidationError("merged_into outcome does not belong to the candidate's job")
+    updated = repo.update_extracted_candidate(
+        candidate_id,
+        {
+            "status": CandidateStatus.MERGED.value,
+            "merged_into": merged_into,
+            "outcome_id": merged_into,
+        },
+    )
+    if updated is None:
+        # The candidate was read a moment ago under _require_proposed, so a
+        # missing row here means the store lost it, not that the id was wrong.
+        raise CandidateNotFoundError(candidate_id)
+    return updated
+
+
+__all__ = [
+    "CandidateAlreadyDecidedError",
+    "CandidateNotFoundError",
+    "accept_candidate",
+    "merge_candidate",
+    "reject_candidate",
+]

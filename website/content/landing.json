@@ -5,7 +5,7 @@
     "title": "Your roadmap is a guess.",
     "sub": "An MCP server that hands your agents verified customer outcomes — and the evidence behind them.",
     "primary": {
-      "label": "See the sample workspace",
+      "label": "Open the sample workspace",
       "href": "sample/"
     },
     "secondary": {
@@ -54,7 +54,7 @@
     "id": "surfaces",
     "eyebrow": "The surfaces",
     "title": "The agent composes, it does not describe.",
-    "blurb": "The studio answers with a card from a closed catalog, rendered inline in the conversation. Fifteen shapes, each one a thing you can act on.",
+    "blurb": "The studio answers with a card from a closed catalog, rendered inline in the conversation. Seventeen shapes, each one a thing you can act on.",
     "cards": [
       {
         "type": "outcome-card",
@@ -313,20 +313,20 @@
         }
       },
       {
-        "type": "strategy-card",
-        "title": "Innovation strategy",
-        "blurb": "The path chosen for a segment, the bets it implies, and the paths it beat.",
+        "type": "candidate-queue",
+        "title": "Review queue",
+        "blurb": "Proposed outcomes beside the sentences they came from, so a person accepts, edits, merges, or rejects with the evidence in view.",
         "data": {
-          "kind": "differentiated",
-          "thesis": "Publishing speed is the constraint the evidence keeps naming, so the bet is a shorter publish path rather than a cheaper one.",
-          "bets": [
-            "Remove the manual approval from the publish step",
-            "Cache the build graph between releases"
-          ],
-          "rejected": [
+          "candidates": [
             {
-              "kind": "disruptive",
-              "why": "The job is established and the people are already served."
+              "statement": "Minimize the time it takes to reconcile invoices",
+              "quote": "I match every invoice to a receipt by hand, every Friday.",
+              "source": "Ana · onboarding call"
+            },
+            {
+              "statement": "Minimize the effort to catch a failed payment",
+              "quote": "We only find out a card failed when the customer emails us.",
+              "source": "Bea · finance call"
             }
           ]
         }
@@ -334,22 +334,62 @@
       {
         "type": "segment-card",
         "title": "Segment",
-        "blurb": "A group of people and the job they are doing, with the verdict their scored outcomes support.",
+        "blurb": "Who the scored outcomes point at: a group of people plus the job they are doing, never a slice by demographic.",
         "data": {
-          "id": "SEG-1",
-          "name": "Release engineers, the publish step",
-          "people": "the people working on the publish step",
-          "peopleInferred": true,
-          "jobStatement": "Publish a plugin",
+          "id": "SEG-2",
+          "name": "Finance leads, match each line",
+          "people": "Finance leads",
+          "peopleInferred": false,
+          "jobStatement": "Reconcile invoices without manual effort",
           "verdict": "underserved",
-          "confidence": 0.75,
+          "confidence": 0.83,
           "outcomeIds": [
-            "OUT-1",
-            "OUT-2"
+            "O-14",
+            "O-19",
+            "O-27"
           ],
-          "rationale": "Both outcomes in this group are scored 13 or higher, so the gap is shared rather than one person's complaint.",
-          "missingMembers": 0,
-          "unclustered": []
+          "rationale": "Three outcomes on Match each line (60% of the job's outcomes); underserved: at least one outcome scores above 10; scores: O-14=14.2, O-19=13.8, O-27=12.1."
+        }
+      },
+      {
+        "type": "strategy-card",
+        "title": "Strategy",
+        "blurb": "The one path the segments support, with the two it beat and the reason each was rejected.",
+        "data": {
+          "id": "ST-1",
+          "kind": "differentiated",
+          "segmentId": "SEG-2",
+          "thesis": "Finance leads are underserved on matching each line while the same job is already served on filing and closing. Improve the existing product against the gap instead of building a second one: the job is the same, the unmet need is not.",
+          "bets": [
+            "Build against match each line for finance leads",
+            "Pilot with the three highest-volume vendors"
+          ],
+          "rejected": [
+            {
+              "kind": "disruptive",
+              "why": "no segment is overserved, so a low-cost offer has nobody to win"
+            },
+            {
+              "kind": "new_market",
+              "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+            }
+          ]
+        }
+      },
+      {
+        "type": "finding-card",
+        "title": "Finding",
+        "blurb": "The one sentence worth opening: the claim, the impact, the measured number, and the step it happens on.",
+        "data": {
+          "kind": "key_finding",
+          "headline": "Waiting on IT approval",
+          "impact": "high",
+          "metric": {
+            "label": "Drop-off at Step 2",
+            "value": "34%"
+          },
+          "step": "Match each line",
+          "detail": "The drop-off is not confusion with the product. It is internal waiting."
         }
       }
     ]
@@ -365,7 +405,7 @@
       },
       {
         "title": "Ask",
-        "body": "Any agent calls the same MCP tools the studio uses: job maps, outcomes, evidence, opportunity scores. Thirty tools, at decision time, from your own machine or the hosted server."
+        "body": "Any agent calls the same MCP tools the studio uses: job maps, outcomes, evidence, opportunity scores, and the segments and strategy they imply. Forty-three tools, at decision time, from your own machine or the hosted server."
       },
       {
         "title": "Steer",
@@ -396,22 +436,26 @@
       {
         "label": "Download Linux",
         "platform": "Linux",
-        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_linux_x86_64.tar.gz"
+        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/Living%20Studio_0.15.0_amd64.deb",
+        "badge_url": "https://img.shields.io/badge/Linux-Living%20Studio_0.15.0_amd64.deb-blue?logo=linux&logoColor=white"
       },
       {
         "label": "Download macOS Apple Silicon",
         "platform": "macOS Apple Silicon",
-        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_arm64.tar.gz"
+        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/Living%20Studio_0.15.0_aarch64.dmg",
+        "badge_url": "https://img.shields.io/badge/macOS-Apple%20Silicon-blue?logo=apple&logoColor=white"
       },
       {
         "label": "Download macOS Intel",
         "platform": "macOS Intel",
-        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_x86_64.tar.gz"
+        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/Living%20Studio_0.15.0_x64.dmg",
+        "badge_url": "https://img.shields.io/badge/macOS-Intel-blue?logo=apple&logoColor=white"
       },
       {
         "label": "Download Windows",
         "platform": "Windows",
-        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_windows_x86_64.zip"
+        "url": "https://github.com/alehar9320/agentic-odi/releases/latest/download/Living%20Studio_0.15.0_x64-setup.exe",
+        "badge_url": "https://img.shields.io/badge/Windows-Living%20Studio_0.15.0_x64--setup.exe-blue?logo=windows&logoColor=white"
       }
     ],
     "mcp_config": "{\n  \"mcpServers\": {\n    \"agentic-odi\": { \"url\": \"http://localhost:8000/mcp\" }\n  }\n}",
@@ -446,7 +490,7 @@
   "tools": {
     "id": "tools",
     "eyebrow": "The MCP surface",
-    "title": "Thirty tools. One contract.",
+    "title": "Forty-three tools. One contract.",
     "blurb": "Every tool the server exposes is listed, with its arguments, in the reference. A few of them:",
     "peek": [
       "get_job_map",

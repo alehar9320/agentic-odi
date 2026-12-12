@@ -132,7 +132,7 @@ def test_outcome_history_and_delta() -> None:
     service.update_outcome(chosen.id, {"satisfaction": 5.0}, at="2026-03-01T00:00:00Z")
     delta = client.get(f"/api/outcomes/{chosen.id}/delta").json()
     assert delta["satisfaction"] == pytest.approx(2.0)
-    assert delta["direction"] == "improved"
+    assert delta["direction"] == "down"  # opportunity sign, per main delta contract
 
 
 def test_delta_keeps_a_missing_metric_null() -> None:
@@ -142,7 +142,7 @@ def test_delta_keeps_a_missing_metric_null() -> None:
     service.update_outcome(chosen.id, {"satisfaction": 1.0}, at="2026-03-01T00:00:00Z")
     delta = client.get(f"/api/outcomes/{chosen.id}/delta").json()
     assert delta["satisfaction"] == pytest.approx(-2.0)
-    assert delta["direction"] == "degraded"
+    assert delta["direction"] == "up"  # opportunity rises as satisfaction falls
 
 
 def test_delta_of_an_outcome_with_no_history_is_null() -> None:

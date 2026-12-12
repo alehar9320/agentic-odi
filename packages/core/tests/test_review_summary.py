@@ -8,7 +8,7 @@ readings of one review cannot disagree.
 
 from __future__ import annotations
 
-from agentic_odi_core.review import (
+from agentic_odi_core.decision_review import (
     NO_CHANGE,
     NO_EVIDENCE,
     ORPHANED,

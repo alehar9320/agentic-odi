@@ -61,36 +61,32 @@ export function RecordsTable({
                 </tr>
               </thead>
               <tbody>
-                {shown.map((row) => {
-                  const lastIndex = row.cells.length - 1;
-                  return (
-                    <tr key={row.rowKey}>
-                      {row.cells.map((cell, index) =>
-                        index === 0 ? (
-                          <th className="records__row" scope="row" key={`${row.rowKey}:0`}>
-                            <button
-                              type="button"
-                              className="records__row-button"
-                              aria-expanded={row.rowKey === selectedKey}
-                              ref={(button) => registerButton(row.rowKey, button)}
-                              onClick={() => onSelect(row.rowKey)}
-                            >
-                              {cell}
-                            </button>
-                          </th>
-                        ) : (
-                          <td key={`${row.rowKey}:${index}`}>
-                            {index === lastIndex ? (
-                              <code className="records__id">{cell}</code>
-                            ) : (
-                              cell
-                            )}
-                          </td>
-                        ),
-                      )}
-                    </tr>
-                  );
-                })}
+                {shown.map((row) => (
+                  <tr key={row.rowKey} title={row.id ?? undefined}>
+                    {row.cells.map((cell, index) =>
+                      index === 0 ? (
+                        <th className="records__row" scope="row" key={`${row.rowKey}:0`}>
+                          <button
+                            type="button"
+                            className="records__row-button"
+                            aria-expanded={row.rowKey === selectedKey}
+                            ref={(button) => registerButton(row.rowKey, button)}
+                            onClick={() => onSelect(row.rowKey)}
+                          >
+                            {cell}
+                          </button>
+                        </th>
+                      ) : (
+                        <td
+                          key={`${row.rowKey}:${index}`}
+                          title={row.cellTitles[index] ?? undefined}
+                        >
+                          {cell}
+                        </td>
+                      ),
+                    )}
+                  </tr>
+                ))}
               </tbody>
             </table>
             {hidden > 0 ? (

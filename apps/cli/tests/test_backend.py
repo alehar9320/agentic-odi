@@ -15,6 +15,7 @@ from agentic_odi_cli.backend import (
     mcp_timeout,
     resolve_backend,
 )
+from agentic_odi_core.errors import ConfigurationError
 
 CUSTOMER_VALUE = {
     "direction": "minimize",
@@ -40,6 +41,73 @@ def _add_args(job_id: str = "job-1") -> dict:
         "customer_value": dict(CUSTOMER_VALUE),
         "business_value": dict(BUSINESS_VALUE),
     }
+
+
+def _seed_sort_job(tmp_path) -> LocalBackend:
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    _seed_job(backend)
+    rows = [
+        ("Minimize the time it takes to alpha task when onboarding", 5.0),
+        ("Minimize the time it takes to zebra task when onboarding", 9.0),
+        ("Minimize the time it takes to mango task when onboarding", 7.0),
+    ]
+    for statement, importance in rows:
+        backend.call(
+            "add_outcome",
+            {
+                "job_id": "job-1",
+                "statement": statement,
+                "importance": importance,
+                "satisfaction": 1.0,
+            },
+        )
+    return backend
+
+
+def test_local_backend_get_outcomes_insertion_sort_keeps_insertion_order(tmp_path):
+    backend = _seed_sort_job(tmp_path)
+
+    listed = backend.call("get_outcomes", {"job_id": "job-1", "sort": "insertion"})
+
+    assert [item["statement"].split()[6] for item in listed] == ["alpha", "zebra", "mango"]
+
+
+def test_local_backend_get_outcomes_insertion_sort_limit_keeps_first_inserted(tmp_path):
+    backend = _seed_sort_job(tmp_path)
+
+    listed = backend.call("get_outcomes", {"job_id": "job-1", "sort": "insertion", "limit": 1})
+
+    assert [item["statement"].split()[6] for item in listed] == ["alpha"]
+
+
+def test_local_backend_get_outcomes_unknown_sort_raises_backend_error(tmp_path):
+    backend = _seed_sort_job(tmp_path)
+
+    with pytest.raises(BackendError, match="Unknown outcome sort: bogus"):
+        backend.call("get_outcomes", {"job_id": "job-1", "sort": "bogus"})
+
+
+def test_list_candidates_honours_interview_filter_in_extracted_branch(tmp_path):
+    from agentic_odi_core.models import ExtractedCandidate
+
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    _seed_job(backend)
+    for interview_id, quote_id in (("IV-A", "q-a"), ("IV-B", "q-b")):
+        backend.service.repo.add_extracted_candidate(
+            ExtractedCandidate(
+                quote_id=quote_id,
+                quote_text="text " + quote_id,
+                interview_id=interview_id,
+                job_id="job-1",
+                statement="Minimize the time to do x",
+            )
+        )
+
+    scoped = backend.call("list_candidates", {"interview_id": "IV-A", "job_id": "job-1"})
+    assert [item["quote_id"] for item in scoped] == ["q-a"]
+
+    contradictory = backend.call("list_candidates", {"quote_id": "q-a", "interview_id": "IV-B"})
+    assert contradictory == []
 
 
 def test_local_backend_round_trips_customer_outcomes(tmp_path):
@@ -205,7 +273,8 @@ def test_mcp_timeout_reads_env(monkeypatch):
     monkeypatch.setenv("AGENTIC_ODI_MCP_TIMEOUT", "5.5")
     assert mcp_timeout() == 5.5
     monkeypatch.setenv("AGENTIC_ODI_MCP_TIMEOUT", "nonsense")
-    assert mcp_timeout() == 30.0
+    with pytest.raises(ConfigurationError, match="AGENTIC_ODI_MCP_TIMEOUT"):
+        mcp_timeout()
 
 
 def test_mcp_calls_bound_the_client_with_the_configured_timeout(monkeypatch):

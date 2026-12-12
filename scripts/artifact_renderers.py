@@ -75,6 +75,7 @@ RENDERERS: Final[tuple[Renderer, ...]] = (
     Renderer("sample workspace", "website/templates/sample.html", "html", "emits-html", "ALH-238"),
     Renderer("quick start", "website/templates/_quick_start.html", "html", "emits-html", "ALH-238"),
     Renderer("catalog cards", "website/templates/_cards.html", "html", "emits-html", "ALH-238"),
+    Renderer("social cards", "website/tools/make_og.py", "python", "emits-html", "ALH-238"),
     Renderer(
         "connector reference",
         "website/templates/_connector_reference.html",
@@ -104,6 +105,13 @@ RENDERERS: Final[tuple[Renderer, ...]] = (
     Renderer(
         "evidence chart",
         "apps/studio/src/components/canvas/OpportunityLandscape.tsx",
+        "typescript",
+        "emits-html",
+        "ALH-238",
+    ),
+    Renderer(
+        "dashboard lens",
+        "apps/studio/src/components/canvas/Dashboard.tsx",
         "typescript",
         "emits-html",
         "ALH-238",

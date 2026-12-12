@@ -1,0 +1,8 @@
+{
+  "capability": "Security posture (no `rehype-raw`, link allowlist)",
+  "group": "markdown-rendering",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Markdown.tsx",
+  "delivered": "#394",
+  "notes": "`rehype-raw` is never loaded so raw HTML stays text, and `MarkdownLink` admits only `https?://` links and mailto links (`target=\"_blank\" rel=\"noreferrer noopener\"`)."
+}
