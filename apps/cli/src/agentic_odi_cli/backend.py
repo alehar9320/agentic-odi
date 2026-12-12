@@ -1133,30 +1133,6 @@ class LocalBackend(Backend):
             raise BackendError(candidate_not_found(args["candidate_id"])) from None
         return args["candidate_id"]
 
-    def _list_solutions(self, args: dict[str, Any]) -> list[dict[str, Any]]:
-        items = self.service.list_solutions(
-            job_id=args.get("job_id"),
-            status=args.get("status"),
-            limit=args.get("limit"),
-            offset=args.get("offset", 0),
-        )
-        return [item.model_dump(mode="json") for item in items]
-
-    def _update_solution(self, args: dict[str, Any]) -> dict[str, Any]:
-        from agentic_odi_core import CandidateNotFoundError, candidate_not_found
-        from agentic_odi_core.errors import ValidationError
-
-        updates: dict[str, Any] = {}
-        if args.get("status") is not None:
-            updates["status"] = args["status"]
-        try:
-            solution = self.service.update_solution(args["solution_id"], updates)
-        except CandidateNotFoundError:
-            raise BackendError(candidate_not_found(args["solution_id"])) from None
-        except ValidationError as exc:
-            raise BackendError(f"Error: {exc}") from None
-        return solution.model_dump(mode="json")
-
     def _evaluate_outcome(self, args: dict[str, Any]) -> str:
         from agentic_odi_core import job_not_found
         from agentic_odi_core.evaluation import (
@@ -1483,6 +1459,52 @@ class LocalBackend(Backend):
         studies = self.service.list_studies(job_id=args.get("job_id"))
         return [study.model_dump(mode="json") for study in studies]
 
+    def _list_solutions(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        from agentic_odi_core import JobNotFoundError, job_not_found
+        from agentic_odi_core.errors import ValidationError
+
+        job_id = args.get("job_id")
+        try:
+            solutions = self.service.list_candidate_solutions(
+                job_id=job_id,
+                status=args.get("status"),
+                limit=args.get("limit"),
+                offset=args.get("offset", 0),
+            )
+        except JobNotFoundError:
+            raise BackendError(job_not_found(job_id or "")) from None
+        except ValidationError as exc:
+            raise BackendError(str(exc)) from exc
+        return [s.model_dump(mode="json") for s in solutions]
+
+    def _update_solution(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import CandidateNotFoundError
+        from agentic_odi_core.errors import ValidationError
+
+        solution_id = args.get("solution_id") or args.get("candidate_id")
+        if solution_id is None:
+            raise BackendError("update_solution requires a solution_id")
+        updates: dict[str, Any] = {}
+        if args.get("status") is not None:
+            updates["status"] = args["status"]
+        if args.get("title") is not None:
+            updates["title"] = args["title"]
+        if args.get("hypothesis") is not None:
+            updates["hypothesis"] = args["hypothesis"]
+        if args.get("strategy_path") is not None:
+            updates["strategy_path"] = args["strategy_path"]
+        if args.get("evidence_ids") is not None:
+            updates["evidence_ids"] = args["evidence_ids"]
+        if not updates:
+            raise BackendError("update_solution requires at least one field")
+        try:
+            solution = self.service.update_candidate_solution(solution_id, updates)
+        except CandidateNotFoundError:
+            raise BackendError(f"CandidateSolution with ID {solution_id} not found.") from None
+        except ValidationError as exc:
+            raise BackendError(str(exc)) from exc
+        return solution.model_dump(mode="json")
+
     def _get_strategy(self, args: dict[str, Any]) -> dict[str, Any] | None:
         strategy = self.service.get_strategy()
         return None if strategy is None else strategy.model_dump(mode="json")
@@ -1620,9 +1642,9 @@ _LOCAL_HANDLERS = {
     "get_candidate": LocalBackend._get_candidate,
     "list_candidates": LocalBackend._list_candidates,
     "update_candidate": LocalBackend._update_candidate,
-    "delete_candidate": LocalBackend._delete_candidate,
     "list_solutions": LocalBackend._list_solutions,
     "update_solution": LocalBackend._update_solution,
+    "delete_candidate": LocalBackend._delete_candidate,
     "promote_evidence": LocalBackend._promote_evidence,
     "propose_outcome": LocalBackend._propose_outcome,
     "list_proposals": LocalBackend._list_proposals,

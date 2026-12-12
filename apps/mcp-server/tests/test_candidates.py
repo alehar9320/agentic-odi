@@ -41,6 +41,163 @@ async def _quote(client: Client) -> tuple[str, str]:
     return interview["id"], quote["id"]
 
 
+async def _setup_job_and_outcome(client: Client) -> tuple[str, str]:
+    """Create a job with an underserved outcome and return (job_id, outcome_id)."""
+    job_result = _json_after_prefix(_text(await client.call_tool("add_job", {"name": "Job"})))
+    job_id = job_result["id"]
+    outcome = _json_after_prefix(
+        _text(
+            await client.call_tool(
+                "add_outcome",
+                {
+                    "job_id": job_id,
+                    "statement": "Minimize the time it takes to onboard a customer when they sign up",
+                    "importance": 9.0,
+                    "satisfaction": 2.0,
+                    "claim_check": {"asked": ["How often?"], "answers": ["Weekly"]},
+                },
+            )
+        )
+    )
+    return job_id, outcome["id"]
+
+
+async def _create_solution(client: Client, job_id: str, outcome_id: str) -> str:
+    """Create a CandidateSolution via the repo (since add_solution tool doesn't exist yet)."""
+    # We need to create a solution directly via the repo for testing
+    # This is a test helper - in production the add_solution tool would be used
+    from agentic_odi_core.models import CandidateSolution, CandidateStatus
+    from agentic_odi_mcp_server.mcp_server import get_repository
+
+    repo = get_repository()
+    sol = CandidateSolution(
+        title="Test Solution",
+        hypothesis="Test hypothesis",
+        outcome_ids=[outcome_id],
+        status=CandidateStatus.PROPOSED,
+    )
+    repo.add_candidate(sol)
+    return sol.id
+
+
+@pytest.mark.asyncio
+async def test_list_solutions_empty() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool("list_solutions", {})
+    solutions = json.loads(_text(result))
+    assert solutions == []
+
+
+@pytest.mark.asyncio
+async def test_list_solutions_filters_by_job() -> None:
+    async with Client(mcp) as client:
+        job_id1, outcome_id1 = await _setup_job_and_outcome(client)
+        job_id2, outcome_id2 = await _setup_job_and_outcome(client)
+        sol1_id = await _create_solution(client, job_id1, outcome_id1)
+        sol2_id = await _create_solution(client, job_id2, outcome_id2)
+
+        # Filter by job1
+        result = await client.call_tool("list_solutions", {"job_id": job_id1})
+        solutions = json.loads(_text(result))
+        assert len(solutions) == 1
+        assert solutions[0]["id"] == sol1_id
+
+        # Filter by job2
+        result = await client.call_tool("list_solutions", {"job_id": job_id2})
+        solutions = json.loads(_text(result))
+        assert len(solutions) == 1
+        assert solutions[0]["id"] == sol2_id
+
+
+@pytest.mark.asyncio
+async def test_list_solutions_filters_by_status() -> None:
+    async with Client(mcp) as client:
+        job_id, outcome_id = await _setup_job_and_outcome(client)
+        sol1_id = await _create_solution(client, job_id, outcome_id)
+        # Create second solution with different status
+        from agentic_odi_core.models import CandidateSolution, CandidateStatus
+        from agentic_odi_mcp_server.mcp_server import get_repository
+
+        repo = get_repository()
+        sol2 = CandidateSolution(
+            title="Solution 2",
+            hypothesis="Hypothesis 2",
+            outcome_ids=[outcome_id],
+            status=CandidateStatus.ACCEPTED,
+        )
+        repo.add_candidate(sol2)
+
+        result = await client.call_tool("list_solutions", {"job_id": job_id, "status": "proposed"})
+        solutions = json.loads(_text(result))
+        assert len(solutions) == 1
+        assert solutions[0]["id"] == sol1_id
+
+
+@pytest.mark.asyncio
+async def test_list_solutions_unknown_job_reports_not_found() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool("list_solutions", {"job_id": "missing"})
+    assert "Job not found: missing" in _text(result)
+
+
+@pytest.mark.asyncio
+async def test_list_solutions_rejects_unknown_status() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool("list_solutions", {"status": "invalid"})
+    payload = json.loads(_text(result))
+    assert payload["message"].startswith("Error: unknown candidate solution status: invalid")
+    assert "Valid values: proposed, accepted, rejected, merged, parked" in payload["message"]
+
+
+@pytest.mark.asyncio
+async def test_update_solution_requires_at_least_one_field() -> None:
+    async with Client(mcp) as client:
+        job_id, outcome_id = await _setup_job_and_outcome(client)
+        sol_id = await _create_solution(client, job_id, outcome_id)
+        result = await client.call_tool("update_solution", {"solution_id": sol_id})
+    payload = json.loads(_text(result))
+    assert payload["message"] == "Error: update_solution requires at least one field"
+
+
+@pytest.mark.asyncio
+async def test_update_solution_rejects_unknown_status() -> None:
+    async with Client(mcp) as client:
+        job_id, outcome_id = await _setup_job_and_outcome(client)
+        sol_id = await _create_solution(client, job_id, outcome_id)
+        result = await client.call_tool(
+            "update_solution", {"solution_id": sol_id, "status": "invalid"}
+        )
+    payload = json.loads(_text(result))
+    assert "unknown candidate solution status: invalid" in payload["message"]
+    assert "Valid values: proposed, accepted, rejected, merged, parked" in payload["message"]
+
+
+@pytest.mark.asyncio
+async def test_update_solution_not_found_reports_error() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "update_solution", {"solution_id": "missing", "title": "New Title"}
+        )
+    payload = json.loads(_text(result))
+    assert "CandidateSolution with ID missing not found" in payload["error"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_update_solution_updates_fields() -> None:
+    async with Client(mcp) as client:
+        job_id, outcome_id = await _setup_job_and_outcome(client)
+        sol_id = await _create_solution(client, job_id, outcome_id)
+        result = await client.call_tool(
+            "update_solution",
+            {"solution_id": sol_id, "status": "accepted", "title": "New Title"},
+        )
+    solution = json.loads(_text(result))
+    assert solution["id"] == sol_id
+    assert solution["status"] == "accepted"
+    assert solution["title"] == "New Title"
+    assert solution["hypothesis"] == "Test hypothesis"  # unchanged
+
+
 @pytest.mark.asyncio
 async def test_extract_then_list_candidates() -> None:
     async with Client(mcp) as client:
@@ -199,6 +356,62 @@ async def test_list_candidates_rejects_unknown_status() -> None:
     payload = json.loads(_text(result))
     assert payload["message"] == "Error: unknown candidate status: nope"
     assert payload["error"] == error_envelope(ValueError("unknown candidate status: nope"))
+
+
+@pytest.mark.asyncio
+async def test_list_solutions_returns_empty_when_none() -> None:
+    async with Client(mcp) as client:
+        payload = json.loads(_text(await client.call_tool("list_solutions", {})))
+    assert payload == []
+
+
+@pytest.mark.asyncio
+async def test_list_solutions_returns_added() -> None:
+    from agentic_odi_core.models import CandidateSolution
+    from agentic_odi_mcp_server import get_service
+
+    get_service().repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+
+    async with Client(mcp) as client:
+        payload = json.loads(_text(await client.call_tool("list_solutions", {})))
+
+    assert len(payload) == 1
+    assert payload[0]["title"] == "Guided setup"
+
+
+@pytest.mark.asyncio
+async def test_update_solution_changes_status() -> None:
+    from agentic_odi_core.models import CandidateSolution
+    from agentic_odi_mcp_server import get_service
+
+    created = get_service().repo.add_candidate(
+        CandidateSolution(title="Guided setup", hypothesis="Reduces time to first value")
+    )
+
+    async with Client(mcp) as client:
+        updated = json.loads(
+            _text(
+                await client.call_tool(
+                    "update_solution",
+                    {"solution_id": created.id, "status": "accepted"},
+                )
+            )
+        )
+
+    assert updated["status"] == "accepted"
+
+
+@pytest.mark.asyncio
+async def test_update_solution_unknown_reports_not_found() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "update_solution", {"solution_id": "missing", "status": "accepted"}
+        )
+    text = _text(result)
+    payload = json.loads(text)
+    assert payload["message"] == "Error: CandidateSolution with ID missing not found."
 
 
 @pytest.mark.asyncio

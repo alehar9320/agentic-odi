@@ -686,21 +686,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         required=("candidate_id",),
         returns="The deleted candidate ID.",
     ),
-    ToolName.LIST_SOLUTIONS.value: ToolSpec(
-        name="list_solutions",
-        summary="List proposed solutions, filtered by job or status.",
-        effect=_derive_effect("list_solutions"),
-        arguments=("job_id", "status", "limit", "offset"),
-        returns="A list of CandidateSolutions, newest first.",
-    ),
-    ToolName.UPDATE_SOLUTION.value: ToolSpec(
-        name="update_solution",
-        summary="Move a proposed solution through its life (proposed, accepted, rejected, parked).",
-        effect=_derive_effect("update_solution"),
-        arguments=("solution_id", "status"),
-        required=("solution_id",),
-        returns="The updated CandidateSolution.",
-    ),
     ToolName.PROMOTE_EVIDENCE.value: ToolSpec(
         name="promote_evidence",
         summary="Promote evidence to a Job or an Outcome.",
@@ -1037,6 +1022,21 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         effect=_derive_effect("list_studies"),
         arguments=("job_id",),
         returns="A list of Studies. Empty until a study has been opened.",
+    ),
+    ToolName.LIST_SOLUTIONS.value: ToolSpec(
+        name="list_solutions",
+        summary="List proposed solutions, optionally filtered by job or status.",
+        effect=_derive_effect("list_solutions"),
+        arguments=("job_id", "status", "limit", "offset"),
+        returns="A list of CandidateSolutions.",
+    ),
+    ToolName.UPDATE_SOLUTION.value: ToolSpec(
+        name="update_solution",
+        summary="Update a CandidateSolution's status or other fields.",
+        effect=_derive_effect("update_solution"),
+        arguments=("solution_id", "status", "title", "hypothesis", "strategy_path", "evidence_ids"),
+        required=("solution_id",),
+        returns="The updated CandidateSolution.",
     ),
     ToolName.LINKS_ADD.value: ToolSpec(
         name="links_add",
