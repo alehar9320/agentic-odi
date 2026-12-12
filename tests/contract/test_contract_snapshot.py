@@ -2255,6 +2255,87 @@ unknown baseline, not a measured zero.\
                 "title": "BetRecord",
                 "type": "object",
             },
+            "Brief": {
+                "$defs": {
+                    "V2MOM": {
+                        "description": """\
+The domain's V2MOM artifact: Vision, Values, Methods, Obstacles, Measures.
+
+Only ``vision`` has an input path today, in the Studio's context
+conversation. Nothing extracts the other four from a conversation and no
+surface captures them, so a V2MOM in practice is its vision and four empty
+lists.\
+""",
+                        "properties": {
+                            "measures": {
+                                "description": "Metrics and key results that measure success",
+                                "items": {"type": "string"},
+                                "title": "Measures",
+                                "type": "array",
+                            },
+                            "methods": {
+                                "description": "Actions and strategies to achieve the vision",
+                                "items": {"type": "string"},
+                                "title": "Methods",
+                                "type": "array",
+                            },
+                            "obstacles": {
+                                "description": "Challenges and risks that stand in the way",
+                                "items": {"type": "string"},
+                                "title": "Obstacles",
+                                "type": "array",
+                            },
+                            "values": {
+                                "description": "Principles and beliefs that guide decisions",
+                                "items": {"type": "string"},
+                                "title": "Values",
+                                "type": "array",
+                            },
+                            "vision": {
+                                "default": "",
+                                "description": "What you want to achieve or create",
+                                "title": "Vision",
+                                "type": "string",
+                            },
+                        },
+                        "title": "V2MOM",
+                        "type": "object",
+                    }
+                },
+                "description": """\
+The standing context block: what the person is building and for whom.
+
+One per workspace, with a stable id, so the CLI, the MCP server, and the
+Studio all read the same brief instead of each keeping its own copy.\
+""",
+                "properties": {
+                    "core_problem": {"default": "", "title": "Core Problem", "type": "string"},
+                    "id": {
+                        "default": "brief",
+                        "description": "Stable id — one brief per workspace",
+                        "title": "Id",
+                        "type": "string",
+                    },
+                    "job_statement": {"default": "", "title": "Job Statement", "type": "string"},
+                    "product_name": {"default": "", "title": "Product Name", "type": "string"},
+                    "product_url": {"default": "", "title": "Product Url", "type": "string"},
+                    "target_user": {"default": "", "title": "Target User", "type": "string"},
+                    "updated_at": {"format": "date-time", "title": "Updated At", "type": "string"},
+                    "v2mom": {
+                        "anyOf": [{"$ref": "#/$defs/V2MOM"}, {"type": "null"}],
+                        "default": None,
+                        "description": "The vision this brief is aiming at",
+                    },
+                    "workspace_id": {
+                        "default": "local",
+                        "description": "Workspace that owns this brief",
+                        "title": "Workspace Id",
+                        "type": "string",
+                    },
+                },
+                "title": "Brief",
+                "type": "object",
+            },
             "BusinessValue": {
                 "$defs": {
                     "BusinessImpactCategory": {
@@ -2359,6 +2440,135 @@ layer, where the opportunity scores are available.\
                 },
                 "required": ["hypothesis", "title"],
                 "title": "CandidateSolution",
+                "type": "object",
+            },
+            "ClaimCheck": {
+                "$defs": {
+                    "ClaimSkip": {
+                        "description": """\
+One question that went unanswered, and why it was skipped.
+
+A skip without a reason is not a skip, it is a missing answer, so
+``reason`` is required and must not be blank.\
+""",
+                        "properties": {
+                            "question": {
+                                "description": "The question that was not answered",
+                                "title": "Question",
+                                "type": "string",
+                            },
+                            "reason": {
+                                "description": "Why it was skipped; never blank",
+                                "title": "Reason",
+                                "type": "string",
+                            },
+                        },
+                        "required": ["question", "reason"],
+                        "title": "ClaimSkip",
+                        "type": "object",
+                    }
+                },
+                "description": """\
+The questions behind a score: what was asked, answered, or skipped.
+
+Two numbers are not provenance. A score that carries a claim check says
+which questions produced it — ``asked`` — and what came back: the
+``answers`` the person gave and the ``skips`` with a recorded reason.
+
+``verified`` is derived, never typed in: a check is verified when at least
+one question was answered by the person. A check of only skips is
+unverified, so an outcome built on an assumption says so instead of
+borrowing the confidence of a number.\
+""",
+                "properties": {
+                    "answers": {
+                        "description": "The answers the person gave, in order",
+                        "items": {"type": "string"},
+                        "title": "Answers",
+                        "type": "array",
+                    },
+                    "asked": {
+                        "description": "The questions put to the person",
+                        "items": {"type": "string"},
+                        "title": "Asked",
+                        "type": "array",
+                    },
+                    "skips": {
+                        "description": "Questions skipped, each with a reason",
+                        "items": {"$ref": "#/$defs/ClaimSkip"},
+                        "title": "Skips",
+                        "type": "array",
+                    },
+                },
+                "title": "ClaimCheck",
+                "type": "object",
+            },
+            "ClaimSkip": {
+                "description": """\
+One question that went unanswered, and why it was skipped.
+
+A skip without a reason is not a skip, it is a missing answer, so
+``reason`` is required and must not be blank.\
+""",
+                "properties": {
+                    "question": {
+                        "description": "The question that was not answered",
+                        "title": "Question",
+                        "type": "string",
+                    },
+                    "reason": {
+                        "description": "Why it was skipped; never blank",
+                        "title": "Reason",
+                        "type": "string",
+                    },
+                },
+                "required": ["question", "reason"],
+                "title": "ClaimSkip",
+                "type": "object",
+            },
+            "Conversation": {
+                "description": """\
+One durable thread between a person and an agent.
+
+The thread is the product's primary artifact, so it lives in the same
+event-sourced store as jobs and outcomes rather than in one browser.\
+""",
+                "properties": {
+                    "archived": {
+                        "default": False,
+                        "description": "Archived threads stay readable but leave the rail",
+                        "title": "Archived",
+                        "type": "boolean",
+                    },
+                    "created_at": {"format": "date-time", "title": "Created At", "type": "string"},
+                    "device_id": {
+                        "default": "local",
+                        "description": "Device that started this thread",
+                        "title": "Device Id",
+                        "type": "string",
+                    },
+                    "head_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "Message id of the branch currently on screen",
+                        "title": "Head Id",
+                    },
+                    "id": {"title": "Id", "type": "string"},
+                    "title": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "Derived from the first user turn",
+                        "title": "Title",
+                    },
+                    "updated_at": {"format": "date-time", "title": "Updated At", "type": "string"},
+                    "workspace_id": {
+                        "default": "local",
+                        "description": "Workspace that owns this thread",
+                        "title": "Workspace Id",
+                        "type": "string",
+                    },
+                },
+                "title": "Conversation",
                 "type": "object",
             },
             "CustomerOutcome": {
@@ -3066,6 +3276,160 @@ representable without inventing a number.\
                 "title": "MeasurementRecord",
                 "type": "object",
             },
+            "Message": {
+                "description": """\
+One turn of a conversation.
+
+``parts`` is the ordered list the client renders — prose, UI specs, tool
+events — stored raw so a reloaded thread shows the cards it showed live.\
+""",
+                "properties": {
+                    "claims": {
+                        "description": "Evidence claims for this turn, each citing the outcome evidence behind it",
+                        "items": {"additionalProperties": True, "type": "object"},
+                        "title": "Claims",
+                        "type": "array",
+                    },
+                    "content": {
+                        "default": "",
+                        "description": "Plain-text content of the turn",
+                        "title": "Content",
+                        "type": "string",
+                    },
+                    "conversation_id": {
+                        "description": "Owning conversation",
+                        "title": "Conversation Id",
+                        "type": "string",
+                    },
+                    "created_at": {"format": "date-time", "title": "Created At", "type": "string"},
+                    "id": {"title": "Id", "type": "string"},
+                    "model": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "Model that produced an assistant turn",
+                        "title": "Model",
+                    },
+                    "parent_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "Message this turn answers; siblings share a parent to branch",
+                        "title": "Parent Id",
+                    },
+                    "parts": {
+                        "description": "Ordered render parts: prose, ui specs, tool events",
+                        "items": {"additionalProperties": True, "type": "object"},
+                        "title": "Parts",
+                        "type": "array",
+                    },
+                    "role": {
+                        "enum": ["assistant", "system", "tool", "user"],
+                        "title": "Role",
+                        "type": "string",
+                    },
+                    "tokens_in": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                        "description": "Input tokens for this turn",
+                        "title": "Tokens In",
+                    },
+                    "tokens_out": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                        "description": "Output tokens for this turn",
+                        "title": "Tokens Out",
+                    },
+                    "tool_calls": {
+                        "description": "Tool calls issued during this turn",
+                        "items": {"additionalProperties": True, "type": "object"},
+                        "title": "Tool Calls",
+                        "type": "array",
+                    },
+                    "workspace_id": {
+                        "default": "local",
+                        "description": "Workspace that owns this turn",
+                        "title": "Workspace Id",
+                        "type": "string",
+                    },
+                },
+                "required": ["conversation_id", "role"],
+                "title": "Message",
+                "type": "object",
+            },
+            "Observation": {
+                "description": """\
+A short, attributable fact the agent believes about the person.
+
+Proposed observations carry no weight: only a person can move one to
+``confirmed``, and a ``dismissed`` one is never injected into a prompt again.\
+""",
+                "properties": {
+                    "category": {
+                        "default": "other",
+                        "enum": [
+                            "business",
+                            "career",
+                            "constraint",
+                            "customer",
+                            "decision",
+                            "evidence",
+                            "opportunity",
+                            "other",
+                            "preference",
+                            "stakeholder",
+                        ],
+                        "title": "Category",
+                        "type": "string",
+                    },
+                    "confidence": {
+                        "default": 0.5,
+                        "description": "How sure the agent claims to be, 0 to 1",
+                        "title": "Confidence",
+                        "type": "number",
+                    },
+                    "conversation_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "Thread that produced this fact",
+                        "title": "Conversation Id",
+                    },
+                    "created_at": {"format": "date-time", "title": "Created At", "type": "string"},
+                    "data": {
+                        "additionalProperties": True,
+                        "description": "Structured detail behind the text",
+                        "title": "Data",
+                        "type": "object",
+                    },
+                    "id": {"title": "Id", "type": "string"},
+                    "source_message_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "Turn the fact came from",
+                        "title": "Source Message Id",
+                    },
+                    "status": {
+                        "default": "proposed",
+                        "enum": ["confirmed", "dismissed", "proposed"],
+                        "title": "Status",
+                        "type": "string",
+                    },
+                    "text": {
+                        "description": "The fact, in the person's words",
+                        "maxLength": 300,
+                        "title": "Text",
+                        "type": "string",
+                    },
+                    "updated_at": {"format": "date-time", "title": "Updated At", "type": "string"},
+                    "workspace_id": {
+                        "default": "local",
+                        "description": "Workspace that owns this fact",
+                        "title": "Workspace Id",
+                        "type": "string",
+                    },
+                },
+                "required": ["text"],
+                "title": "Observation",
+                "type": "object",
+            },
             "Outcome": {
                 "$defs": {
                     "ClaimCheck": {
@@ -3662,6 +4026,92 @@ from partial evidence. No demographic attribute appears here by design.\
                 },
                 "required": ["confidence", "job_statement", "name", "people", "rationale"],
                 "title": "Segment",
+                "type": "object",
+            },
+            "Signal": {
+                "$defs": {
+                    "SignalKind": {
+                        "description": "The facts a signal may report. Every kind here has a real producer.",
+                        "enum": [
+                            "evidence_ingested",
+                            "evidence_promoted",
+                            "job_added",
+                            "job_map_completed",
+                            "opportunity_crossed",
+                            "outcome_scored",
+                            "segment_identified",
+                            "strategy_proposed",
+                        ],
+                        "title": "SignalKind",
+                        "type": "string",
+                    }
+                },
+                "description": "One fact that happened in the store, surfaced in the Catch Up feed.",
+                "properties": {
+                    "created_at": {"format": "date-time", "title": "Created At", "type": "string"},
+                    "detail": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "title": "Detail",
+                    },
+                    "dismissed_at": {
+                        "anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}],
+                        "default": None,
+                        "title": "Dismissed At",
+                    },
+                    "fingerprint": {
+                        "description": "sha256 of kind|subject_kind|subject_id|discriminator, plus source event id",
+                        "title": "Fingerprint",
+                        "type": "string",
+                    },
+                    "id": {"title": "Id", "type": "string"},
+                    "kind": {"$ref": "#/$defs/SignalKind"},
+                    "read_at": {
+                        "anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}],
+                        "default": None,
+                        "title": "Read At",
+                    },
+                    "severity": {
+                        "default": "info",
+                        "enum": ["info", "notice", "urgent"],
+                        "title": "Severity",
+                        "type": "string",
+                    },
+                    "subject_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "title": "Subject Id",
+                    },
+                    "subject_kind": {
+                        "anyOf": [
+                            {
+                                "enum": [
+                                    "agent_work",
+                                    "connector",
+                                    "evidence",
+                                    "job",
+                                    "outcome",
+                                    "segment",
+                                    "step",
+                                    "strategy",
+                                ],
+                                "type": "string",
+                            },
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                        "title": "Subject Kind",
+                    },
+                    "suppressed": {"default": False, "title": "Suppressed", "type": "boolean"},
+                    "title": {
+                        "description": "One line, at most 120 characters",
+                        "maxLength": 120,
+                        "title": "Title",
+                        "type": "string",
+                    },
+                },
+                "required": ["fingerprint", "kind", "title"],
+                "title": "Signal",
                 "type": "object",
             },
             "Step": {
