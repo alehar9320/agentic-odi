@@ -571,6 +571,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "secrets",
         ],
         "readwrite",
       );
@@ -586,6 +587,9 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
+        // `meta` held the wrapping key for these, so ciphertext left behind
+        // here could never be decrypted again (#1285).
+        tx.objectStore("secrets").clear(),
       ]);
       await tx.done;
     });

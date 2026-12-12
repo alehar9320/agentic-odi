@@ -601,6 +601,12 @@ function expectedSchema() {
       indexes: ["by-outcome"],
     },
     {
+      store: "secrets",
+      keyPath: "name",
+      autoIncrement: false,
+      indexes: [],
+    },
+    {
       store: "steps",
       keyPath: "id",
       autoIncrement: false,
