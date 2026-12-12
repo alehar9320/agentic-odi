@@ -99,6 +99,62 @@ def test_api_key_never_appears_and_url_userinfo_is_redacted(monkeypatch):
     assert "pass" not in _redact("https://user:pass@example.com/mcp")
 
 
+def test_get_reports_http_error_status_as_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None: doctor.httpx.Response(500, json={"error": {"message": "boom"}}),
+    )
+
+    ok, payload = doctor._get("http://x/health", 0.1)
+
+    assert ok is False
+    assert payload == {"error": {"message": "boom"}}
+
+
+def test_get_reports_success_status(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None: doctor.httpx.Response(200, json={"status": "ok"}),
+    )
+
+    assert doctor._get("http://x/health", 0.1) == (True, {"status": "ok"})
+
+
+def test_get_reports_text_error_body_as_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None: doctor.httpx.Response(404, text="nope"),
+    )
+
+    assert doctor._get("http://x/health", 0.1) == (False, "nope")
+
+
+def test_post_reports_http_error_status_as_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None: doctor.httpx.Response(503, json={"healthy": False}),
+    )
+
+    ok, payload = doctor._post("http://x/api/health/llm", {}, 0.1)
+
+    assert ok is False
+    assert payload == {"healthy": False}
+
+
+def test_post_reports_success_status(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None: doctor.httpx.Response(200, json={"healthy": True}),
+    )
+
+    assert doctor._post("http://x/api/health/llm", {}, 0.1) == (True, {"healthy": True})
+
+
 def test_unknown_flag_is_a_usage_error():
     result = runner.invoke(app, ["doctor", "--nonsense"])
     assert result.exit_code == 2
@@ -414,9 +470,10 @@ def test_paths_writable_names_the_directory_that_fails(monkeypatch, tmp_path):
 
 
 class _Response:
-    def __init__(self, payload, *, text="plain"):
+    def __init__(self, payload, *, text="plain", status_code=200):
         self._payload = payload
         self.text = text
+        self.status_code = status_code
 
     def json(self):
         if self._payload is None:
