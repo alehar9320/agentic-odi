@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import release_manifest
 from release_manifest import (
     PLATFORM_KEYS,
     PLATFORM_SUFFIXES,
@@ -75,6 +76,28 @@ def test_select_artifact_returns_none_when_the_platform_has_no_bundle():
 def test_select_artifact_rejects_an_unknown_key():
     with pytest.raises(ValueError, match="unknown platform key"):
         select_artifact("linux-riscv", [], (".AppImage",))
+
+
+def test_select_artifact_never_returns_another_archs_bundle():
+    suffixes = PLATFORM_SUFFIXES["darwin-x86_64"]
+    assert select_artifact("darwin-x86_64", ["s_aarch64.app.tar.gz"], suffixes) is None
+    assert select_artifact("darwin-aarch64", ["s_x86_64.app.tar.gz"], suffixes) is None
+    assert select_artifact("darwin-x86_64", ["Studio.app.tar.gz"], suffixes) is None
+
+
+def test_select_artifact_falls_through_suffixes_for_an_arch_match():
+    names = ["s_x86_64.app.tar.gz", "s_aarch64.dmg"]
+    chosen = select_artifact("darwin-aarch64", names, PLATFORM_SUFFIXES["darwin-aarch64"])
+    assert chosen == "s_aarch64.dmg"
+
+
+def test_discovery_does_not_reuse_one_bundle_for_both_mac_arches(tmp_path):
+    for name in ["Studio.app.tar.gz", "app.AppImage", "app.exe"]:
+        (tmp_path / name).write_text("x")
+        (tmp_path / f"{name}.sig").write_text("sig")
+
+    with pytest.raises(SystemExit, match="darwin"):
+        release_manifest._entries_from_discovery(tmp_path, "o/r", "v1.0.0")
 
 
 def test_build_manifest_carries_the_four_required_fields():
