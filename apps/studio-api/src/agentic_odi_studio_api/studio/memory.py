@@ -992,14 +992,21 @@ class StudioMemory:
     def _find_observation(
         self, subject_type: str | None, subject_id: str | None, text: str
     ) -> Observation | None:
-        """The row already carrying this exact claim about this exact subject."""
+        """The live row already carrying this exact claim about this exact subject.
+
+        Dismissed rows are history, not dedupe targets: when the only prior
+        assertion was dismissed, ``add_observation`` inserts a fresh row
+        instead of resurrecting (and returning) the dead one.
+        """
         if subject_type is None and subject_id is None:
             query = "SELECT * FROM observations WHERE subject_type IS NULL AND subject_id IS NULL"
             params: tuple[Any, ...] = ()
         else:
             query = "SELECT * FROM observations WHERE subject_type = ? AND subject_id = ?"
             params = (subject_type, subject_id)
-        query += " AND text = ? ORDER BY created_at ASC, rowid ASC LIMIT 1"
+        query += (
+            " AND text = ? AND status != 'dismissed' ORDER BY created_at ASC, rowid ASC LIMIT 1"
+        )
         row = self._connection.execute(query, (*params, text)).fetchone()
         return self._observation_from_row(row) if row is not None else None
 
