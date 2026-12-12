@@ -296,6 +296,13 @@ def test_featured_ranks_recommended_presets_first() -> None:
     assert all(item.source == "preset" for item in listings)
 
 
+def test_featured_negative_limit_returns_nothing() -> None:
+    service = MarketplaceService(trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")))
+
+    assert service.featured(-1)[0] == []
+    assert service.featured(-14)[0] == []
+
+
 def test_resolve_finds_a_preset_listing() -> None:
     service = MarketplaceService(trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")))
 
