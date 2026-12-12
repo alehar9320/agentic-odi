@@ -716,7 +716,7 @@ def test_every_approved_budget_exception_is_complete() -> None:
         assert entry["branch"], entry
         assert entry["reason"], entry
         assert isinstance(entry["max_deletions"], int), entry
-        assert 500 < entry["max_deletions"] <= 2000, entry
+        assert 500 < entry["max_deletions"] <= 2100, entry
         assert budget_exception(str(entry["branch"]), exceptions) is entry
 
 

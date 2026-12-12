@@ -22,7 +22,7 @@
 /* Same register as the other "the thing you asked for happened" lines. */
 .brief__notice {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.8rem;
 }
 
@@ -32,17 +32,17 @@
    gate measures what the screen actually paints. */
 .brief__objection {
   padding: 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 10px;
 }
 
 .brief__objection textarea {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg-raised);
-  color: var(--text);
+  background: var(--card);
+  color: var(--foreground);
   font: inherit;
   font-size: 0.86rem;
   line-height: 1.5;
@@ -50,7 +50,7 @@
 }
 
 .brief__objection textarea:hover {
-  border-color: var(--line-strong);
+  border-color: var(--border-strong);
 }
 
 /* The preview is the document: a paper column with its own edges, so the
@@ -58,10 +58,10 @@
 .brief__doc {
   max-width: 780px;
   padding: 22px 26px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--bg-raised);
-  color: var(--text);
+  background: var(--card);
+  color: var(--foreground);
   line-height: 1.55;
 }
 
@@ -75,8 +75,8 @@
 .brief__doc h2 {
   margin-top: 22px;
   padding-top: 12px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
   font-size: 0.78rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -90,7 +90,7 @@
 }
 
 .brief__doc em {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.8rem;
 }
 

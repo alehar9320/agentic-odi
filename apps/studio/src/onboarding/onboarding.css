@@ -26,7 +26,7 @@
   display: flex;
   flex-direction: column;
   border-radius: 20px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--border-strong);
   background: linear-gradient(180deg, #101218 0%, #0a0b0e 100%);
   box-shadow:
     0 40px 120px -20px rgba(0, 0, 0, 0.85),
@@ -66,12 +66,12 @@
   font-weight: 600;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: var(--faint);
+  color: var(--muted-foreground);
 }
 
 .wizard-count {
   font-size: 0.72rem;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 
@@ -97,7 +97,7 @@
 }
 
 .wizard-progress__item.is-current {
-  background: linear-gradient(90deg, var(--accent-strong), rgba(139, 140, 248, 0.25));
+  background: linear-gradient(90deg, var(--primary-strong), rgba(139, 140, 248, 0.25));
 }
 
 .wizard-body {
@@ -116,7 +116,7 @@
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.035em;
-  color: var(--text);
+  color: var(--foreground);
 }
 
 .wizard-lead {
@@ -124,14 +124,14 @@
   max-width: 56ch;
   font-size: 0.95rem;
   line-height: 1.62;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .wizard-hint {
   margin: 0;
   font-size: 0.78rem;
   line-height: 1.5;
-  color: var(--faint);
+  color: var(--muted-foreground);
 }
 
 /* ------------------------------------------------------------------ */
@@ -152,23 +152,23 @@
   gap: 14px;
   padding: 13px 16px;
   border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid var(--border);
+  background: var(--muted);
 }
 
 .wizard-move__index {
   padding-top: 3px;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 0.72rem;
   letter-spacing: 0.05em;
-  color: var(--accent);
+  color: var(--primary);
 }
 
 .wizard-move__title {
   display: block;
   font-size: 0.94rem;
   font-weight: 600;
-  color: var(--text);
+  color: var(--foreground);
 }
 
 .wizard-move__detail {
@@ -176,7 +176,7 @@
   margin-top: 2px;
   font-size: 0.83rem;
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* ------------------------------------------------------------------ */
@@ -197,8 +197,8 @@
   align-items: start;
   padding: 14px 15px;
   border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid var(--border);
+  background: var(--muted);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -234,7 +234,7 @@
   border-radius: 10px;
   border: 1px solid rgba(139, 140, 248, 0.24);
   background: rgba(139, 140, 248, 0.1);
-  color: var(--accent);
+  color: var(--primary);
 }
 
 .wizard-goal[aria-pressed="true"] .wizard-goal__icon {
@@ -249,12 +249,12 @@
   gap: 8px;
   font-size: 0.92rem;
   font-weight: 600;
-  color: var(--text);
+  color: var(--foreground);
 }
 
 .wizard-goal__check {
   font-size: 0.82rem;
-  color: var(--green);
+  color: var(--success);
 }
 
 .wizard-goal__blurb {
@@ -262,7 +262,7 @@
   margin-top: 4px;
   font-size: 0.81rem;
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* ------------------------------------------------------------------ */
@@ -273,7 +273,7 @@
   display: grid;
   gap: 2px;
   margin-bottom: 20px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
 }
 
 .wizard-check {
@@ -282,28 +282,28 @@
   gap: 12px;
   align-items: center;
   padding: 13px 2px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 
 .wizard-check__dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--faint);
+  background: var(--muted-foreground);
 }
 
 .wizard-check--ok .wizard-check__dot {
-  background: var(--green);
+  background: var(--success);
   box-shadow: 0 0 8px rgba(74, 222, 128, 0.45);
 }
 
 .wizard-check--warn .wizard-check__dot {
-  background: var(--amber);
+  background: var(--warning);
   box-shadow: 0 0 8px rgba(240, 179, 74, 0.35);
 }
 
 .wizard-check--pending .wizard-check__dot {
-  background: var(--accent);
+  background: var(--primary);
   animation: wizard-pulse 1.2s infinite ease-in-out;
 }
 
@@ -311,27 +311,27 @@
   display: block;
   font-size: 0.9rem;
   font-weight: 500;
-  color: var(--text);
+  color: var(--foreground);
 }
 
 .wizard-check__detail {
   display: block;
   margin-top: 1px;
   font-size: 0.78rem;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .wizard-check__state {
   font-size: 0.78rem;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .wizard-check--ok .wizard-check__state {
-  color: var(--green);
+  color: var(--success);
 }
 
 .wizard-check--warn .wizard-check__state {
-  color: var(--amber);
+  color: var(--warning);
 }
 
 .wizard-config {
@@ -346,13 +346,13 @@
   margin: 0 0 14px;
   font-size: 0.84rem;
   line-height: 1.55;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .wizard-config__message {
   margin: 0 0 12px;
   font-size: 0.8rem;
-  color: var(--amber);
+  color: var(--warning);
 }
 
 .wizard-config__grid {
@@ -374,7 +374,7 @@
 
 .wizard-config__status {
   font-size: 0.78rem;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* ------------------------------------------------------------------ */
@@ -393,7 +393,7 @@
   margin: 0;
   font-size: 0.88rem;
   line-height: 1.55;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .wizard-land__note .badge {
@@ -402,7 +402,7 @@
 }
 
 .wizard-land__plot {
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 14px;
   padding: 12px;
   background: rgba(9, 10, 14, 0.5);
@@ -421,7 +421,7 @@
   font-weight: 600;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--faint);
+  color: var(--muted-foreground);
 }
 
 .wizard-land__missing-list {
@@ -429,7 +429,7 @@
   padding-left: 18px;
   font-size: 0.85rem;
   line-height: 1.6;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* ------------------------------------------------------------------ */
@@ -444,7 +444,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 18px 30px 22px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   background: rgba(6, 7, 10, 0.4);
 }
 
@@ -472,13 +472,13 @@
   border: none;
   border-radius: 6px;
   background: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.8rem;
   cursor: pointer;
 }
 
 .wizard-text-button:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
 
 .wizard-button--primary {
@@ -495,7 +495,7 @@
 }
 
 .wizard-button--primary:disabled {
-  border-color: var(--line);
+  border-color: var(--border);
   background: rgba(99, 102, 241, 0.18);
   box-shadow: none;
 }
@@ -644,14 +644,14 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.78rem;
   text-decoration: underline;
-  text-decoration-color: var(--line-strong);
+  text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
   cursor: pointer;
 }
 
 .settings__tour-link:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
