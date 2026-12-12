@@ -40,6 +40,13 @@ def _sample_label(entry: dict[str, Any]) -> str:
     return f"n={importance_n or '?'}/{satisfaction_n or '?'} ({method})"
 
 
+def _rank_key(entry: dict[str, Any]) -> tuple[float, str]:
+    """Canonical rank key mirroring ``rank_outcomes_honestly`` on dict entries."""
+    low = entry.get("opportunity_low")
+    basis = low if low is not None else (entry.get("opportunity_score") or 0.0)
+    return (-basis, str(entry.get("id") or ""))
+
+
 def top(
     job_id: str | None = typer.Option(None, "--job", help="Job to rank; all jobs when omitted"),
     limit: int = typer.Option(10, "--limit", min=1, help="Maximum rows per section"),
@@ -56,8 +63,8 @@ def top(
         for name, entries in ranking["sections"].items():
             sections[name].extend(entries)
 
-    measured = sections["measured"][:limit]
-    thin = sections["thin"][:limit] if include_thin else []
+    measured = sorted(sections["measured"], key=_rank_key)[:limit]
+    thin = sorted(sections["thin"], key=_rank_key)[:limit] if include_thin else []
     if json_output:
         typer.echo(
             json.dumps(
