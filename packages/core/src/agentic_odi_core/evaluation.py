@@ -300,8 +300,10 @@ def evaluate_outcome_statement(statement: str) -> dict[str, Any]:
     suggestions: list[str] = []
     checks: list[dict[str, Any]] = []
 
-    # Rule 1: direction
-    direction = next((value for value in _DIRECTIONS if lowered.startswith(value)), None)
+    # Rule 1: direction -- a whole word, not a glued prefix ("Maximizefoo"
+    # states no direction), matching every other lexical rule's boundary.
+    direction_match = re.match(rf"({'|'.join(_DIRECTIONS)})\b", lowered)
+    direction = direction_match.group(1) if direction_match else None
     if direction is None:
         issues.append("Statement must start with 'Minimize' or 'Maximize'.")
         suggestions.append(
