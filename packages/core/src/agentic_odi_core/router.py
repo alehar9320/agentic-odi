@@ -88,7 +88,7 @@ class LocalOpenAIEngine:
             port = parsed.port or (443 if parsed.scheme == "https" else 80)
             with socket.create_connection((host, port), timeout=self.timeout):
                 return True
-        except OSError:
+        except (OSError, ValueError):
             return False
 
 
