@@ -18,7 +18,7 @@ import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import { LocalIntelligenceStatus } from "./LocalIntelligenceStatus";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
-import { BoltIcon, CaptureIcon, SparkIcon } from "../icons";
+import { BoltIcon, CaptureIcon, CloseIcon, SparkIcon } from "../icons";
 
 const PILL_ICONS: ReactNode[] = [
   <SparkIcon size={15} key="spark" />,
@@ -143,6 +143,7 @@ export function CommandPalette({
   activeIndex,
   onHover,
   onChoose,
+  onClose,
 }: {
   /** Unique per composer: two composers can be mounted at once. */
   id: string;
@@ -151,6 +152,7 @@ export function CommandPalette({
   activeIndex: number;
   onHover: (index: number) => void;
   onChoose: (item: PaletteItem) => void;
+  onClose?: () => void;
 }) {
   if (!open) {
     return null;
@@ -161,6 +163,22 @@ export function CommandPalette({
 
   return (
     <div className="palette" role="listbox" id={id} aria-label="Commands">
+      {onClose ? (
+        <div className="palette__mobile-head">
+          <span className="palette__mobile-handle" aria-hidden="true" />
+          <div className="palette__mobile-bar">
+            <span className="palette__mobile-title">Commands</span>
+            <button
+              type="button"
+              className="icon-button palette__close"
+              aria-label="Close commands"
+              onClick={onClose}
+            >
+              <CloseIcon size={16} />
+            </button>
+          </div>
+        </div>
+      ) : null}
       {items.length ? (
         sortedGroups.map(([groupName, groupItems]) => (
           <div key={groupName} className="palette__group">

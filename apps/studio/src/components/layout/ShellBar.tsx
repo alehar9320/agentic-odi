@@ -76,20 +76,24 @@ export function ShellBar({
 
       <div className="bar__right">
         <UpdateIndicator />
-        <div data-tour="views-menu">
-          <ViewsMenu />
-        </div>
-        <button
-          type="button"
-          className={`icon-button${rightDrawerOpen ? " is-active" : ""}`}
-          aria-label={rightDrawerOpen ? "Hide details panel" : "Show details panel"}
-          aria-expanded={rightDrawerOpen}
-          aria-controls={rightDrawerOpen ? "studio-right-drawer" : undefined}
-          title={rightDrawerOpen ? "Hide details" : "Show details"}
-          onClick={onToggleRightDrawer}
-        >
-          <PanelRightIcon size={17} />
-        </button>
+        {!isMobile && (
+          <>
+            <div data-tour="views-menu">
+              <ViewsMenu />
+            </div>
+            <button
+              type="button"
+              className={`icon-button${rightDrawerOpen ? " is-active" : ""}`}
+              aria-label={rightDrawerOpen ? "Hide details panel" : "Show details panel"}
+              aria-expanded={rightDrawerOpen}
+              aria-controls={rightDrawerOpen ? "studio-right-drawer" : undefined}
+              title={rightDrawerOpen ? "Hide details" : "Show details"}
+              onClick={onToggleRightDrawer}
+            >
+              <PanelRightIcon size={17} />
+            </button>
+          </>
+        )}
       </div>
 
       {/* Live region stays mounted in the center bar so unread count updates
