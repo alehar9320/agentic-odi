@@ -85,6 +85,41 @@ def test_human_commit_identities_are_not_agents(identity):
     assert classify("alehar9320", "User", "fix/thing", [identity]) == HUMAN
 
 
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "claude-fix-the-thing",
+        "codex_fix",
+        "agent-work-123",
+        "claudeFix",
+        "openhands-workspace-abc",
+        "copilot_fix_ci",
+    ],
+)
+def test_agent_led_branch_forms_are_agents(branch):
+    """Tool-led branches without a slash are still agent branches.
+
+    Agents push on the owner's account, so a missed branch signal labels an
+    agent PR human -- and triage vets human PRs without the AI rules.
+    """
+    assert classify("alehar9320", "User", branch, []) == AGENT
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "agency-redesign",
+        "amplifier-fix",
+        "feat/agent-settings",
+        "fix/claude-thing",
+        "patch-1-18122562874758321467",
+    ],
+)
+def test_human_branch_forms_stay_human(branch):
+    """First-token rule: agent words elsewhere in a human branch don't flip it."""
+    assert classify("alehar9320", "User", branch, []) == HUMAN
+
+
 def test_classify_survives_malformed_commit_entries():
     """A wrong-shaped commits field must not crash the labeler.
 

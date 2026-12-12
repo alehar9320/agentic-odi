@@ -7,7 +7,7 @@ import asyncio
 import pytest
 from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.evaluation import OutcomeStatementError
-from agentic_odi_core.models import CandidateStatus
+from agentic_odi_core.models import CandidateStatus, ExtractedCandidate
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.review import (
     CandidateAlreadyDecidedError,
@@ -150,3 +150,30 @@ def test_router_drives_three_decisions_and_asserts_the_store() -> None:
     assert statuses[candidates[1].id] is CandidateStatus.REJECTED
     assert statuses[candidates[2].id] is CandidateStatus.MERGED
     assert repo.list_extracted_candidates(status=CandidateStatus.PROPOSED) == []
+
+
+def test_list_extracted_candidates_filters_by_interview() -> None:
+    repo, _service, job = _setup()
+    repo.add_extracted_candidate(
+        ExtractedCandidate(
+            quote_id="q-a",
+            quote_text="text q-a",
+            interview_id="IV-A",
+            job_id=job.id,
+            statement="Minimize the time to do x",
+        )
+    )
+    repo.add_extracted_candidate(
+        ExtractedCandidate(
+            quote_id="q-b",
+            quote_text="text q-b",
+            interview_id="IV-B",
+            job_id=job.id,
+            statement="Minimize the time to do x",
+        )
+    )
+
+    assert [
+        c.quote_id for c in repo.list_extracted_candidates(interview_id="IV-A", job_id=job.id)
+    ] == ["q-a"]
+    assert repo.list_extracted_candidates(quote_id="q-a", interview_id="IV-B") == []
