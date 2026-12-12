@@ -1257,17 +1257,20 @@ class LocalBackend(Backend):
         return [s.model_dump(mode="json") for s in self.service.list_score_snapshots(outcome_id)]
 
     def _get_outcome_delta(self, args: dict[str, Any]) -> dict[str, Any] | None:
-        from agentic_odi_core import outcome_delta, outcome_not_found
+        from agentic_odi_core import outcome_not_found
+        from agentic_odi_core.errors import ValidationError
 
         outcome_id = args["outcome_id"]
         if self.service.get_outcome(outcome_id) is None:
             raise BackendError(outcome_not_found(outcome_id))
-        delta = outcome_delta(
-            self.service.list_score_snapshots(), outcome_id, since=args.get("since")
-        )
-        if delta is None:
+        if not self.service.list_score_snapshots(outcome_id):
             return None
+        try:
+            delta = self.service.get_outcome_delta(outcome_id, args.get("since"))
+        except ValidationError as exc:
+            raise BackendError(str(exc)) from None
         return {
+            "outcome_id": delta.outcome_id,
             "importance": delta.importance,
             "satisfaction": delta.satisfaction,
             "opportunity": delta.opportunity,

@@ -47,7 +47,6 @@ from agentic_odi_core import (
     error_status,
     invalid_strategy_request,
     manual_claim_check,
-    outcome_delta,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
@@ -1115,7 +1114,7 @@ async def get_outcome_delta(
         if not history:
             return {"ok": True, "result": None}
         if since is not None:
-            delta = outcome_delta(history, since)
+            delta = service.get_outcome_delta(outcome_id, since)
             return {
                 "ok": True,
                 "result": {
