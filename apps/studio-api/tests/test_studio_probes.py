@@ -96,6 +96,8 @@ def _status_error(exc_type: type[APIStatusError], status: int) -> Exception:
     response = SimpleNamespace(
         status_code=status,
         headers={},
+        history=None,
+        next_request=None,
         request=SimpleNamespace(method="POST", url="http://llm/v1/models", headers={}),
         text='{"error": {"message": "provider text"}}',
     )
@@ -103,7 +105,7 @@ def _status_error(exc_type: type[APIStatusError], status: int) -> Exception:
 
 
 def _connection_error(exc_type: type[APIConnectionError]) -> Exception:
-    request = SimpleNamespace(method="POST", url="http://llm/v1/models")
+    request = SimpleNamespace(method="POST", url="http://llm/v1/models", headers={})
     return exc_type(request=cast(Any, request))
 
 

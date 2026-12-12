@@ -256,9 +256,7 @@ def test_render_escapes_pipes_and_newlines_in_cells() -> None:
 
     for output in (rendered, projected):
         # The injected text survives as inert cell text, never as a heading line.
-        assert not any(
-            line.startswith("## Injected heading") for line in output.splitlines()
-        )
+        assert not any(line.startswith("## Injected heading") for line in output.splitlines())
         assert "\\|" in output
     # The forged row stays inside its own row: exactly one data row line.
     data_lines = [line for line in rendered.splitlines() if line.startswith("| ForgedCap")]
