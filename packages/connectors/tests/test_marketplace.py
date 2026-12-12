@@ -353,3 +353,102 @@ def test_fetcher_refuses_a_non_http_listing_url() -> None:
     # point at file:// and turn a fetch into a local file read.
     with pytest.raises(MarketplaceUnavailable):
         _default_fetcher("file:///etc/passwd", timeout=1.0)
+
+
+def test_redirect_handler_refuses_non_http_targets() -> None:
+    import email.message
+    import urllib.request
+
+    from agentic_odi_connectors.marketplace import _SafeRedirectHandler
+
+    handler = _SafeRedirectHandler()
+    request = urllib.request.Request("https://registry.example/v0/servers")
+    headers = email.message.Message()
+
+    assert (
+        handler.redirect_request(request, None, 302, "Found", headers, "ftp://127.0.0.1/x") is None
+    )
+    assert (
+        handler.redirect_request(request, None, 302, "Found", headers, "file:///etc/passwd") is None
+    )
+    assert (
+        handler.redirect_request(
+            request, None, 302, "Found", headers, "https://registry.example/other"
+        )
+        is not None
+    )
+    assert (
+        handler.redirect_request(
+            request, None, 302, "Found", headers, "http://registry.example/other"
+        )
+        is not None
+    )
+
+
+class _FakeResponse:
+    def __init__(self, payload: bytes, status: int = 200) -> None:
+        self._payload = payload
+        self.status = status
+
+    def read(self, size: int = -1) -> bytes:
+        return self._payload[:size] if size >= 0 else self._payload
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def _install_fake_opener(monkeypatch, response=None, error=None):
+    seen: list[object] = []
+
+    class _Opener:
+        def open(self, request, timeout=0):  # noqa: ARG002 - signature mirror
+            seen.append(request)
+            if error is not None:
+                raise error
+            return response
+
+    monkeypatch.setattr("urllib.request.build_opener", lambda *handlers: _Opener())
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda request, timeout=0: _Opener().open(request)
+    )
+    return seen
+
+
+def test_default_fetcher_returns_a_small_response(monkeypatch) -> None:
+    _install_fake_opener(monkeypatch, response=_FakeResponse(b"{}"))
+
+    assert _default_fetcher("https://registry.example/v0/servers", timeout=1.0) == (200, b"{}")
+
+
+def test_default_fetcher_refuses_an_oversized_response(monkeypatch) -> None:
+    from agentic_odi_connectors.http import MAX_RESPONSE_BYTES
+
+    oversized = b"x" * (MAX_RESPONSE_BYTES + 1)
+    _install_fake_opener(monkeypatch, response=_FakeResponse(oversized))
+
+    with pytest.raises(MarketplaceUnavailable, match="exceeds"):
+        _default_fetcher("https://registry.example/v0/servers", timeout=1.0)
+
+
+def test_default_fetcher_refuses_an_oversized_error_body(monkeypatch) -> None:
+    import email.message
+    import io
+    import urllib.error
+
+    from agentic_odi_connectors.http import MAX_RESPONSE_BYTES
+
+    oversized = b"x" * (MAX_RESPONSE_BYTES + 1)
+    error = urllib.error.HTTPError(
+        "https://registry.example/v0/servers",
+        500,
+        "err",
+        email.message.Message(),
+        io.BytesIO(oversized),
+    )
+    _install_fake_opener(monkeypatch, error=error)
+
+    with pytest.raises(MarketplaceUnavailable, match="exceeds"):
+        _default_fetcher("https://registry.example/v0/servers", timeout=1.0)

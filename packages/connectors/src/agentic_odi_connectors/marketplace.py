@@ -30,6 +30,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel, Field
 
 from agentic_odi_connectors.catalog import AREA_LABELS, PRESETS, ConnectorPreset
+from agentic_odi_connectors.http import MAX_RESPONSE_BYTES
 from agentic_odi_connectors.models import ConnectorConfig
 
 OFFICIAL_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
@@ -94,17 +95,50 @@ class MarketplaceProvider(Protocol):
     def get(self, listing_id: str) -> MarketplaceListing | None: ...
 
 
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only to http/https targets.
+
+    The stdlib opener otherwise happily follows an ``ftp://`` bounce; this
+    fetcher sends no credentials, so scheme policy (not round 5's
+    same-origin rule) is the proportionate boundary. A refused redirect
+    surfaces as ``HTTPError`` to the existing handling below.
+    """
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if urllib.parse.urlsplit(newurl).scheme.lower() not in ("http", "https"):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _read_bounded(stream: Any, url: str) -> bytes:
+    payload = stream.read(MAX_RESPONSE_BYTES + 1)
+    if len(payload) > MAX_RESPONSE_BYTES:
+        raise MarketplaceUnavailable(
+            f"Response from {url} exceeds {MAX_RESPONSE_BYTES} bytes; refusing it"
+        )
+    return payload
+
+
 def _default_fetcher(url: str, timeout: float) -> FetchResult:
     # Listing URLs arrive from a remote registry, so a hostile or intercepted
     # response could point at file:// and turn a fetch into a local file read.
     if urllib.parse.urlparse(url).scheme not in {"http", "https"}:
         raise MarketplaceUnavailable(f"Refusing to fetch a non-HTTP listing URL: {url}")
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-            return response.status, response.read()
+        with opener.open(request, timeout=timeout) as response:  # nosec B310
+            return int(response.status), _read_bounded(response, url)
     except urllib.error.HTTPError as exc:  # pragma: no cover - network path
-        return exc.code, exc.read()
+        return exc.code, _read_bounded(exc, url)
     except OSError as exc:  # pragma: no cover - network path
         raise MarketplaceUnavailable(str(exc)) from exc
 
