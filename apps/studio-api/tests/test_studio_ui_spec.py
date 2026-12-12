@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from agentic_odi_studio_api.studio.ui_spec import MAX_DEPTH, UiCatalog
@@ -350,6 +351,54 @@ def test_rejects_a_non_numeric_score() -> None:
 
     assert problem is not None
     assert "must be a number" in problem
+
+
+def test_rejects_a_non_finite_score() -> None:
+    problem = _catalog().validate(_outcome(importance=math.nan))
+
+    assert problem is not None
+    assert "finite" in problem
+
+
+def _numeric_catalog(required: list[str]) -> UiCatalog:
+    return UiCatalog(
+        [
+            {
+                "type": "c",
+                "props": {
+                    "properties": {
+                        "v": {"type": "number", "minimum": 0, "maximum": 10},
+                        "n": {"type": "integer"},
+                    },
+                    "required": required,
+                },
+            }
+        ]
+    )
+
+
+def test_rejects_non_finite_integer_without_crashing() -> None:
+    catalog = _numeric_catalog(["v", "n"])
+
+    for bad in (math.inf, -math.inf, math.nan):
+        problem = catalog.validate({"type": "c", "props": {"v": 1, "n": bad}})
+        assert problem is not None
+        assert "finite" in problem
+
+
+def test_optional_non_finite_integer_does_not_crash() -> None:
+    catalog = _numeric_catalog(["v"])
+
+    assert catalog.validate({"type": "c", "props": {"v": 1, "n": math.inf}}) is None
+
+
+def test_integer_accepts_integral_float_and_rejects_fractional() -> None:
+    catalog = _numeric_catalog(["v", "n"])
+
+    assert catalog.validate({"type": "c", "props": {"v": 1, "n": 2.0}}) is None
+    problem = catalog.validate({"type": "c", "props": {"v": 1, "n": 2.5}})
+    assert problem is not None
+    assert "integer" in problem
 
 
 def test_strips_unknown_props_instead_of_failing() -> None:
