@@ -501,9 +501,10 @@ def test_paths_writable_names_the_directory_that_fails(monkeypatch, tmp_path):
 
 
 class _Response:
-    def __init__(self, payload, *, text="plain"):
+    def __init__(self, payload, *, text="plain", status_code=200):
         self._payload = payload
         self.text = text
+        self.status_code = status_code
 
     def json(self):
         if self._payload is None:
