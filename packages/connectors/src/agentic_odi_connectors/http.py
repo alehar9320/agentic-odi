@@ -264,7 +264,13 @@ def _proxy_mounts(retries: int, limits: httpx.Limits) -> dict[str, httpx.BaseTra
     """
     proxies = urllib.request.getproxies()
     mounts: dict[str, httpx.BaseTransport] = {}
-    for scheme in ("http", "https", "all"):
+    # ``NO_PROXY=*`` means never proxy (httpx honours it by mounting no
+    # proxies at all); only the direct fallback below applies then.
+    if "*" not in {host.strip() for host in proxies.get("no", "").split(",")}:
+        scheme_names = ("http", "https", "all")
+    else:
+        scheme_names = ()
+    for scheme in scheme_names:
         raw = proxies.get(scheme)
         if raw:
             url = raw if "://" in raw else f"http://{raw}"

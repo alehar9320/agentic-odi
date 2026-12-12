@@ -165,6 +165,23 @@ def test_sync_client_preserves_environment_proxy_routing(
     assert mounts["all://localhost"] is None
 
 
+def test_sync_client_honors_no_proxy_star(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_proxy_env(monkeypatch)
+    monkeypatch.setenv("http_proxy", "http://proxy.example:8080")
+    monkeypatch.setenv("no_proxy", "*")
+
+    with new_sync_http_client() as client:
+        mounts = {
+            str(cast(Any, pattern).pattern): transport
+            for pattern, transport in cast(Any, client._mounts).items()
+        }
+
+    # NO_PROXY=* bypasses every proxy, so no scheme mount may route
+    # through one; only the direct fallback remains.
+    assert "http://" not in mounts
+    assert "https://" not in mounts
+
+
 @pytest.mark.parametrize(
     ("method", "status", "followed"),
     [
