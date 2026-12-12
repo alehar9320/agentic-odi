@@ -119,9 +119,8 @@ def test_read_cli_matches_the_live_typer_tree():
     # The extractor is the oracle for the reference test above, so it must be
     # pinned against the live Typer tree itself - an AST guess that misses
     # whole command groups would pass both tests vacuously.
-    from typer.main import get_command
-
     from agentic_odi_cli.cli import app
+    from typer.main import get_command
 
     live = get_command(app)
     extracted = extract.read_cli(ROOT / "apps" / "cli" / "src" / "agentic_odi_cli" / "cli.py")
