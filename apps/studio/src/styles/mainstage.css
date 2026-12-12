@@ -104,3 +104,66 @@
   border-bottom: 1px solid var(--line);
   background: var(--bg-raised);
 }
+
+/* Reference mode strip: shown when exploring a starter reference.
+   It sits above the main bar so the provenance is always visible. */
+.mainstage__reference-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--indigo) 8%, transparent);
+}
+
+.mainstage__reference-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.mainstage__reference-badge {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--indigo) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--indigo) 14%, transparent);
+  color: var(--indigo);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mainstage__reference-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.mainstage__reference-source {
+  flex: none;
+  color: var(--indigo);
+  font-size: 0.8rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mainstage__reference-source:hover {
+  color: var(--indigo-strong);
+}
+
+.mainstage__reference-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
