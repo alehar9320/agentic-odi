@@ -481,6 +481,46 @@ def test_add_evidence_deduplicates_by_fingerprint(service: ODIService) -> None:
     assert service.list_evidence(job_id=job.id) == [first]
 
 
+def test_evidence_fingerprint_distinguishes_boundary_shifted_fields() -> None:
+    from agentic_odi_core.repository import compute_evidence_fingerprint
+
+    first = compute_evidence_fingerprint(
+        "manual", "src", "name", "content|https://x", "https://y", None
+    )
+    second = compute_evidence_fingerprint(
+        "manual", "src", "name", "content", "https://x|https://y", None
+    )
+
+    assert first != second
+    # Preserved equivalences: url None == "", raw None == {}.
+    assert compute_evidence_fingerprint(
+        "manual", "src", "name", "content", None, None
+    ) == compute_evidence_fingerprint("manual", "src", "name", "content", "", {})
+
+
+def test_add_evidence_does_not_dedupe_boundary_shifted_records(service: ODIService) -> None:
+    job = service.add_job("Job")
+    first = service.add_evidence(
+        source_name="src",
+        source_kind="manual",
+        name="name",
+        content="content|https://x",
+        url="https://y",
+        job_id=job.id,
+    )
+    second = service.add_evidence(
+        source_name="src",
+        source_kind="manual",
+        name="name",
+        content="content",
+        url="https://x|https://y",
+        job_id=job.id,
+    )
+
+    assert second.id != first.id
+    assert len(service.list_evidence(job_id=job.id)) == 2
+
+
 def test_add_evidence_different_content_is_not_deduplicated(service: ODIService) -> None:
     job = service.add_job("Job")
     first = service.add_evidence(
@@ -639,6 +679,21 @@ def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: 
     }
     assert inside.id in {solution.id for solution in service.list_solutions()}
     assert [s.title for s in service.list_solutions(status="accepted")] == ["Both jobs"]
+
+
+def test_list_solutions_rejects_negative_limit_and_offset(service: ODIService) -> None:
+    _add_solution(service, "Guided setup", [])
+
+    with pytest.raises(ValueError, match="limit must be >= 0"):
+        service.list_solutions(limit=-1)
+    with pytest.raises(ValueError, match="offset must be >= 0"):
+        service.list_solutions(offset=-1)
+
+
+def test_list_solutions_zero_limit_is_empty(service: ODIService) -> None:
+    _add_solution(service, "Guided setup", [])
+
+    assert service.list_solutions(limit=0) == []
 
 
 def test_update_solution_persists_the_transition_and_refuses_bad_input(service: ODIService) -> None:

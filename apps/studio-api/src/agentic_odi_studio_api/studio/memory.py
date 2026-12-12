@@ -21,9 +21,9 @@ from pathlib import Path
 from typing import Any
 
 from agentic_odi_core import Brief
-from agentic_odi_core.errors import StoreCorrupt
+from agentic_odi_core.errors import SchemaVersionError, StoreCorrupt
 from agentic_odi_core.integrity import ensure_intact
-from agentic_odi_core.migrations import Migration, migrate
+from agentic_odi_core.migrations import Migration, current_version, migrate
 from agentic_odi_core.paths import default_studio_db_path
 
 from agentic_odi_studio_api.studio.claims import (
@@ -519,6 +519,7 @@ class StudioMemory:
                 # conversation history is recoverable in a way the canvas is
                 # not, and the message should say so.
                 ensure_intact(self._connection, str(self.db_path), label="Your Studio memory")
+                self._refuse_future_version(current_version(self._connection))
             self._connection.execute("PRAGMA foreign_keys = ON")
             if not self._memory:
                 self._connection.execute("PRAGMA journal_mode = WAL")
@@ -539,6 +540,17 @@ class StudioMemory:
         except BaseException:
             self._connection.close()
             raise
+
+    def _refuse_future_version(self, version: int) -> None:
+        """Stop on a store from a newer build, before anything writes to it."""
+        target = max((step.version for step in STUDIO_MIGRATIONS), default=0)
+        if version > target:
+            raise SchemaVersionError(
+                f"the store at {self.db_path} was written by a newer build "
+                f"(schema v{version}); this build supports schema "
+                f"v{target}. Run `odi update` to upgrade, "
+                "or use the newer build."
+            )
 
     def close(self) -> None:
         with self._lock:

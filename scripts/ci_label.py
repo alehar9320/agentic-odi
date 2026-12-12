@@ -88,9 +88,12 @@ def compute_ci_labels(facts: dict) -> set[str]:
     is_draft = bool(facts.get("is_draft"))
     conflicting = facts.get("mergeable") == "CONFLICTING"
     check_failure = any(c in {"FAILURE", "CANCELLED", "TIMED_OUT"} for c in conclusions)
-    changes_requested = any(
-        review.get("state") == "CHANGES_REQUESTED" for review in (facts.get("reviews") or [])
-    )
+    if facts.get("review_decision"):
+        changes_requested = facts["review_decision"] == "CHANGES_REQUESTED"
+    else:
+        changes_requested = any(
+            review.get("state") == "CHANGES_REQUESTED" for review in (facts.get("reviews") or [])
+        )
 
     # Blocked means something a human must fix before the PR is reviewable: a
     # draft, merge conflicts, a failing/cancelled check, or requested changes.
@@ -124,7 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help=(
             "read a JSON object with is_draft, mergeable, base_ref_name, "
-            "reviews, and check_runs keys, compute labels, and print them"
+            "review_decision, reviews, and check_runs keys, compute labels, "
+            "and print them"
         ),
     )
     args = parser.parse_args(argv)

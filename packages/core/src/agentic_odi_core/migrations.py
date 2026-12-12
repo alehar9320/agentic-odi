@@ -27,7 +27,7 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from agentic_odi_core.errors import MigrationError
+from agentic_odi_core.errors import MigrationError, SchemaVersionError
 from agentic_odi_core.events import new_event_id
 
 #: Columns the old ``_migrate_events_table`` added on every open of ``odi.db``.
@@ -134,8 +134,14 @@ def migrate(
     """
     start = current_version(connection)
     target = max((step.version for step in migrations), default=0)
-    if start >= target:
+    if start == target:
         return start
+    if start > target:
+        raise SchemaVersionError(
+            f"{label} was written by a newer build (schema v{start}); "
+            f"this build supports schema v{target}. Run `odi update` to upgrade, "
+            "or use the newer build."
+        )
 
     steps = migration_steps(migrations, start, target)
 

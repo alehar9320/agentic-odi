@@ -165,6 +165,26 @@ def test_a_marker_inside_a_fence_is_literal() -> None:
     assert all("E-1" not in claim.text for claim in claims)
 
 
+def test_claims_after_a_same_line_fence_are_not_stranded() -> None:
+    text = "First claim here.\n```inline code``` trailing prose.\nSecond claim here.\nThird claim here."
+
+    claims = split_claims(text)
+
+    assert [claim.text for claim in claims] == [
+        "First claim here.",
+        "Second claim here.",
+        "Third claim here.",
+    ]
+
+
+def test_a_tilde_fence_is_not_read_as_prose() -> None:
+    text = "~~~python\nFake claim inside tilde fence.\n~~~\nReal claim here."
+
+    claims = split_claims(text)
+
+    assert [claim.text for claim in claims] == ["Real claim here."]
+
+
 def test_headings_and_questions_make_no_claim() -> None:
     claims = split_claims("### What customers said\nWhat did they say?\n")
 
