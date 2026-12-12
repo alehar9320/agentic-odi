@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Literal
 
 from agentic_odi_core.errors import OdiError, ValidationError
@@ -385,21 +386,47 @@ def rank_outcomes_honestly(outcomes: list[Outcome]) -> list[Outcome]:
     return sorted(outcomes, key=sort_key)
 
 
+def _parse_instant(value: str, *, label: str) -> datetime:
+    """Parse an ISO-8601 timestamp to an aware UTC instant.
+
+    A trailing ``Z`` is normalized (callers arrive from JS), and a naive
+    value is read as UTC -- stored timestamps are UTC. Anything else fails
+    loud instead of being compared as a string.
+    """
+    text = value[:-1] + "+00:00" if isinstance(value, str) and value.endswith("Z") else value
+    try:
+        parsed = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{label}={value!r} is not a valid ISO-8601 timestamp") from None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def outcome_delta(snapshots: list[ScoreSnapshot], since: str | None = None) -> OutcomeDelta:
     """The signed change from a baseline snapshot to the latest (B6.1).
 
     Baseline selection (provisional): with ``since`` given, the baseline is the
     last snapshot at or before that ISO-8601 timestamp; a ``since`` before the
     first snapshot is an error, not a zero baseline. With ``since`` omitted, the
-    baseline is the earliest snapshot. A missing dimension on either side yields
-    ``None`` for that dimension. An empty history is an error.
+    baseline is the earliest snapshot. Timestamps compare as instants --
+    offsets and ``Z`` normalize, naive reads as UTC -- and an unparseable
+    ``since`` is a validation error, not a lexical guess. A missing dimension
+    on either side yields ``None`` for that dimension. An empty history is an
+    error.
     """
     if not snapshots:
         raise ValidationError("no score history to compare; there is no baseline")
-    ordered = sorted(snapshots, key=lambda snapshot: snapshot.at)
+    timed = [
+        (_parse_instant(snapshot.at, label="snapshot timestamp"), snapshot)
+        for snapshot in snapshots
+    ]
+    ordered_pairs = sorted(timed, key=lambda pair: pair[0])
+    ordered = [snapshot for _, snapshot in ordered_pairs]
     baseline = ordered[0]
     if since is not None:
-        candidates = [snapshot for snapshot in ordered if snapshot.at <= since]
+        since_instant = _parse_instant(since, label="since")
+        candidates = [snapshot for instant, snapshot in ordered_pairs if instant <= since_instant]
         if not candidates:
             raise ValidationError(
                 f"since={since!r} is before the first snapshot; there is no baseline"
