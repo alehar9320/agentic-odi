@@ -372,7 +372,10 @@ def save_config(body: SaveConfigRequest) -> dict:
     # Invalidate the probe cache so subsequent probes see the new settings
     invalidate_probe_cache()
 
-    return {"ok": True, "saved": merged}
+    # The merged profile may carry a pre-existing or just-supplied key; like
+    # GET /config, the response reports the saved settings with the key
+    # blanked — the value lives only in the profile file the CLI reads.
+    return {"ok": True, "saved": {**merged, "api_key": ""}}
 
 
 @router.get("/diagnostics")
