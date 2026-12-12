@@ -190,16 +190,131 @@ def test_download_requires_a_checksum_entry(tmp_path: Path) -> None:
         update.download("0.2.0", tmp_path, fetch_bytes=_fetch)
 
 
-def test_download_wraps_an_archive_fetch_failure(tmp_path: Path) -> None:
+def _signing_material():
+    """A throwaway minisign-format keypair: (pubkey blob, ED signer)."""
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    key = Ed25519PrivateKey.generate()
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    key_id = b"testkey!"
+    blob = base64.b64encode(b"Ed" + key_id + pub).decode()
+    pubkey_text = f"untrusted comment: test updater key\n{blob}\n"
+
+    def sign(data: bytes) -> bytes:
+        sig = key.sign(hashlib.blake2b(data, digest_size=64).digest())
+        payload = base64.b64encode(b"ED" + key_id + sig).decode()
+        return f"untrusted comment: signature from test key\n{payload}\n".encode()
+
+    return pubkey_text, sign
+
+
+def _release_fetch(checksums: bytes, signature: bytes | None, archive: bytes):
+    def fetch(url: str) -> bytes:
+        if url.endswith("checksums.txt.minisig"):
+            if signature is None:
+                raise OSError("404")
+            return signature
+        if url.endswith("checksums.txt"):
+            return checksums
+        return archive
+
+    return fetch
+
+
+def test_download_wraps_an_archive_fetch_failure(tmp_path: Path, monkeypatch) -> None:
     asset = _asset("0.2.0")
+    pubkey_text, sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    checksums = f"{'0' * 64}  {asset}\n".encode()
 
     def _fetch(url: str) -> bytes:
+        if url.endswith("checksums.txt.minisig"):
+            return sign(checksums)
         if url.endswith("checksums.txt"):
-            return f"{'0' * 64}  {asset}\n".encode()
+            return checksums
         raise OSError("offline")
 
     with pytest.raises(update.UpdateError, match=f"failed to fetch {asset}"):
         update.download("0.2.0", tmp_path, fetch_bytes=_fetch)
+
+
+def test_the_pinned_pubkey_matches_tauri_conf_and_parses() -> None:
+    import json
+
+    conf = Path(__file__).resolve().parents[3] / "apps/studio/src-tauri/tauri.conf.json"
+    tauri_pubkey = json.loads(conf.read_text(encoding="utf-8"))["plugins"]["updater"]["pubkey"]
+
+    assert update.UPDATE_SIGNING_PUBKEY == tauri_pubkey
+    key_id, public_key_bytes = update._pinned_public_key()
+    assert len(key_id) == 8
+    assert len(public_key_bytes) == 32
+
+
+def test_download_refuses_an_unsigned_checksums_file(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    pubkey_text, _sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    archive = b"payload"
+    digest = hashlib.sha256(archive).hexdigest()
+    checksums = f"{digest}  {asset}\n".encode()
+
+    with pytest.raises(update.UpdateError, match="signature"):
+        update.download("0.2.0", tmp_path, fetch_bytes=_release_fetch(checksums, None, archive))
+
+
+def test_download_refuses_a_forged_signature(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    pubkey_text, _sign = _signing_material()
+    _other_pubkey, forged_sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    archive = b"payload"
+    digest = hashlib.sha256(archive).hexdigest()
+    checksums = f"{digest}  {asset}\n".encode()
+
+    with pytest.raises(update.UpdateError, match="signature"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=_release_fetch(checksums, forged_sign(checksums), archive),
+        )
+
+
+def test_download_refuses_a_tampered_checksums_file(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    pubkey_text, sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    archive = b"payload"
+    digest = hashlib.sha256(archive).hexdigest()
+    signed = f"{digest}  {asset}\n".encode()
+    tampered = f"{'0' * 64}  {asset}\n".encode()
+
+    with pytest.raises(update.UpdateError, match="signature"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=_release_fetch(tampered, sign(signed), archive),
+        )
+
+
+def test_download_returns_the_manifest_digest(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    pubkey_text, sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    archive = b"payload"
+    digest = hashlib.sha256(archive).hexdigest()
+    checksums = f"{digest}  {asset}\n".encode()
+
+    dest, expected = update.download(
+        "0.2.0",
+        tmp_path,
+        fetch_bytes=_release_fetch(checksums, sign(checksums), archive),
+    )
+
+    assert expected == digest
+    assert dest.read_bytes() == archive
 
 
 def _auto_update_paths(monkeypatch, root: Path) -> None:
@@ -217,11 +332,13 @@ def test_maybe_auto_update_installs_a_newer_release(tmp_path: Path, monkeypatch)
     _auto_update_paths(monkeypatch, root)
     installed: list[tuple] = []
     monkeypatch.setattr(update, "latest_release", lambda current: "0.3.0")
-    monkeypatch.setattr(update, "download", lambda version, dest: archive)
+    monkeypatch.setattr(update, "download", lambda version, dest: (archive, "manifest-digest"))
     monkeypatch.setattr(update, "perform_update", lambda *args: installed.append(args))
 
     assert update.maybe_auto_update(no_update=False, now=1000.0) == "0.3.0"
     assert len(installed) == 1
+    # The verified manifest digest is threaded through, never a self-hash.
+    assert installed[0][2] == "manifest-digest"
 
 
 @pytest.mark.parametrize(

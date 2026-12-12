@@ -1,6 +1,5 @@
 """Main CLI entry point."""
 
-import hashlib
 import json
 import os
 import sys
@@ -765,8 +764,7 @@ def update_cmd(
 
     try:
         with tempfile.TemporaryDirectory(prefix="odi-update-") as tmp:
-            archive = update.download(target, Path(tmp))
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            archive, digest = update.download(target, Path(tmp))
             update.perform_update(target, archive, digest, paths.install_root())
     except Exception as exc:  # noqa: BLE001
         typer.echo(f"Update failed: {exc}", err=True)
