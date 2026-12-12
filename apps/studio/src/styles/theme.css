@@ -2025,6 +2025,8 @@ html.theme-light .composer__shell[data-state="offline"] {
   color: var(--faint);
   font-size: var(--text-sm);
   cursor: pointer;
+  min-width: 24px;
+  min-height: 24px;
 }
 
 .attach__remove:hover {
@@ -7214,6 +7216,8 @@ details[open] summary {
   color: var(--muted);
   cursor: pointer;
   line-height: 1;
+  min-width: 24px;
+  min-height: 24px;
 }
 
 .branch-picker__step:hover:not(:disabled) {
