@@ -433,7 +433,7 @@ TOOL_PURPOSES: dict[str, str] = {
     "unlink_alternative": "Remove one Alternative-to-Outcome link.",
     "get_outcome_alternatives": "The Alternatives recorded for one Outcome, with each adequacy rating.",
     "get_has_existing_solution": "Whether an existing solution is recorded: yes, nothing linked, or not asked.",
-    "add_solution": "Propose a solution for one or more underserved outcomes (Stage 6).",
+    "add_solution": "Propose a solution for an underserved outcome; refuses when none is underserved.",
     "list_alternative_links": "Every recorded alternative for one Job, each with its outcome and adequacy.",
     "add_interview": "Record a research interview (who, when, the job it informs).",
     "get_interview": "Get a single Interview by ID.",

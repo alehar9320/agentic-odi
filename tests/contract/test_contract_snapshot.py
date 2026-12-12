@@ -1307,7 +1307,7 @@ def test_declared_tool_surface_snapshot() -> None:
                 "required": ["hypothesis", "outcome_ids", "title"],
                 "returns": "The created CandidateSolution.",
                 "stage": "2",
-                "summary": "Propose a solution for one or more underserved outcomes (Stage 6).",
+                "summary": "Propose a solution, refused unless it serves at least one underserved outcome (opportunity score > 10).",
             },
             "add_step": {
                 "arguments": ["allow_empty_job_map", "job_id", "name", "order", "stage"],
