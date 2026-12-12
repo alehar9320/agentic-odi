@@ -1106,22 +1106,18 @@ TOOL_SPECS: dict[str, ToolSpec] = {
     ToolName.LINKS_SUGGEST.value: ToolSpec(
         name="links_suggest",
         summary=(
-            "Propose the most likely typed links for one entity, ranked by a "
-            "deterministic lexical score with a human-readable reason. Read-only: "
-            "it proposes, it never writes a link."
+            "Propose typed links for one entity, ranked by shared vocabulary. "
+            "Writes nothing: every row is a suggestion the caller may accept."
         ),
+        # A ``links_*`` name derives WRITE from the prefix rule, but this tool
+        # only reads, so it passes the consent gate like ``links_list``.
         effect=ToolEffect.READ,
-        arguments=(
-            "source_type",
-            "source_id",
-            "relationship_type",
-            "max_suggestions",
-        ),
+        arguments=("source_type", "source_id", "relationship_type", "max_suggestions"),
         required=("source_type", "source_id"),
         returns=(
-            "A JSON array of {target_type, target_id, relationship_type, "
-            "confidence, reason}. Pairs already linked in either direction are "
-            "excluded, and nothing below confidence 0.35 is returned."
+            "A list of suggestions: target_type, target_id, relationship_type, "
+            "confidence (two decimals in [0, 1]), and the shared terms that "
+            "justify it. Ordered by descending confidence, then target_id."
         ),
     ),
 }

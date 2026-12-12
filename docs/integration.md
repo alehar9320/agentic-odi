@@ -253,7 +253,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `links_list` | `read` | — | — | List links, optionally filtered by source, target, or relationship type. |
 | `links_remove` | `write` | — | `link_id` | Remove a link by ID. |
 | `links_traverse` | `read` | — | `source_type`, `source_id` | List the links touching one entity, naming the other endpoint on each row. |
-| `links_suggest` | `read` | — | `source_type`, `source_id` | Propose the most likely typed links for one entity, ranked by lexical overlap. |
+| `links_suggest` | `read` | — | `source_type`, `source_id` | Propose typed links for one entity, ranked by shared vocabulary. |
 
 <!-- END GENERATED TOOLS -->
 

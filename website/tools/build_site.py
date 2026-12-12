@@ -388,6 +388,7 @@ def _render_pages(env: Environment) -> dict[str, str]:
     cards = extract.read_catalog_cards(CATALOG_TS)
     roadmap_pending = extract.read_roadmap_pending(ROADMAP_MD)
     odi_schema = extract.read_odi_schema(SCHEMA_PY)
+    odi_schema_json = json.dumps(odi_schema, separators=(",", ":"), sort_keys=True)
     formula_base, formula_gap = _formula_parts()
 
     context = _page_context(
@@ -408,7 +409,10 @@ def _render_pages(env: Environment) -> dict[str, str]:
         tool_signatures={tool["name"]: _signature(tool) for tool in tools},
         catalog_cards=cards,
         odi_schema=odi_schema,
-        odi_schema_json=json.dumps(odi_schema, separators=(",", ":"), sort_keys=True),
+        odi_schema_json=odi_schema_json,
+        # Quotes are safe inside a text node; escaping only the characters that
+        # could open markup keeps the schema readable and the page within budget.
+        odi_schema_json_html=html_module.escape(odi_schema_json, quote=False),
         works_today=_works_today(tools, cards, connectors),
         roadmap_pending=roadmap_pending,
         formula_base=formula_base,
