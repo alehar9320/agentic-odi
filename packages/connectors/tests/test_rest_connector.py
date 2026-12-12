@@ -519,9 +519,7 @@ def test_default_fetch_bounds_response_reads(monkeypatch) -> None:
         def open(self, request, timeout=None):
             return _Response()
 
-    monkeypatch.setattr(
-        rest_connector.urllib.request, "build_opener", lambda *handlers: _Opener()
-    )
+    monkeypatch.setattr(rest_connector.urllib.request, "build_opener", lambda *handlers: _Opener())
 
     with pytest.raises(ValueError, match="exceeds"):
         rest_connector._default_fetch("GET", "https://api.example/x", {}, None, 1.0)
