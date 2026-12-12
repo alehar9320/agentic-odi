@@ -466,9 +466,10 @@ def test_paths_writable_names_the_directory_that_fails(monkeypatch, tmp_path):
 
 
 class _Response:
-    def __init__(self, payload, *, text="plain"):
+    def __init__(self, payload, *, text="plain", status_code=200):
         self._payload = payload
         self.text = text
+        self.status_code = status_code
 
     def json(self):
         if self._payload is None:
@@ -477,9 +478,13 @@ class _Response:
 
 
 def test_http_helpers_return_json_text_and_transport_errors(monkeypatch):
-    monkeypatch.setattr(doctor.httpx, "get", lambda url, timeout: _Response({"ok": True}))
     monkeypatch.setattr(
-        doctor.httpx, "post", lambda url, json, timeout: _Response(None, text="pong")
+        doctor.httpx, "get", lambda url, timeout=None, **kw: _Response({"ok": True})
+    )
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None, **kw: _Response(None, text="pong"),
     )
 
     assert doctor._get("http://x", 0.01) == (True, {"ok": True})
@@ -492,6 +497,74 @@ def test_http_helpers_return_json_text_and_transport_errors(monkeypatch):
     monkeypatch.setattr(doctor.httpx, "post", refuse)
     assert doctor._get("http://x", 0.01)[0] is False
     assert doctor._post("http://x", {}, 0.01)[0] is False
+
+
+def test_http_helpers_attach_the_studio_token_when_present(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"ok": True})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("http://x", 0.01) == (True, {"ok": True})
+    assert seen["headers"] == {"Authorization": "Bearer tok123"}
+
+
+def test_http_helpers_send_no_authorization_without_a_token_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "absent-token"))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"ok": True})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("http://x", 0.01) == (True, {"ok": True})
+    assert "Authorization" not in seen.get("headers", {})
+
+
+def test_http_helpers_surface_an_http_error_status(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "absent-token"))
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(
+            {"error": {"message": "Unauthorized"}}, status_code=401
+        ),
+    )
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None, **kw: _Response(
+            None, text="server boom", status_code=500
+        ),
+    )
+
+    ok, payload = doctor._get("http://x", 0.01)
+    assert ok is False
+    assert "401" in payload
+    assert "Unauthorized" in payload
+
+    ok, payload = doctor._post("http://x", {}, 0.01)
+    assert ok is False
+    assert "500" in payload
+    assert "server boom" in payload
+
+
+def test_studio_api_warns_with_the_status_when_the_probe_is_rejected(monkeypatch):
+    studio = doctor.StudioState(reachable=True)
+    monkeypatch.setattr(doctor, "_get", lambda url, timeout: (False, "HTTP 401: Unauthorized"))
+
+    check = doctor.check_studio_api(studio, 0.01, offline=False)
+
+    assert check.status == "warn"
+    assert "401" in (check.detail or "")
 
 
 def test_a_malformed_port_in_a_url_is_not_a_port():

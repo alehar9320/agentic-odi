@@ -32,6 +32,7 @@ DIRECT_READ_ALLOWLIST = {
     "apps/cli/src/agentic_odi_cli/chat.py",
     "apps/cli/src/agentic_odi_cli/connectors.py",
     "apps/cli/src/agentic_odi_cli/context.py",
+    "apps/cli/src/agentic_odi_cli/doctor.py",
     "apps/cli/src/agentic_odi_cli/flags.py",
     "apps/cli/src/agentic_odi_cli/mascot.py",
     "apps/cli/src/agentic_odi_cli/paths.py",
