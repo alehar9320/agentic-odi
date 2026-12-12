@@ -1,0 +1,202 @@
+name: CI Label
+
+# Keeps one label honest: `ci-pending`, which a reviewer filters on to find pull
+# requests that are unblocked but still waiting on CI.
+#
+# This workflow owns exactly one label. `ready-for-merge` already has a single
+# owner — label-merge-conflicts.yml, which derives it from `mergeStateStatus`
+# when `CI` completes — and the AI-merge path reads that label (ADR 0009), so a
+# second writer computing it from different facts would flap a gate a merge
+# depends on.
+#
+# It runs no pull-request code: the tree it checks out is `main`, the script is
+# this repository's own, and every event value reaches the shell through `env:`
+# rather than through `${{ }}` interpolation inside a `run:` block, so a branch
+# name can never become a command.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `check_run` and `check_suite` do not fire for suites GitHub Actions created
+  # itself, so a `check_run: completed` trigger could never see this repository's
+  # own CI finish: `ci-pending` would be applied on a push and never removed.
+  # `workflow_run` is the trigger that follows an Actions workflow, and
+  # `in_progress` is what catches CI starting — the moment the label becomes
+  # true. label-merge-conflicts.yml and pr-ai-authorize.yml use the same trigger
+  # for the same reason.
+  workflow_run:
+    workflows: ["CI", "PR guardrails"]
+    types: [requested, in_progress, completed]
+  # Any other workflow finishing last would leave the label behind, so a sweep
+  # re-derives it on every open pull request. This is the same eventually-
+  # consistent backstop the other label workflows carry.
+  schedule:
+    - cron: '15 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  # `github.ref` is `refs/heads/main` for every `workflow_run` completion, so a
+  # group keyed on it would put every pull request's finished CI run in one
+  # group and `cancel-in-progress` would kill all but one of them. Key on the
+  # commit for a workflow_run, the PR for a pull request, and the ref for the
+  # sweep.
+  group: ci-label-${{ github.event.workflow_run.head_sha || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-label:
+    # Named for the label it writes: three other workflows run a job called
+    # "Label pull request", and a fourth job with that name would make the
+    # checks list ambiguous.
+    name: Label ci-pending
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write # `gh label create` and label edits live under the issues API
+    steps:
+      # A fork pull request gets a read-only token, so labeling it cannot
+      # succeed. Its `workflow_run` carries the base repository's token and does
+      # label it, so this skips only the event that cannot write.
+      - name: Note fork pull requests
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
+        run: echo "::notice::Skipping labels for a fork pull request (read-only token); its workflow_run labels it."
+
+      # Both event shapes name a pull request, but with different keys: a
+      # pull_request event has the number, a workflow_run event has only the
+      # head commit. The sweep has neither and covers every open pull request.
+      - name: Resolve the pull requests to label
+        id: targets
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          : > "$RUNNER_TEMP/pr-numbers.txt"
+
+          case "${EVENT_NAME}" in
+            pull_request)
+              if [ -n "${PR_NUMBER}" ]; then
+                printf '%s\n' "${PR_NUMBER}" > "$RUNNER_TEMP/pr-numbers.txt"
+              fi
+              ;;
+            workflow_run)
+              # `gh pr list` caps at 30 rows before a local filter runs; ask the
+              # commit which open pull requests contain it instead.
+              gh api "repos/${REPO}/commits/${HEAD_SHA}/pulls" --paginate \
+                --jq '.[] | select(.state == "open") | .number' \
+                > "$RUNNER_TEMP/pr-numbers.txt" || true
+              ;;
+            *)
+              gh pr list --repo "${REPO}" --base main --state open --limit 1000 \
+                --json number -q '.[].number' > "$RUNNER_TEMP/pr-numbers.txt"
+              ;;
+          esac
+
+          # Blank lines are skipped by every later loop; the count only gates
+          # the steps below so an event with no pull request costs nothing.
+          targets="$(grep -c '[0-9]' "$RUNNER_TEMP/pr-numbers.txt" || true)"
+          echo "targets=${targets}" >> "$GITHUB_OUTPUT"
+          echo "Resolved ${targets} pull request(s) from a ${EVENT_NAME} event."
+
+      # The write-token job runs this repository's script, not the branch's: a
+      # pull request that edits scripts/ci_label.py must not have that edit
+      # executed with permission to write labels.
+      - name: Check out the trusted tree
+        if: ${{ steps.targets.outputs.targets != '' && steps.targets.outputs.targets != '0' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      # Until this branch merges, `main` does not carry the script yet. Nothing
+      # to compute, and nothing to fail: a later push runs it.
+      - name: Check that main carries the script
+        id: script
+        if: ${{ steps.targets.outputs.targets != '' && steps.targets.outputs.targets != '0' }}
+        run: |
+          if [ ! -f scripts/ci_label.py ]; then
+            echo "::notice::scripts/ci_label.py is not on main yet; skipping labels."
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure the label exists
+        if: ${{ steps.script.outputs.present == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh label create "ci-pending" --color fbca04 \
+            --description "A check is still running; review can start once CI is green" \
+            --repo "$REPO" --force
+
+      - name: Apply the computed labels
+        if: ${{ steps.script.outputs.present == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          # The list comes from the script, so ci_label.py is the single
+          # definition of what is managed.
+          managed="$(python3 scripts/ci_label.py --managed)"
+
+          while IFS= read -r number; do
+            [ -z "${number}" ] && continue
+
+            # gh pr view returns one object with every field the job needs.
+            if ! gh pr view "${number}" --repo "${REPO}" \
+              --json isDraft,mergeable,reviewDecision,reviews,statusCheckRollup,baseRefName \
+              > "$RUNNER_TEMP/pr-view.json"; then
+              echo "::notice::PR #${number}: could not read its facts; leaving its labels unchanged."
+              continue
+            fi
+
+            # gh camelCase keys -> the snake_case keys the Python script expects.
+            jq -n \
+              --slurpfile view "$RUNNER_TEMP/pr-view.json" \
+              '{
+                is_draft: $view[0].isDraft,
+                mergeable: $view[0].mergeable,
+                review_decision: $view[0].reviewDecision,
+                reviews: $view[0].reviews,
+                check_runs: $view[0].statusCheckRollup,
+                base_ref_name: $view[0].baseRefName
+              }' > "$RUNNER_TEMP/facts.json"
+
+            computed="$(python3 scripts/ci_label.py --facts "$RUNNER_TEMP/facts.json")" || exit 1
+
+            # Removing an absent label is a no-op; adding one must not be
+            # swallowed.
+            while IFS= read -r label; do
+              [ -z "${label}" ] && continue
+              gh pr edit "${number}" --repo "${REPO}" --remove-label "${label}" \
+                >/dev/null 2>&1 || true
+            done <<< "${managed}"
+
+            while IFS= read -r label; do
+              [ -z "${label}" ] && continue
+              gh pr edit "${number}" --repo "${REPO}" --add-label "${label}"
+            done <<< "${computed}"
+
+            {
+              echo "### CI labels for #${number}"
+              echo
+              echo "managed: \`${managed}\`"
+              echo
+              echo "applied: \`${computed:-none}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          done < "$RUNNER_TEMP/pr-numbers.txt"

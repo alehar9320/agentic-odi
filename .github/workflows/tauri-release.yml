@@ -47,7 +47,7 @@ on:
         default: false
 
 concurrency:
-  group: tauri-release-${{ inputs.tag || github.ref_name }}
+  group: tauri-release
   cancel-in-progress: false
 
 permissions:
@@ -55,6 +55,7 @@ permissions:
 
 jobs:
   resolve:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -69,6 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           DISPATCH_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           FORCE: ${{ inputs.force }}
         run: |
@@ -76,7 +78,7 @@ jobs:
           tag=""
           case "$EVENT" in
             push)              tag="${GITHUB_REF_NAME}" ;;
-            release)           tag="${GITHUB_REF_NAME}" ;;
+            release)           tag="${RELEASE_TAG:-$GITHUB_REF_NAME}" ;;
             workflow_dispatch) tag="$DISPATCH_TAG" ;;
             workflow_run)      tag="$RUN_BRANCH" ;;
           esac
@@ -122,6 +124,24 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.tag }}
 
+      - name: Run the current updater proof, not the tag's stale copy
+        # The harness is CI code, not the artifact under test: it builds and drives
+        # the tagged AppImage but never ships. It changes on the default branch (the
+        # fixed 15-second sleep became a poll after #613), and a tag never receives
+        # those changes — yet this job gates the release that would create the next
+        # tag. v0.14.0's copy still sleeps 15s, so all 17 runs of this job in the week
+        # to 2026-12-03 failed on `The updated app never checked the feed`, while the
+        # same harness passes on main's weekly `updater-e2e` job. Take the proof's own
+        # code from the default branch and keep the product tree from the tag, so a
+        # harness fix on main can unblock the release it was written for.
+        if: ${{ inputs.skip_updater_proof != true }}
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "refs/heads/$DEFAULT_BRANCH"
+          git checkout FETCH_HEAD -- scripts/verify-desktop-update.sh
+
       - name: Record a maintainer's override of the proof
         if: ${{ inputs.skip_updater_proof == true }}
         run: |
@@ -149,9 +169,9 @@ jobs:
           cache-dependency-path: apps/studio/package-lock.json
 
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
-        if: ${{ inputs.skip_updater_proof != true }}
         with:
           toolchain: stable
+        if: ${{ inputs.skip_updater_proof != true }}
 
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ inputs.skip_updater_proof != true }}
@@ -252,6 +272,33 @@ jobs:
           "TAURI_CONFIG=$config" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Output "Imported Windows certificate $($cert.Thumbprint)"
 
+      - name: Configure macOS signing environment
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "No APPLE_CERTIFICATE secret — building unsigned macOS bundle."
+            exit 0
+          fi
+          for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            val="${!var}"
+            if [ -n "$val" ]; then
+              delim="GHENV_${var}_$(openssl rand -hex 8)"
+              {
+                echo "${var}<<${delim}"
+                printf '%s\n' "$val"
+                echo "${delim}"
+              } >> "$GITHUB_ENV"
+            fi
+          done
+
       # The release already exists (release-please cuts it for the tag), so this
       # attaches the desktop bundles to it and publishes it — no draft is left
       # behind for a maintainer to publish by hand.
@@ -261,12 +308,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           projectPath: apps/studio
           tagName: ${{ needs.resolve.outputs.tag }}
@@ -275,20 +316,131 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
+  # Nothing in the repo wrote the updater manifest. Tauri's action attaches the
+  # bundles and their .sig files, but `latest.json` — the file the app actually
+  # fetches from `/releases/latest/download/` — was never produced, so the
+  # updater could only ever say "up to date". This job is that writer: it
+  # downloads the signed bundles the build just attached, discovers each
+  # platform's artifact, and publishes `latest.json` and its own signature onto
+  # the same release. `verify` then re-downloads the manifest over HTTP and
+  # fails the release unless it names every platform with a resolvable URL.
+  manifest:
+    needs: [resolve, preflight, build]
+    if: ${{ needs.resolve.outputs.should_build == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+
+      - name: Download the signed bundles the build attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          gh release download "$TAG" --dir assets --clobber
+          ls -l assets
+
+      - name: Write latest.json from the bundles' .sig files
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_manifest.py write \
+            --tag "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --asset-dir assets \
+            --pub-date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --discover \
+            --out assets/latest.json
+          cat assets/latest.json
+
+      - name: Set up Node for the Tauri signer
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Sign the manifest itself with the project key
+        working-directory: apps/studio
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # The Tauri CLI is the locked one from apps/studio/package-lock.json,
+          # not whatever `npx` would pull from the network.
+          npm ci
+          # The key is a string; write it to a file so the CLI cannot mistake it
+          # for a path, and so its permissions are ours to set.
+          key="$(mktemp)"
+          printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" > "$key"
+          chmod 600 "$key"
+          npx tauri signer sign \
+            -k "$key" \
+            -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" \
+            "../assets/latest.json"
+          rm -f "$key"
+          sig="../assets/latest.json.sig"
+          test -s "$sig"
+          grep -q "untrusted comment" "$sig"
+          # NOTE: there is no committed updater public key in this repository
+          # (verify-desktop-update.sh generates a throwaway minisign key per run),
+          # so CI cannot yet cryptographically verify latest.json against
+          # latest.json.sig with a project key. That verification is tracked as a
+          # gap; this step confirms the signature file exists, is non-empty, and
+          # carries a minisign block before it is attached to the release.
+
+      - name: Attach the manifest and its signature to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" assets/latest.json assets/latest.json.sig --clobber
+
   # A release without a usable latest.json cannot update anybody. Fail the
   # release loudly instead of leaving a quiet download that installs nothing:
   # the manifest must advertise this tag, every platform must point at an
   # artifact that is attached to the Release with its .sig twin, and every
   # advertised URL must actually resolve.
   verify:
-    needs: [build]
+    needs: [build, manifest, resolve]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+
+      # Three versions have to agree before anything is published: the tag, the
+      # version the manifest advertises, and the version release-please recorded
+      # in `.release-please-manifest.json`. The step below already compares the
+      # first two; this one catches a tag that was cut for a version
+      # release-please never wrote, naming all three so the fix is unambiguous.
+      - name: The tag, the manifest, and release-please agree
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          gh release download "$TAG" --pattern latest.json --dir "$dir" --clobber
+          python3 scripts/release_manifest.py verify \
+            --tag "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --manifest "$dir/latest.json" \
+            --release-please-manifest .release-please-manifest.json \
+            --version-only
+
       - name: Verify the signed updater manifest covers every platform
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
           version="${TAG#v}"
@@ -312,6 +464,7 @@ jobs:
             exit 1
           fi
           asset_names="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '[.assets[].name]')"
+          verified=0
           for key in linux-x86_64 windows-x86_64 darwin-aarch64 darwin-x86_64; do
             if ! jq -e --arg k "$key" '.platforms[$k].url and .platforms[$k].signature' "$manifest" > /dev/null; then
               echo "::error::latest.json is missing a signed $key artifact."
@@ -333,6 +486,29 @@ jobs:
               echo "::error::$key updater download does not resolve: $url"
               exit 1
             fi
+            # Download the advertised bytes and their .sig twin so the release is
+            # proved to serve real, retrievable artifacts (HEAD alone only proves
+            # the URL resolves). Cryptographic signature verification against a
+            # project public key is not yet possible: no updater public key is
+            # committed to this repository (verify-desktop-update.sh generates a
+            # throwaway minisign key per run). That gap is tracked separately.
+            sig_url="${url}.sig"
+            tmp="$(mktemp -d)"
+            if ! curl -fsS --retry 3 --retry-delay 5 --max-time 60 -o "$tmp/$name" "$url"; then
+              echo "::error::$key could not download the advertised bytes: $url"
+              exit 1
+            fi
+            if ! curl -fsS --retry 3 --retry-delay 5 --max-time 60 -o "$tmp/$name.sig" "$sig_url"; then
+              echo "::error::$key could not download its signature twin: $sig_url"
+              exit 1
+            fi
+            if [ ! -s "$tmp/$name" ] || [ ! -s "$tmp/$name.sig" ]; then
+              echo "::error::$key downloaded an empty artifact or signature: $url"
+              exit 1
+            fi
+            rm -rf "$tmp"
+            verified=$((verified + 1))
             echo "OK: $key -> \"$name\" is attached, signed, and downloadable"
           done
+          echo "OK: verified $verified of 4 platform artifacts over HTTP"
           echo "OK: $TAG publishes a signed updater manifest for every platform"

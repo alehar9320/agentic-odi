@@ -17,6 +17,7 @@ from agentic_odi_core.recovery import (
     _integrity_ok,
     backup_database,
     restore_database,
+    snapshot_database,
 )
 
 
@@ -257,3 +258,69 @@ def test_restore_signature_accepts_path_objects(tmp_path: Path) -> None:
 
     assert safety.exists()
     assert _rows(db) == [(1,)]
+
+
+# --- snapshot_database (issue #1184) ---------------------------------------
+
+
+def test_snapshot_database_writes_a_reopenable_copy(tmp_path: Path) -> None:
+    db = tmp_path / "odi.db"
+    _make_database(db)
+    dest = tmp_path / "snapshot.db"
+
+    snapshot_database(str(db), dest)
+
+    assert dest.is_file()
+    assert _rows(dest) == [(1,)]
+
+
+def test_snapshot_database_refuses_existing_destination(tmp_path: Path) -> None:
+    db = tmp_path / "odi.db"
+    _make_database(db)
+    dest = tmp_path / "snapshot.db"
+    dest.write_text("leave me untouched", encoding="utf-8")
+
+    with pytest.raises(FileExistsError):
+        snapshot_database(str(db), dest)
+
+    assert dest.read_text(encoding="utf-8") == "leave me untouched"
+
+
+def test_snapshot_database_missing_source_leaves_no_destination(tmp_path: Path) -> None:
+    dest = tmp_path / "snapshot.db"
+
+    with pytest.raises(FileNotFoundError):
+        snapshot_database(str(tmp_path / "missing.db"), dest)
+
+    assert not dest.exists()
+
+
+def test_snapshot_database_cleans_up_when_integrity_check_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = tmp_path / "odi.db"
+    _make_database(db)
+    dest = tmp_path / "snapshot.db"
+    monkeypatch.setattr("agentic_odi_core.recovery._integrity_ok", lambda path: False)
+
+    with pytest.raises(RuntimeError):
+        snapshot_database(str(db), dest)
+
+    assert not dest.exists()
+
+
+def test_snapshot_database_leaves_live_database_usable(tmp_path: Path) -> None:
+    db = tmp_path / "odi.db"
+    _make_database(db)
+
+    snapshot_database(str(db), tmp_path / "snapshot.db")
+
+    # The live database still accepts writes and keeps its original row.
+    conn = sqlite3.connect(str(db))
+    try:
+        conn.execute("INSERT INTO t VALUES (2)")
+        conn.commit()
+        rows = conn.execute("SELECT x FROM t ORDER BY x").fetchall()
+    finally:
+        conn.close()
+    assert rows == [(1,), (2,)]

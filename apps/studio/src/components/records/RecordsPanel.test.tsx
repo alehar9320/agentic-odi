@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UNSCORED_LABEL } from "../../lib/odi";
@@ -60,5 +60,26 @@ describe("RecordsPanel export", () => {
     expect(anchor.download).toBe("records.csv");
     expect(anchor.href).toBe("blob:records");
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:records"));
+  });
+});
+
+describe("RecordsPanel filter chip", () => {
+  it("names the parent, keeps its raw id in the title, and never prints the id", () => {
+    mockCanvas = canvas({
+      jobs: [{ id: "J-1", name: "Activation" }],
+      steps: [{ id: "S-1", job_id: "J-1", name: "Configure", order: 1 }],
+    });
+    render(<RecordsPanel />);
+
+    fireEvent.click(within(screen.getByRole("row", { name: /Configure/ })).getByRole("button"));
+    fireEvent.click(screen.getByRole("button", { name: /Jobs Activation/ }));
+
+    const chip = screen.getByText("Activation", { selector: ".records__filter-label" });
+    expect(chip).toHaveAttribute("title", "J-1");
+    expect(screen.queryByText("J-1", { selector: ".records__filter-label" })).toBeNull();
+    expect(screen.getByRole("button", { name: /clear filter/i })).toHaveAttribute(
+      "aria-label",
+      "Clear filter J-1",
+    );
   });
 });
