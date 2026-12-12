@@ -472,3 +472,27 @@ def test_default_fetch_raises_on_an_http_error_status(monkeypatch: pytest.Monkey
 
     with pytest.raises(httpx.HTTPStatusError):
         rest_module._default_fetch("GET", "http://example.test/records", {}, None, 5.0)
+
+
+def test_default_fetch_rejects_a_post_307_without_sending_the_body_to_the_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agentic_odi_connectors.http import new_sync_http_client as real_factory
+
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(307, headers={"Location": "https://elsewhere.test/target"})
+
+    monkeypatch.setattr(
+        rest_module,
+        "new_sync_http_client",
+        lambda **kwargs: real_factory(transport=httpx.MockTransport(handler)),
+    )
+
+    with pytest.raises(httpx.HTTPStatusError, match="307"):
+        rest_module._default_fetch("POST", "https://api.example.test/records", {}, b'{"q": 1}', 5.0)
+
+    assert len(calls) == 1
+    assert calls[0].content == b'{"q": 1}'

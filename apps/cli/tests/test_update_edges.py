@@ -153,7 +153,12 @@ class _Response:
         return None
 
 
-def test_default_fetchers_read_https_responses(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("fetcher", "expected"),
+    [(update._default_fetch, "body"), (update._default_fetch_bytes, b"body")],
+    ids=["fetch", "fetch_bytes"],
+)
+def test_default_fetchers_read_https_responses(monkeypatch, fetcher, expected) -> None:
     seen: dict = {}
 
     def fake_get(url, timeout=None, follow_redirects=None):
@@ -163,8 +168,7 @@ def test_default_fetchers_read_https_responses(monkeypatch) -> None:
 
     monkeypatch.setattr(update.httpx, "get", fake_get)
 
-    assert update._default_fetch("https://example.test") == "body"
-    assert update._default_fetch_bytes("https://example.test") == b"body"
+    assert fetcher("https://example.test") == expected
     assert seen == {"timeout": 10, "follow_redirects": True}
 
 

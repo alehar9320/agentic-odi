@@ -23,6 +23,7 @@ import asyncio
 import math
 import os
 import random
+import urllib.request
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -227,6 +228,58 @@ def new_http_client() -> ConnectorHTTPClient:
     )
 
 
+def _reject_incompatible_redirect(response: httpx.Response) -> None:
+    """Refuse redirects the ``urllib`` fetchers this replaces refused.
+
+    ``urllib`` followed 301/302/303/307/308 for GET/HEAD and 301/302/303
+    (as a GET) for POST, and raised for everything else — notably a POST
+    answered 307/308, which httpx would otherwise re-send with its body
+    intact, possibly to a different host.
+    """
+    if not response.has_redirect_location:
+        return
+    method = response.request.method
+    status = response.status_code
+    allowed = (status in (301, 302, 303, 307, 308) and method in ("GET", "HEAD")) or (
+        status in (301, 302, 303) and method == "POST"
+    )
+    if not allowed:
+        raise httpx.HTTPStatusError(
+            f"Refusing to follow {status} redirect for {method} request to {response.request.url}",
+            request=response.request,
+            response=response,
+        )
+
+
+def _proxy_mounts(retries: int, limits: httpx.Limits) -> dict[str, httpx.BaseTransport]:
+    """Per-scheme transports that keep httpx's environment proxy routing.
+
+    Passing an explicit ``transport=`` to ``httpx.Client`` disables its
+    ``HTTP_PROXY``/``HTTPS_PROXY``/``ALL_PROXY`` discovery, so instead the
+    client is built with no transport (letting httpx mount the proxy and
+    ``NO_PROXY`` routes itself) and these mounts override the per-scheme
+    transports with ones carrying the configured limits/retries. The
+    ``all://`` mount is the direct-connection fallback when no ``ALL_PROXY``
+    is set.
+    """
+    proxies = urllib.request.getproxies()
+    mounts: dict[str, httpx.BaseTransport] = {}
+    for scheme in ("http", "https", "all"):
+        raw = proxies.get(scheme)
+        if raw:
+            url = raw if "://" in raw else f"http://{raw}"
+            mounts[f"{scheme}://"] = httpx.HTTPTransport(
+                proxy=httpx.Proxy(url=url),
+                retries=retries,
+                limits=limits,
+            )
+    mounts.setdefault(
+        "all://",
+        httpx.HTTPTransport(retries=retries, limits=limits),
+    )
+    return mounts
+
+
 def new_sync_http_client(*, transport: httpx.BaseTransport | None = None) -> httpx.Client:
     """Build a synchronous client from the same environment variables.
 
@@ -235,21 +288,32 @@ def new_sync_http_client(*, transport: httpx.BaseTransport | None = None) -> htt
     fetcher). Same factory contract: the caller owns the client and
     closes it — ``with new_sync_http_client() as client:`` — and
     redirects are followed, as the ``urllib`` fetchers this replaces
-    followed them. Per-request timeouts still override the configured
-    default at the call site.
+    followed them (see :func:`_reject_incompatible_redirect` for the
+    cases urllib refused). Environment proxies are preserved via
+    per-scheme mounts (see :func:`_proxy_mounts`); a caller-supplied
+    ``transport`` replaces them, as httpx intends for test doubles.
+    Per-request timeouts still override the configured default at the
+    call site.
     """
     pool_size = _env_int(POOL_SIZE_ENV, DEFAULT_POOL_SIZE, minimum=1)
     timeout = _env_float(TIMEOUT_ENV, DEFAULT_TIMEOUT, minimum=0.001)
     retries = _env_int(RETRIES_ENV, DEFAULT_RETRIES, minimum=0)
+    limits = httpx.Limits(
+        max_connections=pool_size,
+        max_keepalive_connections=pool_size,
+    )
+    event_hooks: dict[str, list[Any]] = {"response": [_reject_incompatible_redirect]}
+    if transport is not None:
+        return httpx.Client(
+            timeout=httpx.Timeout(timeout),
+            transport=transport,
+            follow_redirects=True,
+            event_hooks=event_hooks,
+        )
     return httpx.Client(
         timeout=httpx.Timeout(timeout),
-        transport=transport
-        or httpx.HTTPTransport(
-            retries=retries,
-            limits=httpx.Limits(
-                max_connections=pool_size,
-                max_keepalive_connections=pool_size,
-            ),
-        ),
+        limits=limits,
+        mounts=_proxy_mounts(retries, limits),
         follow_redirects=True,
+        event_hooks=event_hooks,
     )
