@@ -375,7 +375,8 @@ def read_cli(cli_py: Path) -> list[dict[str, Any]]:
 
     root_command = get_command(app)
     commands: list[dict[str, Any]] = []
-    for name, command in sorted(root_command.commands.items()):
+    root_commands = getattr(root_command, "commands", None) or {}
+    for name, command in sorted(root_commands.items()):
         subcommands = [
             {"name": sub_name, "help": getattr(sub, "help", None) or ""}
             for sub_name, sub in sorted((getattr(command, "commands", None) or {}).items())
