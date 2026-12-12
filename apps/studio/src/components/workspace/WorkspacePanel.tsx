@@ -283,9 +283,15 @@ function EmptyDetailsChrome({
  * On a wide screen it docks to the right as the second panel of the split, so
  * the separator resizes the lens and the thread together. On a narrow screen
  * there is no room for both, so it becomes a sheet over the thread. Both shells
- * come from the copied `resizable`/`sheet` primitives: focus trapping, Escape
- * handling, and sibling hiding are the primitive's job, not a bespoke DOM walk
- * (#407).
+ * come from the copied `resizable`/`sheet` primitives (#407).
+ *
+ * The mobile sheet is deliberately non-modal: the persistent `MobileTabBar`
+ * sits outside the sheet, and a modal sheet would disable its pointer events,
+ * hide it from assistive technology, and trap focus inside the lens, leaving
+ * a visible bar that cannot switch destinations. Non-modal keeps the bar
+ * operable while a lens is open; this component still moves focus to the
+ * heading on lens changes, handles Escape itself below, and returns focus to
+ * the opener on close.
  */
 export function WorkspacePanel({
   open = false,
@@ -433,9 +439,10 @@ export function WorkspacePanel({
   // heading and comes back to the control that opened it. The composer is
   // autofocused, so recording "whatever held focus" would pull the caret out
   // of the lens and into the thread on Escape; only a lens with no distinct
-  // opener falls back to the previously focused element. The mobile sheet
-  // keeps its own trap and return path; when transitioning between lenses inside
-  // the already-open mobile sheet, move focus to the new heading (#696).
+  // opener falls back to the previously focused element. The mobile sheet is
+  // non-modal (see the component doc), so this effect is also its return
+  // path; when transitioning between lenses inside the already-open mobile
+  // sheet, move focus to the new heading (#696).
   useEffect(() => {
     if (!activeKey) {
       const target = returnFocusRef.current;
@@ -584,13 +591,15 @@ export function WorkspacePanel({
     />
   ) : null;
 
-  // The sheet stays mounted while the lens is closed so the copied primitive
-  // owns its own open/close transition and returns focus to the trigger. Keeping
-  // SheetContent mounted across panel transitions (keying only the inner
-  // content shell) preserves the live focus trap and aria-hidden boundaries.
+  // The Sheet root stays mounted while the lens is closed so the copied
+  // primitive owns its own open/close transition. Keeping SheetContent
+  // mounted across panel transitions (keying only the inner content shell)
+  // keeps the one sheet live while its lens changes underneath it.
+  // `modal={false}` is load-bearing, not a styling choice: see the component
+  // doc above — the mobile tab bar outside this sheet must stay operable.
   if (isMobile) {
     return (
-      <Sheet open={isOpen} onOpenChange={(next) => !next && handleClose()}>
+      <Sheet modal={false} open={isOpen} onOpenChange={(next) => !next && handleClose()}>
         {isOpen ? (
           <SheetContent
             id="studio-right-drawer"

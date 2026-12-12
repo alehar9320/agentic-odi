@@ -194,6 +194,16 @@ function ComposerBody({
     const query = text.trim().replace(/^\//, "").toLowerCase();
     return buildPaletteItems(query, recents);
   }, [text, recents]);
+  // Clearing the draft clears the dismissal, so retyping the same command
+  // reopens the palette instead of staying closed for that exact text.
+  const [prevText, setPrevText] = useState(text);
+  if (text !== prevText) {
+    setPrevText(text);
+    if (text === "") {
+      setDismissedFor(null);
+      setGhostDismissedFor(null);
+    }
+  }
   const open = paletteOpenFor(text) && dismissedFor !== text;
   const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
   const activeItem = paletteItems[activeIndex];
