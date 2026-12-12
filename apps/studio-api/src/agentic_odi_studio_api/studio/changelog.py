@@ -9,19 +9,19 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 VERSION_HEADER_RE = re.compile(
-    r"^##\s+\[?v?([0-9]+\.[0-9]+\.[0-9]+(?:\-[a-zA-Z0-9\.]+)?)\]?.*?\(([0-9]{4}-[0-9]{2}-[0-9]{2})\)"
+    r"^##\s+\[?v?([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)?)\]?"
+    r"(?:\([^)]*\))?\s*(?:[-–—]\s*)?(?:\(?([0-9]{4}-[0-9]{2}-[0-9]{2})\)?)?"
 )
-ITEM_RE = re.compile(r"^\*\s+(?:(?:\*\*(.*?)\:\*\*\s+)?(.*))")
+ITEM_RE = re.compile(r"^[-*]\s+(?:(?:\*\*(.*?)\:\*\*\s+)?(.*))")
 
 
 def find_changelog_path() -> Path | None:
     """Find CHANGELOG.md by searching parent directories from studio-api location."""
     current = Path(__file__).resolve().parent
-    for _ in range(5):
-        candidate = current / "CHANGELOG.md"
+    for parent in (current, *current.parents):
+        candidate = parent / "CHANGELOG.md"
         if candidate.is_file():
             return candidate
-        current = current.parent
     return None
 
 
@@ -40,7 +40,7 @@ def parse_changelog_markdown(content: str) -> list[dict]:
             version, date = header_match.groups()
             current_release = {
                 "version": version,
-                "date": date,
+                "date": date or "",
                 "categories": {},
             }
             releases.append(current_release)
@@ -52,7 +52,7 @@ def parse_changelog_markdown(content: str) -> list[dict]:
                 current_category = line[4:].strip()
                 continue
 
-            if line.startswith("* "):
+            if line.startswith(("* ", "- ")):
                 # Remove commit links like ([8af114f](...))
                 clean_line = re.sub(r"\s*\(\[[a-f0-9]+\]\([^\)]+\)\)", "", line)
                 item_match = ITEM_RE.match(clean_line)
@@ -99,22 +99,4 @@ def get_changelog() -> dict:
             log.warning("changelog could not be parsed (error=%s)", type(exc).__name__)
             releases = []
 
-    # Fallback if CHANGELOG.md is missing or unparseable
-    return {
-        "releases": [
-            {
-                "version": "0.8.0",
-                "date": "2026-10-20",
-                "categories": [
-                    {
-                        "name": "Features",
-                        "items": [
-                            "Kiro CLI superpowers integration",
-                            "[cli] Entity parity commands for jobs, steps, outcomes, and evidence",
-                            "[studio] Discrete Steve Jobs quality Changelog drawer with causal updates",
-                        ],
-                    }
-                ],
-            }
-        ]
-    }
+    return {"releases": []}
