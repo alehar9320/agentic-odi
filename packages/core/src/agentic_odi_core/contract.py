@@ -864,7 +864,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         name="list_signals",
         summary="List signals the store recorded — real changes worth attention.",
         effect=_derive_effect("list_signals"),
-        arguments=("unread_only", "limit"),
+        arguments=("unread_only", "limit", "subject_kind", "subject_ids"),
         returns="A list of Signals, newest first.",
     ),
     ToolName.MARK_SIGNAL_READ.value: ToolSpec(
