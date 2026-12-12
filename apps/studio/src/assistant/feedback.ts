@@ -27,20 +27,39 @@ export interface FeedbackDeps {
  * failure surfaces as one notice rather than an unhandled rejection.
  */
 export function createFeedbackAdapter(deps: FeedbackDeps): FeedbackAdapter {
+  // One write per reply at a time: a second verdict can arrive before the first
+  // settles, and the write that lands last must be the one a reload restores.
+  // A failed write is reported once and never holds back the next one.
+  const pending = new Map<string, Promise<void>>();
   return {
     submit: (feedback: { message: ThreadMessage; type: "positive" | "negative"; comment?: string }) => {
       const conversationId = deps.conversationId();
       if (!conversationId) {
         return;
       }
-      void recordFeedback({
-        conversation_id: conversationId,
-        message_id: feedback.message.id,
-        type: feedback.type,
-        comment: feedback.comment ?? null,
-      }).catch(() => {
-        deps.onError?.("The rating could not be saved on this device.");
-      });
+      const key = feedback.message.id;
+      const previous = pending.get(key) ?? Promise.resolve();
+      const next: Promise<void> = previous
+        .then(() =>
+          recordFeedback({
+            conversation_id: conversationId,
+            message_id: feedback.message.id,
+            type: feedback.type,
+            comment: feedback.comment ?? null,
+          }),
+        )
+        .then(
+          () => undefined,
+          () => {
+            deps.onError?.("The rating could not be saved on this device.");
+          },
+        )
+        .finally(() => {
+          if (pending.get(key) === next) {
+            pending.delete(key);
+          }
+        });
+      pending.set(key, next);
     },
   };
 }

@@ -374,6 +374,34 @@ describe("LocalMemoryService feedback", () => {
     expect(empty).toEqual({ positive: 0, negative: 0 });
   });
 
+  it("keeps one row when two first verdicts arrive together", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+
+    await Promise.all([
+      memory.recordFeedback({ conversation_id: "c-1", message_id: "m-1", type: "positive" }),
+      memory.recordFeedback({ conversation_id: "c-1", message_id: "m-1", type: "negative" }),
+    ]);
+
+    expect(await memory.listFeedback("c-1")).toHaveLength(1);
+  });
+
+  it("clears the ratings when memory is cleared", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+    await memory.recordFeedback({
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+    });
+
+    await memory.clearMemory();
+
+    expect(await memory.listFeedback()).toEqual([]);
+  });
+
   it("caps a stored comment", async () => {
     const store = makeStore();
     const memory = new LocalMemoryService(store);

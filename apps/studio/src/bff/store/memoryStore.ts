@@ -436,6 +436,7 @@ export class MemoryLocalStore implements LocalStore {
       score_snapshots: [...this.scoreSnapshots.values()].sort(
         (left, right) => left.seq - right.seq,
       ),
+      feedback: [...this.feedback.values()],
     };
   }
 
@@ -470,6 +471,10 @@ export class MemoryLocalStore implements LocalStore {
       this.scoreSnapshots.clear();
       for (const scoreSnapshot of snapshot.score_snapshots ?? []) {
         this.scoreSnapshots.set(scoreSnapshot.id, scoreSnapshot);
+      }
+      this.feedback.clear();
+      for (const entry of snapshot.feedback ?? []) {
+        this.feedback.set(entry.id, entry);
       }
       // A snapshot carries no queued intents, so importing drops them, matching
       // the IndexedDB store's clearAll-then-restore.

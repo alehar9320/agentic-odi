@@ -259,6 +259,12 @@ export class LocalMemoryService {
     for (const conversation of conversations) {
       await this.store.clearTurns(conversation.id);
     }
+    // Forget everything clears the ratings too: a verdict belongs to the reply
+    // it was left on, and `docs/living-studio.md` promises this button clears
+    // it. One delete per row, so unrelated workspace data stays.
+    for (const feedback of await this.store.listFeedback()) {
+      await this.store.deleteFeedback(feedback.id);
+    }
     return { ok: true };
   }
 
@@ -355,7 +361,10 @@ export class LocalMemoryService {
     );
     const comment = input.comment?.trim() ? input.comment.trim().slice(0, MAX_CONTEXT_TEXT) : null;
     const feedback: StoredFeedback = {
-      id: existing?.id ?? newId(),
+      // The id comes from the reply, so two first ratings that race write the
+      // same key and one row wins instead of two rows for one message. An
+      // earlier verdict keeps the id it was stored under.
+      id: existing?.id ?? `feedback-${input.message_id}`,
       conversation_id: input.conversation_id,
       message_id: input.message_id,
       type: input.type,

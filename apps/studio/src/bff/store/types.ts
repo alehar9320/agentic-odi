@@ -151,6 +151,8 @@ export interface WorkspaceSnapshot {
   turns: StoredTurn[];
   /** Accepted score snapshots, oldest first. Optional so older exports import. */
   score_snapshots?: StoredScoreSnapshot[];
+  /** One verdict per reply. Optional so an export written before #414 imports. */
+  feedback?: StoredFeedback[];
 }
 
 /**

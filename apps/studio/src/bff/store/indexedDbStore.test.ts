@@ -238,6 +238,14 @@ describe("IndexedDbLocalStore", () => {
       message_id: "m-1",
       parent_id: null,
     });
+    await first.putFeedback({
+      id: "f-1",
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
     const snapshot = await first.snapshot();
     first.close();
 
@@ -254,6 +262,9 @@ describe("IndexedDbLocalStore", () => {
     expect(tree.messages.map((m) => m.message_id)).toEqual(["m-1"]);
     const history = await second.listScoreSnapshots("o-1");
     expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
+    // A restore clears the store first, so the rating has to travel in the
+    // snapshot or the round trip would delete it.
+    expect((await second.listFeedback()).map((entry) => entry.id)).toEqual(["f-1"]);
     second.close();
   });
 
