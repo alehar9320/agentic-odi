@@ -2217,12 +2217,28 @@ class ODIService:
         if existing is not None:
             raise AlreadyPromotedError(existing.id)
 
+    def _proposed_for_evidence(self, evidence_id: str) -> OutcomeProposal | None:
+        """The pending proposal for an evidence record, if one awaits decision.
+
+        Re-ingesting the same source record dedupes to the same evidence row
+        (fingerprint), so proposing must be idempotent per evidence too:
+        returning the existing PROPOSED proposal mirrors ``add_evidence``'s
+        dedupe-and-return-existing pattern instead of minting a duplicate
+        proposal (and, on double approval, a duplicate outcome) per sync.
+        Only PROPOSED dedupes — after a rejection a fresh proposal is allowed.
+        """
+        for proposal in self.repo.list_proposals(status=ProposalStatus.PROPOSED):
+            if proposal.evidence_id == evidence_id:
+                return proposal
+        return None
+
     def propose_outcome_from_evidence(self, evidence_id: str) -> OutcomeProposal:
         """Propose a desired outcome from one evidence record.
 
         Uses the default heuristic strategy (deterministic, offline, no LLM).
         Returns the proposal; nothing is written to the ODI store until the
-        proposal is approved.
+        proposal is approved. Re-proposing evidence that already has a
+        pending proposal returns that proposal unchanged.
         """
         strategy: ProposalStrategy = HeuristicProposalStrategy()
         evidence = self.repo.get_evidence(evidence_id)
@@ -2231,6 +2247,9 @@ class ODIService:
                 evidence_id,
                 "List the stored records with list_evidence() to find a valid id.",
             )
+        existing = self._proposed_for_evidence(evidence_id)
+        if existing is not None:
+            return existing
         jobs = self.repo.list_jobs()
         steps = self.repo.list_steps()
         proposal = strategy.propose(evidence, jobs, steps)
@@ -2255,6 +2274,10 @@ class ODIService:
         for evidence_id in evidence_ids:
             evidence = self.repo.get_evidence(evidence_id)
             if evidence is None:
+                continue
+            existing = self._proposed_for_evidence(evidence_id)
+            if existing is not None:
+                proposals.append(existing)
                 continue
             proposal = strategy.propose(evidence, jobs, steps)
             if proposal is not None:
