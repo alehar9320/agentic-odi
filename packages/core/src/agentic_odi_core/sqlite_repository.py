@@ -78,12 +78,6 @@ _DERIVED_EVENT_TYPES = frozenset(
     }
 )
 
-#: Non-entity events that share the log by design. FUNNEL_EVENT analytics are
-#: replayed straight from the store by the funnel reader; repository replay
-#: intentionally does nothing with them (and must not warn -- every CLI
-#: command that syncs would otherwise print it).
-_IGNORED_EVENT_TYPES = frozenset({"FUNNEL_EVENT"})
-
 
 class SQLiteRepository(Repository):
     def __init__(
@@ -144,7 +138,7 @@ class SQLiteRepository(Repository):
         self._last_input_event_id = 0
         self._legacy_method_ids = set()
         self._method_backfilled_ids = set()
-        self._warned_unknown_event_types: set[str] = set()
+        self._warned_merge_drops: set[tuple[str, str, str]] = set()
         for ev in self.store.get_stream(workspace_id=self._workspace_id, replay_order=True):
             self._apply_event(ev)
 
@@ -427,21 +421,6 @@ class SQLiteRepository(Repository):
             self.links[p["id"]] = Link.model_validate(p)
         elif et == "LINK_DELETED":
             self.links.pop(p["id"], None)
-        elif et in _IGNORED_EVENT_TYPES:
-            pass
-        else:
-            # Forward compatibility: an older binary opening a newer store
-            # skips event types it does not know (pinned semantics) -- but
-            # never silently: warn once per type per instance so the skip
-            # is visible in logs instead of masquerading as a clean replay.
-            if et not in self._warned_unknown_event_types:
-                self._warned_unknown_event_types.add(et)
-                log.warning(
-                    "ignoring unknown event type %r (event id=%s); "
-                    "the store may be ahead of this version",
-                    et,
-                    ev["id"],
-                )
         self._last_event_id = max(self._last_event_id, ev["id"])
         if et not in _DERIVED_EVENT_TYPES:
             self._last_input_event_id = max(self._last_input_event_id, ev["id"])
@@ -480,17 +459,27 @@ class SQLiteRepository(Repository):
         ]:
             del self.alternative_links[key]
 
-    @staticmethod
-    def _merge_updates(entities: dict[str, Any], p: dict, model: type[BaseModel]) -> None:
+    def _warn_merge_drop(self, model: type[BaseModel], entity_id: Any, reason: str) -> None:
+        key = (model.__name__, str(entity_id), reason)
+        if key in self._warned_merge_drops:
+            return
+        self._warned_merge_drops.add(key)
+        log.warning("dropping replayed %s update for %s: %s", model.__name__, entity_id, reason)
+
+    def _merge_updates(self, entities: dict[str, Any], p: dict, model: type[BaseModel]) -> None:
         entity = entities.get(p["id"])
         if entity is None:
+            self._warn_merge_drop(model, p["id"], "missing entity")
             return
         current = entity.model_dump(mode="json", exclude_unset=True)
         current.update(p.get("updates", {}))
         try:
             entities[p["id"]] = model.model_validate(current)
         except ValidationError:
-            pass
+            # Replay must converge, not crash on one bad historical event --
+            # but the drop must be visible: log and snapshot disagreeing is
+            # exactly what an operator needs to see.
+            self._warn_merge_drop(model, p["id"], "failed validation")
 
     def last_event_id(self) -> int:
         """Rowid of the event most recently applied, 0 before any write."""
