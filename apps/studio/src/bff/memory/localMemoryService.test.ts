@@ -325,4 +325,18 @@ describe("LocalMemoryService conversations", () => {
       studioError: { code: "not_found" },
     });
   });
+
+  it("clearMemory removes the conversation rows themselves, not just their turns", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    const conv = await memory.createConversation("First message title");
+    await memory.appendTurn(conv.id, "user", "hello", "m-1", null);
+    await memory.addObservation({ kind: "evidence", text: "One", confirmed: true });
+
+    await memory.clearMemory();
+
+    expect(await memory.listConversations()).toEqual([]);
+    expect(await memory.listObservations()).toEqual([]);
+    expect(await store.getConversation(conv.id)).toBeUndefined();
+  });
 });
