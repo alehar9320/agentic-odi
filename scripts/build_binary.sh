@@ -52,6 +52,14 @@ uv run pyinstaller --clean --noconfirm \
     --distpath dist --workpath build/odi \
     packaging/pyinstaller/odi.spec
 
+if [[ "$TARGET" == macos* ]]; then
+    # Apple Silicon refuses to exec an unsigned Mach-O binary (SIGKILL), and
+    # PyInstaller rewrites the main executable, invalidating its signature.
+    echo "==> Applying ad-hoc Mach-O code signatures"
+    find dist/odi -type f \( -name odi -o -name "*.so" -o -name "*.dylib" \) \
+        -exec codesign --force --sign - {} +
+fi
+
 ARCHIVE_NAME="odi_${VERSION}_${TARGET}"
 if [[ "$TARGET" == windows* ]]; then
     rm -f "${ARCHIVE_NAME}.zip"
@@ -59,7 +67,9 @@ if [[ "$TARGET" == windows* ]]; then
     ARCHIVE_PATH="${REPO_ROOT}/${ARCHIVE_NAME}.zip"
 else
     rm -f "${ARCHIVE_NAME}.tar.gz"
-    tar -C dist/odi -czf "${ARCHIVE_NAME}.tar.gz" .
+    # Keep an enclosing `odi/` directory so extracting does not dump ~100
+    # bundled files into the caller's current directory.
+    tar -C dist -czf "${ARCHIVE_NAME}.tar.gz" odi
     ARCHIVE_PATH="${REPO_ROOT}/${ARCHIVE_NAME}.tar.gz"
 fi
 

@@ -73,14 +73,29 @@ def verify_checksum(path: Path, expected_hex: str) -> bool:
 
 
 def extract_archive(archive: Path, dest: Path) -> None:
-    """Extract ``archive`` (``.zip`` or ``.tar.gz``) into ``dest``."""
+    """Extract ``archive`` (``.zip`` or ``.tar.gz``) into ``dest``.
+
+    Release tarballs wrap the bundle in a single ``odi/`` directory. That
+    wrapper is stripped so ``dest`` holds the bundle itself, which is the
+    layout the launcher and ``install.sh`` expect.
+    """
     dest.mkdir(parents=True, exist_ok=True)
-    if archive.name.endswith(".zip"):
-        with zipfile.ZipFile(archive) as zf:
-            zf.extractall(dest)  # nosec B202 - ZipFile strips absolute/'..' member paths
-    else:
-        with tarfile.open(archive, "r:gz") as tf:
-            tf.extractall(dest, filter="data")
+    staging = Path(tempfile.mkdtemp(prefix=".unpack-", dir=dest))
+    try:
+        if archive.name.endswith(".zip"):
+            with zipfile.ZipFile(archive) as zf:
+                zf.extractall(staging)  # nosec B202 - ZipFile strips absolute/'..' member paths
+        else:
+            with tarfile.open(archive, "r:gz") as tf:
+                tf.extractall(staging, filter="data")
+
+        entries = [p for p in staging.iterdir() if p.name != "__MACOSX"]
+        wrapped = len(entries) == 1 and entries[0].name == "odi" and entries[0].is_dir()
+        root = entries[0] if wrapped else staging
+        for item in list(root.iterdir()):
+            shutil.move(str(item), str(dest / item.name))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def _acquire_lock(install_root: Path) -> tuple[int, Path]:
