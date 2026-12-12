@@ -1,0 +1,8 @@
+{
+  "capability": "`ExternalThreadBranchAdapter` (`getBranches`, `switchToBranch`)",
+  "group": "runtime-store-and-adapters",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Branching already round-trips through `setMessages`, `MessageRepository` parent trees, and sidecar `head_id` (#238); an external branch adapter would replace parent-id tree inference with a parallel branch index."
+}

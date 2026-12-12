@@ -51,11 +51,16 @@ ALLOWED_EXTERNAL_PREFIXES = (
     "https://pypi.org/project/",
     "https://codecov.io",
     "https://developers.cloudflare.com",
+    "https://img.shields.io",
     "https://docs.entire.io",
     "https://www.chromatic.com",
     "https://playwright.dev",
     "https://freebuff.com",
     "https://pi.dev",
+    # Composio's hosted MCP endpoint and its session API, which the connector
+    # guide documents for the `composio` preset.
+    "https://connect.composio.dev/mcp",
+    "https://backend.composio.dev",
     # The agent vendors whose docs the assignment guide cites as sources.
     "https://docs.openhands.dev",
     "https://kiro.dev",
@@ -66,6 +71,11 @@ ALLOWED_EXTERNAL_PREFIXES = (
     # A placeholder in the connector documentation. It is not routable, and
     # it is shown as an example of what a connector URL looks like.
     "https://mcp.internal.example",
+    # Composio's documented MCP entry points, cited as sources by the
+    # connectors guide: the shared OAuth URL the preset encodes, and the
+    # session-create endpoint the session-scoped recipe calls.
+    "https://connect.composio.dev/mcp",
+    "https://backend.composio.dev/api/v3.1/tool_router/session",
     # The local endpoints, which the site points developers at.
     "http://localhost:8000/mcp",
     "http://localhost:8000",
@@ -321,6 +331,7 @@ def test_surfaces_section_shows_every_catalog_card():
         "job-map",
         "opportunity-thesis",
         "decision-record",
+        "candidate-queue",
     ):
         assert card in html
 
@@ -511,4 +522,21 @@ def test_page_weights_are_within_budget(page: str):
     # The page budget is a soft ceiling: individual pages are coverage records
     # (ledgers, entity docs, schema references), not decoration, so the ceiling
     # moves with legitimate content growth rather than trimming reference
-    assert size <= 120 * 1024, f"{page}: {size} bytes"
+    # material. The Development page is now the long pole at ~191 KB: it carries
+    # the generated coverage map -- every test file and the source it exercises
+    # -- on top of its ledger. The MCP reference follows at ~142 KB, listing
+    # every tool's schema. Both are coverage records, not decoration, so the
+    # ceiling moves with legitimate growth rather than trimming either. The next
+    # growth should extract the coverage map into its own page, as the tool list
+    # should be, rather than raise this number again.
+    assert size <= 200 * 1024, f"{page}: {size} bytes"
+
+
+def test_assistant_ui_ledger_and_projection_render_at_build_time():
+    ledger_html = read_page("docs/assistant-ui-ledger/index.html")
+    assert "The count" in ledger_html
+    assert "useExternalStoreRuntime" in ledger_html
+
+    studio_html = read_page("docs/studio/index.html")
+    assert "useExternalStoreRuntime" in studio_html
+    assert "BUILD_TIME" not in studio_html

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from agentic_odi_connectors.marketplace import (
     DEFAULT_LIMIT,
+    MAX_LIMIT,
     MarketplaceCache,
     MarketplaceListing,
     MarketplaceService,
@@ -38,9 +39,12 @@ class StudioMarketplace:
     def search(
         self, query: str = "", area: str | None = None, limit: int = DEFAULT_LIMIT
     ) -> tuple[list[MarketplaceListing], bool]:
-        listings, from_cache = self._service.search(query, limit)
+        # The limit is a result contract, so it applies after filtering:
+        # fetch a full candidate page, filter by area, then slice.
+        fetch_limit = MAX_LIMIT if area else limit
+        listings, from_cache = self._service.search(query, fetch_limit)
         if area:
-            listings = [item for item in listings if item.area == area]
+            listings = [item for item in listings if item.area == area][: max(limit, 0)]
         return self._remember(listings), from_cache
 
     def featured(self, limit: int = 6) -> list[MarketplaceListing]:
