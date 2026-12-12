@@ -128,6 +128,20 @@ def test_build_emits_a_search_index(tmp_path):
         assert "excerpt" in entry
 
 
+def test_build_refuses_rendered_name_escaping_out_dir(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    monkeypatch.setattr(
+        build_site,
+        "_render_site",
+        lambda: {"docs/../../../pwned/index.html": b"PWNED"},
+    )
+
+    with pytest.raises(ValueError, match="escapes|outside"):
+        build_site.build(out)
+
+    assert not (tmp_path / "pwned" / "index.html").exists()
+
+
 def test_the_search_index_covers_every_page(tmp_path):
     build_site.build(tmp_path)
     entries = json.loads((tmp_path / "search-index.json").read_text(encoding="utf-8"))
