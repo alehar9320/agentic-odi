@@ -262,17 +262,26 @@ class FocusRef(BaseModel):
     id: str = Field(min_length=1, max_length=64)
 
 
+#: Attachments are context, not a corpus: five files, mirroring the slice
+#: the chat loop enforces - now bounded at parse time instead of after it.
+MAX_ATTACHMENTS = 5
+
+#: A client resends its whole history per turn; bound the parse, not just
+#: the use. Generous vs any real conversation, finite vs unbounded input.
+MAX_CHAT_MESSAGES = 1000
+
+
 class ChatRequest(BaseModel):
     base_url: str
     api_key: str = ""
     model: str
     mcp_url: str
     routing_mode: str = "auto"
-    messages: list[ChatMessage] = Field(default_factory=list)
+    messages: list[ChatMessage] = Field(default_factory=list, max_length=MAX_CHAT_MESSAGES)
     brief: StudioBrief | None = None
     ui_catalog: UiCatalogRequest | None = None
     conversation_id: str | None = None
-    attachments: list[AttachmentRef] = Field(default_factory=list)
+    attachments: list[AttachmentRef] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
     #: Ask before a tool writes. Off by default so the CLI and older clients keep
     #: their current, unprompted behaviour.
     approvals: bool = False
