@@ -6,8 +6,17 @@
 hard-coded invented release when no changelog is found or parsed:
 
 ```python
-{"releases": [{"version": "0.8.0", "date": "2026-10-20", "categories": [
-    {"name": "Features", "items": ["Kiro CLI superpowers integration", ...]}]}]}
+{
+    "releases": [
+        {
+            "version": "0.8.0",
+            "date": "2026-10-20",
+            "categories": [
+                {"name": "Features", "items": ["Kiro CLI superpowers integration", ...]}
+            ],
+        }
+    ]
+}
 ```
 
 Verified first-hand on `origin/main`:
