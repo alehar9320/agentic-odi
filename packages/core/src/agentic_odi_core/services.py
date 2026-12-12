@@ -657,6 +657,7 @@ class ODIService:
         # same write rather than letting a new number carry an old range.
         # Echoing a stale endpoint back (or only one side) does not describe
         # the new score, so it clears exactly like an omission.
+        invalidate_inputs = False
         score_changed = (importance, satisfaction) != (
             existing.importance,
             existing.satisfaction,
@@ -687,14 +688,21 @@ class ODIService:
                 updates["opportunity_low"] = None
                 updates["opportunity_high"] = None
                 updates["interval_n"] = None
-                # The retained paired inputs described the band that was just
-                # invalidated. Keeping them would let a later reader reproduce a
-                # band for a score that no longer exists, so they go with it.
+                # The retained paired inputs described the band this write is
+                # about to invalidate. Keeping them would let a later reader
+                # reproduce a band for a score that no longer exists, so they
+                # go with it — but only once the write itself has been
+                # accepted: a rejected update (the repository validates the
+                # merged record after this service's own checks) must leave
+                # the inputs behind the surviving band untouched, mirroring
+                # _retain_inputs' after-success rule.
                 if existing.opportunity_low is not None:
-                    self.repo.delete_survey_input_set(outcome_id)
+                    invalidate_inputs = True
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
             raise OutcomeNotFoundError(outcome_id)
+        if invalidate_inputs:
+            self.repo.delete_survey_input_set(outcome_id)
         self._emit_outcome_updates(existing, res)
         self._record_score_snapshot(res, note)
         self._count_outcome_milestones(res)
