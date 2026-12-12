@@ -59,9 +59,6 @@ export function OutcomeCard({
   const [scorePopoverOpen, setScorePopoverOpen] = useState(startEditing);
   const [thesisOpen, setThesisOpen] = useState(false);
   const [rationale, setRationale] = useState("");
-  const [importance, setImportance] = useState(outcome.importance ?? 5);
-  const [satisfaction, setSatisfaction] = useState(outcome.satisfaction ?? 5);
-  const [saving, setSaving] = useState(false);
   // The reason recorded with the most recent accepted score change. It is
   // snapshot metadata, not an Outcome field, so it is fetched from history and
   // tagged with its outcome so a switch never shows the previous one's note.
@@ -156,7 +153,6 @@ export function OutcomeCard({
 
   const opp = outcome.opportunity_score;
   const statement = outcome.statement ?? "Untitled outcome";
-  const outcomeId = outcome.id ?? "O";
   const scored = hasScore(opp);
   const underserved = scored && isUnderserved(opp);
   const pill = scored

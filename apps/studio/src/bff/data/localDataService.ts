@@ -317,7 +317,7 @@ export class LocalDataService {
       await this.recordScoreSnapshot(next, input.note ?? null, {
         importance_n: input.importance_n,
         satisfaction_n: input.satisfaction_n,
-        method: input.score_method,
+        score_method: input.score_method,
       });
     }
     return stripOutcome(next);
@@ -355,7 +355,7 @@ export class LocalDataService {
       opportunity_score: outcome.opportunity_score,
       importance_n: sample?.importance_n ?? null,
       satisfaction_n: sample?.satisfaction_n ?? null,
-      method: sample?.method,
+      score_method: sample?.score_method,
       note,
     };
     await this.store.putScoreSnapshot(snapshot);

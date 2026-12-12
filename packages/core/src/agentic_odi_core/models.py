@@ -809,6 +809,21 @@ class ScoreSnapshot(BaseModel):
         description="Optional reason for the change, at most 500 characters",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_method_alias(cls, data):
+        if isinstance(data, dict) and "method" in data and "score_method" not in data:
+            data = {**data, "score_method": data.pop("method")}
+        return data
+
+    @property
+    def method(self) -> ScoreMethod:
+        return self.score_method
+
+    @method.setter
+    def method(self, value: ScoreMethod) -> None:
+        self.score_method = value
+
 
 class BetStatus(str, Enum):
     """A bet's lifecycle. ``measured`` and ``abandoned`` are terminal."""

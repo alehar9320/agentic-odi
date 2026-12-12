@@ -4,6 +4,13 @@ import { getStudioBff } from "../bff/index";
 import { endpointReachability, isPrivateHost } from "../lib/modelEndpoint";
 import type {
   AddConnectorPayload,
+  ScoreSnapshot,
+  OutcomeInterval,
+  OutcomeInputs,
+  OutcomeAlternativeLink,
+  OutcomeAlternative,
+  AlternativeLink,
+  Alternative,
   AddOutcomePayload,
   AddStepPayload,
   CanvasData,
@@ -616,7 +623,16 @@ export function deleteStep(stepId: string, mcpUrl: string): Promise<{ deleted: s
 
 export function updateOutcome(
   outcomeId: string,
-  payload: { statement?: string; importance?: number; satisfaction?: number; mcp_url: string },
+  payload: {
+    statement?: string;
+    importance?: number;
+    satisfaction?: number;
+    importance_n?: number | null;
+    satisfaction_n?: number | null;
+    score_method?: "estimate" | "survey" | "import";
+    note?: string | null;
+    mcp_url: string;
+  },
 ): Promise<Outcome> {
   return queuedWrite<Outcome>(
     () =>
