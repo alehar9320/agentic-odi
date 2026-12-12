@@ -8,6 +8,7 @@ files because the failure mode is the file format itself.
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import stat
 from pathlib import Path
@@ -165,6 +166,52 @@ def test_restore_is_verified_after_the_copy(
         assert (tmp_path / "odi.db-shm").read_bytes() == original_shm
     # The pre-restore copy should still exist.
     assert (tmp_path / "odi.db.pre-restore").exists()
+
+
+def test_restore_refuses_the_live_database_as_its_own_backup(tmp_path: Path) -> None:
+    """Restoring a database onto itself is refused before anything is touched."""
+    db = tmp_path / "odi.db"
+    _make_database(db)
+    _create_stale_wal_files(db)
+    wal_before = (tmp_path / "odi.db-wal").read_bytes()
+
+    with pytest.raises(ValueError, match="live database"):
+        restore_database(db, str(db))
+
+    # Assert sidecars before _rows(): opening SQLite deletes the fake WAL on close.
+    assert (tmp_path / "odi.db-wal").read_bytes() == wal_before
+    assert _rows(db) == [(1,), (2,)]
+    assert not (tmp_path / "odi.db.pre-restore").exists()
+
+
+def test_restore_rolls_back_when_the_copy_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failing backup→live copy restores the original file and sidecars."""
+    db = tmp_path / "odi.db"
+    _make_database(db)
+    backup = backup_database(str(db), directory=tmp_path / "backups")
+    _create_stale_wal_files(db)
+    # Capture sidecars before any _rows() call: opening SQLite deletes them on close.
+    original_wal = (tmp_path / "odi.db-wal").read_bytes()
+    original_shm = (tmp_path / "odi.db-shm").read_bytes()
+
+    real_copy2 = shutil.copy2
+
+    def failing_copy2(src, dst, **kwargs):
+        if Path(src) == backup and Path(dst) == db:
+            raise OSError("simulated disk full")
+        return real_copy2(src, dst, **kwargs)
+
+    monkeypatch.setattr("agentic_odi_core.recovery.shutil.copy2", failing_copy2)
+
+    with pytest.raises(OSError, match="simulated disk full"):
+        restore_database(backup, str(db))
+
+    # Assert sidecars before _rows(): opening SQLite deletes them on close.
+    assert (tmp_path / "odi.db-wal").read_bytes() == original_wal
+    assert (tmp_path / "odi.db-shm").read_bytes() == original_shm
+    assert _rows(db) == [(1,), (2,)]
 
 
 def test_restore_preserves_file_mode(tmp_path: Path) -> None:
