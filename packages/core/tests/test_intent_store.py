@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.events import Event
 from agentic_odi_core.intent_store import IntentStore
 
@@ -246,3 +246,8 @@ def test_close_is_idempotent_and_a_late_checkpoint_is_safe(tmp_path: Path) -> No
     instance.close()
     instance.close()
     instance.checkpoint("PASSIVE")
+
+
+def test_blank_db_path_is_refused() -> None:
+    with pytest.raises(ValidationError, match="blank"):
+        IntentStore("")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -937,3 +937,10 @@ def test_candidates_survive_a_reload_from_the_event_log(tmp_path) -> None:
     assert restored.evidence_ids == ["e-1"]
     assert [candidate.id for candidate in reopened.list_candidates()] == ["cand-1"]
     assert reopened.get_candidate("missing") is None
+
+
+def test_blank_db_path_is_refused() -> None:
+    with pytest.raises(ValidationError, match="blank"):
+        SQLiteRepository("")
+    with pytest.raises(ValidationError, match="blank"):
+        SQLiteRepository("   ")
