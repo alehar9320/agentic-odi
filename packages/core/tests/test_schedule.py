@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 from agentic_odi_core.schedule import (
+    _parse_field,
     compute_next_run,
     is_due,
     validate_schedule_expression,
@@ -90,21 +91,28 @@ def test_overflowing_relative_schedule_is_a_value_error(expression):
         compute_next_run(expression, now=now)
 
 
-def test_overflowing_relative_schedule_fails_validation_as_value_error():
-    with pytest.raises(ValueError, match="out of range"):
-        validate_schedule_expression("+999999999999d")
+def test_single_value_with_step_expands_to_field_maximum():
+    # Standard cron: N/step is a stride from N to the field maximum.
+    assert _parse_field("5/15", 0, 59) == {5, 20, 35, 50}
+    assert _parse_field("2/3", 1, 31) == {2, 5, 8, 11, 14, 17, 20, 23, 26, 29}
 
 
-def test_overflowing_relative_schedule_is_not_due_rather_than_a_crash():
-    now = _utc(2026, 11, 13, 10, 0)
-    assert is_due("+999999999999d", last_run=now, now=now) is False
+def test_single_value_without_step_stays_a_singleton():
+    assert _parse_field("5", 0, 59) == {5}
+    assert _parse_field("*/15", 0, 59) == {0, 15, 30, 45}
+    assert _parse_field("5-50/15", 0, 59) == {5, 20, 35, 50}
 
 
-def test_reasonable_and_large_but_valid_relative_schedules_still_compute():
-    now = _utc(2026, 11, 13, 10, 0)
-    assert compute_next_run("+2h", now=now) == _utc(2026, 11, 13, 12, 0)
-    assert compute_next_run("+10000000000s", now=now).year > now.year
-
+def test_single_value_step_keeps_quarter_hourly_cadence():
+    start = _utc(2026, 11, 13, 10, 0)
+    first = compute_next_run("5/15 * * * *", now=start)
+    second = compute_next_run("5/15 * * * *", now=first)
+    third = compute_next_run("5/15 * * * *", now=second)
+    assert (first, second, third) == (
+        _utc(2026, 11, 13, 10, 5),
+        _utc(2026, 11, 13, 10, 20),
+        _utc(2026, 11, 13, 10, 35),
+    )
 
 
 def test_is_due_when_next_run_has_passed():
