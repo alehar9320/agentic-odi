@@ -17,7 +17,10 @@ export const SETTINGS_KEY = "studio.settings";
 
 export const EMPTY_CONFIG: StudioConfig = {
   base_url: "http://localhost:8001/v1",
-  api_key: "local",
+  // No placeholder key: an empty value is the signal for the sidecar to fill
+  // in the key it holds. A literal "local" here short-circuited that fill
+  // after every reload, so remote providers were called with Bearer local.
+  api_key: "",
   model_name: "local-tools-model",
   mcp_url: "http://localhost:8000/mcp",
 };
@@ -59,8 +62,8 @@ export function readLegacyApiKey(): string | null {
     }
     const stored = JSON.parse(raw) as { api_key?: unknown };
     const value = typeof stored.api_key === "string" ? stored.api_key : "";
-    // The shipped default is not a secret and never needs migrating.
-    return value && value !== EMPTY_CONFIG.api_key ? value : null;
+    // The shipped default ("local") is not a secret and never needs migrating.
+    return value && value !== "local" ? value : null;
   } catch {
     return null;
   }
