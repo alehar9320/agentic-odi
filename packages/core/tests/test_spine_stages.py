@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from agentic_odi_core import ODIService
+from agentic_odi_core.models import Outcome
 from agentic_odi_core.factory import build_repository
 from agentic_odi_core.spine_stages import (
     SpineStageError,
@@ -48,6 +49,54 @@ def test_the_score_sampler_reads_the_outcomes_scores(repo, outcome) -> None:
     assert sample.satisfaction == 4.0
     assert sample.opportunity_score == 14.0
     assert sample.sample_size is None  # unknown, not a fabricated zero
+
+
+def test_sampler_reports_the_weakest_dimension_as_sample_size(repo) -> None:
+    repo.add_outcome(
+        Outcome(
+            id="measured",
+            job_id="j",
+            statement="Minimize x",
+            importance=8.0,
+            satisfaction=4.0,
+            importance_n=137,
+            satisfaction_n=42,
+            score_method="survey",
+        )
+    )
+    sample = StoreScoreSampler(repo).sample("measured")
+    assert sample.sample_size == 42
+
+
+def test_sampler_sample_size_is_none_when_a_count_is_missing(repo) -> None:
+    repo.add_outcome(
+        Outcome(
+            id="thin",
+            job_id="j",
+            statement="Minimize x",
+            importance=8.0,
+            satisfaction=4.0,
+            importance_n=137,
+            score_method="survey",
+        )
+    )
+    assert StoreScoreSampler(repo).sample("thin").sample_size is None
+
+
+def test_sampler_sample_size_is_none_for_estimates(repo) -> None:
+    repo.add_outcome(
+        Outcome(
+            id="est",
+            job_id="j",
+            statement="Minimize x",
+            importance=8.0,
+            satisfaction=4.0,
+            importance_n=1,
+            satisfaction_n=1,
+            score_method="estimate",
+        )
+    )
+    assert StoreScoreSampler(repo).sample("est").sample_size is None
 
 
 def test_the_score_sampler_refuses_an_unknown_outcome(repo) -> None:

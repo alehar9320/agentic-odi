@@ -170,11 +170,22 @@ class StoreScoreSampler:
         outcome = self._repo.get_outcome(outcome_id)
         if outcome is None:
             raise SpineStageError(outcome_id, "outcome")
+        # The weakest dimension bounds the sample, mirroring
+        # trust.classify_confidence: both counts must be present and the
+        # method must not be an estimate, else the size stays honestly
+        # unknown (None) rather than fabricated from one side.
+        sample_size: int | None = None
+        if (
+            outcome.score_method != "estimate"
+            and outcome.importance_n is not None
+            and outcome.satisfaction_n is not None
+        ):
+            sample_size = min(outcome.importance_n, outcome.satisfaction_n)
         return ScoreSample(
             outcome_id=outcome.id,
             importance=outcome.importance,
             satisfaction=outcome.satisfaction,
-            sample_size=None,
+            sample_size=sample_size,
         )
 
 
