@@ -25,6 +25,43 @@ def test_redact_hides_sensitive_values_and_keeps_the_rest() -> None:
     assert redacted["model"] == "m"
 
 
+def test_redact_hides_hyphenated_secret_keys() -> None:
+    redacted = redact({"x-api-key": "CANARY1", "nested": {"api-key": "CANARY2"}})
+
+    assert redacted["x-api-key"] == "[redacted]"
+    nested = redacted["nested"]
+    assert isinstance(nested, dict)
+    assert nested["api-key"] == "[redacted]"
+    assert "CANARY" not in json.dumps(redacted)
+
+
+def test_redact_hides_passwd_credentials_and_bearer() -> None:
+    redacted = redact({"passwd": "CANARY", "credentials": "CANARY", "bearer": "CANARY"})
+
+    assert "CANARY" not in json.dumps(redacted)
+
+
+def test_redact_hides_suffixed_customer_word_keys() -> None:
+    redacted = redact(
+        {"quote_text": "CANARY WORDS", "evidence": {"transcript_text": "CANARY WORDS"}}
+    )
+
+    assert "CANARY" not in json.dumps(redacted)
+
+
+def test_redact_allows_hyphenated_token_counts() -> None:
+    assert redact({"prompt-tokens": 12}) == {"prompt-tokens": 12}
+
+
+def test_log_turn_drops_a_hyphenated_api_key(caplog) -> None:
+    with caplog.at_level(logging.INFO, logger="agentic_odi_studio_api.studio.observability"):
+        log_turn(request_id="req-1", **{"x-api-key": "sk-live-secret"})
+
+    text = "\n".join(record.getMessage() for record in caplog.records)
+    assert "sk-live-secret" not in text
+    assert "x-api-key" not in text
+
+
 def test_log_turn_writes_one_json_line(caplog) -> None:
     with caplog.at_level(logging.INFO, logger="agentic_odi_studio_api.studio.observability"):
         log_turn(
