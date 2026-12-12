@@ -83,6 +83,74 @@ def test_collect_guides_missing_nav_group_fails(tmp_path: Path) -> None:
         docs_index.DOCS_DIR = original_docs_dir
 
 
+@pytest.mark.parametrize(
+    "bad_slug",
+    [
+        "../../../pwned",
+        "..",
+        ".",
+        "",
+        "/etc/passwd",
+        r"..\..\pwned",
+        "C:pwned",
+        "Bad Slug",
+    ],
+)
+def test_collect_guides_rejects_escaping_slug(tmp_path: Path, bad_slug: str) -> None:
+    """A slug that would escape or malform the build output dir fails with the filename."""
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "evil.md").write_text(
+        f"---\ntitle: Evil\nblurb: Escaping slug\nnav_group: Get started\nnav_order: 0\nslug: {bad_slug}\n---\n\n# Evil\n\nContent.",
+        encoding="utf-8",
+    )
+
+    original_docs_dir = docs_index.DOCS_DIR
+    docs_index.DOCS_DIR = docs_dir
+    try:
+        with pytest.raises(ValueError, match=r"evil\.md: invalid slug"):
+            docs_index.collect_guides()
+    finally:
+        docs_index.DOCS_DIR = original_docs_dir
+
+
+def test_collect_guides_rejects_trailing_newline_in_stem(tmp_path: Path) -> None:
+    """A filename stem with a trailing newline is rejected by fullmatch."""
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "bad-slug\n.md").write_text(
+        "---\ntitle: Evil\nblurb: Newline stem\nnav_group: Get started\nnav_order: 0\n---\n\n# Evil\n\nContent.",
+        encoding="utf-8",
+    )
+
+    original_docs_dir = docs_index.DOCS_DIR
+    docs_index.DOCS_DIR = docs_dir
+    try:
+        with pytest.raises(ValueError, match=r"invalid slug"):
+            docs_index.collect_guides()
+    finally:
+        docs_index.DOCS_DIR = original_docs_dir
+
+
+def test_collect_guides_rejects_duplicate_slugs(tmp_path: Path) -> None:
+    """Two guides claiming one slug would overwrite each other's page."""
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    for name in ("one.md", "two.md"):
+        (docs_dir / name).write_text(
+            "---\ntitle: Guide\nblurb: Same slug\nnav_group: Get started\nnav_order: 0\nslug: same-slug\n---\n\n# Guide\n\nContent.",
+            encoding="utf-8",
+        )
+
+    original_docs_dir = docs_index.DOCS_DIR
+    docs_index.DOCS_DIR = docs_dir
+    try:
+        with pytest.raises(ValueError, match=r"duplicate slug"):
+            docs_index.collect_guides()
+    finally:
+        docs_index.DOCS_DIR = original_docs_dir
+
+
 def test_collect_guides_excludes_superpowers(tmp_path: Path) -> None:
     """docs/superpowers/** is excluded from the index."""
     docs_dir = tmp_path / "docs"
