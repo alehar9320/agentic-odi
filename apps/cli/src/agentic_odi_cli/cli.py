@@ -420,34 +420,6 @@ def spine_cmd(
         typer.echo(rendered)
 
 
-@app.command(name="brief")
-def brief_cmd(
-    subject_id: str = typer.Argument(..., help="Outcome ID to render the brief for."),
-    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
-) -> None:
-    """Render the decision brief for one outcome, with each figure's basis.
-
-    Every numeral in the brief is interpolated from the stored outcome; the
-    ``basis`` line says where it came from, so a figure with no data reads
-    "0 decisions recorded" rather than a placeholder.
-    """
-    brief = run_tool("get_brief", {"subject_id": subject_id})
-    if json_output:
-        typer.echo(json.dumps(brief, indent=2))
-        return
-    if not isinstance(brief, dict):
-        typer.echo(str(brief))
-        return
-    typer.echo(brief.get("headline", ""))
-    typer.echo("")
-    rows = [(figure["name"], figure.get("value")) for figure in brief.get("figures", [])]
-    width = max((len(name) for name, _ in rows), default=0)
-    for figure in brief.get("figures", []):
-        value = figure.get("value")
-        shown = f"{value:.2f}" if isinstance(value, (int, float)) else "—"
-        typer.echo(f"{figure['name'].ljust(width)}  {shown}")
-        typer.echo(f"{' '.ljust(width)}  {figure.get('basis', '')}")
-
 
 @app.command(name="store")
 def store_cmd(

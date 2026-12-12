@@ -12,17 +12,31 @@ the backend already holds, and a field nobody supplied stays ``not measured``.
 from __future__ import annotations
 
 import html
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import typer
+from typer.core import TyperGroup
 
 from agentic_odi_cli.backend import run_tool
 
-brief_app = typer.Typer(help="Render the factual case for a job.")
+
+class _BriefGroup(TyperGroup):
+    """Dispatch an unknown first argument to ``show`` as its outcome id."""
+
+    def resolve_command(self, ctx, args):
+        if args and not args[0].startswith("-") and args[0] not in self.commands:
+            cmd = self.get_command(ctx, "show")
+            return "show", cmd, list(args)
+        return super().resolve_command(ctx, args)
+
+
+brief_app = typer.Typer(help="Render the factual case for a job.", cls=_BriefGroup)
 
 FORMATS = ("md", "html")
+
 
 JOB_ID_OPTION = typer.Option(..., "--job-id", help="Job ID to render the case for.")
 FORMAT_OPTION = typer.Option("md", "--format", help="Output format: md or html.")
@@ -264,3 +278,27 @@ def export(
         return
     out.write_text(document, encoding="utf-8")
     typer.echo(str(out))
+
+
+@brief_app.command("show")
+def show_brief(
+    subject_id: str = typer.Argument(..., help="Outcome ID to render the brief for."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
+) -> None:
+    """Render the decision brief for one outcome, with each figure's basis."""
+    brief = run_tool("get_brief", {"subject_id": subject_id})
+    if json_output:
+        typer.echo(json.dumps(brief, indent=2))
+        return
+    if not isinstance(brief, dict):
+        typer.echo(str(brief))
+        return
+    typer.echo(brief.get("headline", ""))
+    typer.echo("")
+    rows = [(figure["name"], figure.get("value")) for figure in brief.get("figures", [])]
+    width = max((len(name) for name, _ in rows), default=0)
+    for figure in brief.get("figures", []):
+        value = figure.get("value")
+        shown = f"{value:.2f}" if isinstance(value, (int, float)) else "—"
+        typer.echo(f"{figure['name'].ljust(width)}  {shown}")
+        typer.echo(f"{' '.ljust(width)}  {figure.get('basis', '')}")
