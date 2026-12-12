@@ -1017,6 +1017,33 @@ class StudioMemory:
             if row is None:
                 raise ObservationNotFoundError(observation_id)
 
+            # A text edit rewrites this row's dedupe identity: refuse to
+            # create a second live row for a claim another live row already
+            # carries (the invariant add_observation enforces on insert).
+            # Dismissed rows are not dedupe targets.
+            new_text = updates.get("text")
+            if new_text is not None and new_text != row["text"]:
+                subject_type = row["subject_type"] if "subject_type" in row.keys() else None
+                subject_id = row["subject_id"] if "subject_id" in row.keys() else None
+                if subject_type is None and subject_id is None:
+                    conflict = self._connection.execute(
+                        "SELECT id FROM observations WHERE id != ?"
+                        " AND subject_type IS NULL AND subject_id IS NULL"
+                        " AND text = ? AND status != 'dismissed' LIMIT 1",
+                        (observation_id, new_text),
+                    ).fetchone()
+                else:
+                    conflict = self._connection.execute(
+                        "SELECT id FROM observations WHERE id != ?"
+                        " AND subject_type = ? AND subject_id = ?"
+                        " AND text = ? AND status != 'dismissed' LIMIT 1",
+                        (observation_id, subject_type, subject_id, new_text),
+                    ).fetchone()
+                if conflict is not None:
+                    raise MemoryError(
+                        f"another observation already states {new_text!r} for this subject"
+                    )
+
             if updates:
                 updates["updated_at"] = _now()
                 assignments = ", ".join(f"{column} = ?" for column in updates)
