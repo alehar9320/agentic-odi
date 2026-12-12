@@ -254,8 +254,14 @@ class IntentStore:
         cursor.execute(sql, params)
         return [self._to_event(row) for row in cursor.fetchall()]
 
-    @staticmethod
-    def _to_event(row: tuple[Any, ...]) -> Event:
+    def _to_event(self, row: tuple[Any, ...]) -> Event:
+        try:
+            payload = json.loads(row[6]) if row[6] else {}
+        except (TypeError, ValueError) as exc:
+            raise StoreCorrupt(
+                self._db_path,
+                [f"event {row[0]} payload is not valid JSON: {exc}"],
+            ) from exc
         return Event(
             id=row[0],
             event_id=row[1],
@@ -263,7 +269,7 @@ class IntentStore:
             device_id=row[3],
             timestamp=row[4],
             type=row[5],
-            payload=json.loads(row[6]) if row[6] else {},
+            payload=payload,
             server_seq=row[7],
         )
 

@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ConflictError, StoreCorrupt
 from agentic_odi_core.events import Event
 from agentic_odi_core.intent_store import IntentStore
 
@@ -246,3 +246,16 @@ def test_close_is_idempotent_and_a_late_checkpoint_is_safe(tmp_path: Path) -> No
     instance.close()
     instance.close()
     instance.checkpoint("PASSIVE")
+
+
+def test_a_corrupt_payload_raises_store_corrupt(store: IntentStore) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    with store.conn:
+        store.conn.execute("UPDATE events SET payload = 'not json' WHERE event_id = 'evt-1'")
+
+    with pytest.raises(StoreCorrupt) as raised:
+        store.get_stream()
+
+    assert raised.value.path.endswith("events.db")
+    assert raised.value.problems
+    assert "payload" in raised.value.problems[0]
