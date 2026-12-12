@@ -142,7 +142,8 @@ def select_artifact(key: str, names: list[str], suffixes: tuple[str, ...]) -> st
             # (`Living Studio.app.tar.gz`): it names no architecture, so it
             # is not another arch's bundle in disguise — serve it. A
             # candidate carrying a *different* arch's token is never served:
-            # try the next suffix, and ultimately return None.
+            # try the next suffix, and ultimately return None (fail loud,
+            # never guess with another arch's bundle).
             all_tokens = {t for tokens in PLATFORM_ARCH_TOKENS.values() for t in tokens}
             for name in hits:
                 if not any(token in name for token in all_tokens):
@@ -236,6 +237,20 @@ def _entries_from_assets(
     return entries
 
 
+def _is_shared_darwin_artifact(name: str) -> bool:
+    """True for a universal/token-less macOS bundle both darwin keys may name.
+
+    The universal build is the one artifact either Mac architecture runs, and
+    the bundler names its tarball without any architecture token. Such a
+    bundle legitimately backs both darwin entries; an arch-tokened bundle
+    never does.
+    """
+    if not name.endswith((".app.tar.gz", ".dmg")):
+        return False
+    all_tokens = {t for tokens in PLATFORM_ARCH_TOKENS.values() for t in tokens}
+    return "universal" in name or not any(token in name for token in all_tokens)
+
+
 def _entries_from_discovery(asset_dir: Path, repo: str, tag: str) -> list[dict[str, str]]:
     """Build one entry per platform key from whatever the build produced.
 
@@ -249,6 +264,12 @@ def _entries_from_discovery(asset_dir: Path, repo: str, tag: str) -> list[dict[s
     entries: list[dict[str, str]] = []
     for key in PLATFORM_KEYS:
         name = select_artifact(key, names, PLATFORM_SUFFIXES[key])
+        if name is not None and not _is_shared_darwin_artifact(name):
+            # One artifact backs exactly one platform entry — except a
+            # shared universal/token-less macOS bundle, which both darwin
+            # keys name. Arch-tokened bundles stay single-use, so a missing
+            # per-arch bundle still fails discovery loudly below.
+            names.remove(name)
         if name is None:
             raise SystemExit(
                 f"error: no installer found for {key} in {asset_dir} "

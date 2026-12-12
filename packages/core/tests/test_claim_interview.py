@@ -100,6 +100,40 @@ def test_an_answer_the_agent_wrote_itself_is_refused() -> None:
     assert "Every week." in str(raised.value)
 
 
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_a_blank_answer_was_never_heard(blank: str) -> None:
+    #: An empty recorded answer is a substring of every customer turn, so the
+    #: old containment check certified it heard without anyone saying it.
+    check = ClaimCheck(asked=[_FREQ], answers=[blank])
+
+    with pytest.raises(ScoreBeforeQuestionsError):
+        assert_asked_before_scoring(_interview(), check)
+
+
+def test_a_short_answer_inside_a_longer_word_was_never_heard() -> None:
+    #: "yes" is a substring of "Yesterday", but nobody answered yes.
+    transcript = [
+        InterviewTurn("agent", _FREQ),
+        InterviewTurn("agent", _TODAY),
+        InterviewTurn("agent", _COST),
+        InterviewTurn("customer", "Yesterday I checked the dashboard for fun."),
+        InterviewTurn("agent", "That scores 13.0.", wrote_score=True),
+    ]
+    check = ClaimCheck(asked=[_FREQ, _TODAY, _COST], answers=["yes"])
+
+    with pytest.raises(ScoreBeforeQuestionsError):
+        assert_asked_before_scoring(transcript, check)
+
+
+def test_an_answer_spanning_punctuation_is_still_heard() -> None:
+    check = ClaimCheck(
+        asked=[_TODAY],
+        answers=["shared spreadsheet copied"],
+    )
+
+    assert_asked_before_scoring(_interview(), check)
+
+
 def test_a_question_the_person_skipped_still_counts_as_asked() -> None:
     #: Skipping is allowed; pretending is not. Two questions were answered and the
     #: third was put to the person and skipped with a reason, so the interview

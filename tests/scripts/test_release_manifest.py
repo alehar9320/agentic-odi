@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import release_manifest
 from release_manifest import (
     PLATFORM_KEYS,
     PLATFORM_SUFFIXES,
@@ -107,6 +108,47 @@ def test_select_artifact_tokenless_bundle_serves_both_darwin_keys_only_when_alon
 def test_select_artifact_rejects_an_unknown_key():
     with pytest.raises(ValueError, match="unknown platform key"):
         select_artifact("linux-riscv", [], (".AppImage",))
+
+
+def test_select_artifact_never_returns_another_archs_bundle():
+    suffixes = PLATFORM_SUFFIXES["darwin-x86_64"]
+    assert select_artifact("darwin-x86_64", ["s_aarch64.app.tar.gz"], suffixes) is None
+    assert select_artifact("darwin-aarch64", ["s_x86_64.app.tar.gz"], suffixes) is None
+    # A token-less bundle is the bundler's universal tarball, not another
+    # arch's bundle in disguise: it serves both darwin keys (see
+    # test_select_artifact_tokenless_bundle_serves_both_darwin_keys_only_when_alone).
+
+
+def test_select_artifact_falls_through_suffixes_for_an_arch_match():
+    names = ["s_x86_64.app.tar.gz", "s_aarch64.dmg"]
+    chosen = select_artifact("darwin-aarch64", names, PLATFORM_SUFFIXES["darwin-aarch64"])
+    assert chosen == "s_aarch64.dmg"
+
+
+def test_discovery_does_not_reuse_one_bundle_for_both_mac_arches(tmp_path):
+    # A sole arch-tokened bundle must not be reused for the other Mac arch:
+    # discovery fails loud. (A universal/token-less bundle is the one
+    # exception — it legitimately backs both darwin keys.)
+    for name in ["Studio_aarch64.app.tar.gz", "app.AppImage", "app.exe"]:
+        (tmp_path / name).write_text("x")
+        (tmp_path / f"{name}.sig").write_text("sig")
+
+    with pytest.raises(SystemExit, match="darwin"):
+        release_manifest._entries_from_discovery(tmp_path, "o/r", "v1.0.0")
+
+
+def test_discovery_shares_tokenless_universal_bundle_across_darwin_keys(tmp_path):
+    # The universal build ships one token-less tarball; both darwin updater
+    # keys name that single artifact (the workflow's one universal leg).
+    for name in ["Studio.app.tar.gz", "app.AppImage", "app.exe"]:
+        (tmp_path / name).write_text("x")
+        (tmp_path / f"{name}.sig").write_text("sig")
+
+    entries = release_manifest._entries_from_discovery(tmp_path, "o/r", "v1.0.0")
+    by_key = {entry["key"]: entry for entry in entries}
+    assert by_key["darwin-aarch64"]["url"].endswith("/Studio.app.tar.gz")
+    assert by_key["darwin-x86_64"]["url"] == by_key["darwin-aarch64"]["url"]
+    assert by_key["darwin-x86_64"]["signature"] == by_key["darwin-aarch64"]["signature"]
 
 
 def test_build_manifest_carries_the_four_required_fields():
