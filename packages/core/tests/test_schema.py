@@ -1,7 +1,6 @@
-from pydantic import BaseModel
-
 import agentic_odi_core.models as models
 from agentic_odi_core import odi_schema
+from pydantic import BaseModel
 
 
 def test_schema_exposes_every_odi_entity() -> None:
