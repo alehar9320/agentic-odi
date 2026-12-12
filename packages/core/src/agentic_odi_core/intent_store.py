@@ -271,7 +271,7 @@ class IntentStore:
         inserted = 0
         with self.conn:
             for event in events:
-                self.conn.execute(
+                cursor = self.conn.execute(
                     """
                     INSERT OR IGNORE INTO events
                         (event_id, workspace_id, device_id, timestamp,
@@ -288,6 +288,31 @@ class IntentStore:
                         event.get("server_seq"),
                     ),
                 )
+                if cursor.rowcount == 1:
+                    inserted += 1
+                    continue
+                # The insert was ignored: the event_id already exists. Verify
+                # the stored row the way append() does, instead of counting a
+                # dropped event as inserted. A different workspace owns the
+                # id, or the server has already sequenced this event
+                # differently - both are divergent copies, not re-deliveries.
+                # Raising inside `with self.conn` rolls the whole batch back.
+                stored = self.conn.execute(
+                    "SELECT workspace_id, server_seq FROM events WHERE event_id = ?",
+                    (event["event_id"],),
+                ).fetchone()
+                if stored is None:
+                    raise StoreError(f"event {event['event_id']} could not be stored")
+                if stored[0] != event["workspace_id"]:
+                    raise ConflictError(
+                        f"event_id {event['event_id']} already belongs to another workspace"
+                    )
+                incoming_seq = event.get("server_seq")
+                if stored[1] is not None and incoming_seq is not None and stored[1] != incoming_seq:
+                    raise ConflictError(
+                        f"event_id {event['event_id']} was already assigned "
+                        f"server_seq {stored[1]}, not {incoming_seq}"
+                    )
                 self.conn.execute(
                     """
                     UPDATE events SET server_seq = ?
@@ -299,7 +324,6 @@ class IntentStore:
                         event["workspace_id"],
                     ),
                 )
-                inserted += 1
         return inserted
 
     def mark_synced(self, server_seqs: dict[str, int]) -> int:
