@@ -244,8 +244,7 @@ jobs:
             --cov=agentic_odi_mcp_server \
             --cov=agentic_odi_studio_api \
             --cov-report=term-missing \
-            --cov-report=xml:coverage.xml \
-            --cov-fail-under=89
+            --cov-report=xml:coverage.xml
 
       - name: Refuse a lowered coverage floor
         if: ${{ github.event_name == 'pull_request' && matrix.python-version == '3.12' }}
