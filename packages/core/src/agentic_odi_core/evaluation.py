@@ -272,7 +272,6 @@ def advisory_for(
     )
 
 
-
 def classify_value(outcome: Any) -> ValueSize:
     """How defensible an outcome's value estimate is (W1/ALH-64).
 

@@ -64,6 +64,9 @@ def add(
         "--claim-check",
         help="JSON claim check: the questions behind the score. Omit to record an unverified one.",
     ),
+    at: str | None = typer.Option(
+        default=None, help="ISO-8601 timestamp of the initial score. Defaults to now in UTC."
+    ),
     json_output: bool = JSON_OPTION,
 ) -> None:
     """Add a desired Outcome to a Job.
@@ -88,6 +91,8 @@ def add(
         args["score_method"] = method
     if why is not None:
         args["note"] = why
+    if at is not None:
+        args["at"] = at
     if claim_check is not None:
         try:
             args["claim_check"] = json.loads(claim_check)

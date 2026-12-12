@@ -265,6 +265,8 @@ class LocalBackend(Backend):
                 importance_n=args.get("importance_n"),
                 satisfaction_n=args.get("satisfaction_n"),
                 score_method=args.get("score_method", "estimate"),
+                at=args.get("at"),
+                note=args.get("note"),
                 claim_check=claim_check,
                 objectives=args.get("objectives"),
             )
@@ -1469,6 +1471,7 @@ class LocalBackend(Backend):
             offset=args.get("offset", 0),
         )
         return [s.model_dump(mode="json") for s in strategies]
+
     def _accept_candidate(self, args: dict[str, Any]) -> dict[str, Any]:
         from agentic_odi_core import CandidateNotFoundError, candidate_not_found
 
