@@ -991,6 +991,10 @@ class ODIService:
                 if existing.opportunity_low is not None:
                     self.repo.delete_survey_input_set(outcome_id)
         theme_ids = updates.get("theme_ids")
+        if theme_ids is None and updates.get("job_id", existing.job_id) != existing.job_id:
+            #: A move carries the memberships along, so re-check the ones it
+            #: already holds: a theme of the old job would outlive the move.
+            theme_ids = existing.theme_ids
         if theme_ids is not None:
             #: Judge the scope against the job the outcome has after this write,
             #: not the one it has stored: the same call may move it to another

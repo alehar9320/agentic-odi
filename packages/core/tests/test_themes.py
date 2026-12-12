@@ -283,6 +283,26 @@ def test_a_moved_outcome_may_join_a_theme_of_the_job_it_moves_to(service: ODISer
     assert moved.theme_ids == [target.id]
 
 
+def test_moving_an_outcome_out_of_its_job_is_refused_while_a_themed_membership_holds(
+    service: ODIService,
+) -> None:
+    job_id = _job_id(service)
+    other = service.add_job("Onboard a supplier", None)
+    outcome_id = _outcome(
+        service, job_id, "Minimize the time it takes to find a payment when reconciling"
+    )
+    theme = service.add_theme(name="Cash timing", job_id=job_id)
+    service.assign_theme([outcome_id], theme.id)
+
+    #: The memberships travel with the outcome, so a bare move would leave it
+    #: holding a theme of the job it just left.
+    with pytest.raises(ValidationError):
+        service.update_outcome(outcome_id, {"job_id": other.id})
+
+    stored = service.repo.get_outcome(outcome_id)
+    assert stored is not None and stored.job_id == job_id and stored.theme_ids == [theme.id]
+
+
 # --- the service: deleting -----------------------------------------------------
 
 
