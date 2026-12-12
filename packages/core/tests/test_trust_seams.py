@@ -241,6 +241,17 @@ def test_a_band_is_stale_when_a_later_snapshot_moved_the_score() -> None:
     assert provenance.stale is True
 
 
+def test_a_band_is_stale_when_the_score_lies_outside_it_even_if_snapshots_agree() -> None:
+    # Service updates append a snapshot of the new score, so latest == current
+    # by construction; containment must flag the band stale regardless.
+    outcome = _outcome(opportunity_low=8.5, opportunity_high=10.5, opportunity_score=18.0)
+    history = [ScoreSnapshot(outcome_id=outcome.id, opportunity_score=18.0)]
+
+    provenance = persisted_interval(outcome, history)
+
+    assert provenance.stale is True
+
+
 def test_an_outcome_with_no_band_refuses_provenance() -> None:
     with pytest.raises(TrustContractPendingError) as caught:
         persisted_interval(_outcome(), [])
