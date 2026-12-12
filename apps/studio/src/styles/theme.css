@@ -113,6 +113,10 @@
   --radius-lg: 18px;
   --radius-pill: 999px;
 
+  /* The mobile tab bar's own height. The shell and the lenses pad by this plus
+     the device's bottom safe-area inset, so one number keeps them aligned. */
+  --mobile-tab-bar-height: 58px;
+
   /* One leading scale. */
   --leading-tight: 1.15;
   --leading-snug: 1.3;
@@ -10036,10 +10040,6 @@ textarea,
 /* ------------------------------------------------------------------ */
 /* Mobile UX Elevation (390x844 & touch viewports)                    */
 /* ------------------------------------------------------------------ */
-:root {
-  --mobile-tab-bar-height: 58px;
-}
-
 .palette__mobile-head {
   display: none;
 }
