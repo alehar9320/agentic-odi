@@ -339,3 +339,21 @@ def test_parse_accepts_an_envelope_missing_its_advice_fields() -> None:
 def test_parse_ignores_json_that_is_not_an_error() -> None:
     assert parse_tool_result(json.dumps({"id": "JOB-1", "note": "not found is a word too"})) is None
     assert parse_tool_result(json.dumps([{"code": "not_found"}])) is None
+
+
+def test_parse_ignores_success_json_mentioning_not_found_with_a_colon() -> None:
+    text = json.dumps({"id": "JOB-1", "note": "the setting was not found: see the help article"})
+    assert parse_tool_result(text) is None
+
+
+def test_parse_ignores_success_prose_mentioning_not_found_mid_text() -> None:
+    text = "Outcome created. Preference note: theme not found: default applied."
+    assert parse_tool_result(text) is None
+
+
+def test_parse_still_reads_a_bare_legacy_not_found_message() -> None:
+    problem = parse_tool_result("Outcome not found: O-1")
+
+    assert problem is not None
+    assert problem.code is StudioErrorCode.NOT_FOUND
+    assert problem.message == "Outcome not found: O-1"
