@@ -292,8 +292,11 @@ def _guide_body(
         import assistant_ui_ledger
 
         entries, load_errors = assistant_ui_ledger.load_entries(ROOT)
-        if load_errors:
-            raise ValueError(f"invalid assistant-ui ledger entries: {load_errors}")
+        validation_issues = assistant_ui_ledger.validate_entries(entries, root=ROOT)
+        if load_errors or validation_issues:
+            raise ValueError(
+                f"invalid assistant-ui ledger entries: {load_errors + validation_issues}"
+            )
         if slug == "assistant-ui-ledger":
             raw = raw.rstrip() + "\n\n" + assistant_ui_ledger.render_ledger_markdown(entries)
         elif slug == "studio":
