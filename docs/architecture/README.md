@@ -126,7 +126,7 @@ a change.
 - `packages/connectors` also depends on no workspace package: it defines its own
   `EvidenceDraft` rather than importing `core`'s `Evidence`. Whether that
   separation is deliberate is an open question, recorded in
-  [the architecture critique](../superpowers/specs/2026-10-31-architecture-critique-design.md).
+  [the architecture critique](architecture-critique-2026-10-31.md).
 - Every runnable app may depend on `core`; none of them imports another app.
 - The React SPA only talks to `apps/studio-api` over `/api`; it never calls MCP or the LLM directly.
 - The SPA's conversation runtime is assistant-ui, bound to the Studio's own
@@ -275,13 +275,15 @@ Start here, then take the one that answers your question.
 - [Studio banners](banners.md)
 - [Testing](testing.md)
 - [Decisions (ADRs)](adr/README.md) — why the architecture looks the way it does
-- [Architecture critique, 2026-10-31](../superpowers/specs/2026-10-31-architecture-critique-design.md)
+- [Architecture critique, 2026-10-31](architecture-critique-2026-10-31.md)
   — an outside read of the whole system: what is sound, what is at risk, and what
   each finding costs to fix
 
 ## What this does not do
 
 This index describes the repository's architecture, not a deployment guide, an
-API reference, or a tutorial. It does not cover historical designs — those live
-under `docs/superpowers/` as a frozen record — and it does not promise
-capabilities that are still open issues; each document links its own gaps.
+API reference, or a tutorial. It does not cover per-change working plans or
+ephemeral specs — those stay local under `.superpowers/` (see [ADR 0013](adr/0013-ephemeral-specs-stay-out-of-git.md)),
+with durable context recorded in pull request descriptions, issues, and ADRs —
+and it does not promise capabilities that are still open issues; each document
+links its own gaps.

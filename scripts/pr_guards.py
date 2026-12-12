@@ -53,6 +53,14 @@ DEFAULT_GENERATED_EXCLUSIONS: tuple[str, ...] = (
     "**/coverage.xml",
 )
 
+# Ephemeral AI working specs, plans, and session ledgers stay local and untracked
+# (ADR-0013). Committing them pollutes PR diffs and rots after merge.
+EPHEMERAL_ARTIFACT_PREFIXES: tuple[str, ...] = (
+    "docs/superpowers/specs/",
+    "docs/superpowers/plans/",
+    ".superpowers/",
+)
+
 
 @dataclass(frozen=True)
 class GuardConfig:
@@ -147,6 +155,10 @@ def check_deletions(
     return errors
 
 
+def _counts_toward_budget(path: str, config: GuardConfig) -> bool:
+    return not is_generated(path, config) and not path.startswith(EPHEMERAL_ARTIFACT_PREFIXES)
+
+
 def check_diff_budget(
     numstat: Mapping[str, tuple[int, int]],
     config: GuardConfig,
@@ -154,7 +166,7 @@ def check_diff_budget(
     max_deletions: int | None = None,
 ) -> list[str]:
     """Fail when the diff deletes too many lines or touches too many files."""
-    counted = {path: stat for path, stat in numstat.items() if not is_generated(path, config)}
+    counted = {path: stat for path, stat in numstat.items() if _counts_toward_budget(path, config)}
     deletions = sum(deleted for _added, deleted in counted.values())
     changed = len(counted)
     budget = config.max_deletions if max_deletions is None else max_deletions
@@ -210,6 +222,19 @@ def budget_exception(
     return None
 
 
+def check_ephemeral_artifacts(added: Sequence[str]) -> list[str]:
+    """Fail when a PR commits ephemeral AI specs, plans, or session ledgers."""
+    errors: list[str] = []
+    for path in added:
+        if path.startswith(EPHEMERAL_ARTIFACT_PREFIXES):
+            errors.append(
+                f"Committed ephemeral spec/plan {path!r}. Keep working specs and plans "
+                "local and untracked under .superpowers/ (ADR-0013), and put durable "
+                "context in the PR description, linked issue, or docs/architecture/adr/."
+            )
+    return errors
+
+
 def guard_diff_shape(
     *,
     deleted: Sequence[str],
@@ -220,8 +245,10 @@ def guard_diff_shape(
     behind: int = 0,
     branch: str = "",
     budget_exceptions: Sequence[Mapping[str, object]] = (),
+    added: Sequence[str] = (),
 ) -> GuardResult:
     errors = check_deletions(deleted, allowlist, release_lookup)
+    errors.extend(check_ephemeral_artifacts(added))
     entry = budget_exception(branch, budget_exceptions)
     ceiling = None if entry is None else int(entry["max_deletions"])
     errors.extend(check_diff_budget(numstat, config, max_deletions=ceiling))
@@ -687,6 +714,7 @@ def _diff_shape(args: object) -> int:
     branch = args.branch or _git("rev-parse", "--abbrev-ref", head_ref).strip()  # type: ignore[attr-defined]
     status, numstat, _diff = _collect(base_ref, head_ref)
     deleted = [new for change, new, _old in status if change == "D"]
+    added = [new for change, new, _old in status if change == "A" or change.startswith(("R", "C"))]
     behind = int(_git("rev-list", "--count", f"{head_ref}..{base_ref}").strip() or "0")
     result = guard_diff_shape(
         deleted=deleted,
@@ -697,6 +725,7 @@ def _diff_shape(args: object) -> int:
         behind=behind,
         branch=branch,
         budget_exceptions=exceptions,
+        added=added,
     )
     for warning in result.warnings:
         _emit("warning", warning)

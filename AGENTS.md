@@ -90,7 +90,7 @@ Skills speak in actions, not tool names. On Freebuff they resolve as follows:
 | Search the web | `web_search` |
 | Ask your human partner a question | `ask_user` |
 | Dispatch a subagent (`Subagent (general-purpose):` template) | No subagent tool is exposed. Do not fabricate a dispatch; use `executing-plans` and do the work inline. For a second pair of eyes, use the `requesting-code-review` reviewer prompt as a structured self-review, or ask your human partner to start a fresh session. |
-| Enter plan mode | Freebuff has no plan mode. Write designs to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and plans to `docs/superpowers/plans/YYYY-MM-DD-<topic>.md` with `write_file`. |
+| Enter plan mode | Freebuff has no plan mode. Write working designs to `.superpowers/specs/YYYY-MM-DD-<topic>-design.md` and plans to `.superpowers/plans/YYYY-MM-DD-<topic>.md` with `write_file` (gitignored — never commit them). |
 | Persist progress across compaction | Write the ledger and briefs under `.superpowers/sdd/<plan-basename>/` (see `executing-plans`); `write_todos` is a live view, not durable storage. |
 
 Freebuff discovers project skills in `.agents/skills/*/SKILL.md` and lists each skill's name and description in the system prompt. Load one by name with the `skill` tool; reading a `SKILL.md` with `read_files` is only a fallback if the tool fails.
@@ -191,7 +191,7 @@ Skills speak in actions, not tool names. On Kiro CLI they resolve as follows:
 | Search the web | `web_search` tool |
 | Ask your human partner a question | Respond to the user in your message |
 | Dispatch a subagent (`Subagent (general-purpose):` template) | `subagent` tool with a `kiro_default` stage (blocking mode) |
-| Enter plan mode | `todo_list` to track steps; write designs to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` |
+| Enter plan mode | `todo_list` to track steps; write working designs to `.superpowers/specs/YYYY-MM-DD-<topic>-design.md` and plans to `.superpowers/plans/YYYY-MM-DD-<topic>.md` (gitignored — never commit them) |
 | Persist progress across compaction | Write the ledger and briefs under `.superpowers/sdd/<plan-basename>/` (see `executing-plans`) |
 
 Skills live in `.agents/skills/*/SKILL.md`. Kiro has no automatic skill-loading tool — read a `SKILL.md` with the `read` tool before following it.
@@ -209,7 +209,7 @@ For the full Kiro tool reference including subagent dispatch patterns and git wo
 - Keep `README.md` current in the same task whenever code, commands, dependencies, or capabilities change — by updating the source (directory, front-matter field, or contract) and running the generator (`scripts/docs_index.py --write`), never by hand-editing the README.
 - **A new fact adds a file; it never edits an index.** One PR touches at most one generated block. Where a register is needed, change the source — a directory, a front-matter field, or a contract — and run the generator (`scripts/docs_index.py --write`). Hand-editing a generated block is a broken invariant. See the "Where truth lives" table in `.agents/rules/agent_instructions.md`.
 - Architecture and data-flow details live in `docs/architecture/`; update them when the package graph or runtime boundaries change.
-- Superpowers artifacts belong under `docs/superpowers/`: designs in `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, plans in `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`.
+- **Never commit ephemeral specs or implementation plans** (ADR-0013 — overrides upstream `obra/superpowers` defaults). Write working brainstorming designs to `.superpowers/specs/YYYY-MM-DD-<topic>-design.md` and working plans to `.superpowers/plans/YYYY-MM-DD-<topic>.md` (gitignored). Treat source code, tests, commit messages, and the PR description (plus a collapsible `<details>` block or linked issue for non-trivial design rationale) as the primary traceability of change intent; promote lasting cross-cutting decisions to a one-page ADR under `docs/architecture/adr/`. `scripts/pr_guards.py` hard-fails PRs that add files under `docs/superpowers/{specs,plans}/` or `.superpowers/`.
 - Before using `ui-sdk`, follow the `ui-sdk` skill if it's installed, and read `apps/studio/node_modules/@ui-sdk/react/docs/llms.txt`. To build a new component, also search `apps/studio/node_modules/@ui-sdk/react/docs/core.md` by heading, and read `rendering.md` next to it.
 - **Before opening a PR**, run the pre-PR tier: `uv run python scripts/verify.py --changed` (see `.agents/workflows/test.md`). CI owns `--full`. Before asking for merge review, run `--default`. See `docs/architecture/testing.md` for details.
 - Run `uv run pytest` from the root; see `.agents/workflows/test.md` and `docs/architecture/testing.md` for focused commands.
