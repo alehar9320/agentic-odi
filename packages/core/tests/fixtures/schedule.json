@@ -1,0 +1,218 @@
+{
+  "generated_by": "scripts/export_domain_fixtures.py schedule",
+  "core_module": "agentic_odi_core.schedule",
+  "note": "Golden cases for apps/studio/src/domain/schedule.ts. Regenerate with `uv run python scripts/export_domain_fixtures.py schedule`; never hand-edit.",
+  "cases": [
+    {
+      "name": "never run, not yet due",
+      "items": [
+        {
+          "id": "not-due",
+          "name": "Hourly digest",
+          "schedule_expression": "0 * * * *",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T12:00:00+00:00",
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [
+        "not-due"
+      ],
+      "expected_next_run": {
+        "not-due": "2026-03-01T13:00:00+00:00"
+      }
+    },
+    {
+      "name": "never run, due",
+      "items": [
+        {
+          "id": "due-never-run",
+          "name": "Hourly digest",
+          "schedule_expression": "0 * * * *",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T11:00:00+00:00",
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [
+        "due-never-run"
+      ],
+      "expected_next_run": {
+        "due-never-run": "2026-03-01T13:00:00+00:00"
+      }
+    },
+    {
+      "name": "ran once, due again",
+      "items": [
+        {
+          "id": "due-after-run",
+          "name": "Daily sweep",
+          "schedule_expression": "@daily",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T11:55:00+00:00",
+          "last_run_at": "2026-02-28T11:55:00+00:00"
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [
+        "due-after-run"
+      ],
+      "expected_next_run": {
+        "due-after-run": "2026-03-02T00:00:00+00:00"
+      }
+    },
+    {
+      "name": "missed several periods catches up once",
+      "items": [
+        {
+          "id": "missed-many",
+          "name": "Hourly digest",
+          "schedule_expression": "0 * * * *",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T07:00:00+00:00",
+          "last_run_at": "2026-03-01T06:00:00+00:00"
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [
+        "missed-many"
+      ],
+      "expected_next_run": {
+        "missed-many": "2026-03-01T13:00:00+00:00"
+      }
+    },
+    {
+      "name": "cancelled is never due",
+      "items": [
+        {
+          "id": "cancelled",
+          "name": "Cancelled digest",
+          "schedule_expression": "0 * * * *",
+          "status": "cancelled",
+          "next_run_at": "2026-03-01T11:00:00+00:00",
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [],
+      "expected_next_run": {
+        "cancelled": null
+      }
+    },
+    {
+      "name": "completed one-shot has no next run",
+      "items": [
+        {
+          "id": "done",
+          "name": "One-off check",
+          "schedule_expression": "2026-03-01T11:00:00+00:00",
+          "status": "completed",
+          "next_run_at": null,
+          "last_run_at": "2026-03-01T11:00:00+00:00"
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [],
+      "expected_next_run": {
+        "done": null
+      }
+    },
+    {
+      "name": "mixed board selects only due items in input order",
+      "items": [
+        {
+          "id": "a-cancelled",
+          "name": "a-cancelled",
+          "schedule_expression": "0 * * * *",
+          "status": "cancelled",
+          "next_run_at": "2026-03-01T12:00:00+00:00",
+          "last_run_at": null
+        },
+        {
+          "id": "b-due",
+          "name": "b-due",
+          "schedule_expression": "0 * * * *",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T11:30:00+00:00",
+          "last_run_at": null
+        },
+        {
+          "id": "c-future",
+          "name": "c-future",
+          "schedule_expression": "0 * * * *",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T12:30:00+00:00",
+          "last_run_at": null
+        },
+        {
+          "id": "d-due-relative",
+          "name": "d-due-relative",
+          "schedule_expression": "+1h",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T11:59:00+00:00",
+          "last_run_at": null
+        },
+        {
+          "id": "e-failed",
+          "name": "e-failed",
+          "schedule_expression": "0 * * * *",
+          "status": "failed",
+          "next_run_at": "2026-03-01T11:59:00+00:00",
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [
+        "b-due",
+        "d-due-relative"
+      ],
+      "expected_next_run": {
+        "a-cancelled": null,
+        "b-due": "2026-03-01T13:00:00+00:00",
+        "c-future": "2026-03-01T13:00:00+00:00",
+        "d-due-relative": "2026-03-01T13:00:00+00:00",
+        "e-failed": null
+      }
+    },
+    {
+      "name": "no stamped next run falls back to the expression",
+      "items": [
+        {
+          "id": "unstamped-relative-due",
+          "name": "unstamped-relative-due",
+          "schedule_expression": "+1h",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": "2026-03-01T10:00:00+00:00"
+        },
+        {
+          "id": "unstamped-cron-not-due",
+          "name": "unstamped-cron-not-due",
+          "schedule_expression": "0 * * * *",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": "2026-03-01T12:00:00+00:00"
+        },
+        {
+          "id": "unstamped-never-run-not-due",
+          "name": "unstamped-never-run-not-due",
+          "schedule_expression": "+1h",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [
+        "unstamped-relative-due"
+      ],
+      "expected_next_run": {
+        "unstamped-relative-due": "2026-03-01T13:00:00+00:00",
+        "unstamped-cron-not-due": "2026-03-01T13:00:00+00:00",
+        "unstamped-never-run-not-due": "2026-03-01T13:00:00+00:00"
+      }
+    }
+  ]
+}

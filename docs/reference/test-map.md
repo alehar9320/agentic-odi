@@ -298,6 +298,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | The primitive hides the page behind from assistive technology (and marks |
 | `apps/studio/src/diagnostics/bundle.test.ts` | #800: About and diagnostics must report the same runtime facts, and those |
 | `apps/studio/src/diagnostics/redact.test.ts` | — |
+| `apps/studio/src/domain/schedule.test.ts` | The browser's schedule port, checked against the sidecar (issue #1296). |
 | `apps/studio/src/features/flags.test.ts` | — |
 | `apps/studio/src/install.test.ts` | A storage double that only needs the two methods the controller uses. */ |
 | `apps/studio/src/lib/autocomplete.test.ts` | — |
@@ -501,6 +502,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_doc_churn.py` | ``scripts/doc_churn.py``, the instrument that makes conflicts measurable. |
 | `tests/scripts/test_doc_registers.py` | Ratchet: generated documentation registers cannot be hand-edited (issue #1045). |
 | `tests/scripts/test_docs_index.py` | Tests for scripts/docs_index.py. |
+| `tests/scripts/test_export_domain_fixtures.py` | The Studio's schedule port reads a fixture generated from core (issue #1296). |
 | `tests/scripts/test_factory_pipeline_skill.py` | Contract tests for the quota-aware factory-pipeline Antigravity skill. |
 | `tests/scripts/test_factory_queue.py` | Tests for the decoupled factory Next 3 Actions queue generator. |
 | `tests/scripts/test_factory_ui.py` | Tests for the static factory Next 3 Actions HTML queue UI. |
