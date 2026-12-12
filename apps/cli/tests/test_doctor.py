@@ -13,6 +13,8 @@ from agentic_odi_cli.doctor import (
     Check,
     Report,
     _redact,
+    _url_host,
+    _url_port,
     check_db_integrity,
     check_db_path,
     find_repo_root,
@@ -97,6 +99,18 @@ def test_api_key_never_appears_and_url_userinfo_is_redacted(monkeypatch):
     assert secret not in result.stderr
     assert "user" not in _redact("https://user:pass@example.com/mcp")
     assert "pass" not in _redact("https://user:pass@example.com/mcp")
+
+
+def test_url_helpers_tolerate_malformed_bracketed_hosts() -> None:
+    assert _url_port("http://[::1/mcp") is None
+    assert _url_host("http://[::1/mcp") is None
+
+
+def test_url_helpers_parse_valid_urls() -> None:
+    assert _url_port("http://localhost:8000/mcp") == 8000
+    assert _url_host("http://localhost:8000/mcp") == "localhost"
+    assert _url_port("https://example.com/mcp") == 443
+    assert _url_port("http://[::1]:99999/mcp") is None
 
 
 def test_unknown_flag_is_a_usage_error():
