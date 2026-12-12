@@ -54,6 +54,8 @@ export interface Outcome {
   importance?: number | null;
   satisfaction?: number | null;
   opportunity_score?: number | null;
+  opportunity_low?: number | null;
+  opportunity_high?: number | null;
   importance_n?: number | null;
   satisfaction_n?: number | null;
   score_method?: ScoreMethod;

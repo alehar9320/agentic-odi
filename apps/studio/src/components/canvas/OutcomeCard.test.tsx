@@ -10,6 +10,8 @@ const harness = vi.hoisted(() => ({
     updateOutcome: vi.fn(),
     fetchOutcomeEvidence: vi.fn(),
     pushToast: vi.fn(),
+    saveThesis: vi.fn(),
+    settings: { mcp_url: "http://localhost:8000/mcp" },
     // The card lists the records captured against its outcome, so the canvas
     // has to be there even when this test only cares about the copy action.
     canvasState: { kind: "ready", data: { jobs: [], steps: [], outcomes: [], source: "seed" } },

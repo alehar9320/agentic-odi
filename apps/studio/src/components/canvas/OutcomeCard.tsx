@@ -44,7 +44,6 @@ export function OutcomeCard({
     pushToast,
     saveThesis,
     settings,
-    updateOutcome,
   } = useStudio();
   // Records captured against this outcome, with their way back to the source.
   const linkedEvidence = (canvasState.data?.evidence ?? []).filter(
@@ -237,7 +236,6 @@ export function OutcomeCard({
           Opportunity <b>{formatOpportunityScore(opp)}</b>
         </p>
 
-        <p className="card__advances">{formatAdvances(outcome)}</p>
       </DetailBlock>
 
       {latestNote ? (

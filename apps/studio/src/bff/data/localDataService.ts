@@ -343,7 +343,7 @@ export class LocalDataService {
     sample?: {
       importance_n?: number | null;
       satisfaction_n?: number | null;
-      method?: "estimate" | "survey" | "import";
+      score_method?: "estimate" | "survey" | "import";
     },
   ): Promise<void> {
     const snapshot: ScoreSnapshot = {
@@ -355,7 +355,7 @@ export class LocalDataService {
       opportunity_score: outcome.opportunity_score,
       importance_n: sample?.importance_n ?? null,
       satisfaction_n: sample?.satisfaction_n ?? null,
-      score_method: sample?.score_method,
+      score_method: sample?.score_method ?? "estimate",
       note,
     };
     await this.store.putScoreSnapshot(snapshot);
