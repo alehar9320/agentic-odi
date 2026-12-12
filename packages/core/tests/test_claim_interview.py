@@ -100,6 +100,20 @@ def test_an_answer_the_agent_wrote_itself_is_refused() -> None:
     assert "Every week." in str(raised.value)
 
 
+def test_a_blank_answer_is_refused_even_though_empty_string_matches_everything() -> None:
+    #: "" is a substring of every customer turn, so without an explicit blank
+    #: refusal a whitespace answer would be "heard" everywhere and pass.
+    check = ClaimCheck(
+        asked=[_FREQ, _TODAY, _COST],
+        answers=["   ", _PAIRS[1][1], _PAIRS[2][1]],
+    )
+
+    with pytest.raises(ScoreBeforeQuestionsError) as raised:
+        assert_asked_before_scoring(_interview(), check)
+
+    assert "blank" in str(raised.value)
+
+
 def test_a_question_the_person_skipped_still_counts_as_asked() -> None:
     #: Skipping is allowed; pretending is not. Two questions were answered and the
     #: third was put to the person and skipped with a reason, so the interview

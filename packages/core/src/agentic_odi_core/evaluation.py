@@ -45,6 +45,12 @@ _SOLUTION_NOUNS = (
     "report",
     "toggle",
 )
+# Word-boundary patterns (mirroring _find_unit_of_measure): punctuation,
+# plurals, and hyphenated compounds must not defeat the noun check the way
+# a space-surrounded substring match did.
+_SOLUTION_NOUN_PATTERNS = tuple(
+    re.compile(rf"\b{re.escape(noun)}(?:s|es)?\b") for noun in _SOLUTION_NOUNS
+)
 _VAGUE_TERMS = ("better", "improve", "optimize", "faster", "easier")
 _MIN_WORDS = 6
 _MAX_CHARS = 200
@@ -422,7 +428,11 @@ def evaluate_outcome_statement(statement: str) -> dict[str, Any]:
         checks.append({"id": "vague_terms", "ok": True, "message": "", "fix": ""})
 
     # Rule 8: solution nouns
-    solution_found = [noun for noun in _SOLUTION_NOUNS if f" {noun} " in padded]
+    solution_found = [
+        noun
+        for noun, pattern in zip(_SOLUTION_NOUNS, _SOLUTION_NOUN_PATTERNS, strict=True)
+        if pattern.search(lowered)
+    ]
     if solution_found:
         issues.append(
             f"Statement names a solution ({', '.join(solution_found)}), not a customer problem."
@@ -605,6 +615,13 @@ def assert_asked_before_scoring(
             "three or four of them and let the person answer before any number appears."
         )
     for answer in check.answers:
+        if not answer.strip():
+            # "" is a substring of every turn; without this guard a blank
+            # recorded answer would be "heard" everywhere and pass.
+            raise ScoreBeforeQuestionsError(
+                "A recorded answer is blank; record the words the person "
+                "actually said before the score."
+            )
         heard = any(
             turn.speaker == "customer" and answer.strip().casefold() in turn.text.casefold()
             for turn in transcript[:scored_at]
