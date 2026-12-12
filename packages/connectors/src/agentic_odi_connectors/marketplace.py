@@ -382,6 +382,7 @@ class MarketplaceService:
     def _filter(
         self, listings: list[MarketplaceListing], query: str, limit: int
     ) -> list[MarketplaceListing]:
+        limit = max(limit, 0)
         if not query:
             return listings[:limit]
         needle = query.lower()
@@ -397,7 +398,7 @@ class MarketplaceService:
         """Editor's picks: the curated presets, ranked recommended-first."""
         listings = [listing_from_preset(preset) for preset in PRESETS]
         listings.sort(key=lambda item: (not item.is_recommended, item.name))
-        return self._decorate(listings)[:limit], False
+        return self._decorate(listings)[: max(limit, 0)], False
 
     def resolve(self, listing_id: str) -> MarketplaceListing | None:
         """Find one listing by id, for an install request."""
