@@ -347,6 +347,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/onboarding/sampleCleanup.test.ts` | — |
 | `apps/studio/src/state/StudioContext.test.tsx` | The browser BFF is the first-run answer path, and it lives in IndexedDB. |
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | The split (#505) is only real if the two values move independently: a canvas |
+| `apps/studio/src/state/connection.test.ts` | A rejected key arrives from the sidecar's probe as the SDK's own text. It is |
 | `apps/studio/src/state/deviceStatus.test.ts` | A probed list shaped like the registry's: every id present, all unavailable. */ |
 | `apps/studio/src/state/probeBreaker.test.ts` | A controllable clock, so the breaker's window is tested without waiting. */ |
 | `apps/studio/src/state/regions.test.ts` | The navigation contract from #735, proved without a renderer: |
