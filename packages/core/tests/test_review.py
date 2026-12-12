@@ -18,6 +18,7 @@ Readiness choices pinned here (the increment's blockers):
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 
 import pytest
@@ -27,18 +28,10 @@ from agentic_odi_core.decision_review import (
     ORPHANED,
     review_decision,
 )
-from agentic_odi_core.models import Decision, ScoreSnapshot
-from agentic_odi_core.repository import InMemoryRepository
-from agentic_odi_core.services import DecisionNotFoundError, ODIService
-
-
-import asyncio
 from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.evaluation import OutcomeStatementError
-from agentic_odi_core.models import CandidateStatus, ExtractedCandidate
-from agentic_odi_core.services import JobNotFoundError, ODIService, OutcomeNotFoundError
-
-VALID = "Minimize the time it takes to onboard a new customer when they sign up."
+from agentic_odi_core.models import CandidateStatus, Decision, ExtractedCandidate, ScoreSnapshot
+from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.review import (
     CandidateAlreadyDecidedError,
     CandidateNotFoundError,
@@ -46,11 +39,21 @@ from agentic_odi_core.review import (
     merge_candidate,
     reject_candidate,
 )
+from agentic_odi_core.services import (
+    DecisionNotFoundError,
+    JobNotFoundError,
+    ODIService,
+    OutcomeNotFoundError,
+)
 from agentic_odi_core.spine_extraction import (
     FixtureStatementExtractor,
     Proposal,
     extract_candidates,
 )
+
+VALID = "Minimize the time it takes to onboard a new customer when they sign up."
+
+
 @pytest.fixture()
 def service() -> ODIService:
     return ODIService(InMemoryRepository())
