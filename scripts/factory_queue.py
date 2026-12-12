@@ -327,7 +327,10 @@ def compute_velocity(merged_prs: list[dict[str, Any]], now: datetime) -> dict[st
             if not isinstance(pr, dict) or not pr.get("mergedAt"):
                 continue
             merged_at = _ts(str(pr["mergedAt"]))
-            if merged_at >= cutoff:
+            # The window is [now - days, now]: a future-dated merge (clock
+            # skew or malformed payload) is not yet velocity, however real
+            # it will become when time catches up.
+            if cutoff <= merged_at <= now:
                 rows.append((pr, merged_at))
 
         durations: list[float] = []
