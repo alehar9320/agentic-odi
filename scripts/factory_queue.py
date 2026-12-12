@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 from collections import Counter
 from dataclasses import dataclass
@@ -42,6 +43,8 @@ from pr_triage import (
 
 SCHEMA_VERSION = "factory-queue-v1"
 STALE_CLAIM_AGE = timedelta(hours=24)
+# Whole-token issue references: "#12" in "#123"/"#123456" must not match.
+_ISSUE_REF_RE = re.compile(r"(?<![\w#])#(\d+)(?!\w)")
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
@@ -279,6 +282,7 @@ def find_stale_claims(
     repo_slug = repo or "alehar9320/agentic-odi"
     stale: list[dict[str, Any]] = []
     joined_bodies = "\n".join(open_pr_bodies)
+    referenced = {int(m) for m in _ISSUE_REF_RE.findall(joined_bodies)}
     for issue in issues:
         if not isinstance(issue, dict):
             continue
@@ -286,7 +290,7 @@ def find_stale_claims(
         updated_at = _ts(str(issue.get("updatedAt") or "1970-01-01T00:00:00Z"))
         if now - updated_at <= STALE_CLAIM_AGE:
             continue
-        if f"#{number}" in joined_bodies:
+        if number in referenced:
             continue
         age_hours = int((now - updated_at).total_seconds() // 3600)
         stale.append(
