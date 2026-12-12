@@ -431,9 +431,11 @@ def _local_tools(catalog: UiCatalog | None) -> list[dict[str, Any]]:
 def _parse_arguments(raw: str) -> dict[str, Any]:
     try:
         parsed = json.loads(raw or "{}")
-    except json.JSONDecodeError:
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"malformed tool arguments JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("tool arguments must be a JSON object")
+    return parsed
 
 
 def _collect_tool_calls(delta: Any, tool_calls: dict[int, dict[str, str]]) -> None:
@@ -1088,9 +1090,28 @@ async def _turn_frames(
 
             for entry in tool_calls.values():
                 name = entry["name"]
-                arguments = _parse_arguments(entry["arguments"])
                 counters["tool_calls"] += 1
                 errors_before = counters["tool_errors"]
+                try:
+                    arguments = _parse_arguments(entry["arguments"])
+                except ValueError as exc:
+                    # A malformed call never executes -- not even with the
+                    # empty arguments it used to collapse to. The error
+                    # rides back as this call's tool result so the model
+                    # can retry with well-formed JSON next round.
+                    counters["tool_errors"] += 1
+                    result_str = f"Error calling {name}: {exc}"
+                    yield frame("tool", {"name": name, "status": "error", "preview": result_str})
+                    _record_tool_part(parts, entry["id"], name, "error", result_str)
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": entry["id"],
+                            "name": name,
+                            "content": result_str,
+                        }
+                    )
+                    continue
 
                 declined: str | None = None
                 if request.approvals and approvals is not None and is_mutating_tool(name):
