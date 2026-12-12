@@ -336,7 +336,10 @@ def persisted_interval(
     Reads ``opportunity_low``/``opportunity_high`` off the outcome. A band is
     stale when the latest accepted snapshot's score differs from the score the
     band was computed against, because an edit after the band was stored
-    invalidates it rather than silently redefining it.
+    invalidates it rather than silently redefining it. It is also stale when
+    the point score falls outside the band itself -- a band must contain the
+    score it bounds -- which catches service writes that append a fresh
+    snapshot (making latest == current by construction) under an old band.
     """
     if outcome.opportunity_low is None or outcome.opportunity_high is None:
         raise TrustContractPendingError("persisted_interval", IntervalProvenancePolicy)
@@ -346,6 +349,10 @@ def persisted_interval(
     if history and computed_score is not None:
         latest = history[-1].opportunity_score
         stale = latest is not None and latest != computed_score
+    if computed_score is not None and not (
+        outcome.opportunity_low <= computed_score <= outcome.opportunity_high
+    ):
+        stale = True
     return IntervalProvenance(
         outcome_id=outcome.id,
         low=outcome.opportunity_low,
