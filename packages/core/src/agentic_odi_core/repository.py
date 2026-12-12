@@ -157,15 +157,10 @@ def compute_evidence_fingerprint(
     ``url`` and ``raw`` describe the same customer quote / observation, so a
     repeat import or promotion must not create a duplicate evidence row.
     """
-    payload = "|".join(
-        [
-            source_kind,
-            source_name,
-            name,
-            content,
-            url or "",
-            json.dumps(raw or {}, sort_keys=True),
-        ]
+    payload = json.dumps(
+        [source_kind, source_name, name, content, url or "", raw or {}],
+        sort_keys=True,
+        separators=(",", ":"),
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 

@@ -481,6 +481,46 @@ def test_add_evidence_deduplicates_by_fingerprint(service: ODIService) -> None:
     assert service.list_evidence(job_id=job.id) == [first]
 
 
+def test_evidence_fingerprint_distinguishes_boundary_shifted_fields() -> None:
+    from agentic_odi_core.repository import compute_evidence_fingerprint
+
+    first = compute_evidence_fingerprint(
+        "manual", "src", "name", "content|https://x", "https://y", None
+    )
+    second = compute_evidence_fingerprint(
+        "manual", "src", "name", "content", "https://x|https://y", None
+    )
+
+    assert first != second
+    # Preserved equivalences: url None == "", raw None == {}.
+    assert compute_evidence_fingerprint(
+        "manual", "src", "name", "content", None, None
+    ) == compute_evidence_fingerprint("manual", "src", "name", "content", "", {})
+
+
+def test_add_evidence_does_not_dedupe_boundary_shifted_records(service: ODIService) -> None:
+    job = service.add_job("Job")
+    first = service.add_evidence(
+        source_name="src",
+        source_kind="manual",
+        name="name",
+        content="content|https://x",
+        url="https://y",
+        job_id=job.id,
+    )
+    second = service.add_evidence(
+        source_name="src",
+        source_kind="manual",
+        name="name",
+        content="content",
+        url="https://x|https://y",
+        job_id=job.id,
+    )
+
+    assert second.id != first.id
+    assert len(service.list_evidence(job_id=job.id)) == 2
+
+
 def test_add_evidence_different_content_is_not_deduplicated(service: ODIService) -> None:
     job = service.add_job("Job")
     first = service.add_evidence(
