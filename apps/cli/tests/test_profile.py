@@ -1,5 +1,6 @@
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -208,7 +209,23 @@ def test_save_sets_created_at_when_missing(monkeypatch, tmp_path):
 
     assert loaded is not None
     assert loaded.created_at is not None
-    assert loaded.created_at.endswith("Z")
+    assert loaded.created_at.endswith("+00:00")
+
+
+def test_saved_created_at_is_parseable_by_fromisoformat(monkeypatch, tmp_path):
+    # isoformat() writes "+00:00", which datetime.fromisoformat parses on
+    # every supported Python (3.10 cannot parse a trailing "Z"). Asserting
+    # the suffix keeps this red on 3.11+ too, where "Z" also parses.
+    _isolate(monkeypatch, tmp_path)
+
+    profile.save_baseline(profile.Baseline(product_name="Acme"))
+    loaded = profile.load_baseline()
+
+    assert loaded is not None
+    assert loaded.created_at is not None
+    assert loaded.created_at.endswith("+00:00")
+    parsed = datetime.fromisoformat(loaded.created_at)
+    assert parsed.tzinfo is not None
 
 
 def test_save_preserves_an_explicit_created_at(monkeypatch, tmp_path):
@@ -415,9 +432,9 @@ def test_llm_profile_save_sets_timestamps(monkeypatch, tmp_path):
 
     assert loaded is not None
     assert loaded.created_at is not None
-    assert loaded.created_at.endswith("Z")
+    assert loaded.created_at.endswith("+00:00")
     assert loaded.updated_at is not None
-    assert loaded.updated_at.endswith("Z")
+    assert loaded.updated_at.endswith("+00:00")
 
 
 def test_chat_config_from_env_falls_back_to_profile(monkeypatch, tmp_path):

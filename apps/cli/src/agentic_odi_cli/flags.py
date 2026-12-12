@@ -111,7 +111,7 @@ def load_flags() -> FeatureFlags:
 def save_flags(flags: FeatureFlags) -> Path:
     cfg_dir = config_dir()
     cfg_dir.mkdir(parents=True, exist_ok=True)
-    flags.updated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    flags.updated_at = datetime.now(timezone.utc).isoformat()
     target = flags_file()
     tmp = target.with_name(target.name + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
