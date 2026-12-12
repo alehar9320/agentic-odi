@@ -14,6 +14,7 @@ import {
 } from "./migrations";
 import {
   MAX_CONVERSATION_TITLE,
+  assertWorkspaceSnapshotShape,
   byCreated,
   bySeq,
   type DrainLease,
@@ -659,6 +660,11 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
+    // Validate before touching anything, then clear+put in ONE transaction:
+    // a malformed snapshot (or a failing put) aborts the transaction and
+    // the previous workspace survives, instead of a committed clearAll
+    // followed by a throw.
+    assertWorkspaceSnapshotShape(snapshot);
     return this.write(async () => {
       const activeConversationId = await this.getPreference("active_conversation_id");
       // Clear and refill in one transaction: clearing first in its own
