@@ -505,6 +505,19 @@ def test_evaluate_outcome_job_error_surfaces_as_a_backend_error():
         _parse_remote("evaluate_outcome", "Job not found: missing")
 
 
+def test_local_backend_evaluate_outcome_missing_job_raises_backend_error(tmp_path):
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+
+    with pytest.raises(BackendError, match="Job not found: missing"):
+        backend.call(
+            "evaluate_outcome",
+            {
+                "statement": "Minimize the time to publish when a plugin is ready.",
+                "job_id": "missing",
+            },
+        )
+
+
 def test_local_backend_get_outcome_interval_reports_a_no_band(tmp_path):
     backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
     job_id = backend.call("add_job", {"name": "Job J"})["id"]
