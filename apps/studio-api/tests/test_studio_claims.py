@@ -165,6 +165,26 @@ def test_a_marker_inside_a_fence_is_literal() -> None:
     assert all("E-1" not in claim.text for claim in claims)
 
 
+def test_claims_after_a_same_line_fence_are_not_stranded() -> None:
+    text = "First claim here.\n```inline code``` trailing prose.\nSecond claim here.\nThird claim here."
+
+    claims = split_claims(text)
+
+    assert [claim.text for claim in claims] == [
+        "First claim here.",
+        "Second claim here.",
+        "Third claim here.",
+    ]
+
+
+def test_a_tilde_fence_is_not_read_as_prose() -> None:
+    text = "~~~python\nFake claim inside tilde fence.\n~~~\nReal claim here."
+
+    claims = split_claims(text)
+
+    assert [claim.text for claim in claims] == ["Real claim here."]
+
+
 def test_headings_and_questions_make_no_claim() -> None:
     claims = split_claims("### What customers said\nWhat did they say?\n")
 
@@ -276,6 +296,53 @@ def test_a_resolver_accepts_an_id_from_the_local_store() -> None:
 
     assert claims[0].status == "cited"
     assert claims[0].evidence[0].name == "Local"
+
+
+def test_an_argument_only_id_is_not_evidence_even_when_the_store_rejects_it() -> None:
+    """Arguments are the model's assertions; only results are evidence.
+
+    A fabricated id passed to get_evidence (error result, store resolver
+    returns None) must not classify the sentence cited.
+    """
+    index = EvidenceIndex(resolver=lambda identifier: None)
+    index.ingest(
+        "get_evidence",
+        {"evidence_id": "fabricated-1"},
+        '{"error": "not found"}',
+    )
+
+    claims = split_claims("Users abandon onboarding. [[ev:fabricated-1]]", index)
+
+    assert claims[0].status == "uncited"
+    assert claims[0].reason == UNKNOWN_EVIDENCE_ID
+    assert claims[0].evidence == ()
+
+
+def test_an_argument_only_id_is_not_evidence_without_a_resolver() -> None:
+    index = EvidenceIndex()
+    index.ingest("get_evidence", {"evidence_ids": ["fabricated-2"]}, "ok")
+
+    claims = split_claims("Users churn. [[ev:fabricated-2]]", index)
+
+    assert claims[0].status == "uncited"
+    assert claims[0].reason == UNKNOWN_EVIDENCE_ID
+    assert claims[0].evidence == ()
+
+
+def test_a_result_record_cites_only_the_id_it_returned() -> None:
+    index = EvidenceIndex()
+    index.ingest(
+        "get_evidence",
+        {"evidence_id": "fabricated-3"},
+        '{"id": "real-1", "name": "Real call", "source_name": "Gong"}',
+    )
+
+    claims = split_claims("Users churn. [[ev:fabricated-3]]", index)
+    assert claims[0].status == "uncited"
+
+    claims = split_claims("Users churn. [[ev:real-1]]", index)
+    assert claims[0].status == "cited"
+    assert claims[0].evidence[0].name == "Real call"
 
 
 def test_an_empty_reply_has_no_claims() -> None:

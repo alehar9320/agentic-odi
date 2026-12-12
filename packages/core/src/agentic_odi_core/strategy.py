@@ -201,7 +201,7 @@ def _rejected_reason(kind: StrategyKind, facts: _Facts) -> str:
             )
         return "an underserved segment is the better place to spend"
     if facts.orphans:
-        return "the job those outcomes describe is already in the store, so the market is not new"
+        return "orphaned outcomes exist, but another path has stronger evidence right now"
     return (
         "every outcome maps to a job already in the store, so there is no job that is entirely "
         "unaddressed"
