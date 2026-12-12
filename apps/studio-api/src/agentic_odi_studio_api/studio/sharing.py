@@ -21,8 +21,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import os
 import secrets
+import socket
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -116,9 +118,24 @@ class MintedShare:
 
 def is_loopback_base(url: str) -> bool:
     """True when the public base names this machine only, so a minted link
-    opened anywhere else reaches nothing (or the recipient's own loopback)."""
-    host = (urlparse(url).hostname or "").lower()
-    return host in {"127.0.0.1", "localhost", "::1"}
+    opened anywhere else reaches nothing (or the recipient's own loopback).
+
+    Spellings are canonicalized first: trailing dots, ``*.localhost``
+    names (RFC 6761), and shorthand IPv4 forms resolvers accept
+    (``127.1``) all name this machine. Anything unparseable is remote --
+    the safe direction for a security predicate.
+    """
+    host = (urlparse(url).hostname or "").lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        pass
+    try:
+        return ipaddress.ip_address(socket.inet_aton(host)).is_loopback
+    except (OSError, ValueError):
+        return False
 
 
 def public_base_url() -> str:

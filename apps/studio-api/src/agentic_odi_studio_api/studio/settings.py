@@ -19,6 +19,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from agentic_odi_core.errors import ConfigurationError
+
 from agentic_odi_studio_api.studio.paths import profile_path
 
 CONFIG_FIELDS = ("base_url", "model", "mcp_url")
@@ -53,11 +55,15 @@ class StudioSettings:
             raw = self.path.read_text(encoding="utf-8")
         except OSError:
             return {}
+        if not raw.strip():
+            return {}
         try:
             parsed = json.loads(raw)
-        except (TypeError, ValueError):
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
+        except (TypeError, ValueError) as exc:
+            raise ConfigurationError(f"settings file {self.path} is not valid JSON: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise ConfigurationError(f"settings file {self.path} must contain a JSON object")
+        return parsed
 
     def _write(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,6 +80,7 @@ class StudioSettings:
         secret store, and a settings edit must never move it here.
         """
         with self._lock:
+            self._read()
             for field in CONFIG_FIELDS:
                 if field in values:
                     self._values[field] = str(values.get(field) or "")

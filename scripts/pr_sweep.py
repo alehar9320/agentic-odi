@@ -55,7 +55,14 @@ BUCKETS = (
     "needs-review",
 )
 
-PR_REFERENCE = re.compile(r"#(\d+)")
+# Explicit supersession declarations only: a mere mention of a merged PR
+# (follow-up, revert, dependency, changelog) is not supersession. The verb
+# must bind the reference (`#N` or a `/pull/N` URL) and not be negated.
+SUPERSEDED_REFERENCE = re.compile(
+    r"(?i)\b(?:superseded\s+by|supersedes|replaced\s+by|replaces)\s*:?\s*"
+    r"(?:#|https?://\S+?/pull/|/pull/)(\d+)(?!\w)"
+)
+_NEGATION_TAIL = re.compile(r"(?:\bnot\b|\bnever\b|n't)\s*$", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------------------
@@ -258,9 +265,20 @@ def _is_stacked(pr: OpenPullRequest, context: SweepContext) -> bool:
     return pr.base_ref != pr.head_ref and pr.base_ref in context.open_heads
 
 
+def _superseded_numbers(body: str) -> list[int]:
+    """Numbers an explicit, non-negated supersession declaration binds."""
+    numbers: list[int] = []
+    for match in SUPERSEDED_REFERENCE.finditer(body):
+        prefix = body[max(0, match.start() - 24) : match.start()]
+        if _NEGATION_TAIL.search(prefix):
+            continue
+        numbers.append(int(match.group(1)))
+    return numbers
+
+
 def _is_superseded(pr: OpenPullRequest, context: SweepContext) -> bool:
-    """The body names a pull request that has already merged."""
-    return any(int(ref) in context.merged_numbers for ref in PR_REFERENCE.findall(pr.body))
+    """The body explicitly declares this PR superseded by a merged PR."""
+    return any(n in context.merged_numbers for n in _superseded_numbers(pr.body))
 
 
 def bucket(pr: OpenPullRequest, context: SweepContext) -> str:
