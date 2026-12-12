@@ -55,6 +55,7 @@ import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
 import { BffError } from "../bff/errors";
 import { applyPendingWrites } from "../bff/pending";
+import { currentDataPort, hasSyncTarget } from "./dataPort";
 
 /** A failure the sidecar reported, kept whole so the UI can show it. */
 export class StudioApiError extends Error {
@@ -320,6 +321,11 @@ async function withLocal<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
 ): Promise<T> {
+  // The port is chosen once per runtime, so a hosted page with no sidecar never
+  // pays for a doomed `/api` call before falling back.
+  if (currentDataPort() === "local") {
+    return local(await getStudioBff());
+  }
   try {
     return await sidecar();
   } catch (error) {
@@ -347,6 +353,12 @@ async function queuedWrite<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
 ): Promise<T> {
+  // Nothing will sync when the browser is primary, so the write is not queued
+  // and the receipt must not promise a sync that can never happen.
+  if (currentDataPort() === "local") {
+    const record = await local(await getStudioBff());
+    return { ...record, pending: false } as T;
+  }
   try {
     return await sidecar();
   } catch (error) {
@@ -357,7 +369,7 @@ async function queuedWrite<T>(
     const record = await local(bff);
     // `pending` rides along on the record so the caller's receipt can say where
     // the change lives; it is not part of the entity the sidecar returns.
-    return { ...record, pending: true } as T;
+    return { ...record, pending: hasSyncTarget() } as T;
   }
 }
 
@@ -869,7 +881,7 @@ export async function streamChat(
   onEvent: ChatEventHandler,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (workerHasNoSidecar && !request.base_url.trim()) {
+  if (currentDataPort() === "local" || (workerHasNoSidecar && !request.base_url.trim())) {
     const bff = await getStudioBff();
     await bff.chat.stream(request, onEvent, signal);
     return;
