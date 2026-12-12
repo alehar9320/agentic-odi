@@ -1129,6 +1129,8 @@ class InMemoryRepository:
     def list_messages(
         self, conversation_id: str, limit: int | None = None, before: str | None = None
     ) -> list[Message]:
+        if limit is not None and limit < 0:
+            raise ValueError("limit must be >= 0")
         items = [
             message
             for message in self.messages.values()
@@ -1136,10 +1138,11 @@ class InMemoryRepository:
         ]
         if before is not None:
             ids = [message.id for message in items]
-            if before in ids:
-                items = items[: ids.index(before)]
+            if before not in ids:
+                raise ValueError(f"unknown message: {before}")
+            items = items[: ids.index(before)]
         if limit is not None:
-            items = items[-limit:]
+            items = items[-limit:] if limit else []
         return items
 
     def save_brief(self, brief: Brief) -> Brief:
