@@ -87,6 +87,7 @@ review.
 The browser-level end-to-end suite and the desktop build are **not** part of
 this tier. They need a browser download, a running sidecar, and the Rust
 toolchain, and they are CI's job.
+**Optional test tooling (e2e/visual):** install with `npm --prefix apps/studio run install:test-tooling` and browsers with `npx --prefix apps/studio playwright install chromium`.
 
 ## 3. Full tier — CI's job
 
