@@ -7555,6 +7555,31 @@ details[open] summary {
   font-size: 10.5px;
 }
 
+/* The state word, so a row says what it is doing without colour alone. */
+.attachment-chip__state {
+  color: var(--faint);
+  font-size: 10.5px;
+  flex: none;
+}
+
+.attachment-chip__state[data-state="reading"] {
+  color: var(--muted);
+}
+
+.attachment-chip__retry {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 10.5px;
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+}
+
+.attachment-chip__retry:hover {
+  text-decoration: underline;
+}
+
 .composer[data-dragging="true"] .composer__shell {
   animation: none;
   transform: none;
