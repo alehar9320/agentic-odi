@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ConflictError, StoreCorrupt
 from agentic_odi_core.events import Event
 from agentic_odi_core.intent_store import IntentStore
 
@@ -199,6 +199,37 @@ def test_mark_synced_counts_only_rows_that_were_pending(store: IntentStore) -> N
     assert [event["server_seq"] for event in store.get_stream()] == [10, 11]
 
 
+def test_mark_synced_refuses_a_duplicate_server_seq_in_one_call(store: IntentStore) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    store.append("JOB_CREATED", {"id": "job-2"}, event_id="evt-2")
+
+    with pytest.raises(ConflictError, match="duplicate"):
+        store.mark_synced({"evt-1": 7, "evt-2": 7})
+
+    assert [event["server_seq"] for event in store.get_stream()] == [None, None]
+
+
+def test_mark_synced_refuses_a_seq_already_held_by_another_event(store: IntentStore) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    store.append("JOB_CREATED", {"id": "job-2"}, event_id="evt-2")
+    store.mark_synced({"evt-1": 7})
+
+    with pytest.raises(ConflictError, match="already"):
+        store.mark_synced({"evt-2": 7})
+
+    assert store.pending_count("local") == 1
+
+
+@pytest.mark.parametrize("seq", [0, -1, True, 2.5])
+def test_mark_synced_refuses_invalid_server_seqs(store: IntentStore, seq) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+
+    with pytest.raises(ValueError, match="positive"):
+        store.mark_synced({"evt-1": seq})
+
+    assert store.pending_count("local") == 1
+
+
 def test_the_sync_cursor_round_trips_and_the_last_write_wins(store: IntentStore) -> None:
     assert store.get_cursor("local") == 0
 
@@ -208,6 +239,29 @@ def test_the_sync_cursor_round_trips_and_the_last_write_wins(store: IntentStore)
     store.set_cursor("local", "https://two.example", 9)
     assert store.get_cursor("local") == 9
     assert store.get_cursor("other") == 0
+
+
+def test_the_cursor_cannot_regress_for_the_same_remote(store: IntentStore) -> None:
+    store.set_cursor("local", "https://remote.example", 10)
+
+    with pytest.raises(ValueError, match="backwards"):
+        store.set_cursor("local", "https://remote.example", 3)
+
+    assert store.get_cursor("local") == 10
+
+
+def test_the_cursor_refuses_a_negative_seq(store: IntentStore) -> None:
+    with pytest.raises(ValueError, match="non-negative"):
+        store.set_cursor("local", "https://remote.example", -5)
+
+    assert store.get_cursor("local") == 0
+
+
+def test_switching_remotes_may_reset_the_cursor(store: IntentStore) -> None:
+    store.set_cursor("local", "https://one.example", 9)
+    store.set_cursor("local", "https://two.example", 4)
+
+    assert store.get_cursor("local") == 4
 
 
 def test_retag_workspace_moves_events_and_forgets_the_old_cursor(store: IntentStore) -> None:
@@ -268,3 +322,16 @@ def test_close_is_idempotent_and_a_late_checkpoint_is_safe(tmp_path: Path) -> No
     instance.close()
     instance.close()
     instance.checkpoint("PASSIVE")
+
+
+def test_a_corrupt_payload_raises_store_corrupt(store: IntentStore) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    with store.conn:
+        store.conn.execute("UPDATE events SET payload = 'not json' WHERE event_id = 'evt-1'")
+
+    with pytest.raises(StoreCorrupt) as raised:
+        store.get_stream()
+
+    assert raised.value.path.endswith("events.db")
+    assert raised.value.problems
+    assert "payload" in raised.value.problems[0]

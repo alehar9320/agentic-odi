@@ -725,8 +725,22 @@ class StudioMemory:
         The turn itself is accepted as well as its row id, because a caller
         that just stored one holds the object and not the number.
         """
-        turn_id = turn if isinstance(turn, int) else turn.id
+        if isinstance(turn, bool):
+            raise MemoryError("turn must be a row id or Turn, not a boolean")
+        if isinstance(turn, int):
+            turn_id = turn
+        elif isinstance(turn, Turn):
+            turn_id = turn.id
+        else:
+            raise MemoryError("turn must be a row id or Turn")
+        if isinstance(turn_id, bool) or not isinstance(turn_id, int):
+            raise MemoryError("turn id must be an integer")
         with self._lock, self._connection:
+            exists = self._connection.execute(
+                "SELECT 1 FROM turns WHERE id = ?", (turn_id,)
+            ).fetchone()
+            if exists is None:
+                raise MemoryError(f"unknown turn: {turn_id}")
             self._connection.execute("DELETE FROM turn_citations WHERE turn_id = ?", (turn_id,))
             for claim in claims:
                 ids = [snapshot.id for snapshot in claim.evidence]

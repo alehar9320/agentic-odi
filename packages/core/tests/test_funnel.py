@@ -397,3 +397,35 @@ def test_an_in_memory_workspace_counts_nothing_and_fails_nothing() -> None:
     count_reset(service)
 
     assert all(view["counts"] == 0 for view in read_counts(service).values())
+
+
+def test_stats_bounds_are_chronological_not_append_ordered(store) -> None:
+    record_launch(store, session_id="s1", at="2026-02-01T00:00:00+00:00")
+    record_launch(store, session_id="s2", at="2026-01-01T00:00:00+00:00")
+
+    launch = stats(store)["launch"]
+
+    assert launch["counts"] == 2
+    assert launch["first_seen"] == "2026-01-01T00:00:00+00:00"
+    assert launch["last_seen"] == "2026-02-01T00:00:00+00:00"
+
+
+def test_stats_bounds_compare_instants_across_offsets(store) -> None:
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T01:00:00+01:00"})
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T00:30:00+00:00"})
+
+    launch = stats(store)["launch"]
+
+    assert launch["first_seen"] == "2026-01-01T01:00:00+01:00"
+    assert launch["last_seen"] == "2026-01-01T00:30:00+00:00"
+
+
+def test_stats_unparseable_timestamps_count_but_do_not_bound(store) -> None:
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": "not-a-date"})
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T00:00:00+00:00"})
+
+    launch = stats(store)["launch"]
+
+    assert launch["counts"] == 2
+    assert launch["first_seen"] == "2026-01-01T00:00:00+00:00"
+    assert launch["last_seen"] == "2026-01-01T00:00:00+00:00"

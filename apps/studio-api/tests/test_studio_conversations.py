@@ -482,3 +482,34 @@ def test_the_tree_endpoint_restores_claims_with_their_labels() -> None:
     claims = body["messages"][0]["claims"]
     assert [claim["status"] for claim in claims] == ["cited", "hypothesis"]
     assert claims[0]["evidence"] == [{"id": "E-1", "name": "Call with Acme", "source_name": "Gong"}]
+
+
+def test_add_citations_rejects_a_boolean_turn_id() -> None:
+    memory = _memory()
+    conversation = memory.create_conversation()
+    claims = split_claims(CONTENT, _evidence_index())
+    turn_id = memory.append_turn(conversation.id, "assistant", CONTENT, "m-1", None)
+    memory.add_citations(turn_id, claims)
+
+    with pytest.raises(MemoryError):
+        memory.add_citations(True, claims)  # type: ignore[arg-type]
+
+    assert len(memory.citations_for_turn(turn_id)) == len(claims)
+
+
+def test_add_citations_rejects_an_unknown_turn() -> None:
+    memory = _memory()
+    claims = split_claims(CONTENT, _evidence_index())
+
+    with pytest.raises(MemoryError, match="unknown turn"):
+        memory.add_citations(9999, claims)
+
+
+def test_add_citations_rejects_a_string_turn_id() -> None:
+    memory = _memory()
+    conversation = memory.create_conversation()
+    claims = split_claims(CONTENT, _evidence_index())
+    turn_id = memory.append_turn(conversation.id, "assistant", CONTENT, "m-1", None)
+
+    with pytest.raises(MemoryError):
+        memory.add_citations(str(turn_id), claims)  # type: ignore[arg-type]

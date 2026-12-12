@@ -256,6 +256,21 @@ def reset(
     )
 
 
+def _parse_instant(value: str) -> datetime | None:
+    """Parse an ISO-8601 timestamp to an aware UTC instant, or None.
+
+    A trailing ``Z`` is normalized; a naive value reads as UTC (stored
+    timestamps are UTC). Anything unparseable is None, never a guess.
+    """
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def stats(
     store: EventStore | None,
     *,
@@ -269,15 +284,20 @@ def stats(
     records = _records(store, workspace_id)
     summary: dict[str, dict[str, Any]] = {}
     for name in FUNNEL_NAMES:
-        seen = [
-            str(event["payload"].get("at"))
-            for event in records
-            if event["payload"].get("name") == name
+        matching = [event for event in records if event["payload"].get("name") == name]
+        # Bounds are chronological (min/max parseable instant), not append
+        # order: backfilled events arrive out of order. Occurrences without
+        # a usable string timestamp still count, but contribute no bound.
+        timed = [
+            (instant, at)
+            for event in matching
+            if isinstance((at := event["payload"].get("at")), str)
+            and (instant := _parse_instant(at)) is not None
         ]
         summary[name] = {
-            "counts": len(seen),
-            "first_seen": seen[0] if seen else None,
-            "last_seen": seen[-1] if seen else None,
+            "counts": len(matching),
+            "first_seen": min(timed, key=lambda pair: pair[0])[1] if timed else None,
+            "last_seen": max(timed, key=lambda pair: pair[0])[1] if timed else None,
         }
     return summary
 
