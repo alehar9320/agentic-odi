@@ -72,14 +72,15 @@ describe("OpportunityLandscape Data Visualization", () => {
   it("renders opportunity landscape header and mode buttons", () => {
     render(<OpportunityLandscape />);
     expect(screen.getByText("Opportunity Landscape")).toBeInTheDocument();
-    expect(screen.getByText("📊 Matrix")).toBeInTheDocument();
-    expect(screen.getByText("🎴 Visual Cards")).toBeInTheDocument();
-    expect(screen.getByText("📋 Table View")).toBeInTheDocument();
+    expect(screen.getByRole("tablist", { name: /landscape view/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Matrix" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Cards" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Table" })).toBeInTheDocument();
   });
 
   it("filters outcomes when searching", () => {
     render(<OpportunityLandscape />);
-    const searchInput = screen.getByPlaceholderText(/Search opportunities/i);
+    const searchInput = screen.getByPlaceholderText(/Filter outcomes/i);
     fireEvent.change(searchInput, { target: { value: "drift" } });
 
     // Table or Matrix details should reflect search filter
@@ -88,7 +89,7 @@ describe("OpportunityLandscape Data Visualization", () => {
 
   it("switches to table view mode", () => {
     render(<OpportunityLandscape />);
-    const tableBtn = screen.getByText("📋 Table View");
+    const tableBtn = screen.getByRole("tab", { name: "Table" });
     fireEvent.click(tableBtn);
 
     expect(screen.getByText("Desired Outcome Statement")).toBeInTheDocument();
@@ -98,7 +99,7 @@ describe("OpportunityLandscape Data Visualization", () => {
 
   it("hides the ID column from the table", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     expect(screen.queryByText("ID")).toBeNull();
     expect(screen.queryByText("O-101")).toBeNull();
@@ -107,7 +108,7 @@ describe("OpportunityLandscape Data Visualization", () => {
 
   it("puts the outcome id on the table row title attribute", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
     expect(row).toHaveAttribute("title", "O-101");
@@ -153,13 +154,13 @@ describe("OpportunityLandscape Data Visualization", () => {
     harness.state.canvasState = { kind: "loading", data: null } as unknown as CanvasState;
     render(<OpportunityLandscape />);
 
-    expect(screen.getByPlaceholderText(/Search opportunities/i)).toBeDisabled();
-    expect(screen.getByLabelText(/Show Underserved Only/i)).toBeDisabled();
+    expect(screen.getByPlaceholderText(/Filter outcomes/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Underserved only/i)).toBeDisabled();
   });
 
   it("selects an outcome from a keyboard-focused table row", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
     row.focus();
@@ -175,7 +176,7 @@ describe("OpportunityLandscape Data Visualization", () => {
     harness.state.focusedSubject = { kind: "outcome", id: "O-102" };
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     expect(screen.getByRole("row", { name: /Minimize risk of configuration drift/i })).toHaveAttribute(
       "aria-selected",
@@ -185,7 +186,7 @@ describe("OpportunityLandscape Data Visualization", () => {
 
   it("toggles table selection with Space", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
     fireEvent.keyDown(row, { key: " " });
@@ -196,7 +197,7 @@ describe("OpportunityLandscape Data Visualization", () => {
   });
   it("toggles underserved filter checkbox", () => {
     render(<OpportunityLandscape />);
-    const checkbox = screen.getByLabelText(/Show Underserved Only/i);
+    const checkbox = screen.getByLabelText(/Underserved only/i);
     expect(checkbox).not.toBeChecked();
 
     fireEvent.click(checkbox);
@@ -325,7 +326,7 @@ describe("OpportunityLandscape sample and method", () => {
 
   it("shows est. for an estimate and n=40 (survey) for a survey", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     expect(screen.getByText("est.")).toBeInTheDocument();
     expect(screen.getByText("n=40 (survey)")).toBeInTheDocument();
@@ -333,7 +334,7 @@ describe("OpportunityLandscape sample and method", () => {
 
   it("shows both counts when the dimensions differ instead of a fabricated shared n", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     expect(screen.getByText("n=40/12 (survey)")).toBeInTheDocument();
   });
@@ -443,7 +444,7 @@ describe("OpportunityLandscape canvas states", () => {
 
     const { container } = render(<OpportunityLandscape />);
 
-    expect(container.textContent).toContain("Active Job Map Contexts");
+    expect(container.textContent).toContain("Jobs");
     expect(container.querySelector(".skeleton")).toBeNull();
   });
 
@@ -464,7 +465,7 @@ describe("OpportunityLandscape canvas states", () => {
 
     const { container } = render(<OpportunityLandscape />);
 
-    expect(container.textContent).toContain("Active Job Map Contexts");
+    expect(container.textContent).toContain("Jobs");
     expect(container.querySelector(".skeleton")).toBeNull();
     expect(screen.getByText("Saved 4 minutes ago")).toBeInTheDocument();
   });
@@ -530,12 +531,12 @@ describe("OpportunityLandscape stored versus displayed score", () => {
       },
     ]);
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const body = screen.getAllByRole("row").slice(1);
     expect(body).toHaveLength(2);
     for (const row of body) {
-      expect(within(row as HTMLElement).getByText("13.0")).toBeInTheDocument();
+      expect(within(row as HTMLElement).getByText("13")).toBeInTheDocument();
     }
     expect(body[0]).toHaveAttribute("title", "O-HIGH");
     expect(body[1]).toHaveAttribute("title", "O-LOW");
@@ -556,8 +557,8 @@ describe("OpportunityLandscape stored versus displayed score", () => {
     );
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
-    expect(tile?.textContent).toContain("13.0");
+    const tile = screen.getByText("Avg Score").parentElement;
+    expect(tile?.textContent).toContain("13");
   });
 });
 
@@ -579,14 +580,14 @@ describe("OpportunityLandscape advances column", () => {
       },
     ]);
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     expect(screen.getByText(/Advances Cut release time in half \(method\)/i)).toBeInTheDocument();
   });
 
   it("says plainly that an unlinked outcome advances nothing yet", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     expect(screen.getAllByText("Advances nothing yet").length).toBeGreaterThan(0);
   });
@@ -603,7 +604,7 @@ describe("OpportunityLandscape advances column", () => {
       },
     ]);
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     expect(screen.getByText(/Old objective wording \(method\)/i)).toBeInTheDocument();
     expect(screen.queryByText(/new objective/i)).toBeNull();
@@ -678,19 +679,21 @@ describe("OpportunityLandscape score rendering", () => {
     render(<OpportunityLandscape />);
 
     expect(
-      screen.getByText(`Underserved Targets (>${UNDERSERVED_THRESHOLD})`),
+      screen.getByText(`Underserved (>${UNDERSERVED_THRESHOLD})`, {
+        selector: ".studio-metric__label",
+      }),
     ).toBeInTheDocument();
   });
 
-  it("shows the average opportunity score to one decimal", () => {
+  it("shows the average opportunity score as a whole number", () => {
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
-    expect(tile?.textContent).toContain("12.5");
+    const tile = screen.getByText("Avg Score").parentElement;
+    expect(tile?.textContent).toContain("13");
   });
 
   // One unscored record must not drag the headline down as if it were a zero.
-  // 16 and an unrated outcome average to 16.0, not 8.0, and the caption names
+  // 16 and an unrated outcome average to 16, not 8, and the caption names
   // the split so the number can be explained from the screen.
   it("averages only the stored scores and names how many scored", () => {
     renderWith([
@@ -711,14 +714,14 @@ describe("OpportunityLandscape score rendering", () => {
     ]);
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
-    expect(tile?.textContent).toContain("12.0");
-    expect(tile?.textContent).not.toContain("6.0");
+    const tile = screen.getByText("Avg Score").parentElement;
+    expect(tile?.textContent).toContain("12");
+    expect(tile?.textContent).not.toContain("6");
     expect(tile?.textContent).toContain("1 scored · 1 not scored");
   });
 
   // With nothing scored there is no mean. The tile says so in words rather than
-  // printing a fabricated 0.0, NaN, or N/A that reads as a number.
+  // printing a fabricated 0, NaN, or N/A that reads as a number.
   it("says Not scored when no outcome carries a score, with no numeric delta", () => {
     renderWith([
       {
@@ -731,7 +734,7 @@ describe("OpportunityLandscape score rendering", () => {
     ]);
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
+    const tile = screen.getByText("Avg Score").parentElement;
     expect(within(tile as HTMLElement).getByText("Not scored")).toBeInTheDocument();
     expect(tile?.textContent).not.toContain("0.0");
     expect(tile?.textContent).not.toContain("NaN");
@@ -741,12 +744,12 @@ describe("OpportunityLandscape score rendering", () => {
   it("shows the scored caption the same string a screen reader reads", () => {
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
+    const tile = screen.getByText("Avg Score").parentElement;
     expect(tile?.textContent).toContain("2 scored · 0 not scored");
   });
 
   // An outcome the sidecar never scored shows "—" and "Not scored" in the table,
-  // never a fabricated "0.0" / "NORMAL".
+  // never a fabricated "0" / "Served".
   it("shows an unscored outcome as — and Not scored in the table rather than as a zero", () => {
     harness.state.canvasState = {
       kind: "ready",
@@ -764,7 +767,7 @@ describe("OpportunityLandscape score rendering", () => {
       },
     } as unknown as CanvasState;
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /minimize unanswered support tickets/i });
     // Both the Opp. Score and the Backed by columns say — for an unscored row;
@@ -786,7 +789,7 @@ describe("OpportunityLandscape score rendering", () => {
       },
     } as unknown as CanvasState;
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
@@ -794,8 +797,8 @@ describe("OpportunityLandscape score rendering", () => {
     expect(rows[1]).toHaveAttribute("title", "O-LOW");
     expect(rows[2]).toHaveAttribute("title", "O-UNC");
     expect(within(rows[2]).getByText("Not scored")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("16.0")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("UNDERSERVED")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("16")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Underserved")).toBeInTheDocument();
   });
 
   it("backs each scored row with the same confidence reading the card shows", () => {
@@ -828,7 +831,7 @@ describe("OpportunityLandscape score rendering", () => {
       },
     } as unknown as CanvasState;
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const verified = screen.getByRole("row", { name: /verified outcome/i });
     const guessed = screen.getByRole("row", { name: /guessed outcome/i });
@@ -946,7 +949,7 @@ describe("OpportunityLandscape underserved boundary", () => {
 
   it("keeps the underserved zone label truthful", () => {
     render(<OpportunityLandscape />);
-    expect(screen.getByText("★ Underserved Innovation Zone (Opp Score > 10)")).toBeInTheDocument();
+    expect(screen.getByText(`Underserved (>${UNDERSERVED_THRESHOLD})`, { selector: "text" })).toBeInTheDocument();
   });
 
   it("maps importance and satisfaction to plot coordinates", () => {
@@ -1034,10 +1037,10 @@ describe("OpportunityLandscape underserved boundary", () => {
     } as unknown as CanvasState;
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     expect(screen.getByText("Band")).toBeInTheDocument();
-    expect(screen.getByText("10.5–13.5")).toBeInTheDocument();
+    expect(screen.getByText("11–14")).toBeInTheDocument();
     expect(screen.getByText("n=40 (survey)")).toBeInTheDocument();
   });
 
@@ -1072,7 +1075,7 @@ describe("OpportunityLandscape underserved boundary", () => {
     } as unknown as CanvasState;
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const rows = screen.getAllByRole("row");
     // Row 0 is the header; the measured need must come before the thin guess.
@@ -1125,7 +1128,7 @@ describe("OpportunityLandscape M2-14 advisory chip", () => {
 
   it("marks exactly the outcomes the shared advisory flags, never the estimate", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     // The thin survey row is flagged; the measured row and the estimate are not.
     expect(screen.getByTestId("advisory-O-THIN")).toBeInTheDocument();
@@ -1135,7 +1138,7 @@ describe("OpportunityLandscape M2-14 advisory chip", () => {
 
   it("puts the advisory sentence in the chip's title so it is readable on hover", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const chip = screen.getByTestId("advisory-O-THIN");
     expect(chip.getAttribute("title")).toContain("below the advisory threshold");

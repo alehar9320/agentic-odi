@@ -18,10 +18,10 @@ describe("score vocabulary parity", () => {
     expect(opportunityPill(undefined).label).toBe(UNSCORED_LABEL);
   });
 
-  it("a stored score of 0 still renders as 0.0 — it is scored", () => {
-    expect(formatOpportunityScore(0)).toBe("0.0");
+  it("a stored score of 0 still renders as 0 — it is scored", () => {
+    expect(formatOpportunityScore(0)).toBe("0");
     expect(score(0)).toBe("0");
-    expect(formatMemberMean(summarizeMemberScores([0, null]))).toContain("0.0");
-    expect(opportunityPill(0).label).toContain("0.0");
+    expect(formatMemberMean(summarizeMemberScores([0, null]))).toContain("0");
+    expect(opportunityPill(0).label).toContain("0");
   });
 });

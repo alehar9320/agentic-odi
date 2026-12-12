@@ -113,14 +113,14 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
         <div className="score-popover__assumptions">
           <div className="score-popover__assumption">
             <span className="score-popover__assumption-label">
-              Importance · {importance.toFixed(1)}
+              Importance · {Math.round(importance)}
             </span>
             <input
               type="range"
               aria-label="Importance slider"
               min={MIN_SCORE}
               max={MAX_SCORE}
-              step={0.1}
+              step={1}
               value={importance}
               onChange={(event) => setImportance(clampScore(Number(event.target.value)))}
             />
@@ -129,7 +129,7 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
               aria-label="Importance"
               min={MIN_SCORE}
               max={MAX_SCORE}
-              step={0.1}
+              step={1}
               value={importance}
               onChange={(event) => setImportance(clampScore(Number(event.target.value)))}
             />
@@ -137,14 +137,14 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
 
           <div className="score-popover__assumption">
             <span className="score-popover__assumption-label">
-              Satisfaction · {satisfaction.toFixed(1)}
+              Satisfaction · {Math.round(satisfaction)}
             </span>
             <input
               type="range"
               aria-label="Satisfaction slider"
               min={MIN_SCORE}
               max={MAX_SCORE}
-              step={0.1}
+              step={1}
               value={satisfaction}
               onChange={(event) => setSatisfaction(clampScore(Number(event.target.value)))}
             />
@@ -153,7 +153,7 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
               aria-label="Satisfaction"
               min={MIN_SCORE}
               max={MAX_SCORE}
-              step={0.1}
+              step={1}
               value={satisfaction}
               onChange={(event) => setSatisfaction(clampScore(Number(event.target.value)))}
             />
@@ -161,7 +161,8 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
         </div>
 
         <p className="score-popover__formula" data-testid="score-formula">
-          {importance.toFixed(1)} + {gap.toFixed(1)} = <b>{formatOpportunityScore(computed)}</b>
+          {Math.round(importance)} + {Math.round(gap)} ={" "}
+          <b>{formatOpportunityScore(computed)}</b>
         </p>
         <p className="score-popover__verdict">
           {underserved

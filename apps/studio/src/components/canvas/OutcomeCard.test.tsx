@@ -39,11 +39,11 @@ const outcome = {
 describe("OutcomeCard score preview", () => {
   // The card's read-only number and the editor's live arithmetic must agree:
   // both print one decimal, so 16 never reads as "16.0" above and "16.00" below.
-  it("opens the score panel on the same one-decimal value the card shows", () => {
+  it("opens the score panel on the same whole-number value the card shows", () => {
     render(<OutcomeCard outcome={outcome} />);
     fireEvent.click(screen.getByRole("button", { name: "Adjust scores" }));
 
-    expect(screen.getByTestId("score-formula")).toHaveTextContent("9.0 + 7.0 = 16.0");
+    expect(screen.getByTestId("score-formula")).toHaveTextContent("9 + 7 = 16");
   });
 });
 
