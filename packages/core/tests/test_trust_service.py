@@ -295,6 +295,77 @@ def test_get_outcome_interval_flags_a_band_whose_score_later_moved() -> None:
     assert provenance.stale is True
 
 
+def _banded_outcome(service: ODIService, job_id: str):
+    outcome = service.add_outcome(
+        job_id,
+        "Minimize the time to publish when a plugin is ready.",
+        7.0,
+        3.0,
+    )
+    service.import_survey(_rows(outcome.id, 40, importance=8.0, satisfaction=4.0))
+    return service.get_outcome(outcome.id)
+
+
+def test_update_echoing_a_stale_band_clears_it_when_the_score_moves() -> None:
+    service, job_id = _service_with_job()
+    landed = _banded_outcome(service, job_id)
+
+    # Echoing the old band back must not pin it to a new score.
+    service.update_outcome(
+        landed.id,
+        {
+            "importance": 1.0,
+            "opportunity_low": landed.opportunity_low,
+            "opportunity_high": landed.opportunity_high,
+        },
+    )
+
+    updated = service.get_outcome(landed.id)
+    assert updated.opportunity_low is None
+    assert updated.opportunity_high is None
+    assert service.get_outcome_interval(landed.id) is None
+
+
+def test_update_with_only_one_supplied_endpoint_clears_the_band() -> None:
+    service, job_id = _service_with_job()
+    landed = _banded_outcome(service, job_id)
+
+    service.update_outcome(
+        landed.id,
+        {"importance": 1.0, "opportunity_low": landed.opportunity_low},
+    )
+
+    updated = service.get_outcome(landed.id)
+    assert updated.opportunity_low is None
+    assert updated.opportunity_high is None
+    assert service.get_outcome_interval(landed.id) is None
+
+
+def test_a_sample_count_only_change_clears_the_band() -> None:
+    service, job_id = _service_with_job()
+    landed = _banded_outcome(service, job_id)
+
+    # The inputs are unchanged but the sample the band describes moved.
+    service.update_outcome(landed.id, {"importance_n": 41})
+
+    assert service.get_outcome_interval(landed.id) is None
+
+
+def test_update_with_a_fresh_band_containing_the_new_score_keeps_it() -> None:
+    service, job_id = _service_with_job()
+    landed = _banded_outcome(service, job_id)
+
+    service.update_outcome(
+        landed.id,
+        {"importance": 1.0, "opportunity_low": 0.0, "opportunity_high": 50.0},
+    )
+
+    provenance = service.get_outcome_interval(landed.id)
+    assert provenance is not None
+    assert (provenance.low, provenance.high) == (0.0, 50.0)
+    assert provenance.stale is False
+
+
 def test_get_outcome_interval_rejects_an_unknown_outcome() -> None:
     service, _job_id = _service_with_job()
 

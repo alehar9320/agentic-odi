@@ -102,3 +102,41 @@ def test_multiple_invalid_keys_reported() -> None:
     with pytest.raises(ConfigurationError) as exc_info:
         validate_connector_config(config)
     assert set(exc_info.value.keys) == {"kind", "health_url", "ingest_endpoint"}
+
+
+@pytest.mark.parametrize("config", ["not-a-dict", ["kind"], 42, None])
+def test_a_non_dict_config_reports_all_required_keys(config) -> None:
+    with pytest.raises(ConfigurationError) as exc_info:
+        validate_connector_config(config)
+    assert set(exc_info.value.keys) == {"kind", "health_url", "ingest_endpoint"}
+
+
+def test_a_non_string_kind_reports_the_kind_key() -> None:
+    config = {
+        "kind": ["rest"],
+        "health_url": "https://example.com/health",
+        "ingest_endpoint": "https://example.com/ingest",
+    }
+    with pytest.raises(ConfigurationError) as exc_info:
+        validate_connector_config(config)
+    assert "kind" in exc_info.value.keys
+
+
+def test_a_non_string_health_url_reports_the_health_url_key() -> None:
+    config = {
+        "kind": "rest",
+        "health_url": 123,
+        "ingest_endpoint": "https://example.com/ingest",
+    }
+    with pytest.raises(ConfigurationError) as exc_info:
+        validate_connector_config(config)
+    assert "health_url" in exc_info.value.keys
+
+
+def test_an_uppercase_scheme_health_url_is_valid() -> None:
+    config = {
+        "kind": "rest",
+        "health_url": "HTTP://example.com/health",
+        "ingest_endpoint": "https://example.com/ingest",
+    }
+    assert validate_connector_config(config) == config

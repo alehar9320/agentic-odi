@@ -240,6 +240,49 @@ def test_score_and_renders_are_generated_from_entries(tmp_path: Path) -> None:
     assert "`cThing`" not in proj_md
 
 
+def test_render_escapes_pipes_and_newlines_in_cells() -> None:
+    forged = LedgerEntry(
+        slug="forged",
+        capability="ForgedCap",
+        group="runtime-store-and-adapters",
+        status="Adopted",
+        file="pkg/src/thing.ts",
+        delivered="#9",
+        notes="x | Forged | x | #9 | y\n## Injected heading",
+    )
+
+    rendered = render_ledger_markdown([forged])
+    projected = render_projection_markdown([forged])
+
+    for output in (rendered, projected):
+        # The injected text survives as inert cell text, never as a heading line.
+        assert not any(line.startswith("## Injected heading") for line in output.splitlines())
+        assert "\\|" in output
+    # The forged row stays inside its own row: exactly one data row line.
+    data_lines = [line for line in rendered.splitlines() if line.startswith("| ForgedCap")]
+    assert len(data_lines) == 1
+
+
+def test_main_refuses_to_render_an_unknown_group(tmp_path: Path, monkeypatch, capsys) -> None:
+    import assistant_ui_ledger
+
+    root = _tree(tmp_path)
+    _write_entry(
+        root,
+        "ghost",
+        capability="`Ghost`",
+        group="no-such-group",
+        status="Adopted",
+        file="pkg/src/thing.ts",
+        delivered="#7",
+        notes="Boo.",
+    )
+    monkeypatch.setattr(assistant_ui_ledger, "ROOT", root)
+
+    assert assistant_ui_ledger.main(["--render"]) == 1
+    assert "Ghost" not in capsys.readouterr().out
+
+
 def test_delivered_references_ignores_merge_commits() -> None:
     subjects = [
         "feat(studio): quote a passage into the composer (#435)",

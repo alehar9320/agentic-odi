@@ -252,3 +252,105 @@ describe("drain lease ownership", () => {
     expect(await store.claimDrainLease("a", 10, 1_000)).toBeNull();
   });
 });
+
+describe("drainOutbox failure accounting", () => {
+  it("a failing head record does not block later records in the same drain", async () => {
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(record({ id: "r1" }));
+    await store.enqueueOutbox(record({ id: "r2", created_at: "2026-01-01T00:00:01.000Z" }));
+
+    const attempted: string[] = [];
+    const send = (entry: OutboxRecord) => {
+      attempted.push(entry.id);
+      if (entry.id === "r1") {
+        throw new Error("400 permanent");
+      }
+    };
+
+    const outcome = await drainOutbox({ store, send, maxAttempts: 3 });
+
+    expect(attempted).toEqual(["r1", "r2"]);
+    expect(outcome.ran).toBe(true);
+    expect(outcome.sent).toBe(1);
+    expect(outcome.failed).toBe(0);
+
+    const r1 = await store.getOutbox("r1");
+    expect(r1?.state).toBe("pending");
+    expect(r1?.attempts).toBe(1);
+    expect(r1?.last_error).toContain("400 permanent");
+
+    const r2 = await store.getOutbox("r2");
+    expect(r2?.state).toBe("acknowledged");
+    expect(r2?.attempts).toBe(1);
+  });
+
+  it("dead-letters a record at maxAttempts and never retries it", async () => {
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(record({ id: "r1" }));
+
+    const attempted: string[] = [];
+    const send = (entry: OutboxRecord) => {
+      attempted.push(entry.id);
+      throw new Error("400 permanent");
+    };
+
+    const first = await drainOutbox({ store, send, maxAttempts: 2 });
+    expect(first.failed).toBe(0);
+    expect((await store.getOutbox("r1"))?.state).toBe("pending");
+
+    const second = await drainOutbox({ store, send, maxAttempts: 2 });
+    expect(second.failed).toBe(1);
+    const dead = await store.getOutbox("r1");
+    expect(dead?.state).toBe("failed");
+    expect(dead?.attempts).toBe(2);
+    expect(dead?.last_error).toContain("400 permanent");
+
+    // Later records flow again, and the dead record is not retried.
+    await store.enqueueOutbox(record({ id: "r3", created_at: "2026-01-01T00:00:02.000Z" }));
+    const sentLater: string[] = [];
+    const third = await drainOutbox({
+      store,
+      send: (entry) => void sentLater.push(entry.id),
+      maxAttempts: 2,
+    });
+    expect(sentLater).toEqual(["r3"]);
+    expect(third.sent).toBe(1);
+    expect(third.failed).toBe(0);
+    expect(attempted).toEqual(["r1", "r1"]);
+  });
+
+  it("skips a dependent while its dependency is unacknowledged", async () => {
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(record({ id: "p" }));
+    await store.enqueueOutbox(
+      record({ id: "c", depends_on: ["p"], created_at: "2026-01-01T00:00:01.000Z" }),
+    );
+
+    const attempted: string[] = [];
+    await drainOutbox({
+      store,
+      send: (entry) => {
+        attempted.push(entry.id);
+        throw new Error("400 permanent");
+      },
+      maxAttempts: 5,
+    });
+
+    expect(attempted).toEqual(["p"]);
+    const child = await store.getOutbox("c");
+    expect(child?.state).toBe("pending");
+    expect(child?.attempts).toBe(0);
+  });
+
+  it("clears last_error on success", async () => {
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(record({ id: "r1", attempts: 2, last_error: "old error" }));
+
+    await drainOutbox({ store, send: () => undefined });
+
+    const stored = await store.getOutbox("r1");
+    expect(stored?.state).toBe("acknowledged");
+    expect(stored?.attempts).toBe(3);
+    expect(stored?.last_error).toBeNull();
+  });
+});
