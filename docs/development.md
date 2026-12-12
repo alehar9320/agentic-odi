@@ -1129,6 +1129,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/swUpdate.test.ts` | `apps/studio/src/lib/swUpdate.ts` |
 | `apps/studio/src/lib/theme.test.ts` | `apps/studio/src/lib/theme.ts` |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — no direct source pair |
+| `apps/studio/src/lib/toolingManifest.test.ts` | — no direct source pair |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | `apps/studio/src/lib/useReducedMotion.ts` |
 | `apps/studio/src/lib/version.test.ts` | `apps/studio/src/lib/version.ts` |
 | `apps/studio/src/lib/windowState.test.ts` | — no direct source pair |

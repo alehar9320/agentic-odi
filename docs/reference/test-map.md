@@ -340,6 +340,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. */ |
 | `apps/studio/src/lib/theme.test.ts` | — |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
+| `apps/studio/src/lib/toolingManifest.test.ts` | #752: Playwright, Chromatic, and the Tauri CLI are optional tooling. They |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |
