@@ -486,7 +486,7 @@ app.command(name="setup", help="Configure product baseline interactively.")(setu
 @app.command(name="summary")
 def summary(
     job_id: str = typer.Argument(..., help="Job ID"),
-    top: int = typer.Option(5, "--top", help="How many underserved outcomes to show."),
+    top: int = typer.Option(5, "--top", min=0, help="How many underserved outcomes to show."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
 ) -> None:
     """Summarize a Job's map coverage and its biggest opportunities."""

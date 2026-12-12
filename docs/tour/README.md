@@ -23,7 +23,7 @@ agentic-odi summary demo-job-1 --top 3
 job          Sync environment secrets across microservices (demo-job-1)
 description  Backend developers keeping deployment secrets consistent across staging and production.
 job map      8 of 8 phases
-outcomes     40 captured, 3 underserved
+outcomes     40 captured, 23 underserved
 
 Biggest opportunities:
 statement                                                     score

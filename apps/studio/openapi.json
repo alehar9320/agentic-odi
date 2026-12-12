@@ -717,6 +717,7 @@
             "items": {
               "$ref": "#/components/schemas/AttachmentRef"
             },
+            "maxItems": 5,
             "title": "Attachments",
             "type": "array"
           },
@@ -763,6 +764,7 @@
             "items": {
               "$ref": "#/components/schemas/ChatMessage"
             },
+            "maxItems": 1000,
             "title": "Messages",
             "type": "array"
           },

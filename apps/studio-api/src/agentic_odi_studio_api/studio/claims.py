@@ -183,6 +183,25 @@ class Claim:
         }
 
 
+def _fence_spans(text: str) -> list[tuple[int, int]]:
+    """(start, stop) spans of triple-backtick/tilde fenced blocks, delimiters included.
+
+    An unterminated fence runs to EOF, matching ``_mask_code``'s masking.
+    """
+    spans: list[tuple[int, int]] = []
+    index = 0
+    while index < len(text):
+        marker = text[index : index + 3]
+        if marker in ("```", "~~~"):
+            end = text.find(marker, index + 3)
+            stop = len(text) if end == -1 else end + 3
+            spans.append((index, stop))
+            index = stop
+            continue
+        index += 1
+    return spans
+
+
 def _mask_code(text: str) -> str:
     """Blank out code spans, keeping every offset and newline in place.
 
@@ -193,8 +212,9 @@ def _mask_code(text: str) -> str:
     index = 0
     length = len(text)
     while index < length:
-        if text.startswith("```", index):
-            end = text.find("```", index + 3)
+        if text.startswith(("```", "~~~"), index):
+            marker = text[index : index + 3]
+            end = text.find(marker, index + 3)
             stop = length if end == -1 else end + 3
             for position in range(index, stop):
                 if chars[position] != "\n":
@@ -353,11 +373,15 @@ class EvidenceIndex:
         arguments: dict[str, Any] | None = None,
         result_text: str | None = None,
     ) -> None:
-        """Collect the ids one evidence tool call used or returned."""
+        """Collect the records one evidence tool call returned.
+
+        Arguments are the model's assertions, never evidence of existence:
+        remembering an argument id would let a fabricated citation classify
+        as cited. Only records parsed from the result enter the index; the
+        resolver remains the fallback for ids no tool returned.
+        """
         if tool_name not in EVIDENCE_TOOLS:
             return
-        # The result carries the record's label; the arguments only carry an id.
-        # Reading the result first keeps the better snapshot.
         if result_text:
             try:
                 payload = json.loads(result_text)
@@ -368,16 +392,6 @@ class EvidenceIndex:
                     snapshot = _snapshot_from_record(record)
                     if snapshot is not None:
                         self.remember(snapshot)
-        if arguments:
-            for key in ("evidence_id", "id"):
-                value = arguments.get(key)
-                if isinstance(value, str) and value.strip():
-                    self.remember(EvidenceSnapshot(value.strip(), value.strip(), ""))
-            raw_ids = arguments.get("evidence_ids")
-            if isinstance(raw_ids, list):
-                for value in raw_ids:
-                    if isinstance(value, str) and value.strip():
-                        self.remember(EvidenceSnapshot(value.strip(), value.strip(), ""))
 
     def resolve(self, evidence_id: str) -> EvidenceSnapshot | None:
         known = self.snapshots.get(evidence_id)
@@ -407,16 +421,17 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
         return claims
 
     masked = _mask_code(text)
+    fence_spans = _fence_spans(text)
     offset = 0
-    fenced = False
     for line in text.split("\n"):
         line_start = offset
         offset += len(line) + 1
         stripped = line.strip()
-        if stripped.startswith("```"):
-            fenced = not fenced
+        if any(
+            start <= line_start + len(line) and stop > line_start for start, stop in fence_spans
+        ):
             continue
-        if fenced or not stripped:
+        if not stripped:
             continue
         if _HEADING_PREFIX.match(line):
             continue
