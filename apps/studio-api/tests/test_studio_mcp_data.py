@@ -135,6 +135,39 @@ def test_fetch_canvas_hydrates_jobs_steps_and_outcomes(monkeypatch) -> None:
     ]
 
 
+def test_fetch_canvas_hydrates_scheduled_work(monkeypatch) -> None:
+    _FakeClient.calls = []
+    _FakeClient.error = None
+    _FakeClient.payloads = {
+        "get_jobs": json.dumps([{"id": "job-1"}]),
+        "list_scheduled_work": json.dumps([{"id": "work-1", "name": "nightly"}]),
+    }
+    monkeypatch.setattr(mcp_data, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeClient)
+
+    payload = asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+
+    assert payload["scheduled_work"] == [{"id": "work-1", "name": "nightly"}]
+    assert payload["provenance"]["reason"] == "mcp_live"
+
+
+def test_fetch_canvas_warns_when_scheduled_work_is_malformed(monkeypatch) -> None:
+    _FakeClient.calls = []
+    _FakeClient.error = None
+    _FakeClient.payloads = {
+        "get_jobs": json.dumps([{"id": "job-1"}]),
+        "list_scheduled_work": "not json",
+    }
+    monkeypatch.setattr(mcp_data, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeClient)
+
+    payload = asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+
+    assert payload["scheduled_work"] == []
+    assert any("scheduled work" in warning for warning in payload["warnings"])
+    assert payload["provenance"]["reason"] == "partial_hydration"
+
+
 def test_fetch_canvas_skips_invalid_json_and_jobs_without_ids(monkeypatch) -> None:
     _FakeClient.calls = []
     _FakeClient.error = None
