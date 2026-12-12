@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError, computed_field, model_validator
+from pydantic import BaseModel, Field, ValidationError, computed_field, field_validator, model_validator
 
 from agentic_odi_core.errors import ValidationError as DomainValidationError
 from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE
@@ -808,6 +808,13 @@ class ScoreSnapshot(BaseModel):
         max_length=MAX_SNAPSHOT_NOTE,
         description="Optional reason for the change, at most 500 characters",
     )
+
+    @field_validator("importance_n", "satisfaction_n")
+    @classmethod
+    def _positive_counts(cls, value: int | None) -> int | None:
+        if value is not None and value <= 0:
+            raise ValueError("sample counts must be positive when recorded")
+        return value
 
     @model_validator(mode="before")
     @classmethod

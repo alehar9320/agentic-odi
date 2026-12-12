@@ -126,11 +126,11 @@ def test_review_rejects_a_malformed_clock() -> None:
 def test_outcome_history_and_delta() -> None:
     client, repo = _client()
     service, _, chosen, _, _ = _seed(repo)
-    history = client.get(f"/api/outcomes/{chosen.id}/history").json()
+    history = client.get(f"/api/outcomes/{chosen.id}/history").json()["result"]
     assert len(history) == 1
 
     service.update_outcome(chosen.id, {"satisfaction": 5.0}, at="2026-03-01T00:00:00Z")
-    delta = client.get(f"/api/outcomes/{chosen.id}/delta").json()
+    delta = client.get(f"/api/outcomes/{chosen.id}/delta").json()["result"]
     assert delta["satisfaction"] == pytest.approx(2.0)
     assert delta["direction"] == "down"  # opportunity sign, per main delta contract
 
@@ -140,7 +140,7 @@ def test_delta_keeps_a_missing_metric_null() -> None:
     service, _, chosen, _, _ = _seed(repo)
     # A fall in satisfaction is a negative delta, never a re-labelled zero.
     service.update_outcome(chosen.id, {"satisfaction": 1.0}, at="2026-03-01T00:00:00Z")
-    delta = client.get(f"/api/outcomes/{chosen.id}/delta").json()
+    delta = client.get(f"/api/outcomes/{chosen.id}/delta").json()["result"]
     assert delta["satisfaction"] == pytest.approx(-2.0)
     assert delta["direction"] == "up"  # opportunity rises as satisfaction falls
 
@@ -151,13 +151,13 @@ def test_delta_of_an_outcome_with_no_history_is_null() -> None:
     job = service.add_job("Publish a plugin")
     outcome = service.add_outcome(job.id, _STATEMENT, 9.0, 3.0)
     service.repo.score_snapshots.clear()
-    assert client.get(f"/api/outcomes/{outcome.id}/delta").json() is None
+    assert client.get(f"/api/outcomes/{outcome.id}/delta").json()["result"] is None
 
 
-def test_history_of_an_unknown_outcome_is_empty_not_an_error() -> None:
+def test_history_of_an_unknown_outcome_is_not_found() -> None:
     client, _ = _client()
-    assert client.get("/api/outcomes/ghost/history").json() == []
-    assert client.get("/api/outcomes/ghost/delta").json() is None
+    assert client.get("/api/outcomes/ghost/history").status_code == 404
+    assert client.get("/api/outcomes/ghost/delta").status_code == 404
 
 
 def test_record_bet_captures_the_baseline_and_lists() -> None:

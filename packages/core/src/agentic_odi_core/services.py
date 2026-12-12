@@ -711,34 +711,6 @@ class ODIService:
         if not ok:
             raise StepNotFoundError(step_id)
 
-    def _capture_snapshot(
-        self,
-        outcome: Outcome,
-        *,
-        at: str,
-        note: str | None = None,
-    ) -> ScoreSnapshot:
-        """Record one accepted score state. The single writer for every path.
-
-        Called from ``add_outcome``, ``update_outcome``, and
-        ``promote_evidence``. Append-only: a snapshot is never edited. ``at`` is
-        supplied by the caller so the write is reproducible.
-        """
-        if note is not None and len(note) > MAX_SNAPSHOT_NOTE:
-            raise ValidationError(f"A snapshot note may be at most {MAX_SNAPSHOT_NOTE} characters.")
-        snapshot = ScoreSnapshot(
-            outcome_id=outcome.id,
-            at=at,
-            importance=outcome.importance,
-            satisfaction=outcome.satisfaction,
-            opportunity_score=outcome.opportunity_score,
-            importance_n=outcome.importance_n,
-            satisfaction_n=outcome.satisfaction_n,
-            score_method=outcome.score_method,
-            note=note,
-        )
-        return self.repo.add_score_snapshot(snapshot)
-
     def update_outcome(
         self,
         outcome_id: str,
@@ -820,7 +792,7 @@ class ODIService:
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
             raise OutcomeNotFoundError(outcome_id)
-        self._capture_snapshot(res, at=at or _now_iso(), note=note)
+        self._record_score_snapshot(res, note=note, at=at or _now_iso())
         self._emit_outcome_updates(existing, res)
         self._count_outcome_milestones(res)
         return res
@@ -1368,7 +1340,7 @@ class ODIService:
             claim_check=check,
         )
         created = self.repo.add_outcome(outcome)
-        self._capture_snapshot(created, at=at or _now_iso(), note=note)
+        self._record_score_snapshot(created, note=note, at=at or _now_iso())
         self._count_outcome_milestones(created)
         return created
 

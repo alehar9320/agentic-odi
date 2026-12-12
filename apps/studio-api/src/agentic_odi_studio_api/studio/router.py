@@ -892,6 +892,7 @@ async def get_compare(
     try:
         comparison = _service(request).compare_outcomes(ids)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/compare")')
         raise _as_http_error(exc) from exc
     return {
         "columns": list(comparison.columns),
@@ -941,6 +942,7 @@ async def post_decision(body: RecordDecisionRequest, request: Request) -> dict:
             supersedes=body.supersedes,
         )
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/decisions")')
         raise _as_http_error(exc) from exc
     return decision.model_dump(mode="json")
 
@@ -951,6 +953,7 @@ async def get_decisions(request: Request, job_id: str = Query(...)) -> list[dict
     try:
         decisions = _service(request).list_decisions(job_id)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/decisions")')
         raise _as_http_error(exc) from exc
     return [decision.model_dump(mode="json") for decision in decisions]
 
@@ -984,6 +987,7 @@ async def get_roadmap(
     try:
         roadmap = _service(request).build_roadmap(job_id, horizon=horizon, today=pinned)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/roadmap")')
         raise _as_http_error(exc) from exc
     return {
         "entries": [
@@ -1035,6 +1039,7 @@ async def post_decision_review(body: ReviewDecisionRequest, request: Request) ->
     try:
         review = _service(request).review_decision(body.decision_id, today=today)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/decisions/review")')
         raise _as_http_error(exc) from exc
     return {
         "decision_id": review.decision_id,
@@ -1058,34 +1063,91 @@ async def post_decision_review(body: ReviewDecisionRequest, request: Request) ->
 
 
 @router.get("/outcomes/{outcome_id}/history")
-async def get_outcome_history(outcome_id: str, request: Request) -> list[dict]:
-    """Every recorded score snapshot for an outcome, oldest first."""
+async def get_outcome_history(
+    outcome_id: str, request: Request, mcp_url: str | None = Query(None)
+) -> dict:
+    """Return an outcome's accepted score snapshots, oldest first.
+
+    Snapshots carry the score and its sample/method companions. The signed delta
+    is served separately at ``/outcomes/{id}/delta`` so this list shape stays
+    identical across the local and MCP backends.
+    """
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.GET_OUTCOME_HISTORY.value,
+            {"outcome_id": outcome_id},
+        )
+        return {"ok": True, "result": _json_or_raw(result)}
     try:
-        snapshots = _service(request).list_score_snapshots(outcome_id)
+        snapshots = _service(request).get_score_history(outcome_id)
     except Exception as exc:  # noqa: BLE001
         raise _as_http_error(exc) from exc
-    return [s.model_dump(mode="json") for s in snapshots]
-
+    return {"ok": True, "result": [snapshot.model_dump(mode="json") for snapshot in snapshots]}
 
 @router.get("/outcomes/{outcome_id}/delta")
 async def get_outcome_delta(
-    outcome_id: str, request: Request, since: str | None = Query(None)
+    outcome_id: str,
+    request: Request,
+    since: str | None = Query(None),
+    mcp_url: str | None = Query(None),
 ) -> dict | None:
-    """The signed change for an outcome, per metric. Missing is null, never 0."""
+    """Return the signed change across an outcome's snapshots (B6.1).
+
+    ``since`` chooses the baseline (the last snapshot at or before it; the
+    earliest when omitted). ``direction`` is the product's sign rule, so a
+    consumer never invents an "improvement" from a bare number. An outcome
+    with no recorded history has no delta: ``null``, never a fabricated zero.
+    """
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.GET_OUTCOME_DELTA.value,
+            {"outcome_id": outcome_id, **({"since": since} if since else {})},
+        )
+        return {"ok": True, "result": _json_or_raw(result)}
     try:
         service = _service(request)
-        delta = outcome_delta(service.list_score_snapshots(), outcome_id, since=since)
-    except Exception as exc:  # noqa: BLE001
-        raise _as_http_error(exc) from exc
-    if delta is None:
-        return None
-    return {
-        "importance": delta.importance,
-        "satisfaction": delta.satisfaction,
-        "opportunity": delta.opportunity,
-        "direction": delta.direction,
-    }
+        if service.get_outcome(outcome_id) is None:
+            raise OutcomeNotFoundError(outcome_id)
+        history = service.list_score_snapshots(outcome_id)
+        if not history:
+            return {"ok": True, "result": None}
+        if since is not None:
+            delta = outcome_delta(history, since)
+            return {
+                "ok": True,
+                "result": {
+                    "outcome_id": delta.outcome_id,
+                    "importance": delta.importance,
+                    "satisfaction": delta.satisfaction,
+                    "opportunity": delta.opportunity,
+                    "direction": delta.direction,
+                },
+            }
+        baseline, latest = history[0], history[-1]
 
+        def _diff(after, before):
+            return None if after is None or before is None else after - before
+
+        opportunity = _diff(latest.opportunity_score, baseline.opportunity_score)
+        if opportunity is None or abs(opportunity) <= 1e-9:
+            direction = "flat"
+        else:
+            direction = "up" if opportunity > 0 else "down"
+        return {
+            "ok": True,
+            "result": {
+                "outcome_id": latest.outcome_id,
+                "importance": _diff(latest.importance, baseline.importance),
+                "satisfaction": _diff(latest.satisfaction, baseline.satisfaction),
+                "opportunity": opportunity,
+                "direction": direction,
+            },
+        }
+    except Exception as exc:  # noqa: BLE001
+        logging.exception("delta failed for outcome %s", outcome_id)
+        raise _as_http_error(exc) from exc
 
 @router.post("/bets")
 async def post_bet(body: RecordBetRequest, request: Request) -> dict:
@@ -1114,6 +1176,7 @@ async def post_bet(body: RecordBetRequest, request: Request) -> dict:
             baseline=body.baseline,
         )
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/bets")')
         raise _as_http_error(exc) from exc
     return bet.model_dump(mode="json")
 
@@ -1127,6 +1190,7 @@ async def get_bets(
     try:
         bets = _service(request).list_bets(job_id=job_id, decision_id=decision_id)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/bets")')
         raise _as_http_error(exc) from exc
     return [b.model_dump(mode="json") for b in bets]
 
@@ -1144,6 +1208,7 @@ async def post_bet_advance(bet_id: str, body: AdvanceBetRequest, request: Reques
     try:
         bet = _service(request).advance_bet(bet_id, body.status, at=body.at)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/bets/{bet_id}/advance")')
         raise _as_http_error(exc) from exc
     return bet.model_dump(mode="json")
 
@@ -1175,6 +1240,7 @@ async def post_segment(body: AddSegmentRequest, request: Request) -> dict:
             origin=body.origin,
         )
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/segments")')
         raise _as_http_error(exc) from exc
     return segment.model_dump(mode="json")
 
@@ -1184,6 +1250,7 @@ async def get_segment(segment_id: str, request: Request) -> dict:
     try:
         segment = _service(request).get_segment(segment_id)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/segments/{segment_id}")')
         raise _as_http_error(exc) from exc
     if segment is None:
         raise _as_http_error(SegmentNotFoundError(segment_id))
@@ -1196,6 +1263,7 @@ async def delete_segment(segment_id: str, request: Request) -> dict:
     try:
         _service(request).delete_segment(segment_id)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.delete("/segments/{segment_id}")')
         raise _as_http_error(exc) from exc
     return {"deleted": segment_id}
 
@@ -1206,6 +1274,7 @@ async def get_segment_profile(segment_id: str, request: Request) -> dict:
     try:
         profile = _service(request).segment_profile(segment_id)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/segments/{segment_id}/profile")')
         raise _as_http_error(exc) from exc
     return {
         "segment_id": profile.segment_id,
@@ -1243,6 +1312,7 @@ async def get_segment_candidates(job_id: str, request: Request) -> dict:
     try:
         candidates = _service(request).suggest_segments(job_id)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/jobs/{job_id}/segment-candidates")')
         raise _as_http_error(exc) from exc
     return {
         "candidates": [
@@ -1286,6 +1356,7 @@ async def post_accept_segment_candidate(
             criterion=body.criterion,
         )
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/segment-candidates/accept")')
         raise _as_http_error(exc) from exc
     return segment.model_dump(mode="json")
 
@@ -1317,6 +1388,7 @@ async def post_strategy(segment_id: str, body: ChooseStrategyRequest, request: R
             rejected=body.rejected,
         )
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/segments/{segment_id}/strategy")')
         raise _as_http_error(exc) from exc
     return strategy.model_dump(mode="json")
 
@@ -1326,6 +1398,7 @@ async def get_strategies(request: Request, segment_id: str | None = Query(None))
     try:
         strategies = _service(request).list_strategies(segment_id)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/strategies")')
         raise _as_http_error(exc) from exc
     return [s.model_dump(mode="json") for s in strategies]
 
@@ -1528,6 +1601,7 @@ async def set_outcome_value(
     try:
         outcome = _service(request).set_outcome_value(outcome_id, **payload)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.patch("/outcomes/{outcome_id}/value")')
         raise _as_http_error(exc) from exc
     return outcome.model_dump(mode="json")
 

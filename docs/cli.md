@@ -733,6 +733,7 @@ stage. `capabilities --json` emits the full machine-readable manifest.
 
 ```bash
 agentic-odi brief export --job-id JOB-1                # markdown to stdout
+agentic-odi brief show <outcome-id>                  # one outcome's decision brief, with each figure's basis
 agentic-odi brief export --job-id JOB-1 --format html  # standalone HTML document
 agentic-odi brief export --job-id JOB-1 --out case.md  # write a file, print its path
 ```
