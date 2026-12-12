@@ -3,7 +3,7 @@ import { newId, nowIso } from "./id";
 import type { CanvasData, ChangelogData, Evidence, Job, Observation, Outcome, Step } from "../types";
 import type { LocalStore, OutboxEntity, OutboxKind, OutboxRecord } from "./store/types";
 import { authHeaders } from "../api/studioApi";
-import type { WorkspaceSnapshot } from "./store/types";
+import { assertWorkspaceSnapshotShape, type WorkspaceSnapshot } from "./store/types";
 import { openLocalStore } from "./store/openStore";
 import { LocalDataService } from "./data/localDataService";
 import { LocalMemoryService } from "./memory/localMemoryService";
@@ -263,6 +263,17 @@ export class StudioBff {
       throw new BffError(
         "validation",
         `Unsupported workspace version ${snapshot?.version}.`,
+        { suggestion: "Export the workspace again and try importing the file unchanged." },
+      );
+    }
+    try {
+      assertWorkspaceSnapshotShape(snapshot);
+    } catch (err) {
+      throw new BffError(
+        "validation",
+        `The workspace file is not a valid version 1 workspace snapshot: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
         { suggestion: "Export the workspace again and try importing the file unchanged." },
       );
     }

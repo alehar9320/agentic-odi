@@ -257,6 +257,46 @@ describe("IndexedDbLocalStore", () => {
     second.close();
   });
 
+  it("rejects a malformed snapshot on restore and keeps existing rows", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+
+    await expect(store.restore({ version: 1 } as never)).rejects.toThrow(/snapshot/i);
+
+    const jobs = await store.listJobs();
+    expect(jobs.map((j) => j.id)).toEqual(["keep-1"]);
+    store.close();
+  });
+
+  it("restore is atomic when a later record is invalid", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    const bad = {
+      ...(await store.snapshot()),
+      outcomes: [{ statement: "no id here" }],
+    } as never;
+
+    await expect(store.restore(bad)).rejects.toThrow(/snapshot/i);
+
+    const jobs = await store.listJobs();
+    expect(jobs.map((j) => j.id)).toEqual(["keep-1"]);
+    store.close();
+  });
+
   it("migrates a seeded v1 database to the current version with every row and the schema intact", async () => {
     await seedV1();
 

@@ -106,6 +106,28 @@ describe("StudioBff workspace export/import", () => {
     ).rejects.toThrow();
   });
 
+  it("rejects a malformed snapshot without touching the workspace", async () => {
+    const bff = makeBff();
+    const job = await bff.data.createJob({ name: "Keep me" });
+
+    await expect(bff.importWorkspace('{"version":1}')).rejects.toThrow(/snapshot/i);
+
+    const canvas = await bff.data.fetchCanvas();
+    expect(canvas.jobs.map((j) => j.id)).toEqual([job.id]);
+  });
+
+  it("rejects a snapshot whose record has no id, workspace untouched", async () => {
+    const bff = makeBff();
+    const job = await bff.data.createJob({ name: "Keep me" });
+    const good = JSON.parse(await bff.exportWorkspace());
+    delete good.jobs[0].id;
+
+    await expect(bff.importWorkspace(JSON.stringify(good))).rejects.toThrow(/snapshot/i);
+
+    const canvas = await bff.data.fetchCanvas();
+    expect(canvas.jobs.map((j) => j.id)).toEqual([job.id]);
+  });
+
   it("importFromSidecar returns false when local already has data", async () => {
     const bff = makeBff();
     await bff.data.createJob({ name: "Existing" });
