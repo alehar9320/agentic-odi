@@ -13,6 +13,7 @@ questions reached the person is refused even when its claim check reads complete
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -161,8 +162,13 @@ class OutcomeStatementError(ValidationError):
 
 
 def classify_opportunity(score: float | None) -> OpportunitySegment:
-    """Bucket an outcome's opportunity score for segmentation."""
-    if score is None:
+    """Bucket an outcome's opportunity score for segmentation.
+
+    A missing or non-finite score is unscored, never a segment: NaN would
+    otherwise fall through every comparison to ``overserved`` and ``+inf``
+    would pass the threshold into ``underserved``.
+    """
+    if score is None or not math.isfinite(score):
         return "unscored"
     if score > UNDERSERVED_SCORE:
         return "underserved"
