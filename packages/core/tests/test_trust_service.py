@@ -321,6 +321,7 @@ def test_update_echoing_a_stale_band_clears_it_when_the_score_moves() -> None:
     )
 
     updated = service.get_outcome(landed.id)
+    assert updated is not None
     assert updated.opportunity_low is None
     assert updated.opportunity_high is None
     assert service.get_outcome_interval(landed.id) is None
@@ -336,6 +337,7 @@ def test_update_with_only_one_supplied_endpoint_clears_the_band() -> None:
     )
 
     updated = service.get_outcome(landed.id)
+    assert updated is not None
     assert updated.opportunity_low is None
     assert updated.opportunity_high is None
     assert service.get_outcome_interval(landed.id) is None
