@@ -151,6 +151,35 @@ def test_load_model_key_ignores_non_dict_entry(
     assert secrets.model_key_status() == {"configured": False, "set_at": None}
 
 
+@pytest.mark.parametrize(
+    "payload",
+    ['["not", "a", "dict"]', '"just a string"', "42", "null"],
+    ids=["list", "string", "number", "null"],
+)
+def test_non_object_store_fails_closed(tmp_path: Path, payload: str) -> None:
+    store = _store_path(tmp_path)
+    store.parent.mkdir(parents=True)
+    store.write_text(payload, encoding="utf-8")
+
+    with pytest.raises(secrets.SecretStoreError):
+        secrets.load_model_key()
+    with pytest.raises(secrets.SecretStoreError):
+        secrets.model_key_status()
+    with pytest.raises(secrets.SecretStoreError):
+        secrets.set_model_key("sk-x")
+
+
+def test_non_object_store_routes_fail_closed(tmp_path: Path) -> None:
+    store = _store_path(tmp_path)
+    store.parent.mkdir(parents=True)
+    store.write_text('["not", "a", "dict"]', encoding="utf-8")
+
+    client = _client()
+
+    assert client.get("/api/settings/model-key").status_code == 500
+    assert client.put("/api/settings/model-key", json={"value": "sk-x"}).status_code == 500
+
+
 def test_unique_temp_file_per_write_does_not_clobber_concurrent_writer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

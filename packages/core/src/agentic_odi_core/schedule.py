@@ -137,7 +137,10 @@ def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
     if expr in _CRON_ALIASES:
         expr = _CRON_ALIASES[expr]
     if expr.startswith("+"):
-        return now + _parse_relative(expr)
+        try:
+            return now + _parse_relative(expr)
+        except OverflowError as exc:
+            raise ValueError(f"relative schedule expression out of range: {expression!r}") from exc
     # ISO timestamp: probe first, verdict second. Only a parse failure may
     # fall through to cron; a parsed timestamp decides here, so a past time
     # raises its own error instead of being swallowed into a cron complaint.

@@ -120,11 +120,13 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
                     mcp_client.call_tool(ToolName.LIST_SCHEDULED_WORK.value, {}),
                     timeout=1.0,
                 )
-                parsed_scheduled = json.loads(str(raw_scheduled))
+                parsed_scheduled = json.loads(tool_result_text(raw_scheduled))
                 if isinstance(parsed_scheduled, list):
                     scheduled_work = parsed_scheduled
             except Exception as exc:  # noqa: BLE001
-                log.warning("Failed to fetch scheduled work from MCP: %s", exc)
+                msg = f"Failed to fetch scheduled work from MCP: {exc}"
+                log.warning(msg)
+                warnings.append(msg)
 
             for job in jobs:
                 job_id = job.get("id")

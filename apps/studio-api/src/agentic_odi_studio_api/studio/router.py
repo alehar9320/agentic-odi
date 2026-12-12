@@ -1808,7 +1808,7 @@ def post_settings(body: SettingsUpdateRequest, request: Request) -> SettingsResp
     """
     values = body.model_dump(exclude_unset=True)
     supplied_key = values.pop("api_key", None)
-    _settings(request).update(values)
+    cleaned: str | None = None
     if supplied_key is not None:
         cleaned = str(supplied_key).strip()
         if not cleaned:
@@ -1819,9 +1819,14 @@ def post_settings(body: SettingsUpdateRequest, request: Request) -> SettingsResp
                     suggestion="Type a key, or leave the field out to keep the stored one.",
                 )
             )
+    settings = _settings(request)
+    previous = settings.redacted()
+    settings.update(values)
+    if cleaned is not None:
         try:
             set_model_key(cleaned)
         except SecretStoreError:
+            settings.update(previous)
             # Fail closed: the key was not stored, so do not pretend it was.
             raise StudioHTTPError(
                 StudioError(
@@ -2016,6 +2021,10 @@ def patch_conversation(
                 code=StudioErrorCode.NOT_FOUND,
                 message=f"Conversation {conversation_id} not found",
             )
+        ) from exc
+    except StudioMemoryError as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.VALIDATION, message=str(exc))
         ) from exc
     return ConversationResponse(conversation=conversation.to_dict())
 

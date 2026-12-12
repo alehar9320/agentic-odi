@@ -95,6 +95,31 @@ def test_a_full_service_purchase_weakens_the_disruptive_bet_instead_of_hiding_it
     assert "weakens the case" in strategy.thesis
 
 
+def test_an_overserved_segment_with_no_outcomes_is_not_evidence() -> None:
+    segment = _segment(SegmentVerdict.OVERSERVED, [])
+
+    assert propose_strategy([segment], [_job()], []) is None
+
+
+def test_an_overserved_segment_citing_deleted_outcomes_is_not_evidence() -> None:
+    segment = _segment(SegmentVerdict.OVERSERVED, ["gone-1", "gone-2"])
+
+    assert propose_strategy([segment], [_job()], []) is None
+
+
+def test_a_stale_overserved_segment_does_not_shadow_a_real_one() -> None:
+    stale = _segment(SegmentVerdict.OVERSERVED, ["gone"], segment_id="stale")
+    real_outcome = _outcome("Minimize the number of clicks to rotate", 3, 9, "a")
+    real = _segment(SegmentVerdict.OVERSERVED, ["a"], segment_id="real")
+
+    strategy = propose_strategy([stale, real], [_job()], [real_outcome])
+
+    assert strategy is not None
+    assert strategy.kind is StrategyKind.DISRUPTIVE
+    assert strategy.segment_id == "real"
+    assert strategy.bets
+
+
 def test_outcomes_with_no_job_are_a_new_market_bet() -> None:
     orphan = _outcome(
         "Minimize the time to answer a security questionnaire", 9, 2, "orphan", job_id="gone"

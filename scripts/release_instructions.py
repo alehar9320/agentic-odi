@@ -397,12 +397,8 @@ def main(argv: list[str] | None = None) -> int:
     body = release.get("body", "") or ""
     released = (release.get("publishedAt") or "")[:10]
 
-    assets: list[dict] = []
-    try:
-        api = _run(["gh", "api", f"repos/{repo}/releases/tags/{tag}", "--json", "assets"])
-        assets = json.loads(api.stdout).get("assets", [])
-    except subprocess.CalledProcessError:
-        assets = []
+    api = _run(["gh", "api", f"repos/{repo}/releases/tags/{tag}"])
+    assets = json.loads(api.stdout).get("assets", [])
 
     checksums_text = ""
     try:

@@ -601,6 +601,72 @@ def test_connectors_ingest_maps_records_to_evidence(tmp_path: Path, monkeypatch)
     assert all(item["name"] != "mcp-catalog" for item in payload)
 
 
+def test_connectors_ingest_propose_honours_the_db_flag(tmp_path: Path, monkeypatch) -> None:
+    config = tmp_path / "connectors.json"
+    flag_db = str(tmp_path / "flag.db")
+    env_db = str(tmp_path / "env.db")
+    monkeypatch.setenv("AGENTIC_ODI_DB", env_db)
+    runner.invoke(
+        app,
+        [
+            "connectors",
+            "add",
+            "mcp",
+            "--name",
+            "gong",
+            "--url",
+            "http://localhost:9000/mcp",
+            "--config",
+            str(config),
+        ],
+    )
+    job_result = runner.invoke(app, ["--db", flag_db, "jobs", "add", "--name", "Job", "--json"])
+    job_id = json.loads(job_result.output)["id"]
+    content = "It takes too long to rotate production secrets before the next deploy."
+    batch = IngestBatch(
+        connector_name="gong",
+        records=[
+            IngestRecord(
+                source_name="gong",
+                source_kind="mcp",
+                item_type="resource",
+                name="Call notes",
+                content=content,
+            )
+        ],
+    )
+    sink = MagicMock()
+    monkeypatch.setattr(
+        "agentic_odi_cli.connectors.build_connector", lambda _config: _FakeConnector(batch)
+    )
+    monkeypatch.setattr("agentic_odi_cli.connectors.get_default_sink", lambda: sink)
+
+    result = runner.invoke(
+        app,
+        [
+            "--db",
+            flag_db,
+            "connectors",
+            "ingest",
+            "--name",
+            "gong",
+            "--job-id",
+            job_id,
+            "--config",
+            str(config),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Proposal created" in result.output
+    listed = runner.invoke(app, ["--db", flag_db, "evidence", "list", "--job-id", job_id, "--json"])
+    assert [item["content"] for item in json.loads(listed.output)] == [content]
+    listed_env = runner.invoke(
+        app, ["--db", env_db, "evidence", "list", "--job-id", job_id, "--json"]
+    )
+    assert json.loads(listed_env.output) == []
+
+
 def test_connectors_ingest_dry_run_writes_nothing(tmp_path: Path, monkeypatch) -> None:
     config = tmp_path / "connectors.json"
     runner.invoke(

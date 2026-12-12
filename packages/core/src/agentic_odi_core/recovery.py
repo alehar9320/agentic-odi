@@ -217,28 +217,20 @@ def _timestamp() -> str:
 def _integrity_ok(path: Path) -> bool:
     """True when SQLite can open ``path`` and its integrity check passes.
 
-    A missing or empty file is not a valid database: SQLite would otherwise
-    create (or report ``ok`` on) an empty one, which would let a restore
-    clobber the live store with nothing.
+    A missing file is not a valid database: SQLite would otherwise create an
+    empty one and report ``ok``, which would let a restore clobber the live
+    store with nothing.
     """
-    try:
-        if path.stat().st_size == 0:
-            return False
-    except OSError:
+    if not path.is_file():
         return False
     conn = sqlite3.connect(str(path))
     try:
         res = conn.execute("PRAGMA integrity_check").fetchone()
-        if not res or str(res[0]).lower() != "ok":
-            return False
-        return (
-            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1").fetchone()
-            is not None
-        )
     except sqlite3.DatabaseError:
         return False
     finally:
         conn.close()
+    return bool(res) and str(res[0]).lower() == "ok"
 
 
 def backup_database(db_path: str, *, directory=None) -> Path:
@@ -327,9 +319,13 @@ def restore_database(backup_path: str | Path, db_path: str) -> Path:
     and restores the original file mode.
     """
     bpath = Path(backup_path)
+    db = Path(db_path)
+    if bpath.resolve() == db.resolve() or (
+        bpath.exists() and db.exists() and os.path.samefile(bpath, db)
+    ):
+        raise ValueError(f"backup is the live database: {bpath}")
     if not _integrity_ok(bpath):
         raise ValueError(f"backup failed integrity check: {bpath}")
-    db = Path(db_path)
     safety = db.with_suffix(db.suffix + ".pre-restore")
     sidecar_suffixes = ("-wal", "-shm", "-journal")
 
@@ -347,13 +343,31 @@ def restore_database(backup_path: str | Path, db_path: str) -> Path:
             if sidecar.exists():
                 shutil.copy2(sidecar, safety_sidecar)
 
+    def _rollback() -> None:
+        if not safety.exists():
+            return
+        shutil.copy2(safety, db)
+        for suffix in sidecar_suffixes:
+            safety_sidecar = Path(str(safety) + suffix)
+            sidecar = Path(str(db) + suffix)
+            if safety_sidecar.exists():
+                shutil.copy2(safety_sidecar, sidecar)
+        if mode is not None:
+            with suppress(OSError):
+                os.chmod(db, mode)
+
     # Remove stale sidecars from the live database before the swap.
     for suffix in sidecar_suffixes:
         sidecar = Path(str(db) + suffix)
         sidecar.unlink(missing_ok=True)
 
     # Copy the verified backup over the live database.
-    shutil.copy2(bpath, db)
+    try:
+        shutil.copy2(bpath, db)
+    except BaseException:
+        logging.exception("restore copy failed; rolling back %s", db)
+        _rollback()
+        raise
 
     # Restore the original file mode.
     if mode is not None:
@@ -361,16 +375,7 @@ def restore_database(backup_path: str | Path, db_path: str) -> Path:
 
     # Verify the restored database.
     if not _integrity_ok(db):
-        # Restore the original file and sidecars on verification failure.
-        if safety.exists():
-            shutil.copy2(safety, db)
-            for suffix in sidecar_suffixes:
-                safety_sidecar = Path(str(safety) + suffix)
-                sidecar = Path(str(db) + suffix)
-                if safety_sidecar.exists():
-                    shutil.copy2(safety_sidecar, sidecar)
-            if mode is not None:
-                os.chmod(db, mode)
+        _rollback()
         raise RuntimeError("restored copy failed its integrity check")
 
     return safety

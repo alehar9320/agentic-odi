@@ -79,6 +79,34 @@ def test_future_iso_timestamps_still_return_the_instant():
     assert compute_next_run("2026-06-01", now=now) == _utc(2026, 6, 1, 0)
 
 
+@pytest.mark.parametrize(
+    "expression",
+    ["+999999999999d", "+500000000d500000000d", "+10000000d"],
+    ids=["huge-component", "component-sum", "datetime-overflow"],
+)
+def test_overflowing_relative_schedule_is_a_value_error(expression):
+    now = _utc(2026, 11, 13, 10, 0)
+    with pytest.raises(ValueError, match="out of range"):
+        compute_next_run(expression, now=now)
+
+
+def test_overflowing_relative_schedule_fails_validation_as_value_error():
+    with pytest.raises(ValueError, match="out of range"):
+        validate_schedule_expression("+999999999999d")
+
+
+def test_overflowing_relative_schedule_is_not_due_rather_than_a_crash():
+    now = _utc(2026, 11, 13, 10, 0)
+    assert is_due("+999999999999d", last_run=now, now=now) is False
+
+
+def test_reasonable_and_large_but_valid_relative_schedules_still_compute():
+    now = _utc(2026, 11, 13, 10, 0)
+    assert compute_next_run("+2h", now=now) == _utc(2026, 11, 13, 12, 0)
+    assert compute_next_run("+10000000000s", now=now).year > now.year
+
+
+
 def test_is_due_when_next_run_has_passed():
     now = _utc(2026, 11, 13, 10, 0)
     assert is_due("@daily", last_run=_utc(2026, 11, 12, 0, 0), now=now)

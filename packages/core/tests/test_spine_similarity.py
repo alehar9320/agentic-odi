@@ -27,9 +27,29 @@ def test_normalise_collapses_whitespace() -> None:
 
 
 def test_normalise_empty_input_uses_marker() -> None:
-    assert normalise("") == EMPTY_NORMALISED
-    assert normalise("   ") == EMPTY_NORMALISED
-    assert normalise("!!!") == EMPTY_NORMALISED
+    # Empty/whitespace-only inputs fold to the same empty marker value.
+    assert normalise("") == normalise("   ")
+    assert normalise("").startswith(EMPTY_NORMALISED)
+    # Punctuation-only content keeps its own derived marker, distinct from
+    # the truly-empty value above (the previous constant pin asserted the
+    # collision this round removes).
+    assert normalise("!!!").startswith(EMPTY_NORMALISED)
+    assert normalise("!!!") != normalise("")
+
+
+def test_distinct_punctuation_only_statements_do_not_collide() -> None:
+    assert not is_same_statement("!!!", "???")
+    assert normalisation_key("q1", "!!!") != normalisation_key("q1", "???")
+    assert not is_same_statement("😀", "🔥")
+
+
+def test_whitespace_variants_of_punctuation_still_match() -> None:
+    assert is_same_statement("!!!", " !!! ")
+    assert is_same_statement("!!!", "!!!")
+
+
+def test_identical_punctuation_only_repeats_dedupe() -> None:
+    assert normalisation_key("q1", "???") == normalisation_key("q1", "???")
 
 
 def test_all_stopword_statement_falls_back_to_stripped_text() -> None:

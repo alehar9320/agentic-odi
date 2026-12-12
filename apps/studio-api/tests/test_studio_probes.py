@@ -228,6 +228,48 @@ def test_list_models_explains_why_a_provider_cannot_answer(monkeypatch) -> None:
     assert message == f"connection_error: {probes.OFFLINE_MESSAGE}"
 
 
+def test_list_models_and_health_never_raise_on_an_empty_api_key(monkeypatch) -> None:
+    # The real SDK refuses an empty key at construction; the probes' contract
+    # is to report that, never raise it through the route or the chat gate.
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+
+    models, message = asyncio.run(probes.list_models("http://llm/v1", ""))
+
+    assert models == []
+    assert message is not None and message.startswith("auth:")
+
+    healthy, health_message = asyncio.run(probes.check_llm_health("http://llm/v1", "", "model"))
+
+    assert healthy is False
+    assert health_message.startswith("auth:")
+
+
+def test_probe_client_construction_failure_is_reported_not_raised(monkeypatch) -> None:
+    class _RaisingOpenAI:
+        def __init__(self, **kwargs: Any) -> None:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _RaisingOpenAI)
+
+    models, message = asyncio.run(probes.list_models("http://llm", "key"))
+    healthy, health_message = asyncio.run(probes.check_llm_health("http://llm", "key", "model"))
+
+    assert (models, message) == ([], "error: boom")
+    assert (healthy, health_message) == (False, "error: boom")
+
+
+def test_classify_llm_error_treats_missing_credentials_as_auth() -> None:
+    from openai import OpenAIError
+
+    status, _detail = probes.classify_llm_error(
+        OpenAIError("Missing credentials. Please pass an `api_key`")
+    )
+
+    assert status == "auth"
+
+
 def test_defaults_read_environment(monkeypatch) -> None:
     monkeypatch.setenv("AGENTIC_ODI_BASE_URL", "http://llm/v1")
     monkeypatch.setenv("AGENTIC_ODI_API_KEY", "secret")

@@ -93,7 +93,9 @@ def export_cmd(
     if store not in ("odi", "studio"):
         raise typer.BadParameter(f"unknown store: {store}", param_hint="--store")
 
-    source = default_odi_db_path() if store == "odi" else default_studio_db_path()
+    configured = context.config().db_path
+    odi_source = Path(configured) if configured else default_odi_db_path()
+    source = odi_source if store == "odi" else default_studio_db_path()
     try:
         snapshot_database(source, out)
     except FileNotFoundError as exc:

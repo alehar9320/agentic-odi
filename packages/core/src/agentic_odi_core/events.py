@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import time
 import uuid
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Protocol, TypedDict
 
@@ -95,8 +97,37 @@ def resolve_device_id(path: Path | None = None) -> str:
         return existing
 
     device_path.parent.mkdir(parents=True, exist_ok=True)
-    device_id = uuid.uuid4().hex
-    device_path.write_text(device_id + "\n", encoding="utf-8")
-    # The id names this install, so it stays owner-readable only.
-    os.chmod(device_path, 0o600)
-    return device_id
+
+    def _read_existing() -> str:
+        try:
+            return device_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+
+    for _attempt in range(10):
+        try:
+            fd = os.open(device_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            for _poll in range(50):
+                existing = _read_existing()
+                if existing:
+                    return existing
+                time.sleep(0.002)
+            # Still empty: the issuer crashed between create and write.
+            with suppress(OSError):
+                device_path.unlink()
+            continue
+        device_id = uuid.uuid4().hex
+        try:
+            os.write(fd, (device_id + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+        # The id names this install, so it stays owner-readable only.
+        with suppress(OSError):
+            os.chmod(device_path, 0o600)
+        return device_id
+
+    existing = _read_existing()
+    if existing:
+        return existing
+    raise OSError(f"could not resolve device id at {device_path}")
