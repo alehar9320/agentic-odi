@@ -2389,12 +2389,15 @@ def links_traverse(
 
     repository = get_repository()
     hits: list[tuple[str, Link]] = []
+    # Fetch each direction unbounded, then sort newest-first and apply the
+    # limit to the whole answer below. Limiting at fetch time would return
+    # the newest of the *oldest* `limit` links (list_links pages in
+    # insertion order), permanently hiding everything newer.
     if direction in ("outgoing", "both"):
         for link in repository.list_links(
             source_type=source_type,
             source_id=source_id,
             relationship_type=relationship_type,
-            limit=limit,
         ):
             hits.append(("outgoing", link))
     if direction in ("incoming", "both"):
@@ -2402,7 +2405,6 @@ def links_traverse(
             target_type=source_type,
             target_id=source_id,
             relationship_type=relationship_type,
-            limit=limit,
         ):
             hits.append(("incoming", link))
 
