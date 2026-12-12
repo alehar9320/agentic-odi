@@ -249,6 +249,17 @@ def test_a_vendored_stylesheet_imports_packages_too() -> None:
     assert imported_packages(sources) == {"tailwindcss"}
 
 
+def test_imported_packages_finds_require_and_template_literal_imports() -> None:
+    sources = {
+        "a.ts": (
+            'import pad from "left-pad";\n'
+            'const x = require("gpl-evil");\n'
+            "const y = await import(`backtick-pkg`);\n"
+        )
+    }
+    assert imported_packages(sources) == {"left-pad", "gpl-evil", "backtick-pkg"}
+
+
 def test_a_documented_import_in_a_readme_is_not_a_dependency() -> None:
     assert (
         imported_packages({_README: 'Copy it with `import { Button } from "lodash"`.\n'}) == set()
