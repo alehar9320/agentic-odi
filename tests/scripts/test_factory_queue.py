@@ -200,6 +200,66 @@ def test_velocity_with_only_future_merges_reports_empty_windows() -> None:
         assert result[window]["by_vendor"] == {}
 
 
+def _merged_pr(author: dict) -> dict:
+    return {
+        "number": 77,
+        "createdAt": (NOW - timedelta(hours=12)).isoformat(),
+        "mergedAt": (NOW - timedelta(hours=3)).isoformat(),
+        "headRefName": "feat/human-work",
+        "author": author,
+        "body": "",
+    }
+
+
+def test_velocity_counts_a_bot_typed_author_as_agent() -> None:
+    # The login carries no agent token and the branch is human-shaped; only
+    # author.type identifies this bot. Hardcoding "User" counted it human.
+    result = compute_velocity([_merged_pr({"login": "github-actions", "type": "Bot"})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"🤖 agent": 1}
+
+
+def test_velocity_without_author_type_still_detects_bot_login() -> None:
+    result = compute_velocity([_merged_pr({"login": "dependabot[bot]"})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"🤖 agent": 1}
+
+
+def test_velocity_counts_a_user_typed_author_as_human() -> None:
+    result = compute_velocity([_merged_pr({"login": "somehuman", "type": "User"})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"👤 human": 1}
+
+
+def test_open_pr_ranking_uses_the_payload_author_type() -> None:
+    pr = _pr(31)
+    pr["author"] = {"login": "somehuman", "type": "Bot"}
+    pr["headRefName"] = "feat/human-work"
+    result = build_factory_queue(raw_open_prs=[pr], merged_numbers=frozenset(), now=NOW)
+
+    item = result["top_3"][0]
+    assert item["number"] == 31
+    assert item["vendor"] == "🤖 agent"
+
+
+def test_velocity_counts_is_bot_author_as_agent() -> None:
+    # `gh pr list --json author` returns `is_bot` rather than REST's `type`.
+    result = compute_velocity([_merged_pr({"login": "app/renovate", "is_bot": True})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"🤖 agent": 1}
+
+
+def test_open_pr_ranking_uses_is_bot_when_type_absent() -> None:
+    pr = _pr(32)
+    pr["author"] = {"login": "app/renovate", "is_bot": True}
+    pr["headRefName"] = "feat/human-work"
+    result = build_factory_queue(raw_open_prs=[pr], merged_numbers=frozenset(), now=NOW)
+
+    item = result["top_3"][0]
+    assert item["number"] == 32
+    assert item["vendor"] == "🤖 agent"
+
+
 def test_fetch_live_open_prs_two_stage_enrichment(monkeypatch) -> None:
     import subprocess
 
