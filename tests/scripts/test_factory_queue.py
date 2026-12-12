@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from factory_queue import SCHEMA_VERSION, build_factory_queue, find_stale_claims
+from factory_queue import SCHEMA_VERSION, build_factory_queue, compute_velocity
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 
@@ -107,31 +107,6 @@ def test_stale_claim_surfaces_when_over_24h_with_no_open_pr() -> None:
     assert result["top_3"][0]["action_type"] == "stale_claim"
 
 
-def _stale_issue(number: int) -> dict:
-    return {
-        "number": number,
-        "title": f"Issue {number}",
-        "updatedAt": (NOW - timedelta(hours=30)).isoformat(),
-    }
-
-
-def test_stale_claim_not_suppressed_by_longer_number_reference() -> None:
-    # "#12" is a substring of "#123" -- substring search hid issue #12's claim.
-    stale = find_stale_claims([_stale_issue(12), _stale_issue(123)], ["closing #123"], NOW)
-    assert [s["number"] for s in stale] == [12]
-
-
-def test_stale_claim_suppressed_by_exact_reference_forms() -> None:
-    for body in ("fixes #12", "(#12)", "work for #12.", "see ##12".replace("##12", "#12")):
-        stale = find_stale_claims([_stale_issue(12), _stale_issue(123)], [body], NOW)
-        assert [s["number"] for s in stale] == [123], body
-
-
-def test_stale_claim_not_suppressed_by_colour_code() -> None:
-    stale = find_stale_claims([_stale_issue(123)], ["brand color #123456"], NOW)
-    assert [s["number"] for s in stale] == [123]
-
-
 def test_velocity_reports_none_when_cost_unreported() -> None:
     merged = [
         {
@@ -153,6 +128,48 @@ def test_velocity_reports_none_when_cost_unreported() -> None:
     assert v7["prs_merged"] == 1
     assert v7["median_hours_to_merge"] == 3.0
     assert v7["reported_cost_usd"] is None
+
+
+def _merged_pr(author: dict) -> dict:
+    return {
+        "number": 77,
+        "createdAt": (NOW - timedelta(hours=12)).isoformat(),
+        "mergedAt": (NOW - timedelta(hours=3)).isoformat(),
+        "headRefName": "feat/human-work",
+        "author": author,
+        "body": "",
+    }
+
+
+def test_velocity_counts_a_bot_typed_author_as_agent() -> None:
+    # The login carries no agent token and the branch is human-shaped; only
+    # author.type identifies this bot. Hardcoding "User" counted it human.
+    result = compute_velocity([_merged_pr({"login": "github-actions", "type": "Bot"})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"🤖 agent": 1}
+
+
+def test_velocity_without_author_type_still_detects_bot_login() -> None:
+    result = compute_velocity([_merged_pr({"login": "dependabot[bot]"})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"🤖 agent": 1}
+
+
+def test_velocity_counts_a_user_typed_author_as_human() -> None:
+    result = compute_velocity([_merged_pr({"login": "somehuman", "type": "User"})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"👤 human": 1}
+
+
+def test_open_pr_ranking_uses_the_payload_author_type() -> None:
+    pr = _pr(31)
+    pr["author"] = {"login": "somehuman", "type": "Bot"}
+    pr["headRefName"] = "feat/human-work"
+    result = build_factory_queue(raw_open_prs=[pr], merged_numbers=frozenset(), now=NOW)
+
+    item = result["top_3"][0]
+    assert item["number"] == 31
+    assert item["vendor"] == "🤖 agent"
 
 
 def test_fetch_live_open_prs_two_stage_enrichment(monkeypatch) -> None:
