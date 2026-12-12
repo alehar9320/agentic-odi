@@ -460,9 +460,7 @@ async def test_live_registry_snapshot() -> None:
             },
             "compare_outcomes": {
                 "additionalProperties": False,
-                "properties": {
-                    "outcome_ids": {"items": {"type": "string"}, "type": "array"}
-                },
+                "properties": {"outcome_ids": {"items": {"type": "string"}, "type": "array"}},
                 "required": ["outcome_ids"],
                 "type": "object",
             },

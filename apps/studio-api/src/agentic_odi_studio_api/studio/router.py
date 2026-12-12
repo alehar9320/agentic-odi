@@ -1085,6 +1085,7 @@ async def get_outcome_history(
         raise _as_http_error(exc) from exc
     return {"ok": True, "result": [snapshot.model_dump(mode="json") for snapshot in snapshots]}
 
+
 @router.get("/outcomes/{outcome_id}/delta")
 async def get_outcome_delta(
     outcome_id: str,
@@ -1148,6 +1149,7 @@ async def get_outcome_delta(
     except Exception as exc:  # noqa: BLE001
         logging.exception("delta failed for outcome %s", outcome_id)
         raise _as_http_error(exc) from exc
+
 
 @router.post("/bets")
 async def post_bet(body: RecordBetRequest, request: Request) -> dict:

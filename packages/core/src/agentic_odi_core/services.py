@@ -55,7 +55,6 @@ from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
     JOB_STAGE_INDEX,
     JOB_STAGE_ORDER,
-    MAX_SNAPSHOT_NOTE,
     MAX_VALUE_SOURCE,
     SCORE_SNAPSHOT_NOTE_MAX,
     V2MOM,
