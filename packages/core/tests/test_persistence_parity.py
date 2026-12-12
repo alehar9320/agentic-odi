@@ -409,6 +409,29 @@ def test_job_delete_cascades_interviews_and_quotes(tmp_path) -> None:
         assert repo.list_outcome_candidates() == []
 
 
+def test_clear_empties_every_entity_surface(repo: Repository) -> None:
+    from agentic_odi_core.mapping import OutcomeProposal
+    from agentic_odi_core.models import Brief, Conversation, Message, Observation, Study
+
+    _seed_entities(repo)
+    repo.proposals["p1"] = OutcomeProposal.model_construct(id="p1")
+    repo.studies["s1"] = Study.model_construct(id="s1")
+    repo.conversations["c1"] = Conversation.model_construct(id="c1")
+    repo.messages["m1"] = Message.model_construct(id="m1")
+    repo.observations["o1"] = Observation.model_construct(id="o1")
+    repo.brief["brief"] = Brief.model_construct(id="brief")
+
+    repo.clear()
+
+    assert repo.proposals == {}
+    assert repo.studies == {}
+    assert repo.conversations == {}
+    assert repo.messages == {}
+    assert repo.observations == {}
+    assert repo.brief == {}
+    assert repo.list_jobs() == []
+
+
 @pytest.mark.parametrize(
     "entity",
     [
