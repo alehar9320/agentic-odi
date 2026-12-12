@@ -68,16 +68,22 @@ def validate_connector_config(config: dict) -> dict:
     Returns the config unchanged on success; raises ConfigurationError
     with the list of bad keys on failure.
     """
+    if not isinstance(config, dict):
+        raise ConfigurationError(list(REQUIRED_KEYS))
     bad: list[str] = []
     for key in REQUIRED_KEYS:
         if key not in config or config[key] in (None, ""):
             bad.append(key)
-    if "kind" in config and config["kind"] not in KNOWN_KINDS:
+    kind = config.get("kind")
+    if "kind" in config and (not isinstance(kind, str) or kind not in KNOWN_KINDS):
         bad.append("kind")
+    health_url = config.get("health_url")
     if (
         "health_url" in config
-        and config["health_url"] not in (None, "")
-        and not config["health_url"].startswith(("http://", "https://"))
+        and health_url not in (None, "")
+        and not (
+            isinstance(health_url, str) and health_url.lower().startswith(("http://", "https://"))
+        )
     ):
         bad.append("health_url")
     if bad:
@@ -111,9 +117,10 @@ def _load_and_validate_presets() -> None:
             bad_presets.append((preset, exc.keys))
     if bad_presets:
         for preset, keys in bad_presets:
+            name = preset.get("name", "unnamed") if isinstance(preset, dict) else "unnamed"
             log.warning(
                 "invalid connector preset %s: %s",
-                preset.get("name", "unnamed"),
+                name,
                 ", ".join(keys),
             )
         sys.exit(1)

@@ -44,8 +44,36 @@ def test_is_endpoint_reachable_defaults_the_port_from_the_scheme(monkeypatch) ->
     assert seen == [("example.test", 443), ("example.test", 80)]
 
 
-def test_is_endpoint_reachable_defaults_the_host() -> None:
-    assert probes.is_endpoint_reachable("http://:1/mcp", timeout=0.05) is False
+def _record_connections(monkeypatch) -> list[tuple[str, int]]:
+    seen: list[tuple[str, int]] = []
+
+    class _Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    def _create_connection(address, timeout):
+        seen.append(address)
+        return _Connection()
+
+    monkeypatch.setattr(probes.socket, "create_connection", _create_connection)
+    return seen
+
+
+def test_is_endpoint_reachable_never_guesses_a_host(monkeypatch) -> None:
+    seen = _record_connections(monkeypatch)
+
+    assert probes.is_endpoint_reachable("http://:8000/mcp") is False
+    assert probes.is_endpoint_reachable("localhost:8000/mcp") is False
+    assert probes.is_endpoint_reachable("") is False
+    assert seen == []
+
+
+def test_is_endpoint_reachable_is_false_for_an_invalid_port() -> None:
+    assert probes.is_endpoint_reachable("http://localhost:99999/mcp", timeout=0.05) is False
+    assert probes.is_endpoint_reachable("http://localhost:notaport/mcp", timeout=0.05) is False
 
 
 def test_classify_llm_error_detects_connection_failures() -> None:
@@ -68,6 +96,8 @@ def _status_error(exc_type: type[APIStatusError], status: int) -> Exception:
     response = SimpleNamespace(
         status_code=status,
         headers={},
+        history=None,
+        next_request=None,
         request=SimpleNamespace(method="POST", url="http://llm/v1/models", headers={}),
         text='{"error": {"message": "provider text"}}',
     )
@@ -75,7 +105,7 @@ def _status_error(exc_type: type[APIStatusError], status: int) -> Exception:
 
 
 def _connection_error(exc_type: type[APIConnectionError]) -> Exception:
-    request = SimpleNamespace(method="POST", url="http://llm/v1/models")
+    request = SimpleNamespace(method="POST", url="http://llm/v1/models", headers={})
     return exc_type(request=cast(Any, request))
 
 
