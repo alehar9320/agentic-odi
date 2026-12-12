@@ -221,6 +221,10 @@ class IntentStore:
         unsynced_only: bool = False,
         replay_order: bool = False,
     ) -> list[Event]:
+        if after_server_seq < 0 or after_id < 0:
+            raise ValueError("stream cursors must be non-negative")
+        if unsynced_only and after_server_seq:
+            raise ValueError("unsynced_only cannot be combined with after_server_seq")
         clauses: list[str] = []
         params: list[Any] = []
         if workspace_id is not None:

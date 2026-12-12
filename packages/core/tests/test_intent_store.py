@@ -132,6 +132,28 @@ def test_after_server_seq_skips_unsynced_rows_and_the_boundary(store: IntentStor
     assert store.get_stream(after_server_seq=3) == []
 
 
+def test_get_stream_refuses_contradictory_unsynced_and_after_seq(store: IntentStore) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    store.append("JOB_CREATED", {"id": "job-2"}, event_id="evt-2")
+    store.mark_synced({"evt-2": 5})
+
+    with pytest.raises(ValueError, match="unsynced_only"):
+        store.get_stream(unsynced_only=True, after_server_seq=1)
+
+    # The falsy default still combines: after_server_seq=0 adds no clause.
+    assert [
+        event["event_id"] for event in store.get_stream(unsynced_only=True, after_server_seq=0)
+    ] == ["evt-1"]
+
+
+@pytest.mark.parametrize("kwargs", [{"after_server_seq": -1}, {"after_id": -1}])
+def test_get_stream_refuses_negative_cursors(store: IntentStore, kwargs: dict) -> None:
+    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+
+    with pytest.raises(ValueError, match="non-negative"):
+        store.get_stream(**kwargs)
+
+
 def test_replay_order_sorts_synced_events_by_sequence_then_unsynced_by_append(
     store: IntentStore,
 ) -> None:
