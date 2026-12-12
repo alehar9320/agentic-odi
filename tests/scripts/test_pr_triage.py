@@ -113,12 +113,33 @@ def test_extract_facts_picks_up_every_signal():
     }
 
 
-def test_extract_facts_defaults_to_human_and_empty():
+def test_extract_facts_defaults_to_unknown_author_and_empty():
     assert extract_facts({"area/docs", "size/M"}) == {
-        "author_label": "👤 human",
+        "author_label": "",
         "risk_tier": "",
         "size_label": "size/M",
     }
+
+
+def test_unknown_author_is_never_gated():
+    decision = triage(author_label="", risk_tier=HIGH_TIER, size_label="size/XL")
+
+    assert decision["gate"] is False
+    assert decision["review_label"] == REVIEWER_LABEL
+
+
+def test_garbage_author_is_never_gated():
+    decision = triage(author_label="unknown", risk_tier=LOW_TIER, size_label="size/S")
+
+    assert decision["gate"] is False
+    assert decision["review_label"] == REVIEWER_LABEL
+
+
+def test_no_provenance_label_set_never_adds_the_gate():
+    decision = triage_label_decision(**extract_facts({"safe to merge", "size/S"}))
+
+    assert decision["gate"] is False
+    assert GATE_LABEL not in decision["add"]
 
 
 def test_extract_facts_picks_the_highest_risk_tier_present():
