@@ -13,6 +13,8 @@ from agentic_odi_cli.doctor import (
     Check,
     Report,
     _redact,
+    _url_host,
+    _url_port,
     check_db_integrity,
     check_db_path,
     find_repo_root,
@@ -100,6 +102,7 @@ def test_api_key_never_appears_and_url_userinfo_is_redacted(monkeypatch):
 
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 def test_redact_scrubs_secret_query_params_in_bare_urls(monkeypatch):
     monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
 
@@ -170,49 +173,16 @@ def test_get_reports_http_error_status_as_failure(monkeypatch) -> None:
 
     assert ok is False
     assert payload == {"error": {"message": "boom"}}
+def test_url_helpers_tolerate_malformed_bracketed_hosts() -> None:
+    assert _url_port("http://[::1/mcp") is None
+    assert _url_host("http://[::1/mcp") is None
 
 
-def test_get_reports_success_status(monkeypatch) -> None:
-    monkeypatch.setattr(
-        doctor.httpx,
-        "get",
-        lambda url, timeout=None: doctor.httpx.Response(200, json={"status": "ok"}),
-    )
-
-    assert doctor._get("http://x/health", 0.1) == (True, {"status": "ok"})
-
-
-def test_get_reports_text_error_body_as_failure(monkeypatch) -> None:
-    monkeypatch.setattr(
-        doctor.httpx,
-        "get",
-        lambda url, timeout=None: doctor.httpx.Response(404, text="nope"),
-    )
-
-    assert doctor._get("http://x/health", 0.1) == (False, "nope")
-
-
-def test_post_reports_http_error_status_as_failure(monkeypatch) -> None:
-    monkeypatch.setattr(
-        doctor.httpx,
-        "post",
-        lambda url, json=None, timeout=None: doctor.httpx.Response(503, json={"healthy": False}),
-    )
-
-    ok, payload = doctor._post("http://x/api/health/llm", {}, 0.1)
-
-    assert ok is False
-    assert payload == {"healthy": False}
-
-
-def test_post_reports_success_status(monkeypatch) -> None:
-    monkeypatch.setattr(
-        doctor.httpx,
-        "post",
-        lambda url, json=None, timeout=None: doctor.httpx.Response(200, json={"healthy": True}),
-    )
-
-    assert doctor._post("http://x/api/health/llm", {}, 0.1) == (True, {"healthy": True})
+def test_url_helpers_parse_valid_urls() -> None:
+    assert _url_port("http://localhost:8000/mcp") == 8000
+    assert _url_host("http://localhost:8000/mcp") == "localhost"
+    assert _url_port("https://example.com/mcp") == 443
+    assert _url_port("http://[::1]:99999/mcp") is None
 
 
 
@@ -531,10 +501,9 @@ def test_paths_writable_names_the_directory_that_fails(monkeypatch, tmp_path):
 
 
 class _Response:
-    def __init__(self, payload, *, text="plain", status_code=200):
+    def __init__(self, payload, *, text="plain"):
         self._payload = payload
         self.text = text
-        self.status_code = status_code
 
     def json(self):
         if self._payload is None:

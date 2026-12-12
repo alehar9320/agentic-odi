@@ -258,15 +258,18 @@ def _post(url: str, body: dict[str, Any], timeout: float) -> tuple[bool, Any]:
 
 
 def _url_port(url: str) -> int | None:
-    parts = urllib.parse.urlsplit(url)
     try:
+        parts = urllib.parse.urlsplit(url)
         return parts.port or (443 if parts.scheme == "https" else 80)
     except ValueError:
         return None
 
 
 def _url_host(url: str) -> str | None:
-    return urllib.parse.urlsplit(url).hostname
+    try:
+        return urllib.parse.urlsplit(url).hostname
+    except ValueError:
+        return None
 
 
 @dataclass
