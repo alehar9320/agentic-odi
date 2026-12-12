@@ -162,6 +162,11 @@ def listing_from_registry_record(record: dict[str, Any]) -> MarketplaceListing |
         remote = remotes[0]
         headers, header_vars = _headers_from_remote(remote)
         env_vars = header_vars or env_vars
+        # URL-interpolated variables must be declared too: the install gate
+        # warns from env_vars, and transport() refuses undeclared references.
+        for var in _ENV_VAR_PATTERN.findall(str(remote.get("url") or "")):
+            if var not in env_vars:
+                env_vars.append(var)
         return MarketplaceListing(
             id=f"official:{name}",
             name=name,
