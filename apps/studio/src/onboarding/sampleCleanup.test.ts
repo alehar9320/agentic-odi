@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { CanvasData } from "../types";
-import { SAMPLE_JOB_ID, SAMPLE_OUTCOME_ID, sampleRecordsForTour } from "../lib/sampleLoop";
+import {
+  SAMPLE_EVIDENCE_ID,
+  SAMPLE_JOB_ID,
+  SAMPLE_OUTCOME_ID,
+  SAMPLE_STEP_ID,
+  sampleRecordsForTour,
+} from "../lib/sampleLoop";
 import {
   planSampleRemoval,
+  planSampleRemovalForCanvas,
   removeSampleRecords,
   sampleRecordsIn,
   type SampleCleanupActions,
@@ -92,5 +99,57 @@ describe("sample cleanup", () => {
 
     expect(removed).toEqual([]);
     expect(ops.deleteJob).not.toHaveBeenCalled();
+  });
+
+  it("does not delete the sample job when a person's outcome lives under it", async () => {
+    const canvas = {
+      jobs: [{ id: SAMPLE_JOB_ID }],
+      steps: [{ id: SAMPLE_STEP_ID, job_id: SAMPLE_JOB_ID }],
+      outcomes: [
+        { id: SAMPLE_OUTCOME_ID, job_id: SAMPLE_JOB_ID, step_id: SAMPLE_STEP_ID },
+        { id: "USER-O1", job_id: SAMPLE_JOB_ID, step_id: SAMPLE_STEP_ID },
+      ],
+      evidence: [{ id: SAMPLE_EVIDENCE_ID, job_id: SAMPLE_JOB_ID, step_id: SAMPLE_STEP_ID }],
+      source: "local" as const,
+    } as unknown as CanvasData;
+    const ops = actions();
+
+    const plan = planSampleRemovalForCanvas(
+      canvas,
+      sampleRecordsForTour(),
+      sampleRecordsIn(canvas),
+    );
+    await removeSampleRecords(plan, ops);
+
+    expect(ops.deleteJob).not.toHaveBeenCalled();
+    expect(ops.removed.map((record) => record.id)).not.toContain("USER-O1");
+    // The sample's own leaf records are still removed.
+    expect(ops.deleteEvidence).toHaveBeenCalledWith(SAMPLE_EVIDENCE_ID);
+    expect(ops.deleteOutcome).toHaveBeenCalledWith(SAMPLE_OUTCOME_ID);
+  });
+
+  it("does not delete the sample step or job when a foreign outcome links to the step", async () => {
+    const canvas = {
+      jobs: [{ id: SAMPLE_JOB_ID }, { id: "JOB-MINE" }],
+      steps: [{ id: SAMPLE_STEP_ID, job_id: SAMPLE_JOB_ID }],
+      outcomes: [
+        { id: SAMPLE_OUTCOME_ID, job_id: SAMPLE_JOB_ID, step_id: SAMPLE_STEP_ID },
+        { id: "USER-O2", job_id: "JOB-MINE", step_id: SAMPLE_STEP_ID },
+      ],
+      evidence: [{ id: SAMPLE_EVIDENCE_ID, job_id: SAMPLE_JOB_ID, step_id: SAMPLE_STEP_ID }],
+      source: "local" as const,
+    } as unknown as CanvasData;
+    const ops = actions();
+
+    const plan = planSampleRemovalForCanvas(
+      canvas,
+      sampleRecordsForTour(),
+      sampleRecordsIn(canvas),
+    );
+    await removeSampleRecords(plan, ops);
+
+    expect(ops.deleteStep).not.toHaveBeenCalled();
+    expect(ops.deleteJob).not.toHaveBeenCalled();
+    expect(ops.removed.map((record) => record.id)).not.toContain("USER-O2");
   });
 });

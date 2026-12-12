@@ -344,7 +344,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/onboarding/guidedTour/GuidedTourProvider.test.tsx` | Manual replay still works even after dismissal. |
 | `apps/studio/src/onboarding/guidedTour/driverAdapter.test.ts` | — |
 | `apps/studio/src/onboarding/machine.test.ts` | — |
-| `apps/studio/src/onboarding/sampleCleanup.test.ts` | — |
+| `apps/studio/src/onboarding/sampleCleanup.test.ts` | The sample's own leaf records are still removed. |
 | `apps/studio/src/state/StudioContext.test.tsx` | The browser BFF is the first-run answer path, and it lives in IndexedDB. |
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | The split (#505) is only real if the two values move independently: a canvas |
 | `apps/studio/src/state/deviceStatus.test.ts` | A probed list shaped like the registry's: every id present, all unavailable. */ |
