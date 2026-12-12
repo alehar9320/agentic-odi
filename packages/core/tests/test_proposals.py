@@ -189,6 +189,64 @@ def test_propose_batch_dedupes_on_reingest(tmp_path):
     assert len(proposals2) == 1
 
 
+def test_reproposing_the_same_evidence_returns_the_existing_proposal(tmp_path):
+    repo = build_repository(str(tmp_path / "odi.db"))
+    service = ODIService(repo)
+    job = service.add_job("Secret rotation")
+    ev = service.add_evidence(
+        source_name="gong",
+        source_kind="mcp",
+        name="Q3 call",
+        content="It takes too long to rotate production secrets before the next deploy.",
+        job_id=job.id,
+    )
+
+    first = service.propose_outcome_from_evidence(ev.id)
+    second = service.propose_outcome_from_evidence(ev.id)
+
+    assert second.id == first.id
+    assert len(service.list_proposals()) == 1
+
+
+def test_reproposing_after_rejection_creates_a_fresh_proposal(tmp_path):
+    repo = build_repository(str(tmp_path / "odi.db"))
+    service = ODIService(repo)
+    job = service.add_job("Secret rotation")
+    ev = service.add_evidence(
+        source_name="gong",
+        source_kind="mcp",
+        name="Q3 call",
+        content="It takes too long to rotate production secrets before the next deploy.",
+        job_id=job.id,
+    )
+    first = service.propose_outcome_from_evidence(ev.id)
+    service.reject_proposal(first.id)
+
+    second = service.propose_outcome_from_evidence(ev.id)
+
+    assert second.id != first.id
+    assert len(service.list_proposals()) == 2
+
+
+def test_propose_batch_rerun_stores_one_proposal_per_evidence(tmp_path):
+    repo = build_repository(str(tmp_path / "odi.db"))
+    service = ODIService(repo)
+    job = service.add_job("Secret rotation")
+    ev = service.add_evidence(
+        source_name="gong",
+        source_kind="mcp",
+        name="Q3 call",
+        content="It takes too long to rotate production secrets before the next deploy.",
+        job_id=job.id,
+    )
+
+    first = service.propose_outcomes_from_batch([ev.id, ev.id])
+    second = service.propose_outcomes_from_batch([ev.id])
+
+    assert {p.id for p in first + second} == {first[0].id}
+    assert len(service.list_proposals()) == 1
+
+
 def test_propose_nonexistent_evidence_raises(tmp_path):
 
     repo = build_repository(str(tmp_path / "odi.db"))

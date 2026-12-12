@@ -42,6 +42,42 @@ def test_mapping_skips_catalog_by_default() -> None:
     assert drafts[0].raw == {"uri": "resource://feedback"}
 
 
+def test_draft_discriminator_uses_stable_source_fields() -> None:
+    with_uri = IngestBatch(
+        connector_name="gong",
+        records=[
+            IngestRecord(
+                id="ingest-uuid-1",
+                source_name="gong",
+                source_kind="mcp",
+                item_type="resource",
+                name="feedback",
+                content="Onboarding is slow",
+                raw={"uri": "resource://feedback"},
+            )
+        ],
+    )
+    draft = drafts_from_batch(with_uri)[0]
+    assert draft.discriminator == "resource://feedback"
+
+    without_stable_fields = IngestBatch(
+        connector_name="gong",
+        records=[
+            IngestRecord(
+                id="ingest-uuid-2",
+                source_name="gong",
+                source_kind="mcp",
+                item_type="tool_result",
+                name="latest_quote",
+                content="Lost two hours",
+                raw={"unrelated": "value"},
+            )
+        ],
+    )
+    fallback = drafts_from_batch(without_stable_fields)[0]
+    assert fallback.discriminator == "ingest-uuid-2"
+
+
 def test_mapping_can_include_catalog() -> None:
     drafts = drafts_from_batch(_batch(), include_catalog=True)
 
