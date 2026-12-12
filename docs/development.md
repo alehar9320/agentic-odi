@@ -821,7 +821,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/cli/tests/test_steps_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `apps/cli/tests/test_studies_cli.py` | `apps/cli/src/agentic_odi_cli/backend.py`<br>`apps/cli/src/agentic_odi_cli/cli.py` |
 | `apps/cli/tests/test_summary_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
-| `apps/cli/tests/test_trust_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
+| `apps/cli/tests/test_trust_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `apps/cli/tests/test_update.py` | `apps/cli/src/agentic_odi_cli/update.py` |
 | `apps/cli/tests/test_update_check.py` | `apps/cli/src/agentic_odi_cli/update.py` |
 | `apps/cli/tests/test_update_command.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`apps/cli/src/agentic_odi_cli/update.py`<br>`apps/cli/src/agentic_odi_cli/version.py` |
