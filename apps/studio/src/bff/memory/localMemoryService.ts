@@ -245,6 +245,9 @@ export class LocalMemoryService {
     const conversations = await this.store.listConversations();
     for (const conversation of conversations) {
       await this.store.clearTurns(conversation.id);
+      // The row itself (title = first user message) must go too, matching
+      // the server-side clear, or the thread list survives "forget everything".
+      await this.store.deleteConversation(conversation.id);
     }
     return { ok: true };
   }

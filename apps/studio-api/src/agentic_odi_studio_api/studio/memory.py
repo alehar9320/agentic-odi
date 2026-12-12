@@ -1187,6 +1187,11 @@ class StudioMemory:
             self._connection.execute("DELETE FROM observations")
             self._connection.execute("DELETE FROM theses")
             self._connection.execute("DELETE FROM conversations")
+            # Forget everything means everything: the standing brief (else
+            # re-injected into chat context) and every share link (else a
+            # forgotten workspace stays reachable by token) go too.
+            self._connection.execute("DELETE FROM brief")
+            self._connection.execute("DELETE FROM shares")
 
     # -- shares ------------------------------------------------------------
 
