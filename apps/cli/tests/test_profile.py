@@ -1,4 +1,5 @@
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -356,6 +357,22 @@ def test_llm_profile_round_trips_to_disk(monkeypatch, tmp_path):
     assert loaded.mcp_url == p.mcp_url
     assert loaded.provider_label == p.provider_label
     assert loaded.schema_version == p.schema_version
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_llm_profile_file_is_owner_only(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    p = profile.LLMProfile(
+        base_url="http://localhost:8001/v1",
+        api_key="secret",
+        model="my-model",
+        mcp_url="http://localhost:8000/mcp",
+    )
+    profile.save_llm_profile(p)
+
+    target = tmp_path / "agentic-odi" / "llm_profile.json"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700
 
 
 def test_llm_profile_returns_none_when_missing(monkeypatch, tmp_path):
