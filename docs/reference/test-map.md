@@ -158,7 +158,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/api/sse.test.ts` | — |
 | `apps/studio/src/api/studioApi.local.test.ts` | A static host that answered an `/api` call with the SPA shell, not JSON. */ |
 | `apps/studio/src/api/studioApi.test.ts` | A proxy that accepts the connection and never replies. Boot cannot wait on |
-| `apps/studio/src/assistant/attachments.test.ts` | Same keys, so a caller cannot tell which extractor ran. |
+| `apps/studio/src/assistant/attachments.test.ts` | Every format the studio does read is named, including PDF (#698 D31). |
 | `apps/studio/src/assistant/claims.test.ts` | — |
 | `apps/studio/src/assistant/consequence.test.ts` | — |
 | `apps/studio/src/assistant/conversationSearch.test.ts` | — |
@@ -238,7 +238,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ChatStage.test.tsx` | The stage is rendered without the shell here, so the tour stays off; the |
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | — |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |
-| `apps/studio/src/components/chat/Composer.test.tsx` | The starter cards are list items too now (#600); count only the attachments. |
+| `apps/studio/src/components/chat/Composer.test.tsx` | Main replaced the hint row's static local-mode phrase with the |
 | `apps/studio/src/components/chat/Conversation.test.tsx` | The clamp reads real layout, which jsdom does not compute. Each test that |
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |

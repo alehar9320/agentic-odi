@@ -62,12 +62,39 @@ describe("Composer connector suggestions", () => {
 
     render(<Composer {...baseProps} />);
 
-    const chip = screen.getByRole("button", { name: /added gong, dismiss/i });
+    const chip = screen.getByRole("button", { name: /hide gong/i });
     expect(chip).toBeInTheDocument();
     expect(chip).toHaveTextContent("Added Gong");
     fireEvent.click(chip);
     expect(dismiss).toHaveBeenCalledWith("gong");
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("names a connection the store already holds as a state, not a toast (#698 D33)", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        connectors: [{ name: "gong", kind: "voice-of-customer", enabled: true }],
+        connectorSuggestions: ["gong"],
+      }),
+    );
+
+    render(<Composer {...baseProps} />);
+
+    expect(screen.getByText("Connected to Gong")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /hide gong/i })).toBeInTheDocument();
+  });
+
+  it("shows the local intelligence status in the hint row when offline (#698 D35)", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({ llmHealth: { healthy: false, message: "no model" } }),
+    );
+
+    const { container } = render(<Composer {...baseProps} />);
+
+    // Main replaced the hint row's static local-mode phrase with the
+    // LocalIntelligenceStatus pill (its router label is pinned by
+    // LocalIntelligenceStatus.test.tsx), so assert that pill instead.
+    expect(container.querySelector(".local-ai-pill")).not.toBeNull();
   });
 
   it("renders nothing when there are no suggestions", () => {
