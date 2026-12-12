@@ -10,7 +10,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from factory_queue import SCHEMA_VERSION, build_factory_queue, compute_velocity
+from factory_queue import (
+    SCHEMA_VERSION,
+    build_factory_queue,
+    compute_velocity,
+    find_stale_claims,
+)
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 
@@ -107,6 +112,31 @@ def test_stale_claim_surfaces_when_over_24h_with_no_open_pr() -> None:
     )
     assert [item["number"] for item in result["top_3"]] == [900]
     assert result["top_3"][0]["action_type"] == "stale_claim"
+
+
+def _stale_issue(number: int) -> dict:
+    return {
+        "number": number,
+        "title": f"Issue {number}",
+        "updatedAt": (NOW - timedelta(hours=30)).isoformat(),
+    }
+
+
+def test_stale_claim_not_suppressed_by_longer_number_reference() -> None:
+    # "#12" is a substring of "#123" -- substring search hid issue #12's claim.
+    stale = find_stale_claims([_stale_issue(12), _stale_issue(123)], ["closing #123"], NOW)
+    assert [s["number"] for s in stale] == [12]
+
+
+def test_stale_claim_suppressed_by_exact_reference_forms() -> None:
+    for body in ("fixes #12", "(#12)", "work for #12.", "see ##12".replace("##12", "#12")):
+        stale = find_stale_claims([_stale_issue(12), _stale_issue(123)], [body], NOW)
+        assert [s["number"] for s in stale] == [123], body
+
+
+def test_stale_claim_not_suppressed_by_colour_code() -> None:
+    stale = find_stale_claims([_stale_issue(123)], ["brand color #123456"], NOW)
+    assert [s["number"] for s in stale] == [123]
 
 
 def test_velocity_reports_none_when_cost_unreported() -> None:
