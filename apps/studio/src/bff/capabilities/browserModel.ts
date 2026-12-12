@@ -32,9 +32,18 @@ interface LanguageModelLike {
   create?: (options?: unknown) => unknown;
 }
 
+/**
+ * A callable or constructible object with the interface's static probe.
+ *
+ * `LanguageModel` is a Web IDL interface object, so its runtime `typeof` is
+ * "function" and not "object"; a test stub may be a plain object. Both carry
+ * `availability()` as a static, so both must be accepted.
+ */
+type LanguageModelApi = LanguageModelLike | ((...args: never[]) => unknown) | (new (...args: never[]) => unknown);
+
 interface GlobalScope {
-  LanguageModel?: LanguageModelLike;
-  ai?: { languageModel?: LanguageModelLike };
+  LanguageModel?: LanguageModelApi;
+  ai?: { languageModel?: LanguageModelApi };
   navigator?: { gpu?: unknown };
 }
 
@@ -54,16 +63,18 @@ function mapAvailability(value: AvailabilityValue): CapabilityStatus | null {
   }
 }
 
+function asModelApi(value: LanguageModelApi | undefined): LanguageModelLike | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== "object" && typeof value !== "function") {
+    return null;
+  }
+  return value as LanguageModelLike;
+}
+
 function resolveModel(scope: GlobalScope): LanguageModelLike | null {
-  const modern = scope.LanguageModel;
-  if (modern && typeof modern === "object") {
-    return modern;
-  }
-  const legacy = scope.ai?.languageModel;
-  if (legacy && typeof legacy === "object") {
-    return legacy;
-  }
-  return null;
+  return asModelApi(scope.LanguageModel) ?? asModelApi(scope.ai?.languageModel);
 }
 
 /** The download reason to show when a model exists but is not ready yet. */

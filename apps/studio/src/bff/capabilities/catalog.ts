@@ -24,9 +24,11 @@ export type CapabilityGroup = "local" | "model" | "sidecar";
 /**
  * `downloadable` is a setup state, not an available one: the browser offers the
  * model but it is not ready to answer yet. It must never render as available
- * and must never start a session.
+ * and must never start a session. `unknown` is the other answer a probe can
+ * give: a thing can be configured and still unproven, and that must never read
+ * as available either.
  */
-export type CapabilityStatus = "available" | "downloadable" | "unavailable";
+export type CapabilityStatus = "available" | "downloadable" | "unavailable" | "unknown";
 
 export interface CapabilityDefinition {
   id: CapabilityId;

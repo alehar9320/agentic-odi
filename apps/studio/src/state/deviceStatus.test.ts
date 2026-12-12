@@ -76,6 +76,17 @@ describe("deriveDeviceStatus", () => {
     expect(status.sidecar).toBe("ready");
   });
 
+  it("reads a configured-but-unchecked model as unknown, not absent (#515)", () => {
+    const capabilities = probed([]).map((capability) =>
+      capability.id === "endpoint-model" ? { ...capability, status: "unknown" as const } : capability,
+    );
+
+    const status = deriveDeviceStatus(capabilities, CHECKED);
+
+    expect(status.model).toBe("unknown");
+    expect(status.sidecar).toBe("absent");
+  });
+
   it("reports all three ready", () => {
     const status = deriveDeviceStatus(probed([...LOCAL, ...MODEL, ...SIDECAR]), CHECKED);
     expect(status.local).toBe("ready");
@@ -169,6 +180,16 @@ describe("capabilityGate", () => {
     const gate = capabilityGate([capability("sidecar-mcp", "unavailable")], ["sidecar-mcp"]);
     expect(gate.allowed).toBe(false);
     expect(gate.reason).toBe("sidecar-mcp is not available on this device.");
+  });
+
+  it("blocks a downloadable capability: it is setup, not available", () => {
+    const gate = capabilityGate(
+      [capability("browser-model", "downloadable", "The browser can download this model.")],
+      ["browser-model"],
+    );
+    expect(gate.allowed).toBe(false);
+    expect(gate.blockedBy).toBe("browser-model");
+    expect(gate.reason).toBe("The browser can download this model.");
   });
 
   it("does not block on a capability that has not been probed yet", () => {

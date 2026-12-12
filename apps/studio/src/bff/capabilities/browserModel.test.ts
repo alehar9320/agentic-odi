@@ -21,6 +21,34 @@ describe("browserModelProbe", () => {
     await expect(probe.availability()).resolves.toEqual({ status: "unavailable" });
   });
 
+  it("accepts the real LanguageModel interface, whose runtime typeof is function", async () => {
+    // Chromium exposes `LanguageModel` as a Web IDL interface object: it is a
+    // class with a static `availability()`, and `typeof LanguageModel` is
+    // "function". Only accepting objects missed every model Chrome offered.
+    class FakeLanguageModel {
+      static availability() {
+        return "downloadable";
+      }
+    }
+    const probe = browserModelProbe({ LanguageModel: FakeLanguageModel });
+    const result = await probe.availability();
+    expect(result.status).toBe("downloadable");
+    expect(result.reason).toBeTruthy();
+  });
+
+  it("prefers the modern global over the legacy one", async () => {
+    class FakeLanguageModel {
+      static availability() {
+        return "available";
+      }
+    }
+    const probe = browserModelProbe({
+      LanguageModel: FakeLanguageModel,
+      ai: { languageModel: { availability: () => "unavailable" } },
+    });
+    await expect(probe.availability()).resolves.toMatchObject({ status: "available" });
+  });
+
   it("maps the legacy ai.languageModel global", async () => {
     const probe = browserModelProbe({ ai: { languageModel: { availability: () => "available" } } });
     await expect(probe.availability()).resolves.toMatchObject({ status: "available" });

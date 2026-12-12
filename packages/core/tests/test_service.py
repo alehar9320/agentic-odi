@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import pytest
+from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.evaluation import classify_opportunity
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
+    CandidateSolution,
+    CandidateStatus,
     CustomerValue,
     Direction,
     Job,
@@ -14,6 +17,7 @@ from agentic_odi_core.models import (
 )
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import (
+    CandidateNotFoundError,
     CustomerOutcomeNotFoundError,
     EvidenceNotFoundError,
     JobNotFoundError,
@@ -147,6 +151,68 @@ def test_add_outcome_rejects_out_of_range_scores(
         )
 
 
+def test_add_outcome_rejects_an_estimate_with_a_count(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    with pytest.raises(ValueOutOfRangeError):
+        service.add_outcome(
+            job.id,
+            "Minimize the time to onboard a customer when they sign up",
+            importance=8.0,
+            satisfaction=6.0,
+            importance_n=40,
+        )
+
+
+def test_add_outcome_accepts_a_survey_with_counts(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=8.0,
+        satisfaction=6.0,
+        importance_n=40,
+        satisfaction_n=40,
+        score_method="survey",
+    )
+    assert outcome.importance_n == 40
+    assert outcome.satisfaction_n == 40
+    assert outcome.score_method == "survey"
+
+
+def test_update_switching_survey_to_estimate_validates_the_whole_record(
+    service: ODIService,
+) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=8.0,
+        satisfaction=6.0,
+        importance_n=40,
+        satisfaction_n=40,
+        score_method="survey",
+    )
+    with pytest.raises(ValueOutOfRangeError):
+        service.update_outcome(outcome.id, {"score_method": "estimate"})
+
+
+def test_update_clearing_a_count_keeps_the_method(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=8.0,
+        satisfaction=6.0,
+        importance_n=40,
+        satisfaction_n=40,
+        score_method="survey",
+    )
+    updated = service.update_outcome(outcome.id, {"importance_n": None})
+    assert updated.importance_n is None
+    assert updated.satisfaction_n == 40
+    assert updated.score_method == "survey"
+
+
 def test_get_outcomes_defaults_to_the_biggest_opportunities_first(service: ODIService) -> None:
     job = service.add_job("Onboard customers")
     low = "Minimize the time to onboard when a customer is new"
@@ -265,6 +331,47 @@ def test_add_outcome_requires_existing_job_and_step(service: ODIService) -> None
         service.add_outcome(job.id, "Min x", importance=5.0, satisfaction=5.0, step_id="missing")
 
 
+def test_add_outcome_rejects_a_step_from_another_job(service: ODIService) -> None:
+    job_a = service.add_job("Job A")
+    job_b = service.add_job("Job B")
+    step_b = service.add_step(job_b.id, "B step", order=1, allow_empty_job_map=True)
+
+    with pytest.raises(ValidationError, match="step_id does not belong to job_id"):
+        service.add_outcome(
+            job_a.id,
+            "Minimize the time to onboard a customer when they sign up",
+            importance=5.0,
+            satisfaction=5.0,
+            step_id=step_b.id,
+        )
+
+
+def test_add_customer_outcome_rejects_a_step_from_another_job(service: ODIService) -> None:
+    job_a = service.add_job("Job A")
+    job_b = service.add_job("Job B")
+    step_b = service.add_step(job_b.id, "B step", order=1, allow_empty_job_map=True)
+
+    with pytest.raises(ValidationError, match="step_id does not belong to job_id"):
+        service.add_customer_outcome(
+            job_a.id, _customer_value(), _business_value(), step_id=step_b.id
+        )
+
+
+def test_add_outcome_accepts_a_step_of_its_own_job(service: ODIService) -> None:
+    job = service.add_job("Job")
+    step = service.add_step(job.id, "Step", order=1, allow_empty_job_map=True)
+
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=5.0,
+        satisfaction=5.0,
+        step_id=step.id,
+    )
+
+    assert outcome.step_id == step.id
+
+
 def test_update_outcome_recomputes_opportunity_score(service: ODIService) -> None:
     job = service.add_job("Job")
     outcome = service.add_outcome(
@@ -363,6 +470,7 @@ def test_evidence_delete_and_promote(service: ODIService) -> None:
         item_type="tool_result",
         name="quote",
         content="Lost 2 hours on deploy",
+        confidence="verified",
     )
 
     job = service.promote_evidence(evidence.id, "job")
@@ -412,6 +520,46 @@ def test_add_evidence_deduplicates_by_fingerprint(service: ODIService) -> None:
     #: Same quote imported twice resolves to the one evidence record.
     assert second.id == first.id
     assert service.list_evidence(job_id=job.id) == [first]
+
+
+def test_evidence_fingerprint_distinguishes_boundary_shifted_fields() -> None:
+    from agentic_odi_core.repository import compute_evidence_fingerprint
+
+    first = compute_evidence_fingerprint(
+        "manual", "src", "name", "content|https://x", "https://y", None
+    )
+    second = compute_evidence_fingerprint(
+        "manual", "src", "name", "content", "https://x|https://y", None
+    )
+
+    assert first != second
+    # Preserved equivalences: url None == "", raw None == {}.
+    assert compute_evidence_fingerprint(
+        "manual", "src", "name", "content", None, None
+    ) == compute_evidence_fingerprint("manual", "src", "name", "content", "", {})
+
+
+def test_add_evidence_does_not_dedupe_boundary_shifted_records(service: ODIService) -> None:
+    job = service.add_job("Job")
+    first = service.add_evidence(
+        source_name="src",
+        source_kind="manual",
+        name="name",
+        content="content|https://x",
+        url="https://y",
+        job_id=job.id,
+    )
+    second = service.add_evidence(
+        source_name="src",
+        source_kind="manual",
+        name="name",
+        content="content",
+        url="https://x|https://y",
+        job_id=job.id,
+    )
+
+    assert second.id != first.id
+    assert len(service.list_evidence(job_id=job.id)) == 2
 
 
 def test_add_evidence_different_content_is_not_deduplicated(service: ODIService) -> None:
@@ -538,3 +686,70 @@ def test_clearing_both_ratings_reads_the_same_as_never_having_scored(tmp_path) -
             None,
         )
         assert classify_opportunity(outcome.opportunity_score) == "unscored"
+
+
+def _add_solution(
+    service: ODIService, title: str, outcome_ids: list[str], status: str = "proposed"
+) -> CandidateSolution:
+    return service.repo.add_candidate(
+        CandidateSolution(
+            title=title,
+            hypothesis=f"{title} serves the job",
+            outcome_ids=outcome_ids,
+            status=status,
+        )
+    )
+
+
+def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: ODIService) -> None:
+    served_job = service.add_job("Onboard a customer")
+    other_job = service.add_job("Renew a contract")
+    served = service.add_outcome(
+        served_job.id, "Minimize the time it takes to onboard when signing up"
+    )
+    elsewhere = service.add_outcome(other_job.id, "Minimize the cost of renewal when the term ends")
+
+    inside = _add_solution(service, "Guided setup", [served.id])
+    outside = _add_solution(service, "Renewal reminder", [elsewhere.id])
+    _add_solution(service, "Both jobs", [served.id, elsewhere.id], status="accepted")
+
+    titles = [solution.title for solution in service.list_solutions(job_id=served_job.id)]
+    assert titles == ["Both jobs", "Guided setup"]
+    assert outside.id not in {
+        solution.id for solution in service.list_solutions(job_id=served_job.id)
+    }
+    assert inside.id in {solution.id for solution in service.list_solutions()}
+    assert [s.title for s in service.list_solutions(status="accepted")] == ["Both jobs"]
+
+
+def test_list_solutions_rejects_negative_limit_and_offset(service: ODIService) -> None:
+    _add_solution(service, "Guided setup", [])
+
+    with pytest.raises(ValueError, match="limit must be >= 0"):
+        service.list_solutions(limit=-1)
+    with pytest.raises(ValueError, match="offset must be >= 0"):
+        service.list_solutions(offset=-1)
+
+
+def test_list_solutions_zero_limit_is_empty(service: ODIService) -> None:
+    _add_solution(service, "Guided setup", [])
+
+    assert service.list_solutions(limit=0) == []
+
+
+def test_update_solution_persists_the_transition_and_refuses_bad_input(service: ODIService) -> None:
+    job = service.add_job("Onboard a customer")
+    outcome = service.add_outcome(job.id, "Minimize the time it takes to onboard when signing up")
+    solution = _add_solution(service, "Guided setup", [outcome.id])
+
+    updated = service.update_solution(solution.id, {"status": "accepted"})
+    assert updated.status == CandidateStatus.ACCEPTED
+    assert service.list_solutions(status="accepted")[0].id == solution.id
+
+    with pytest.raises(ValidationError) as unknown_status:
+        service.update_solution(solution.id, {"status": "shipped"})
+    assert "accepted" in str(unknown_status.value)
+    with pytest.raises(ValidationError):
+        service.update_solution(solution.id, {})
+    with pytest.raises(CandidateNotFoundError):
+        service.update_solution("missing-solution", {"status": "accepted"})

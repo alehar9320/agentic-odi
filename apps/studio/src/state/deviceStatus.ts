@@ -47,15 +47,19 @@ function presenceFor(
   // A group that has not been probed at all is unknown, not absent.
   if (present.length === 0) return "unknown";
   const available = present.filter((capability) => capability.status === "available");
+  // Configured-but-unchecked is not absent: it is the same wait as an unprobed
+  // group, and reporting it as missing is the lie #515 fixes.
+  const unproven = present.some((capability) => capability.status === "unknown");
   if (requireAll) {
     if (present.length < ids.length) return "unknown";
-    return available.length === ids.length ? "ready" : "absent";
+    if (available.length === ids.length) return "ready";
+    return unproven ? "unknown" : "absent";
   }
   if (available.length > 0) return "ready";
   // A group with nothing available but something downloadable is a setup state,
   // not an absence: the person can make it work.
   if (present.some((capability) => capability.status === "downloadable")) return "setup";
-  return "absent";
+  return unproven ? "unknown" : "absent";
 }
 
 /** Derive one answer for what works here from the probed capability list. */
@@ -90,8 +94,9 @@ export function capabilityGate(
   }
   for (const id of requires) {
     const capability = statusOf(capabilities, id);
-    // `downloadable` is not `available`: it must never create a session.
-    if (capability && capability.status !== "available") {
+    // `downloadable` is not `available`: it must never create a session. An
+    // `unknown` row is a wait, not a refusal, so it blocks nothing here.
+    if (capability && capability.status !== "available" && capability.status !== "unknown") {
       return {
         allowed: false,
         blockedBy: id,
