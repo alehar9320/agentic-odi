@@ -147,6 +147,7 @@ class SQLiteRepository(Repository):
         self._last_input_event_id = 0
         self._legacy_method_ids = set()
         self._method_backfilled_ids = set()
+        self._warned_unknown_event_types: set[str] = set()
         self._warned_merge_drops: set[tuple[str, str, str]] = set()
         for ev in self.store.get_stream(workspace_id=self._workspace_id, replay_order=True):
             self._apply_event(ev)
@@ -500,6 +501,19 @@ class SQLiteRepository(Repository):
                     if theme_id not in remaining:
                         remaining.append(theme_id)
                 self.outcomes[member.id] = member.model_copy(update={"theme_ids": remaining})
+        else:
+            # Forward compatibility: an older binary opening a newer store
+            # skips event types it does not know (pinned semantics) -- but
+            # never silently: warn once per type per instance so the skip
+            # is visible in logs instead of masquerading as a clean replay.
+            if et not in self._warned_unknown_event_types:
+                self._warned_unknown_event_types.add(et)
+                log.warning(
+                    "ignoring unknown event type %r (event id=%s); "
+                    "the store may be ahead of this version",
+                    et,
+                    ev["id"],
+                )
         self._last_event_id = max(self._last_event_id, ev["id"])
         if et not in _DERIVED_EVENT_TYPES:
             self._last_input_event_id = max(self._last_input_event_id, ev["id"])
