@@ -54,11 +54,15 @@ export interface Outcome {
   importance?: number | null;
   satisfaction?: number | null;
   opportunity_score?: number | null;
-  opportunity_low?: number | null;
-  opportunity_high?: number | null;
   importance_n?: number | null;
   satisfaction_n?: number | null;
-  score_method?: ScoreMethod;
+  score_method?: "estimate" | "survey" | "import";
+  opportunity_low?: number | null;
+  opportunity_high?: number | null;
+  interval_n?: number | null;
+  interval_seed?: number | null;
+  interval_confidence_level?: number | null;
+  interval_computed_at?: string | null;
   claim_check?: ClaimCheck | null;
   evidence?: string;
   telemetry?: string;
@@ -67,6 +71,89 @@ export interface Outcome {
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
 }
+
+/**
+ * A stored band and the provenance it was recorded with (B3.2). `band` is null
+ * when the score carries no band at all — an estimate or an unscored outcome —
+ * which is a distinct state from a zero-width band. `stale` marks a band whose
+ * score a later snapshot moved, so a consumer never presents it as current.
+ */
+export interface OutcomeInterval {
+  outcome_id: string;
+  band: {
+    low: number;
+    high: number;
+    n: number;
+    confidence_level: number;
+    seed: number | null;
+    method: string;
+    computed_at: string;
+    stale: boolean;
+  } | null;
+}
+
+/**
+ * The paired survey inputs a stored band was reproduced from (B3.1). `inputs`
+ * is null when no input set is retained — a legacy or aggregate-only outcome —
+ * which is a distinct state from a retained set and never an empty list that
+ * would read as zero responses. Each entry carries only an opaque per-pair
+ * token and the two numbers, so the shape is de-identified.
+ */
+export interface OutcomeInputs {
+  outcome_id: string;
+  inputs: {
+    respondent_id: string;
+    importance: number;
+    satisfaction: number;
+  }[] | null;
+}
+
+/**
+ * What a customer uses today for one Job (M2-07). `kind` is one of product,
+ * service, workaround, manual, nothing — a `nothing` row is real evidence for a
+ * new-market bet, not an absent record.
+ */
+export interface Alternative {
+  id?: string;
+  job_id?: string;
+  name?: string;
+  kind?: "product" | "service" | "workaround" | "manual" | "nothing";
+  notes?: string | null;
+  source_kind?: string;
+}
+
+/** A customer's own adequacy rating of one alternative against one outcome (M2-07). */
+export interface AlternativeLink {
+  outcome_id: string;
+  alternative_id: string;
+  adequacy: number;
+  usage_n?: number | null;
+  note?: string | null;
+}
+
+/** An alternative paired with the adequacy link that rates it for one outcome. */
+export interface OutcomeAlternative {
+  alternative: Alternative;
+  link: AlternativeLink;
+}
+
+/**
+ * One recorded alternative with the outcome it rates (M2-07.2). The landscape
+ * facet reads a whole job in one call rather than one request per outcome.
+ */
+export interface OutcomeAlternativeLink {
+  outcome_id: string;
+  alternative: Alternative;
+  link: AlternativeLink;
+}
+
+/**
+ * Whether an existing solution is recorded for an outcome (M2-07). `yes` means
+ * a solution is recorded; `no_linked_nothing` means we asked and the customer
+ * uses nothing today; `no_link_at_all` means we have not asked. Only `yes`
+ * means a solution exists — an empty inventory is never evidence.
+ */
+export type ExistingSolution = "yes" | "no_linked_nothing" | "no_link_at_all";
 
 export interface Evidence {
   id: string;
@@ -82,122 +169,6 @@ export interface Evidence {
   outcome_id?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
-}
-
-export interface DecisionRejection {
-  outcome_id: string;
-  reason: string;
-}
-
-/** A recorded choice: what was chosen, what was rejected, and why. */
-export interface Decision {
-  id: string;
-  job_id: string;
-  chosen_outcome_ids: string[];
-  rejected: DecisionRejection[];
-  rationale: string;
-  decided_by: string;
-  decided_at: string;
-  confidence: "low" | "medium" | "high";
-  superseded_at?: string | null;
-  superseded_by?: string | null;
-}
-
-export type ScoreMethod = "estimate" | "survey" | "import";
-
-/** One accepted score state, captured on every score-mutating path (B6). */
-export interface ScoreSnapshot {
-  id: string;
-  outcome_id: string;
-  at: string;
-  importance: number | null;
-  satisfaction: number | null;
-  opportunity_score: number | null;
-  importance_n: number | null;
-  satisfaction_n: number | null;
-  score_method: ScoreMethod;
-  note?: string | null;
-}
-
-/** The signed change for an outcome. A missing metric is null, never 0. */
-export interface OutcomeDelta {
-  importance: number | null;
-  satisfaction: number | null;
-  opportunity: number | null;
-  direction: "improved" | "degraded" | "no_evidence";
-}
-
-export type OutcomeReviewState =
-  | "improved"
-  | "degraded"
-  | "no change"
-  | "no_evidence"
-  | "orphaned";
-
-export interface OutcomeReview {
-  outcome_id: string;
-  statement: string | null;
-  state: OutcomeReviewState;
-  satisfaction_change: number | null;
-  importance_change: number | null;
-  opportunity_change: number | null;
-}
-
-/** A past decision re-examined against today's numbers (C8). */
-export interface DecisionReview {
-  decision_id: string;
-  job_id: string;
-  decided_at: string;
-  days_elapsed: number;
-  stale: boolean;
-  summary: string;
-  outcomes: OutcomeReview[];
-}
-
-export type BetStatus = "planned" | "running" | "measured" | "abandoned";
-
-/** A recorded expectation, with its baseline captured at creation (E1). */
-export interface Bet {
-  id: string;
-  decision_id: string;
-  outcome_id: string;
-  hypothesis: string;
-  baseline: number;
-  target: number;
-  measure_by: string;
-  status: BetStatus;
-  measured_at?: string | null;
-}
-
-export type OpportunityBand = "underserved" | "appropriate" | "overserved" | "unscored";
-
-/** One member of a segment profile, carrying its own measured band. */
-export interface SegmentOutcome {
-  outcome_id: string;
-  statement: string;
-  score: number | null;
-  band: OpportunityBand;
-}
-
-/**
- * A segment's servability. ``measured_ratio`` is ``null`` when nothing is
- * measured — never ``0`` — so "we did not look" cannot read as "we looked and
- * found none". ``gaps`` names what is missing rather than hiding it.
- */
-export interface SegmentProfile {
-  segment_id: string;
-  segment_name: string;
-  total_members: number;
-  measured_count: number;
-  unscored_count: number;
-  missing_count: number;
-  underserved_count: number;
-  appropriate_count: number;
-  overserved_count: number;
-  top_underserved: SegmentOutcome[];
-  top_overserved: SegmentOutcome[];
-  measured_ratio: number | null;
-  gaps: string[];
 }
 
 export interface Thesis {
@@ -811,6 +782,23 @@ export interface AddOutcomePayload {
   statement: string;
   importance: number;
   satisfaction: number;
+  importance_n?: number | null;
+  satisfaction_n?: number | null;
+  score_method?: "estimate" | "survey" | "import";
+  note?: string | null;
+}
+
+export interface ScoreSnapshot {
+  id: string;
+  outcome_id: string;
+  at: string;
+  importance?: number | null;
+  satisfaction?: number | null;
+  opportunity_score?: number | null;
+  importance_n?: number | null;
+  satisfaction_n?: number | null;
+  score_method: "estimate" | "survey" | "import";
+  note?: string | null;
 }
 
 export interface ConnectorPreset {
@@ -1008,85 +996,122 @@ export interface V2MOM {
   measures: string[];
 }
 
-export interface Alternative {
-  id?: string;
-  job_id?: string;
-  name?: string;
-  kind?: "product" | "service" | "workaround" | "manual" | "nothing";
-  notes?: string | null;
-  source_kind?: string;
-}
 
-/** A customer's own adequacy rating of one alternative against one outcome (M2-07). */
-
-export interface AlternativeLink {
+export interface DecisionRejection {
   outcome_id: string;
-  alternative_id: string;
-  adequacy: number;
-  usage_n?: number | null;
-  note?: string | null;
+  reason: string;
 }
 
-/** An alternative paired with the adequacy link that rates it for one outcome. */
+/** A recorded choice: what was chosen, what was rejected, and why. */
 
-export type ExistingSolution = "yes" | "no_linked_nothing" | "no_link_at_all";
 
-export interface OutcomeAlternative {
-  alternative: Alternative;
-  link: AlternativeLink;
+export interface Decision {
+  id: string;
+  job_id: string;
+  chosen_outcome_ids: string[];
+  rejected: DecisionRejection[];
+  rationale: string;
+  decided_by: string;
+  decided_at: string;
+  confidence: "low" | "medium" | "high";
+  superseded_at?: string | null;
+  superseded_by?: string | null;
+}
+
+
+export type ScoreMethod = "estimate" | "survey" | "import";
+
+/** One accepted score state, captured on every score-mutating path (B6). */
+
+
+export interface OutcomeDelta {
+  importance: number | null;
+  satisfaction: number | null;
+  opportunity: number | null;
+  direction: "improved" | "degraded" | "no_evidence";
+}
+
+
+export type OutcomeReviewState =
+  | "improved"
+  | "degraded"
+  | "no change"
+  | "no_evidence"
+  | "orphaned";
+
+
+export interface OutcomeReview {
+  outcome_id: string;
+  statement: string | null;
+  state: OutcomeReviewState;
+  satisfaction_change: number | null;
+  importance_change: number | null;
+  opportunity_change: number | null;
+}
+
+/** A past decision re-examined against today's numbers (C8). */
+
+
+export interface DecisionReview {
+  decision_id: string;
+  job_id: string;
+  decided_at: string;
+  days_elapsed: number;
+  stale: boolean;
+  summary: string;
+  outcomes: OutcomeReview[];
+}
+
+
+export type BetStatus = "planned" | "running" | "measured" | "abandoned";
+
+/** A recorded expectation, with its baseline captured at creation (E1). */
+
+
+export interface Bet {
+  id: string;
+  decision_id: string;
+  outcome_id: string;
+  hypothesis: string;
+  baseline: number;
+  target: number;
+  measure_by: string;
+  status: BetStatus;
+  measured_at?: string | null;
+}
+
+
+export type OpportunityBand = "underserved" | "appropriate" | "overserved" | "unscored";
+
+/** One member of a segment profile, carrying its own measured band. */
+
+
+export interface SegmentOutcome {
+  outcome_id: string;
+  statement: string;
+  score: number | null;
+  band: OpportunityBand;
 }
 
 /**
- * One recorded alternative with the outcome it rates (M2-07.2). The landscape
- * facet reads a whole job in one call rather than one request per outcome.
+ * A segment's servability. ``measured_ratio`` is ``null`` when nothing is
+ * measured — never ``0`` — so "we did not look" cannot read as "we looked and
+ * found none". ``gaps`` names what is missing rather than hiding it.
  */
 
-export interface OutcomeAlternativeLink {
-  outcome_id: string;
-  alternative: Alternative;
-  link: AlternativeLink;
+
+export interface SegmentProfile {
+  segment_id: string;
+  segment_name: string;
+  total_members: number;
+  measured_count: number;
+  unscored_count: number;
+  missing_count: number;
+  underserved_count: number;
+  appropriate_count: number;
+  overserved_count: number;
+  top_underserved: SegmentOutcome[];
+  top_overserved: SegmentOutcome[];
+  measured_ratio: number | null;
+  gaps: string[];
 }
-
-/**
- * Whether an existing solution is recorded for an outcome (M2-07). `yes` means
- * a solution is recorded; `no_linked_nothing` means we asked and the customer
- * uses nothing today; `no_link_at_all` means we have not asked. Only `yes`
- * means a solution exists — an empty inventory is never evidence.
- */
-
-export interface OutcomeInputs {
-  outcome_id: string;
-  inputs: {
-    respondent_id: string;
-    importance: number;
-    satisfaction: number;
-  }[] | null;
-}
-
-/**
- * What a customer uses today for one Job (M2-07). `kind` is one of product,
- * service, workaround, manual, nothing — a `nothing` row is real evidence for a
- * new-market bet, not an absent record.
- */
-
-export interface OutcomeInterval {
-  outcome_id: string;
-  band: {
-    low: number;
-    high: number;
-    n: number;
-    confidence_level: number;
-    seed: number | null;
-    method: string;
-    computed_at: string;
-    stale: boolean;
-  } | null;
-}
-
-/**
- * The paired survey inputs a stored band was reproduced from (B3.1). `inputs`
- * is null when no input set is retained — a legacy or aggregate-only outcome —
- * which is a distinct state from a retained set and never an empty list that
- * would read as zero responses. Each entry carries only an opaque per-pair
- * token and the two numbers, so the shape is de-identified.
- */
