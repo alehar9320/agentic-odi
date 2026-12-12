@@ -20,6 +20,7 @@ import type {
   ConversationTree,
   CreateJobPayload,
   ExistingSolution,
+  Evidence,
   Job,
   LatestConversation,
   LlmHealth,
@@ -789,6 +790,20 @@ export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ dele
         `/api/outcomes/${encodeURIComponent(outcomeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
       ),
     (bff) => bff.deleteOutcome(outcomeId),
+  );
+}
+
+/**
+ * The verbatim evidence behind one outcome. The count a surface shows is this
+ * list's length, never a stored counter, so it cannot drift from the records.
+ */
+export function fetchOutcomeEvidence(
+  outcomeId: string,
+  mcpUrl?: string,
+): Promise<{ ok: boolean; result: Evidence[] }> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return getJson<{ ok: boolean; result: Evidence[] }>(
+    `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
   );
 }
 

@@ -54,6 +54,7 @@ import {
   fetchMemory,
   fetchModels,
   fetchSegments,
+  fetchOutcomeEvidence as apiFetchOutcomeEvidence,
   fetchSignals,
   fetchStrategy,
   fetchUnreadSignalCount,
@@ -124,6 +125,7 @@ import type {
   ConversationSummary,
   CustomizeTarget,
   FocusSubject,
+  Evidence,
   MarketplaceListing,
   MarketplaceSearch,
   Observation,
@@ -561,6 +563,8 @@ export interface StudioContextValue {
       satisfaction?: number;
     },
   ) => Promise<void>;
+  /** The verbatim evidence behind one outcome, read live from the store. */
+  fetchOutcomeEvidence: (outcomeId: string) => Promise<Evidence[]>;
   activePanel: WorkspacePanelId | null;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
@@ -1981,7 +1985,16 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [settings.mcp_url, pushToast, refreshCanvas],
   );
-  const closePanel = useCallback(() => {
+
+  const fetchOutcomeEvidence = useCallback(
+    async (outcomeId: string): Promise<Evidence[]> => {
+      const response = await apiFetchOutcomeEvidence(outcomeId, settings.mcp_url);
+      return response.result;
+    },
+    [settings.mcp_url],
+  );
+
+    const closePanel = useCallback(() => {
     regions.closeDetail();
     if (conversationId) {
       navigateTo({ name: "thread", threadId: conversationId }, false);
@@ -3532,6 +3545,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      fetchOutcomeEvidence,
       activePanel,
       openPanel,
       closePanel,
@@ -3662,6 +3676,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      addStep,
+      addOutcome,
+      promoteEvidence,
+      createJob,
+      updateJob,
+      deleteJob,
+      updateStep,
+      deleteStep,
+      updateOutcome,
+      deleteOutcome,
+      deleteEvidence,
+      fetchOutcomeEvidence,
       activePanel,
       openPanel,
       closePanel,
