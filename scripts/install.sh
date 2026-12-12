@@ -9,6 +9,12 @@ BIN_DIR="${AGENTIC_ODI_BIN_DIR:-${XDG_BIN_HOME:-${HOME}/.local/bin}}"
 BASE_URL_DEFAULT="https://github.com/alehar9320/agentic-odi/releases"
 API_BASE_DEFAULT="https://api.github.com/repos/alehar9320/agentic-odi"
 
+# Pinned updater pubkey (minisign base64 line). Must match
+# apps/studio/src-tauri/tauri.conf.json plugins.updater.pubkey and
+# UPDATE_SIGNING_PUBKEY in apps/cli/src/agentic_odi_cli/update.py;
+# scripts/tests/install_e2e.sh asserts the tauri.conf.json equality.
+UPDATE_PUBKEY="RWRkysDP8OfRuHp1s4+h23VFsa/hrj48dNCX3PduOW1xVVNQewjjVZL7"
+
 # The download directory must outlive main() so the EXIT trap can clean it up
 # (`set -u` makes a function-local reference in a trap fatal).
 TMPDIR_INSTALL=""
@@ -46,6 +52,34 @@ resolve_version() {
     return
   fi
   curl -fsSL "${API_BASE_DEFAULT}/releases/latest" | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed -E 's/.*"([^"]+)"/\1/' | sed 's/^v//'
+}
+
+# Verify checksums.txt against its published minisign signature when one
+# exists. Transitional semantics until signing is published for every
+# release (see docs/installation.md): a present signature must verify with
+# the pinned key — missing verifier or bad signature fails closed — while
+# an absent signature warns and falls back to checksum-only verification,
+# unless AGENTIC_ODI_REQUIRE_SIGNATURE=1 demands a signature outright.
+verify_checksums_signature() {
+  local dl_base="$1" checksums="$2" tmpdir="$3"
+  local sig_name="checksums.txt.minisig"
+  if ! curl -fsSL "${dl_base}/${sig_name}" -o "${tmpdir}/${sig_name}" 2>/dev/null; then
+    if [[ "${AGENTIC_ODI_REQUIRE_SIGNATURE:-}" == "1" ]]; then
+      echo "No ${sig_name} published for this release; refusing to install unsigned (AGENTIC_ODI_REQUIRE_SIGNATURE=1)" >&2
+      exit 1
+    fi
+    echo "Warning: no ${sig_name} published for this release; verifying checksum only (pre-signing release)" >&2
+    return
+  fi
+  local minisign_bin="${AGENTIC_ODI_MINISIGN:-minisign}"
+  if ! command -v "$minisign_bin" >/dev/null 2>&1; then
+    echo "Signature present but minisign not found (looked for: ${minisign_bin}); refusing to install unverified. Install minisign or set AGENTIC_ODI_MINISIGN." >&2
+    exit 1
+  fi
+  if ! "$minisign_bin" -V -P "$UPDATE_PUBKEY" -m "$checksums" -x "${tmpdir}/${sig_name}" >/dev/null 2>&1; then
+    echo "Signature verification failed for checksums.txt" >&2
+    exit 1
+  fi
 }
 
 # checksums.txt lists every platform's archive, but only this platform's archive
@@ -101,6 +135,7 @@ main() {
   curl -fsSL "${dl_base}/${archive_name}" -o "${tmpdir}/${archive_name}"
   curl -fsSL "${dl_base}/${checksums_name}" -o "${tmpdir}/${checksums_name}"
 
+  verify_checksums_signature "${dl_base}" "${tmpdir}/${checksums_name}" "${tmpdir}"
   sha256_verify "${tmpdir}/${archive_name}" "${tmpdir}/${checksums_name}"
 
   local ver_dir tmp_ver
