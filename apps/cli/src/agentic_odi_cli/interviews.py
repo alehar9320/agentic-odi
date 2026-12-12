@@ -442,10 +442,20 @@ def _accept_one(
     if statement is not None:
         args["statement"] = statement
     try:
-        call_tool("accept_candidate", args)
+        _accept_candidate_outcome(args)
     except BackendError as exc:
         return str(exc)
     return None
+
+
+def _accept_candidate_outcome(args: dict[str, Any]) -> str:
+    """Accept a candidate and return the new outcome's ID, raising on refusal."""
+    result = call_tool("accept_candidate", args)
+    if isinstance(result, dict):
+        outcome = result.get("outcome")
+        if isinstance(outcome, dict) and outcome.get("id"):
+            return str(outcome["id"])
+    return ""
 
 
 @interviews_app.command("review")
@@ -654,10 +664,16 @@ def _do_accept(
     except ValueError:
         _warn("Error: scores must be numbers between 1.0 and 10.0.", quiet=quiet)
         return False
-    reason = _accept_one(candidate_id, importance=imp, satisfaction=sat, statement=statement)
-    if reason is not None:
-        _warn(f"Error: {reason}", quiet=quiet)
+    args: dict[str, Any] = {"candidate_id": candidate_id, "importance": imp, "satisfaction": sat}
+    if statement is not None:
+        args["statement"] = statement
+    try:
+        outcome_id = _accept_candidate_outcome(args)
+    except BackendError as exc:
+        _warn(f"Error: {exc}", quiet=quiet)
         return False
+    if not quiet and outcome_id:
+        typer.echo(f"Accepted into outcome {outcome_id}.", err=True)
     return True
 
 
