@@ -100,6 +100,40 @@ def test_malformed_cue_timing_names_the_line() -> None:
     assert "cue timing" in str(exc.value)
 
 
+def test_vtt_two_field_cue_timing_is_valid() -> None:
+    turns = parse_transcript("WEBVTT\n\n01:02.500 --> 01:05.000\n<v Ana>Hi</v>\n", "vtt")
+    assert turns[0].speaker == "Ana"
+    assert turns[0].start_ms == 62500
+    assert turns[0].end_ms == 65000
+
+
+def test_srt_two_field_cue_timing_is_valid() -> None:
+    turns = parse_transcript("01:02,500 --> 01:05,000\nHi\n", "srt")
+    assert turns[0].start_ms == 62500
+    assert turns[0].end_ms == 65000
+
+
+def test_impossible_cue_clock_is_malformed() -> None:
+    with pytest.raises(TranscriptFormatError) as exc:
+        parse_transcript("WEBVTT\n\n00:99:99.999 --> 00:99:99.999\nHi\n", "vtt")
+    assert exc.value.line == 3
+
+
+def test_cue_seconds_over_59_are_malformed() -> None:
+    with pytest.raises(TranscriptFormatError):
+        parse_transcript("00:01:75,000 --> 00:01:80,000\nHi\n", "srt")
+
+
+def test_two_field_minutes_over_59_are_valid() -> None:
+    turns = parse_transcript("90:00.000 --> 90:01.500\nHi\n", "vtt")
+    assert turns[0].start_ms == 5400000
+    assert turns[0].end_ms == 5401500
+
+
+def test_detect_format_routes_two_field_comma_cues_to_srt() -> None:
+    assert detect_format("01:02,500 --> 01:05,000\nHi\n") == "srt"
+
+
 def test_empty_input_is_refused() -> None:
     with pytest.raises(TranscriptFormatError):
         parse_transcript("   \n\n  \n", "txt")
