@@ -38,10 +38,10 @@ missing.
 | Markdown rendering | `@assistant-ui/react-markdown` (`MarkdownTextPrimitive`, plus the shared `mdComponents` map in `apps/studio/src/components/chat/Markdown.tsx`) | none left — the hand-written parser under `apps/studio/src/lib/` was deleted in #394 |
 | Dialog, focus trap, dismissal | `radix-ui` (declared; used only under `src/vendor`), rendered through the shared `apps/studio/src/vendor/components/ui/dialog.tsx` primitive | `apps/studio/src/lib/useFocusTrap.ts` and the remaining hand-built `role="dialog"` surfaces (`ChangelogModal.tsx`, `ShareSheet.tsx`, `FirstRunWizard.tsx`) |
 | Opportunity score wording | `apps/studio/src/lib/odi.ts` (`formatOpportunityScore`, `isUnderserved`, `UNDERSERVED_THRESHOLD`) | `apps/studio/src/lib/records.ts` prints the stored number as-is, on purpose — that table reports what the store returned |
-| Number clamping | `apps/studio/src/ui/primitives.tsx` | `apps/studio/src/ui/cards.tsx`, `apps/studio/src/components/canvas/OpportunityLandscape.tsx` |
-| Which host the app is running in | `apps/studio/src/bridge/runtime.ts` (`detectRuntime`, `runtimeFacts`) | `isTauri()`/`isInstalled()` read directly by a caller that then re-derives host or install state |
+| Number clamping | `apps/studio/src/ui/clamp.ts` (exported `clamp`) | `components/chat/ConversationSearchBar.tsx` still hand-clamps its active index. `clampStep` (truncation) and `clampScore` (rounding) are different semantics, not strays |
+| Which host the app is running in | `apps/studio/src/bridge/runtime.ts` (`detectRuntime`, `runtimeFacts`) | `App.tsx` still calls `isTauri()` directly to gate a desktop-only action; `updater/transport.ts` reads `runtimeFacts().host` |
 | The build version on screen | `apps/studio/src/lib/version.ts` (`STUDIO_VERSION`, `versionLabel`) | any component carrying its own version literal |
-| Id minting | `apps/studio/src/bff/id.ts` | inline id construction in `apps/studio/src/state/StudioContext.tsx` |
+| Id minting | `apps/studio/src/bff/id.ts` | `assistant/attachments.ts` still calls `crypto.randomUUID()` directly; `StudioContext` mints through `newId()` (including the `THESIS-` prefix) |
 | HTTP with retries | `packages/connectors/src/agentic_odi_connectors/http.py` | `urllib.request.urlopen` in `rest/connector.py` and `marketplace.py` |
 | HTTP from the CLI | `httpx` (declared by `apps/cli`) | `urllib.request.urlopen` in `apps/cli/src/agentic_odi_cli/update.py` |
 | ISO-8601 timestamps | `datetime.isoformat()` | `strftime("%Y-%m-%dT%H:%M:%SZ")` in `apps/cli/src/agentic_odi_cli/profile.py` and `apps/cli/src/agentic_odi_cli/flags.py` |

@@ -9,6 +9,7 @@ import {
 } from "../lib/odi";
 import { useStudio } from "../state/StudioContext";
 import { readActions } from "./actions";
+import { clamp } from "./clamp";
 import { ActionRow, MeterBar, ScorePill, StatValue, type NodeProps } from "./primitives";
 import { num, str, type Tone } from "./props";
 import { Markdown } from "../components/chat/Markdown";
@@ -321,7 +322,7 @@ export function ImpactSimulation({ node }: NodeProps) {
 
       {metrics.length > 0 ? (
         <div
-          className={`ui-grid ui-grid--${Math.min(Math.max(metrics.length, 2), 3)} ui-gap--sm`}
+          className={`ui-grid ui-grid--${clamp(metrics.length, 2, 3)} ui-gap--sm`}
         >
           {metrics.map((metric, index) => (
             <div className="ui-stat" key={`${index}-${str(metric, "label")}`}>
