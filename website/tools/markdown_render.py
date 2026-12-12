@@ -55,7 +55,8 @@ def _highlight_code(code: str, language: str) -> str:
         except ClassNotFound:
             lexer = None
     if lexer is None:
-        return ""
+        # Never drop a fence: unhighlightable code still renders, escaped.
+        return escape(code)
     return highlight(code, lexer, _FORMATTER)
 
 
@@ -74,13 +75,16 @@ def _fence_renderer(markdown: MarkdownIt) -> None:
     def render(tokens: list, index: int, options, env, **kwargs) -> str:  # noqa: ANN001
         token = tokens[index]
         info = (token.info or "").strip()
-        language = info.split()[0] if info else ""
+        raw_language = info.split()[0] if info else ""
+        # The info string is guide-controlled text: only plain lexer-name
+        # tokens may reach the class attribute (or the lexer lookup).
+        # Anything else is treated as no language, never interpolated raw.
+        language = raw_language if re.fullmatch(r"[A-Za-z0-9_+.-]+", raw_language) else ""
         if language == "mermaid":
             return f'<pre class="mermaid">{escape(token.content)}</pre>'
         markup = _highlight_code(token.content, language)
-        if not markup:
-            return ""
-        return f'<pre class="highlight"><code class="language-{language}">{markup}</code></pre>'
+        class_attr = f' class="language-{escape(language, quote=True)}"' if language else ""
+        return f'<pre class="highlight"><code{class_attr}>{markup}</code></pre>'
 
     renderer: Any = markdown.renderer
     renderer.rules["fence"] = render
