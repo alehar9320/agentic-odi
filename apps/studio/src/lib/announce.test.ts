@@ -1,3 +1,8 @@
+/**
+ * One queue for outcome confirmations: a sentence reaches the mounted region,
+ * an empty one is dropped, and a stale cleanup cannot steal the slot.
+ */
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { announce, subscribeToAnnouncements } from "./announce";

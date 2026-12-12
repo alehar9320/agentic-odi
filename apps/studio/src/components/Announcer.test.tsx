@@ -1,3 +1,8 @@
+/**
+ * One polite live region: a burst is read one sentence at a time, and an
+ * identical repeat is announced again instead of deduplicated.
+ */
+
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
