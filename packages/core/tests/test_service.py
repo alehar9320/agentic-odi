@@ -331,6 +331,47 @@ def test_add_outcome_requires_existing_job_and_step(service: ODIService) -> None
         service.add_outcome(job.id, "Min x", importance=5.0, satisfaction=5.0, step_id="missing")
 
 
+def test_add_outcome_rejects_a_step_from_another_job(service: ODIService) -> None:
+    job_a = service.add_job("Job A")
+    job_b = service.add_job("Job B")
+    step_b = service.add_step(job_b.id, "B step", order=1, allow_empty_job_map=True)
+
+    with pytest.raises(ValidationError, match="step_id does not belong to job_id"):
+        service.add_outcome(
+            job_a.id,
+            "Minimize the time to onboard a customer when they sign up",
+            importance=5.0,
+            satisfaction=5.0,
+            step_id=step_b.id,
+        )
+
+
+def test_add_customer_outcome_rejects_a_step_from_another_job(service: ODIService) -> None:
+    job_a = service.add_job("Job A")
+    job_b = service.add_job("Job B")
+    step_b = service.add_step(job_b.id, "B step", order=1, allow_empty_job_map=True)
+
+    with pytest.raises(ValidationError, match="step_id does not belong to job_id"):
+        service.add_customer_outcome(
+            job_a.id, _customer_value(), _business_value(), step_id=step_b.id
+        )
+
+
+def test_add_outcome_accepts_a_step_of_its_own_job(service: ODIService) -> None:
+    job = service.add_job("Job")
+    step = service.add_step(job.id, "Step", order=1, allow_empty_job_map=True)
+
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=5.0,
+        satisfaction=5.0,
+        step_id=step.id,
+    )
+
+    assert outcome.step_id == step.id
+
+
 def test_update_outcome_recomputes_opportunity_score(service: ODIService) -> None:
     job = service.add_job("Job")
     outcome = service.add_outcome(

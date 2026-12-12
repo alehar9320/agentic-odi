@@ -1080,6 +1080,20 @@ class ODIService:
         steps.sort(key=lambda s: (s.stage_index if s.stage_index is not None else 99, s.order))
         return page(steps, limit, offset)
 
+    def _require_step_of_job(self, job_id: str, step_id: str | None) -> None:
+        """A step given with a job must exist and belong to that job.
+
+        Mirrors `add_evidence`'s coherence rule: existence alone is not
+        enough, or Job A's outcome can attach to Job B's job-map step.
+        """
+        if step_id is None:
+            return
+        step = self.repo.get_step(step_id)
+        if step is None:
+            raise StepNotFoundError(step_id)
+        if step.job_id != job_id:
+            raise ValidationError("step_id does not belong to job_id")
+
     def add_outcome(
         self,
         job_id: str,
@@ -1097,8 +1111,7 @@ class ODIService:
     ) -> Outcome:
         if self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
-        if step_id is not None and self.repo.get_step(step_id) is None:
-            raise StepNotFoundError(step_id)
+        self._require_step_of_job(job_id, step_id)
         if importance is not None and not (1.0 <= importance <= 10.0):
             raise ValueOutOfRangeError("importance must be between 1.0 and 10.0")
         if satisfaction is not None and not (1.0 <= satisfaction <= 10.0):
@@ -1222,8 +1235,7 @@ class ODIService:
     ) -> CustomerOutcome:
         if self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
-        if step_id is not None and self.repo.get_step(step_id) is None:
-            raise StepNotFoundError(step_id)
+        self._require_step_of_job(job_id, step_id)
         if isinstance(customer_value, dict):
             cv = CustomerValue.model_validate(customer_value)
         else:
