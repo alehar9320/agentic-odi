@@ -56,13 +56,22 @@ def test_mcp_backend_uses_the_contract_tool(monkeypatch) -> None:
 
     async def _call(mcp_url: str, tool: str, arguments: dict) -> str:
         calls.append((tool, arguments))
-        return json.dumps([{"id": "th-1", "name": "Cash timing"}])
+        return json.dumps([{"id": "th-1", "name": "Cash timing", "job_id": "j-1"}])
 
     monkeypatch.setattr(router_module, "call_mcp_tool", _call)
     client = _client(backend="mcp")
 
+    #: The route declares ``list[Theme]``, so the tool's JSON is served as a
+    #: whole theme record: a field the tool omitted comes back as its default.
     assert client.get("/api/themes?job_id=j-1&mcp_url=http://mcp").json() == [
-        {"id": "th-1", "name": "Cash timing"}
+        {
+            "id": "th-1",
+            "job_id": "j-1",
+            "parent_id": None,
+            "name": "Cash timing",
+            "description": None,
+            "ordinal": 0,
+        }
     ]
     assert calls == [("list_themes", {"job_id": "j-1"})]
 

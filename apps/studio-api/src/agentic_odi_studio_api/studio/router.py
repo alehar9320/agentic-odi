@@ -54,6 +54,7 @@ from agentic_odi_core import (
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
 from agentic_odi_core.models import V2MOM as CoreV2MOM
+from agentic_odi_core.models import Theme
 from agentic_odi_core.recovery import snapshot_database
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
@@ -2158,7 +2159,7 @@ async def get_studies(
     ]
 
 
-@router.get("/themes", response_model=list[dict[str, Any]])
+@router.get("/themes", response_model=list[Theme])
 async def get_themes(
     request: Request,
     job_id: str | None = Query(None),
