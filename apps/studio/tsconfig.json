@@ -8,9 +8,11 @@
       "@/*": ["./src/vendor/*"]
     }
   },
+  // `tsconfig.e2e.json` is deliberately not a reference: it needs the optional
+  // test tooling (#752), and `npm run build` must work after a plain `npm ci`.
+  // `npm run typecheck` checks it explicitly, once the tooling is installed.
   "references": [
     { "path": "./tsconfig.app.json" },
-    { "path": "./tsconfig.node.json" },
-    { "path": "./tsconfig.e2e.json" }
+    { "path": "./tsconfig.node.json" }
   ]
 }

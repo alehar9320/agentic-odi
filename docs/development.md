@@ -101,11 +101,11 @@ The SPA and Tauri shell mirror their CI jobs locally:
 ```bash
 npm --prefix apps/studio ci               # install (skips the optional tooling)
 npm --prefix apps/studio run lint         # ESLint
-npm --prefix apps/studio run typecheck    # tsc --noEmit
 npm --prefix apps/studio test -- --run    # Vitest on jsdom (run once)
-npm --prefix apps/studio run tooling:install # Playwright, Chromatic, Tauri CLI
-npm --prefix apps/studio run test:visual  # Vitest Browser Mode → Chromatic archives
 npm --prefix apps/studio run build        # production build → apps/studio/dist
+npm --prefix apps/studio run tooling:install # Playwright, Chromatic, Tauri CLI
+npm --prefix apps/studio run typecheck    # tsc: app, node, e2e and visual projects
+npm --prefix apps/studio run test:visual  # Vitest Browser Mode → Chromatic archives
 cd apps/studio/src-tauri && cargo fmt --check && cargo clippy -- -D warnings && cargo check
 ```
 
@@ -117,7 +117,9 @@ do not download a browser they will never use. Install them with
 `package.json` and `package-lock.json` stay the single source of truth. The
 `test:e2e`, `test:visual`, `chromatic`, and `tauri` scripts each call
 `tooling:check` first, so a missing browser fails with a named error instead of
-a silent skip.
+a silent skip. `lint`, the jsdom suite, and `build` work after a plain `npm ci`;
+`typecheck` also checks the e2e and visual TypeScript projects, so it needs the
+tooling installed.
 
 The build version is a single source of truth. `__STUDIO_VERSION__` is baked into
 the Vite build from `apps/studio/package.json` (`vite.config.ts`) and exposed

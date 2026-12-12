@@ -66,4 +66,14 @@ describe("optional test tooling (#752)", () => {
       expect(pkg.scripts[script], script).toContain("install-tooling.mjs --check");
     }
   });
+
+  it("keeps the e2e and visual projects out of the production build", () => {
+    // `npm run build` must work after a plain `npm ci`, which the Worker's
+    // build command and the README quickstart both rely on.
+    const rootConfig = read("tsconfig.json");
+    expect(rootConfig).not.toMatch(/"path": "\.\/tsconfig\.e2e\.json"/);
+    expect(rootConfig).not.toMatch(/"path": "\.\/tsconfig\.visual\.json"/);
+    expect(pkg.scripts.typecheck).toContain("tsconfig.e2e.json");
+    expect(pkg.scripts.typecheck).toContain("tsconfig.visual.json");
+  });
 });

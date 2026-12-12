@@ -16,7 +16,7 @@
     "test:e2e:visual": "node scripts/install-tooling.mjs --check && playwright test --project=visual",
     "test:e2e:ui": "node scripts/install-tooling.mjs --check && playwright test --ui",
     "lint": "eslint .",
-    "typecheck": "tsc -b --noEmit",
+    "typecheck": "tsc -b --noEmit && tsc -p tsconfig.e2e.json && tsc -p tsconfig.visual.json",
     "gen:api-types": "openapi-typescript openapi.json -o src/api/schema.d.ts",
     "dev:full": "concurrently -k -n mcp,sidecar,vite \"uv run python -m agentic_odi_mcp_server\" \"uv run python -m agentic_odi_studio_api.main\" \"vite\"",
     "tauri": "node scripts/install-tooling.mjs --check && tauri",
