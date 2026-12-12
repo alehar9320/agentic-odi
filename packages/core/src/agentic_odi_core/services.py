@@ -644,6 +644,13 @@ class ODIService:
         _validate_snapshot_note(note)
         require_outcome_statement(statement)
         updates = dict(updates)
+        # Validate the merged claim check exactly as add_outcome does: an
+        # update is a second write path to the same provenance field, and
+        # skipping this let blank answers persist as verified (round 57).
+        merged_claim_check = updates.get("claim_check", existing.claim_check)
+        checked_claim_check = require_claim_check(merged_claim_check)
+        if "claim_check" in updates:
+            updates["claim_check"] = checked_claim_check
         trace = self._resolve_objective_links(updates.pop("objectives", None))
         if trace is not None:
             updates["trace"] = trace

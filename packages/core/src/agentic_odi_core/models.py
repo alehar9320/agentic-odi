@@ -241,7 +241,7 @@ class ClaimCheck(BaseModel):
     @computed_field
     @property
     def verified(self) -> bool:
-        return bool(self.answers)
+        return any(answer.strip() for answer in self.answers)
 
 
 class Outcome(BaseModel):
