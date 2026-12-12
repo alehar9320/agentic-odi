@@ -173,7 +173,19 @@ def policy_errors(
         )
         return errors
 
-    ledger = {row["Package"]: row for row in rows}
+    # A package named twice is a policy error, judged on its first row:
+    # last-wins dict collapse would let a later MIT duplicate shadow an
+    # earlier GPL row (or vice versa) purely by document order.
+    ledger: dict[str, dict[str, str]] = {}
+    reported_duplicates: set[str] = set()
+    for row in rows:
+        package = row["Package"]
+        if package in ledger:
+            if package not in reported_duplicates:
+                errors.append(f"{package} appears more than once in the dependency ledger")
+                reported_duplicates.add(package)
+            continue
+        ledger[package] = row
     imported = imported_packages(sources)
 
     for package, row in sorted(ledger.items()):
