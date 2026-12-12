@@ -55,8 +55,10 @@ seams, mirroring the secrets store's R124 posture:
   `ConfigurationError` naming the path** (the core settings error type,
   whose contract is exactly "a named value could not be parsed"), raised by
   `_read` at construction — a corrupt store fails loud at boot instead of
-  booting empty. Unreadable-but-present files (`OSError` other than
-  missing) raise the same named error instead of resetting.
+  booting empty. Other `OSError`s (missing included) still read `{}`: an
+  unwritable/blocked profile directory keeps its existing degradation
+  contract (boot succeeds; writes fail loudly on the same path), so no
+  salvageable bytes can be overwritten there either.
 - **`update()` re-validates before writing:** it re-reads the on-disk file
   through the same guard first, so a file corrupted *after* construction
   (external edit, torn write by another process) is refused rather than
@@ -75,7 +77,7 @@ its own fail-closed pins.
    intact; missing/empty file still reads defaults. Confirm silent reset
    first.
 2. GREEN in `studio/settings.py`: `_read` distinguishes
-   missing/empty (`{}`) from corrupt/non-dict/unreadable
+   missing/empty (`{}`) from corrupt/non-dict
    (`ConfigurationError` naming the path); `update()` re-validates via
    `_read()` before writing.
 3. Run settings + secrets suites + `ruff check`/`ruff format --check`.
