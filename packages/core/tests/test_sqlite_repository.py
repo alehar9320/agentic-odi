@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 
 import pytest
@@ -180,6 +181,44 @@ def test_snapshot_ignores_unknown_event_types(tmp_path) -> None:
     reloaded = SQLiteRepository(db_path)
 
     assert reloaded.list_jobs() == []
+
+
+def test_an_invalid_replayed_update_warns_once_and_keeps_the_old_row(tmp_path, caplog) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.add_job(Job(id="j1", name="Original"))
+    repo.store.append("JOB_UPDATED", {"id": "j1", "updates": {"name": 123}})
+    repo.store.append("JOB_UPDATED", {"id": "j1", "updates": {"name": 456}})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    warnings = [
+        record for record in caplog.records if record.name == "agentic_odi_core.sqlite_repository"
+    ]
+    assert len(warnings) == 1
+    assert "Job" in warnings[0].getMessage()
+    assert "j1" in warnings[0].getMessage()
+    job = reloaded.get_job("j1")
+    assert job is not None
+    assert job.name == "Original"
+
+
+def test_an_update_for_a_missing_entity_warns_once(tmp_path, caplog) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.store.append("JOB_UPDATED", {"id": "ghost", "updates": {"name": "Ghost"}})
+    repo.store.append("JOB_UPDATED", {"id": "ghost", "updates": {"name": "Ghost2"}})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    warnings = [
+        record for record in caplog.records if record.name == "agentic_odi_core.sqlite_repository"
+    ]
+    assert len(warnings) == 1
+    assert "ghost" in warnings[0].getMessage()
+    assert reloaded.get_job("ghost") is None
 
 
 def test_closing_the_store_prevents_further_reads(tmp_path) -> None:
