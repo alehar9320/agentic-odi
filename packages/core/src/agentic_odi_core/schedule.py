@@ -123,7 +123,10 @@ def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
     if expr in _CRON_ALIASES:
         expr = _CRON_ALIASES[expr]
     if expr.startswith("+"):
-        return now + _parse_relative(expr)
+        try:
+            return now + _parse_relative(expr)
+        except OverflowError as exc:
+            raise ValueError(f"relative schedule expression out of range: {expression!r}") from exc
     # ISO timestamp
     try:
         dt = datetime.fromisoformat(expr.replace("Z", "+00:00"))
