@@ -240,6 +240,42 @@ def test_repeating_an_observation_updates_instead_of_duplicating(
     assert rows[0].confidence == 0.9
 
 
+def test_re_adding_a_dismissed_observation_creates_a_fresh_row(
+    memory: StudioMemory,
+) -> None:
+    first = memory.add_observation("constraint", "Legal review is slow.", confidence=0.4)
+    memory.update_observation(first.id, status="dismissed")
+
+    again = memory.add_observation("preference", "Legal review is slow.", confidence=0.95)
+
+    assert again.id != first.id
+    assert again.kind == "preference"
+    assert again.status == "suggested"
+    assert again.confidence == 0.95
+    assert [item.id for item in memory.list_observations()] == [again.id]
+    all_rows = memory.list_observations(include_dismissed=True)
+    assert len(all_rows) == 2
+    assert {item.status for item in all_rows} == {"dismissed", "suggested"}
+
+
+def test_dismiss_readd_cycles_and_active_dedupe_still_holds(
+    memory: StudioMemory,
+) -> None:
+    first = memory.add_observation("career", "Owns activation.")
+    memory.update_observation(first.id, status="dismissed")
+    second = memory.add_observation("career", "Owns activation.")
+    assert second.id != first.id
+
+    # While the new row is active, repeats still dedupe onto it.
+    repeat = memory.add_observation("career", "Owns activation.", confidence=0.9)
+    assert repeat.id == second.id
+
+    memory.update_observation(second.id, status="dismissed")
+    third = memory.add_observation("career", "Owns activation.")
+    assert third.id != second.id
+    assert [item.id for item in memory.list_observations()] == [third.id]
+
+
 def test_the_same_text_on_a_different_subject_is_a_new_row(
     memory: StudioMemory,
 ) -> None:
