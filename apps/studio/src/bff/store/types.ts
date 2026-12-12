@@ -149,6 +149,72 @@ export interface WorkspaceSnapshot {
   score_snapshots?: StoredScoreSnapshot[];
 }
 
+const REQUIRED_SNAPSHOT_ARRAYS = [
+  "jobs",
+  "steps",
+  "outcomes",
+  "evidence",
+  "observations",
+  "conversations",
+  "turns",
+] as const;
+
+/** Collections whose records carry the storage `seq` the restore derives counters from. */
+const SEQ_SNAPSHOT_ARRAYS = ["jobs", "steps", "outcomes", "evidence", "score_snapshots"] as const;
+
+function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Fail loudly unless ``snapshot`` has the shape `restore` consumes: every
+ * required collection present as an array, every record an object carrying
+ * its keyPath id (numeric ids allowed only for turns, whose IndexedDB key
+ * is numeric/auto-increment), and a finite `seq` on seq-bearing records.
+ * Callers must run this *before* touching the store, so a malformed file
+ * can never wipe a good workspace on its way to throwing.
+ */
+export function assertWorkspaceSnapshotShape(snapshot: WorkspaceSnapshot): void {
+  if (!isSnapshotRecord(snapshot)) {
+    throw new TypeError("workspace snapshot: expected an object");
+  }
+  const shape = snapshot as unknown as Record<string, unknown>;
+  for (const field of REQUIRED_SNAPSHOT_ARRAYS) {
+    if (!Array.isArray(shape[field])) {
+      throw new TypeError(`workspace snapshot: ${field} must be an array`);
+    }
+  }
+  if (shape.score_snapshots !== undefined && !Array.isArray(shape.score_snapshots)) {
+    throw new TypeError("workspace snapshot: score_snapshots must be an array");
+  }
+  for (const field of [...REQUIRED_SNAPSHOT_ARRAYS, "score_snapshots"] as const) {
+    const records = shape[field] as unknown[] | undefined;
+    if (!records) continue;
+    for (const record of records) {
+      if (!isSnapshotRecord(record)) {
+        throw new TypeError(`workspace snapshot: ${field} record must be an object`);
+      }
+      const id = record.id;
+      const idOk =
+        field === "turns"
+          ? (typeof id === "string" && id.length > 0) ||
+            (typeof id === "number" && Number.isFinite(id))
+          : typeof id === "string" && id.length > 0;
+      if (!idOk) {
+        throw new TypeError(
+          `workspace snapshot: ${field} record must carry a ${field === "turns" ? "string or numeric" : "string"} id`,
+        );
+      }
+      if (
+        (SEQ_SNAPSHOT_ARRAYS as readonly string[]).includes(field) &&
+        (typeof record.seq !== "number" || !Number.isFinite(record.seq))
+      ) {
+        throw new TypeError(`workspace snapshot: ${field} record must carry a numeric seq`);
+      }
+    }
+  }
+}
+
 /**
  * The persistence boundary for local-first studio data.
  *

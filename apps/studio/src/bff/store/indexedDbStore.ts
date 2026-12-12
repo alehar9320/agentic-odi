@@ -12,6 +12,7 @@ import {
   type StudioDb,
 } from "./migrations";
 import {
+  assertWorkspaceSnapshotShape,
   byCreated,
   bySeq,
   type DrainLease,
@@ -519,22 +520,40 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
+    // Validate before touching anything, then clear+put in ONE transaction:
+    // a malformed snapshot (or a failing put) aborts the transaction and
+    // the previous workspace survives, instead of a committed clearAll
+    // followed by a throw.
+    assertWorkspaceSnapshotShape(snapshot);
     return this.write(async () => {
-      await this.clearAll();
       const tx = this.db.transaction(
         [
+          "meta",
           "jobs",
           "steps",
           "outcomes",
           "evidence",
           "observations",
+          "outbox",
           "conversations",
           "turns",
+          "interview_drafts",
           "score_snapshots",
         ],
         "readwrite",
       );
       await Promise.all([
+        tx.objectStore("meta").clear(),
+        tx.objectStore("jobs").clear(),
+        tx.objectStore("steps").clear(),
+        tx.objectStore("outcomes").clear(),
+        tx.objectStore("evidence").clear(),
+        tx.objectStore("observations").clear(),
+        tx.objectStore("outbox").clear(),
+        tx.objectStore("conversations").clear(),
+        tx.objectStore("turns").clear(),
+        tx.objectStore("interview_drafts").clear(),
+        tx.objectStore("score_snapshots").clear(),
         ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
         ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
         ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
