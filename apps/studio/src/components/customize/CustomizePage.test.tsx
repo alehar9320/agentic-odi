@@ -129,6 +129,17 @@ describe("CustomizePage", () => {
     await waitFor(() => expect(install).toHaveBeenCalledWith(pick));
   });
 
+  it("renders an unsafe listing docs URL as text, never a link", async () => {
+    const ctx = stubContext();
+    ctx.marketplace.listings = [listing({ docs: "javascript:alert(1)" })];
+    vi.mocked(useStudio).mockReturnValue(ctx);
+
+    const { container } = render(<CustomizePage />);
+
+    expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(await screen.findByText("Docs")).toBeInTheDocument();
+  });
+
   it("shows an installed connector as added instead of installable", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({ connectors: [{ name: "notion", kind: "mcp", enabled: true }] }),

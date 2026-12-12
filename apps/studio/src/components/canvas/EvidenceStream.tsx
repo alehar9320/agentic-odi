@@ -4,6 +4,7 @@ import { asStudioError } from "../../api/studioApi";
 import { focusLastClaimChip } from "../../assistant/claims";
 import { keptByBrowserCaption, savedCopyCaption } from "../../lib/canvasProvenance";
 import { formatOpportunityScore, opportunityPill } from "../../lib/odi";
+import { isSafeHref } from "../../lib/safeHref";
 import { useStudio } from "../../state/StudioContext";
 import type { Evidence, StudioError } from "../../types";
 import { FailurePanel } from "../FailurePanel";
@@ -314,19 +315,27 @@ export function EvidenceStream() {
               <figcaption>
                 {label}
                 {/* The record itself stays in the tool that owns it; this is the way back. */}
-                {item.url && (
-                  <>
-                    {" "}
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="quiet-action"
-                    >
-                      Open in {item.source_name || "source"} ↗
-                    </a>
-                  </>
-                )}
+                {item.url &&
+                  (isSafeHref(item.url) ? (
+                    <>
+                      {" "}
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="quiet-action"
+                      >
+                        Open in {item.source_name || "source"} ↗
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      {" "}
+                      <span className="quiet-action">
+                        Open in {item.source_name || "source"} ↗
+                      </span>
+                    </>
+                  ))}
               </figcaption>
               <blockquote>{item.content || "No text captured."}</blockquote>
               <span className="evidence__meta">
