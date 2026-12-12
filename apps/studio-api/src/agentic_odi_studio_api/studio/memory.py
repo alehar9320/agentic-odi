@@ -12,6 +12,7 @@ The store is deliberately small and boring: stdlib ``sqlite3``, one file under
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import threading
 import uuid
@@ -1066,15 +1067,27 @@ class StudioMemory:
         """
         now = _now()
         stamped = created_at or now
+        # Clamps alone fabricate values from NaN (min/max return the other
+        # operand) and pass NaN opportunity into sqlite as NULL: require
+        # finite numbers first, then keep the finite-range clamp.
+        importance_value = float(importance)
+        satisfaction_value = float(satisfaction)
+        opportunity_value = float(opportunity_score)
+        if not (
+            math.isfinite(importance_value)
+            and math.isfinite(satisfaction_value)
+            and math.isfinite(opportunity_value)
+        ):
+            raise MemoryError("thesis scores must be finite numbers")
         thesis = Thesis(
             id=uuid.uuid4().hex,
             outcome_id=outcome_id,
             job_id=job_id,
             statement=statement[:2000],
             rationale=rationale[:1000],
-            importance=max(1.0, min(10.0, float(importance))),
-            satisfaction=max(1.0, min(10.0, float(satisfaction))),
-            opportunity_score=float(opportunity_score),
+            importance=max(1.0, min(10.0, importance_value)),
+            satisfaction=max(1.0, min(10.0, satisfaction_value)),
+            opportunity_score=opportunity_value,
             created_at=stamped,
             updated_at=now,
         )
