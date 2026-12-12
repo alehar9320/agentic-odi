@@ -13,6 +13,7 @@ import urllib.request
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import urlparse
 
 from agentic_odi_cli import paths
@@ -21,6 +22,14 @@ from agentic_odi_cli.version import __version__
 RELEASES_API = "https://api.github.com/repos/alehar9320/agentic-odi/releases/latest"
 CHECK_INTERVAL_SECONDS = 86400
 _RELEASES_DOWNLOAD = "https://github.com/alehar9320/agentic-odi/releases/download"
+
+#: Text payloads (release JSON, checksums.txt) are kilobytes; anything near
+#: this bound is not a release document.
+MAX_TEXT_BYTES = 1_000_000
+#: CLI archives were ~37 MB at 0.14.0; the archive streams to disk under
+#: this bound (~7x headroom) instead of being read whole into memory.
+MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
+_CHUNK_SIZE = 64 * 1024
 
 _SYSTEM_MAP = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
 _ARCH_MAP = {
@@ -179,16 +188,28 @@ def _require_https(url: str) -> None:
         raise UpdateError(f"refusing non-HTTPS URL: {url}")
 
 
+def _read_bounded(response: BinaryIO, limit: int, url: str) -> bytes:
+    payload = response.read(limit + 1)
+    if len(payload) > limit:
+        raise UpdateError(f"response from {url} exceeds {limit} bytes; refusing it")
+    return payload
+
+
 def _default_fetch(url: str) -> str:
     _require_https(url)
     with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - _require_https
-        return response.read().decode("utf-8")
+        return _read_bounded(response, MAX_TEXT_BYTES, url).decode("utf-8")
 
 
 def _default_fetch_bytes(url: str) -> bytes:
     _require_https(url)
     with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - _require_https
-        return response.read()
+        return _read_bounded(response, MAX_TEXT_BYTES, url)
+
+
+def _default_fetch_stream(url: str) -> BinaryIO:
+    _require_https(url)
+    return urllib.request.urlopen(url, timeout=10)  # nosec B310 - _require_https
 
 
 def latest_release(current: str, *, fetch: Callable[[str], str] | None = None) -> str | None:
@@ -219,9 +240,17 @@ def download(
     dest_dir: Path,
     *,
     fetch_bytes: Callable[[str], bytes] | None = None,
+    fetch_stream: Callable[[str], BinaryIO] | None = None,
 ) -> Path:
-    """Download and verify the release archive for ``version``."""
+    """Download and verify the release archive for ``version``.
+
+    The archive streams to ``dest_dir`` in chunks under
+    ``MAX_ARCHIVE_BYTES`` — it is never held whole in memory — and a
+    partial file is removed on any failure. Checksums still come through
+    the bounded ``fetch_bytes`` seam.
+    """
     fetcher = fetch_bytes if fetch_bytes is not None else _default_fetch_bytes
+    streamer = fetch_stream if fetch_stream is not None else _default_fetch_stream
     base = f"{_RELEASES_DOWNLOAD}/v{version}"
     asset = asset_name(version, *current_platform())
 
@@ -234,15 +263,26 @@ def download(
     if expected is None:
         raise UpdateError(f"no checksum entry for {asset}")
 
-    try:
-        payload = fetcher(f"{base}/{asset}")
-    except Exception as exc:  # noqa: BLE001
-        raise UpdateError(f"failed to fetch {asset}: {exc}") from exc
-
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / asset
-    dest.write_bytes(payload)
+    total = 0
+    try:
+        with streamer(f"{base}/{asset}") as source, open(dest, "wb") as out:
+            while chunk := source.read(_CHUNK_SIZE):
+                total += len(chunk)
+                if total > MAX_ARCHIVE_BYTES:
+                    raise UpdateError(
+                        f"download of {asset} exceeds {MAX_ARCHIVE_BYTES} bytes; refusing it"
+                    )
+                out.write(chunk)
+    except UpdateError:
+        dest.unlink(missing_ok=True)
+        raise
+    except Exception as exc:  # noqa: BLE001
+        dest.unlink(missing_ok=True)
+        raise UpdateError(f"failed to fetch {asset}: {exc}") from exc
+
     if not verify_checksum(dest, expected):
         raise UpdateError(f"checksum mismatch for {asset}")
     return dest
