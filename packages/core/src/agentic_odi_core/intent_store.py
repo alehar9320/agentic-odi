@@ -303,9 +303,22 @@ class IntentStore:
         return inserted
 
     def mark_synced(self, server_seqs: dict[str, int]) -> int:
+        for server_seq in server_seqs.values():
+            if isinstance(server_seq, bool) or not isinstance(server_seq, int) or server_seq <= 0:
+                raise ValueError(f"server_seq must be a positive integer, got {server_seq!r}")
+        if len(set(server_seqs.values())) != len(server_seqs):
+            raise ConflictError("duplicate server_seq within one mark_synced call")
         updated = 0
         with self.conn:
             for event_id, server_seq in server_seqs.items():
+                held = self.conn.execute(
+                    "SELECT event_id FROM events WHERE server_seq = ? AND event_id != ? LIMIT 1",
+                    (server_seq, event_id),
+                ).fetchone()
+                if held is not None:
+                    raise ConflictError(
+                        f"server_seq {server_seq} already held by event {held[0]!r}"
+                    )
                 cursor = self.conn.execute(
                     "UPDATE events SET server_seq = ? WHERE event_id = ? AND server_seq IS NULL",
                     (server_seq, event_id),
@@ -342,8 +355,18 @@ class IntentStore:
         return int(row[0]) if row else 0
 
     def set_cursor(self, workspace_id: str, remote_url: str, seq: int) -> None:
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
+            raise ValueError(f"cursor seq must be a non-negative integer, got {seq!r}")
         now = datetime.now(timezone.utc).isoformat()
         with self.conn:
+            existing = self.conn.execute(
+                "SELECT remote_url, last_server_seq FROM sync_state WHERE workspace_id = ?",
+                (workspace_id,),
+            ).fetchone()
+            if existing is not None and existing[0] == remote_url and seq < int(existing[1]):
+                raise ValueError(
+                    f"cursor for {remote_url} cannot move backwards from {existing[1]} to {seq}"
+                )
             self.conn.execute(
                 """
                 INSERT INTO sync_state (workspace_id, remote_url, last_server_seq, updated_at)
