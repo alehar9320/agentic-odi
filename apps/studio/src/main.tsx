@@ -6,6 +6,7 @@ import App from "./App";
 import { capabilityRegistry } from "./bff/capabilities/registry";
 import { installDiagnosticsConsoleCapture } from "./diagnostics/bundle";
 import { removeBootShell } from "./lib/boot";
+import { signalSplashComplete } from "./lib/splash";
 import { initServiceWorker } from "./lib/swUpdate";
 import { loadSettings } from "./state/settings/SettingsContext";
 import "./styles/theme.css";
@@ -63,10 +64,24 @@ if (!rootElement) {
  * or focusable once the app is up. Removing it here — after the commit that
  * replaces the container — keeps the shell on screen until React has something
  * to show, so the handover is one colour and no blank frame.
+ *
+ * The same commit is what the desktop splash waits for (#963): the shell reveals
+ * `main` and closes the splash when this reports in. It is sent on the frame
+ * after the commit, so the window never appears half-painted, and it is a no-op
+ * in the browser, which keeps this boot shell.
  */
 function Boot() {
   useEffect(() => {
     removeBootShell();
+    // Report at once as well as on the next frame: on macOS `main` starts
+    // hidden, and a hidden window can suspend requestAnimationFrame, which
+    // would strand the splash until its watchdog. The Rust latch makes the
+    // second report a no-op.
+    void signalSplashComplete();
+    const frame = requestAnimationFrame(() => {
+      void signalSplashComplete();
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
   return <App />;
 }
