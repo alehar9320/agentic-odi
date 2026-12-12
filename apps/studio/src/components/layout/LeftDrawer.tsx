@@ -44,6 +44,7 @@ import {
   TrashIcon,
   HomeIcon,
 } from "../icons";
+import { CapabilityPopover } from "../capabilities/CapabilityPopover";
 import { ProfileMenu } from "../profile/ProfileMenu";
 import { StatusDot } from "../status/StatusDot";
 import { WorkbenchRail } from "../workspace/WorkbenchRail";
@@ -673,6 +674,8 @@ export function LeftDrawer({
       <ProfileMenu onNavigate={isMobile ? onClose : undefined} />
 
       <footer className="drawer__foot">
+        <CapabilityPopover />
+
         <button
           type="button"
           className="bar__health"

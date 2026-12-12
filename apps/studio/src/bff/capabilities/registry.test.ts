@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { capabilityRegistry } from "./registry";
+import { CapabilityRegistry, capabilityRegistry } from "./registry";
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -257,6 +257,66 @@ describe("CapabilityRegistry", () => {
       "sidecar-import",
     ]);
     expect(statuses).toHaveLength(9);
+  });
+
+  it("marks a throwing probe as unknown with failed=true instead of unavailable", async () => {
+    const registry = new CapabilityRegistry([
+      {
+        id: "sidecar-mcp",
+        label: "Sidecar MCP",
+        description: "Runs MCP servers through the sidecar.",
+        check: async () => {
+          throw new Error("MCP probe exploded");
+        },
+      },
+      {
+        id: "sidecar-llm",
+        label: "Sidecar model proxy",
+        description: "Streams model responses through the local Python sidecar.",
+        check: async () => ({ ok: false }),
+      },
+    ]);
+
+    const statuses = await registry.statuses({
+      base_url: "http://localhost:8001/v1",
+      api_key: "local",
+      model_name: "local-tools-model",
+      mcp_url: "http://localhost:8000/mcp",
+      theme: "dark",
+    });
+
+    const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
+    expect(byId["sidecar-mcp"].status).toBe("unknown");
+    expect(byId["sidecar-mcp"].failed).toBe(true);
+    expect(byId["sidecar-mcp"].reason).toBe("MCP probe exploded");
+    expect(byId["sidecar-llm"].status).toBe("unavailable");
+    expect(byId["sidecar-llm"].failed).toBeUndefined();
+  });
+
+  it("uses a fallback reason when a probe rejects with a non-Error value", async () => {
+    const registry = new CapabilityRegistry([
+      {
+        id: "browser-model",
+        label: "Browser built-in model",
+        description: "Uses the browser's built-in large language model when present.",
+        check: async () => {
+          throw "boom";
+        },
+      },
+    ]);
+
+    const statuses = await registry.statuses({
+      base_url: "http://localhost:8001/v1",
+      api_key: "local",
+      model_name: "local-tools-model",
+      mcp_url: "http://localhost:8000/mcp",
+      theme: "dark",
+    });
+
+    const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
+    expect(byId["browser-model"].status).toBe("unknown");
+    expect(byId["browser-model"].failed).toBe(true);
+    expect(byId["browser-model"].reason).toBe("Probe failed.");
   });
 });
 

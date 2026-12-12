@@ -1,14 +1,14 @@
 {
-  "entryBytes": 427915,
-  "entryKb": 417.9,
-  "coldBytes": 1380256,
-  "coldKb": 1347.9,
-  "entryFile": "assets/index-B7sirB1R.js",
+  "entryBytes": 517487,
+  "entryKb": 505.4,
+  "coldBytes": 2303135,
+  "coldKb": 2249.2,
+  "entryFile": "assets/index-D8KBQ0BF.js",
   "coldChunks": [
-    "assets/assistant-DTrkDW0A.js",
-    "assets/index-B7sirB1R.js",
+    "assets/assistant-CjnNNeYO.js",
+    "assets/index-D8KBQ0BF.js",
     "assets/rolldown-runtime-Bjp52BOI.js",
-    "assets/tauri-D8ecW3kn.js",
-    "assets/vendor-2b5uScpD.js"
+    "assets/tauri-DjTbrRz_.js",
+    "assets/vendor-KTh8Z6p4.js"
   ]
 }
