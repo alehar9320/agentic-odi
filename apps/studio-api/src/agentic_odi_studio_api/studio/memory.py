@@ -660,6 +660,18 @@ class StudioMemory:
             if exists is None:
                 raise ConversationNotFoundError(conversation_id)
 
+            # A client retry resends the same message_id: that is one turn
+            # arriving twice, not two turns. Return the row already stored
+            # (first write wins) instead of forking the transcript.
+            if message_id:
+                existing_turn = self._connection.execute(
+                    "SELECT id FROM turns WHERE conversation_id = ? AND message_id = ? "
+                    "ORDER BY id ASC LIMIT 1",
+                    (conversation_id, message_id),
+                ).fetchone()
+                if existing_turn is not None:
+                    return int(existing_turn[0])
+
             cursor = self._connection.execute(
                 "INSERT INTO turns "
                 "(conversation_id, role, content, created_at, message_id, parent_id, parts) "
