@@ -1,0 +1,8 @@
+{
+  "capability": "`useExternalMessageConverter` / `unstable_convertExternalMessages` / `unstable_createMessageConverter`",
+  "group": "runtime-store-and-adapters",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "`convert.ts` maps `ChatMessage` directly via `toThreadMessageLike`; re-evaluate only if profile measurements show conversion bottlenecks on long threads."
+}

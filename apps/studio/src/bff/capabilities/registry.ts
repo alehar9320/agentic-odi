@@ -1,5 +1,13 @@
 import { authHeaders } from "../../api/studioApi";
 import { apiUrl } from "../../bridge/desktopBridge";
+import { hostPolicyBlockedReason } from "../../lib/blockedReason";
+import {
+  hostPolicyBlock,
+  originAllowed,
+  originOf,
+  type HostPolicyBlock,
+  type SecurityPolicyViolationLike,
+} from "../../lib/cspViolation";
 import {
   endpointReachability,
   isEndpointConfiguredForSettings,
@@ -96,10 +104,7 @@ const localStatuses: Record<CapabilityId, Capability> = {
   },
 };
 
-function isBrowserModelAvailable(): boolean {
-  const ai = (globalThis as { ai?: { languageModel?: unknown } }).ai;
-  return Boolean(ai && typeof ai.languageModel === "function");
-}
+import { browserLlmRouter } from "../chat/localRouter";
 
 /** Probe a same-origin sidecar route. In the browser this is the Worker
  * origin; in Tauri it is the local sidecar at 127.0.0.1:8100. When
@@ -125,6 +130,31 @@ async function probeSidecar(path: string, capabilityId?: CapabilityId): Promise<
     ) ?? false;
   } catch {
     return false;
+  }
+}
+
+/**
+ * The origins the same-origin capabilities manifest says `connect-src` allows,
+ * or `null` when this page is not served by a Worker that states them. A
+ * sidecar or a static host answers without the list, and an absent list proves
+ * nothing about the policy, so it must never be read as "nothing is allowed".
+ */
+async function fetchAllowedOrigins(): Promise<string[] | null> {
+  try {
+    const response = await fetch(apiUrl("/api/capabilities"), {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const body = (await response.json()) as { llm_origins?: unknown };
+    if (!Array.isArray(body.llm_origins)) {
+      return null;
+    }
+    return body.llm_origins.filter((source): source is string => typeof source === "string");
+  } catch {
+    return null;
   }
 }
 
@@ -154,12 +184,28 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 export class CapabilityRegistry {
+  /** The endpoint the last probe saw, so a violation can be matched against it
+   * without every listener reading settings again. */
+  private configuredEndpoint: string | null = null;
+  /** An endpoint origin this page's own policy refused, once observed. */
+  private blockedOrigin: string | null = null;
+  private readonly hostPolicyListeners = new Set<(origin: string | null) => void>();
+
   private readonly probes: CapabilityProbe[] = [
     {
       id: "browser-model",
       label: localStatuses["browser-model"].label,
       description: localStatuses["browser-model"].description,
-      check: async () => ({ ok: isBrowserModelAvailable() }),
+      check: async () => {
+        const snap = await browserLlmRouter.probeIdle();
+        if (snap.activeTier !== "deterministic") {
+          return { ok: true };
+        }
+        return {
+          ok: false,
+          ...(snap.warmup.detail ? { reason: snap.warmup.detail } : {}),
+        };
+      },
     },
     {
       id: "endpoint-model",
@@ -231,6 +277,12 @@ export class CapabilityRegistry {
   ];
 
   async statuses(settings: StudioConfig): Promise<Capability[]> {
+    this.configuredEndpoint = settings.base_url || null;
+    // A recorded block names one endpoint. Changing the endpoint makes the
+    // sentence untrue, so it clears before anything is probed.
+    if (this.blockedOrigin !== null && this.blockedOrigin !== originOf(this.configuredEndpoint)) {
+      this.setBlockedOrigin(null);
+    }
     const results = await Promise.all(
       this.probes.map(async (probe) => {
         let ok: boolean;
@@ -257,12 +309,91 @@ export class CapabilityRegistry {
         };
       }),
     );
-    return [
+    const known = [
       localStatuses["local-data"],
       localStatuses["local-memory"],
       localStatuses["deterministic-assistant"],
       ...results,
     ];
+    const blockedOrigin = this.blockedOrigin ?? (await this.preflightOrigin(settings));
+    if (blockedOrigin === null) {
+      return known;
+    }
+    // A host policy blocks one capability. The rest of the list is untouched:
+    // a refused provider must never read as a refused sidecar (#516).
+    return known.map((capability) =>
+      capability.id === "endpoint-model"
+        ? {
+            ...capability,
+            status: "unavailable",
+            reason: hostPolicyBlockedReason(blockedOrigin).sentence,
+          }
+        : capability,
+    );
+  }
+
+  /** The origin this page's policy refused, while it is still the configured
+   * endpoint. `null` once the endpoint changes or nothing was refused. */
+  hostPolicyOrigin(): string | null {
+    return this.blockedOrigin;
+  }
+
+  /** Watch for a recorded or cleared host-policy block. Returns its unsubscribe. */
+  onHostPolicyChange(listener: (origin: string | null) => void): () => void {
+    this.hostPolicyListeners.add(listener);
+    return () => {
+      this.hostPolicyListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Record a `securitypolicyviolation` this page observed.
+   *
+   * Only a block on the configured endpoint's own origin is kept: a policy that
+   * refused some other host says nothing about the model, and recording it would
+   * turn an unrelated refusal into a wrong explanation of the model.
+   */
+  observeHostPolicyViolation(
+    event: SecurityPolicyViolationLike | null | undefined,
+    configuredEndpoint: string | null | undefined = this.configuredEndpoint,
+  ): HostPolicyBlock | null {
+    const block = hostPolicyBlock(event, configuredEndpoint);
+    if (block === null) {
+      return null;
+    }
+    this.setBlockedOrigin(block.origin);
+    return block;
+  }
+
+  private setBlockedOrigin(origin: string | null): void {
+    if (this.blockedOrigin === origin) {
+      return;
+    }
+    this.blockedOrigin = origin;
+    for (const listener of this.hostPolicyListeners) {
+      listener(origin);
+    }
+  }
+
+  /**
+   * The pre-flight half of #1295: a hosted page asks the Worker which origins its
+   * `connect-src` allows and says so before the first call fails. A device page
+   * has no host policy to satisfy, and a manifest without the list proves
+   * nothing, so both answer `null`.
+   */
+  private async preflightOrigin(settings: StudioConfig): Promise<string | null> {
+    const configuredOrigin = originOf(this.configuredEndpoint);
+    if (configuredOrigin === null || !isEndpointConfiguredForSettings(settings)) {
+      return null;
+    }
+    if (isPrivateHost(window.location.hostname)) {
+      return null;
+    }
+    const sources = await fetchAllowedOrigins();
+    if (sources === null) {
+      return null;
+    }
+    return originAllowed(configuredOrigin, sources) ? null : configuredOrigin;
   }
 }
 

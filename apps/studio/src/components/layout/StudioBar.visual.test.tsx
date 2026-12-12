@@ -4,7 +4,8 @@ import { render } from "vitest-browser-react";
 import { expect, it, vi } from "vitest";
 
 import "../../styles/theme.css";
-import { StudioBar } from "./StudioBar";
+import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import { LeftDrawer } from "./LeftDrawer";
 
 // The build table would otherwise name this `StudioBar.visual` after the file;
 // the surface under review is the new-thread control, which is what #319 changes.
@@ -18,6 +19,8 @@ const stub = vi.hoisted(() => {
     studio: {
       llmHealth: { healthy: true, message: "ok" },
       probeRetry: { state: "closed", retryInMs: 0 },
+      conversationId: null,
+      conversations: [],
       messages: [
         { id: "t-1", role: "user", content: "I own activation." },
         { id: "t-2", role: "assistant", content: "Tell me more." },
@@ -26,13 +29,25 @@ const stub = vi.hoisted(() => {
       streaming: false,
       unreadSignalCount: 0,
       openPanel: noop,
+      closePanel: noop,
+      closeSetup: noop,
+      closeCustomize: noop,
+      startNewThread: noop,
+      openConversation: vi.fn(),
+      renameConversation: vi.fn(async () => true),
+      deleteConversation: vi.fn(async () => true),
       activePanel: null,
       customizeOpen: false,
       setupOpen: false,
       openCustomize: noop,
       pushToast: noop,
       saveSettings: noop,
-      settings: { theme: "dark", base_url: "", api_key: "", model_name: "" },
+      canvas: null,
+      memory: [],
+      segments: [],
+      detail: null,
+      brief: null,
+      settings: { theme: "dark", base_url: "", api_key: "", model_name: "", mcp_url: "" },
     } as Record<string, unknown>,
   };
 });
@@ -43,8 +58,18 @@ vi.mock("../../updater", () => ({
 }));
 
 it("shows the labelled control over a saved thread", async () => {
+  stub.studio.streaming = false;
   const screen = await render(
-    <StudioBar onHome={vi.fn()} onNew={vi.fn()} onChangelog={vi.fn()} />,
+    <StudioRuntimeProvider>
+      <LeftDrawer
+        open
+        isMobile={false}
+        onClose={vi.fn()}
+        onHome={vi.fn()}
+        onNew={vi.fn()}
+        onChangelog={vi.fn()}
+      />
+    </StudioRuntimeProvider>,
   );
 
   await expect.element(screen.getByRole("button", { name: "Start a new thread" })).toBeVisible();
@@ -56,7 +81,16 @@ it("asks before discarding a reply, and hangs below the control that opened it",
   stub.studio.streaming = true;
   const onNew = vi.fn();
   const screen = await render(
-    <StudioBar onHome={vi.fn()} onNew={onNew} onChangelog={vi.fn()} />,
+    <StudioRuntimeProvider>
+      <LeftDrawer
+        open
+        isMobile={false}
+        onClose={vi.fn()}
+        onHome={vi.fn()}
+        onNew={onNew}
+        onChangelog={vi.fn()}
+      />
+    </StudioRuntimeProvider>,
   );
 
   const control = screen.getByRole("button", { name: "Start a new thread" });

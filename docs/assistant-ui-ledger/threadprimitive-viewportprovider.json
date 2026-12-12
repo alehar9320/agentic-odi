@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadPrimitive.ViewportProvider`",
+  "group": "thread",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "One viewport; the provider exists for multiple viewports on one thread."
+}

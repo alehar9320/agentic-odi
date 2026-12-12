@@ -33,3 +33,7 @@ export function useOnboarding(): OnboardingController {
   }
   return value;
 }
+
+export function useOptionalOnboarding(): OnboardingController | null {
+  return useContext(OnboardingContext);
+}
