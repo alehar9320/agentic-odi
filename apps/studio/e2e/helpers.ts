@@ -198,11 +198,17 @@ export function banners(page: Page) {
 }
 
 /**
- * The offline notice, which offers the by-hand routes when no model is
- * reachable.
+ * Run a slash command from the composer, the way a person does.
+ *
+ * The by-hand routes into capture and the job map used to have buttons in the
+ * "Working by hand" strip. #507 deleted that strip — a browser-only studio is a
+ * supported state, not an outage — so the slash command is now the entry point
+ * with no model reachable, and this helper is how the suite takes it.
  */
-export function offlineNotice(page: Page) {
-  return banners(page).filter({ hasText: "Working by hand" });
+export async function runCommand(page: Page, command: string): Promise<void> {
+  const composer = page.getByRole("textbox", { name: COMPOSER });
+  await composer.fill(command);
+  await composer.press("Enter");
 }
 
 /** Send a message through the composer and wait for the reply to land. */

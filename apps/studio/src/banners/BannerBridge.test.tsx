@@ -6,12 +6,10 @@ import { BannerProvider, useBanner } from "./BannerProvider";
 import { BannerStack } from "./BannerStack";
 
 const studio = vi.hoisted(() => ({
+  sidecarReachable: true as boolean | null,
   llmHealth: { healthy: true as boolean | null, message: "" },
   streaming: false,
   storageFull: false,
-  recheckConnections: vi.fn(),
-  openSetup: vi.fn(),
-  openPanel: vi.fn(),
   exportWorkspace: vi.fn(),
   ask: vi.fn(),
 }));
@@ -96,6 +94,7 @@ function renderShell() {
 
 describe("BannerBridge", () => {
   beforeEach(() => {
+    studio.sidecarReachable = true;
     studio.llmHealth = { healthy: true, message: "" };
     studio.streaming = false;
     studio.storageFull = false;
@@ -112,16 +111,28 @@ describe("BannerBridge", () => {
     }
   });
 
-  it("raises nothing while the model is healthy", () => {
+  it("raises nothing while the sidecar is reachable and the model is healthy", () => {
+    studio.sidecarReachable = true;
     studio.llmHealth = { healthy: true, message: "" };
     renderShell();
-    expect(screen.queryByText(/Working by hand/i)).not.toBeInTheDocument();
+    expect(document.querySelectorAll(".banner")).toHaveLength(0);
   });
 
-  it("raises a working-by-hand strip when no model is reachable", () => {
+  it("raises nothing while reachability is still unknown", () => {
+    studio.sidecarReachable = null;
+    studio.llmHealth = { healthy: null, message: "" };
+    renderShell();
+    expect(document.querySelectorAll(".banner")).toHaveLength(0);
+  });
+
+  it("raises nothing for a supported browser-only state", () => {
+    // #507: no sidecar and no model is the browser-only build working as
+    // designed, so the bridge must not announce it. This is the rule that fails
+    // if a supported-state banner ever returns.
+    studio.sidecarReachable = false;
     studio.llmHealth = { healthy: false, message: "no model" };
     renderShell();
-    expect(screen.getByText(/Working by hand/i)).toBeInTheDocument();
+    expect(document.querySelectorAll(".banner")).toHaveLength(0);
   });
 
   it("raises the storage-full strip with Export as its one action", () => {
@@ -187,28 +198,6 @@ describe("BannerBridge", () => {
     goOnline();
 
     expect(screen.queryByText(/you're offline/i)).not.toBeInTheDocument();
-  });
-
-  it("says offline rather than working-by-hand while the browser has no network", () => {
-    // One condition, one line: the offline strip already names what still works,
-    // so the model strip would only repeat it.
-    studio.llmHealth = { healthy: false, message: "no model" };
-    renderShell();
-    goOffline();
-
-    expect(screen.getByText(/you're offline/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Working by hand/i)).not.toBeInTheDocument();
-  });
-
-  it("brings back the working-by-hand line once the browser is back online", () => {
-    studio.llmHealth = { healthy: false, message: "no model" };
-    renderShell();
-    goOffline();
-    expect(screen.queryByText(/Working by hand/i)).not.toBeInTheDocument();
-
-    goOnline();
-
-    expect(screen.getByText(/Working by hand/i)).toBeInTheDocument();
   });
 
   it("offers a reload once, never a forced one, when a new build is staged", () => {
