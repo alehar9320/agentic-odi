@@ -121,6 +121,10 @@ test.describe("the handover", () => {
   test("React removes the shell and keeps the same colour", { tag: "@smoke" }, async ({ page }) => {
     await page.addInitScript(() => {
       window.localStorage.setItem("studio.settings", JSON.stringify({ theme: "dark" }));
+      // The guided tour is not what the handover measures; `openStudio`
+      // switches it off the same way. Left on, it can auto-start under the
+      // connector offer and intercept the click that dismisses it.
+      window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
     });
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto("/");
@@ -140,6 +144,9 @@ test.describe("the handover", () => {
   test("a light-theme user keeps the light shell across the handover", async ({ page }) => {
     await page.addInitScript(() => {
       window.localStorage.setItem("studio.settings", JSON.stringify({ theme: "light" }));
+      // Same tour switch-off as the dark handover above: the overlay is
+      // unrelated to the colour this test measures.
+      window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
     });
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto("/");
