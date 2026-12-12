@@ -1,3 +1,5 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -108,3 +110,50 @@ def test_load_roundtrip(tmp_path: Path) -> None:
 
     assert len(loaded) == 1
     assert loaded[0].name == "gong"
+
+
+def test_concurrent_adds_do_not_lose_registrations(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "connectors.json"
+    original_load = ConnectorRegistry._load
+
+    def slow_load(self: ConnectorRegistry):
+        loaded = original_load(self)
+        time.sleep(0.05)  # force the load-modify-save windows to overlap
+        return loaded
+
+    monkeypatch.setattr(ConnectorRegistry, "_load", slow_load)
+    registries = [ConnectorRegistry(path), ConnectorRegistry(path)]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(
+                registry.add,
+                ConnectorConfig(name=name, kind="mcp", settings={"url": "http://x"}),
+            )
+            for registry, name in zip(registries, ["from-a", "from-b"], strict=True)
+        ]
+        for future in futures:
+            future.result(timeout=30)
+
+    monkeypatch.undo()
+    assert {c.name for c in ConnectorRegistry(path).list_all()} == {"from-a", "from-b"}
+
+
+def test_failed_save_leaves_the_previous_file_intact(tmp_path: Path, monkeypatch) -> None:
+    registry = _registry(tmp_path)
+    registry.add(ConnectorConfig(name="good", kind="mcp", settings={"url": "http://x"}))
+
+    def crashing_dump(payload, handle, **_kwargs):
+        handle.write('{"connectors": [{"name": "partial"')
+        raise RuntimeError("killed mid-write")
+
+    monkeypatch.setattr("agentic_odi_connectors.registry.json.dump", crashing_dump)
+
+    with pytest.raises(RuntimeError, match="killed mid-write"):
+        registry.add(ConnectorConfig(name="bad", kind="mcp", settings={"url": "http://y"}))
+
+    monkeypatch.undo()
+    assert [c.name for c in registry.list_all()] == ["good"]
+    # No temp litter is left behind in the registry directory.
+    leftovers = [p.name for p in tmp_path.iterdir() if p.name != "connectors.json"]
+    assert leftovers == [] or set(leftovers) == {"connectors.json.lock"}
