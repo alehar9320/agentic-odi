@@ -199,7 +199,9 @@ def test_an_invalid_replayed_update_warns_once_and_keeps_the_old_row(tmp_path, c
     assert len(warnings) == 1
     assert "Job" in warnings[0].getMessage()
     assert "j1" in warnings[0].getMessage()
-    assert reloaded.get_job("j1").name == "Original"
+    job = reloaded.get_job("j1")
+    assert job is not None
+    assert job.name == "Original"
 
 
 def test_an_update_for_a_missing_entity_warns_once(tmp_path, caplog) -> None:
