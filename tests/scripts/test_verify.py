@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
 import verify
 
 
@@ -55,3 +61,41 @@ def test_map_files_to_targets_release_surface_files_are_mapped():
     )
     assert targets["unmapped"] == set()
     assert targets["tests_root"] is True
+
+
+def _git_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    (repo / "f.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True, capture_output=True)
+    return repo
+
+
+def test_get_changed_files_rejects_unresolvable_base(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    (repo / "f.py").write_text("x = 2\n")  # unstaged only — must NOT be selected
+
+    with pytest.raises(ValueError, match="no-such-ref-xyz"):
+        verify.get_changed_files("no-such-ref-xyz", "HEAD")
+
+
+def test_get_changed_files_returns_the_committed_diff(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    (repo / "f.py").write_text("x = 2\n")
+    subprocess.run(["git", "commit", "-qam", "change"], cwd=repo, check=True, capture_output=True)
+
+    assert verify.get_changed_files("HEAD~1", "HEAD") == ["f.py"]
+
+
+def test_run_cmd_enforces_the_budget_ceiling(monkeypatch):
+    monkeypatch.setattr(verify, "BUDGET_CEILING_SECONDS", 1)
+
+    code, elapsed = verify.run_cmd([sys.executable, "-c", "import time; time.sleep(5)"])
+
+    assert code == 124
+    assert elapsed < 5
