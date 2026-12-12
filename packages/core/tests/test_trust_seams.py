@@ -331,6 +331,49 @@ def test_since_selects_the_baseline_and_a_pre_history_since_fails() -> None:
         outcome_delta(history, since="2025-12-31T00:00:00+00:00")
 
 
+def test_an_offset_since_before_history_fails_by_instant_not_by_string() -> None:
+    history = [
+        _snapshot(at="2026-01-01T00:30:00+00:00", opportunity_score=10.0),
+        _snapshot(at="2026-01-01T02:00:00+00:00", opportunity_score=20.0),
+    ]
+
+    # 01:00+01:00 is 00:00Z -- before the first snapshot, so this must fail
+    # even though the string "00:30" sorts before "01:00".
+    with pytest.raises(ValidationError):
+        outcome_delta(history, since="2026-01-01T01:00:00+01:00")
+
+
+def test_a_garbage_since_fails_loudly() -> None:
+    history = [_snapshot(at="2026-01-01T00:00:00+00:00")]
+
+    with pytest.raises(ValidationError, match="since"):
+        outcome_delta(history, since="not-a-date")
+
+
+def test_a_date_only_since_selects_that_midnight() -> None:
+    history = [
+        _snapshot(at="2026-01-01T00:00:00+00:00", opportunity_score=10.0),
+        _snapshot(at="2026-01-02T00:00:00+00:00", opportunity_score=11.0),
+        _snapshot(at="2026-01-03T00:00:00+00:00", opportunity_score=12.0),
+    ]
+
+    delta = outcome_delta(history, since="2026-01-02")
+
+    assert delta.opportunity == 1.0  # from the Jan 2 midnight baseline
+
+
+def test_a_z_suffixed_since_selects_the_equal_instant() -> None:
+    history = [
+        _snapshot(at="2026-01-01T00:00:00+00:00", opportunity_score=10.0),
+        _snapshot(at="2026-01-02T00:00:00+00:00", opportunity_score=11.0),
+        _snapshot(at="2026-01-03T00:00:00+00:00", opportunity_score=12.0),
+    ]
+
+    delta = outcome_delta(history, since="2026-01-02T00:00:00Z")
+
+    assert delta.opportunity == 1.0
+
+
 def test_an_empty_history_has_no_baseline() -> None:
     with pytest.raises(ValidationError):
         outcome_delta([])
