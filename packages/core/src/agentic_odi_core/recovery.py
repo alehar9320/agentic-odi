@@ -319,9 +319,13 @@ def restore_database(backup_path: str | Path, db_path: str) -> Path:
     and restores the original file mode.
     """
     bpath = Path(backup_path)
+    db = Path(db_path)
+    if bpath.resolve() == db.resolve() or (
+        bpath.exists() and db.exists() and os.path.samefile(bpath, db)
+    ):
+        raise ValueError(f"backup is the live database: {bpath}")
     if not _integrity_ok(bpath):
         raise ValueError(f"backup failed integrity check: {bpath}")
-    db = Path(db_path)
     safety = db.with_suffix(db.suffix + ".pre-restore")
     sidecar_suffixes = ("-wal", "-shm", "-journal")
 
@@ -339,13 +343,31 @@ def restore_database(backup_path: str | Path, db_path: str) -> Path:
             if sidecar.exists():
                 shutil.copy2(sidecar, safety_sidecar)
 
+    def _rollback() -> None:
+        if not safety.exists():
+            return
+        shutil.copy2(safety, db)
+        for suffix in sidecar_suffixes:
+            safety_sidecar = Path(str(safety) + suffix)
+            sidecar = Path(str(db) + suffix)
+            if safety_sidecar.exists():
+                shutil.copy2(safety_sidecar, sidecar)
+        if mode is not None:
+            with suppress(OSError):
+                os.chmod(db, mode)
+
     # Remove stale sidecars from the live database before the swap.
     for suffix in sidecar_suffixes:
         sidecar = Path(str(db) + suffix)
         sidecar.unlink(missing_ok=True)
 
     # Copy the verified backup over the live database.
-    shutil.copy2(bpath, db)
+    try:
+        shutil.copy2(bpath, db)
+    except BaseException:
+        logging.exception("restore copy failed; rolling back %s", db)
+        _rollback()
+        raise
 
     # Restore the original file mode.
     if mode is not None:
@@ -353,16 +375,7 @@ def restore_database(backup_path: str | Path, db_path: str) -> Path:
 
     # Verify the restored database.
     if not _integrity_ok(db):
-        # Restore the original file and sidecars on verification failure.
-        if safety.exists():
-            shutil.copy2(safety, db)
-            for suffix in sidecar_suffixes:
-                safety_sidecar = Path(str(safety) + suffix)
-                sidecar = Path(str(db) + suffix)
-                if safety_sidecar.exists():
-                    shutil.copy2(safety_sidecar, sidecar)
-            if mode is not None:
-                os.chmod(db, mode)
+        _rollback()
         raise RuntimeError("restored copy failed its integrity check")
 
     return safety
