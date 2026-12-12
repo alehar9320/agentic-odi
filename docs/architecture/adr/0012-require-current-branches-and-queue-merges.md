@@ -22,6 +22,8 @@ The ruleset cannot require a label; ADR 0007 records that `ai-merge-safe` is a g
 - Easier: a stale branch cannot silently merge; the author must update it before the ruleset allows the merge.
 - Harder: merges become slower by design. A branch that was green at push time but falls behind must be rebased or merged forward before it can land.
 - Maintained: the guardrail script still only warns — it does not fail — but the ruleset now enforces the up-to-date requirement at merge time. The two layers (warning at CI time, enforcement at merge time) are now aligned.
+- Known limitation: `pr-guardrails.yml` runs on GitHub's test merge commit, so the freshness count (`rev-list HEAD..origin/main` in `scripts/pr_guards.py`) reads 0 even for a stale branch — the CI warning may not bind. The ruleset's strict up-to-date policy is the enforcement point. Follow-up: fetch `refs/pull/<n>/head` in the workflow and measure that ref.
+- Merge-queue prerequisite: neither `ci.yml` nor `pr-guardrails.yml` declares a `merge_group` trigger, so a queued commit receives neither `CI green` nor `PR guardrails`. Enable the queue only after both workflows run on `merge_group` (`pr-guardrails.yml` also needs its own base resolution for queued runs, since it reads `github.base_ref` and `github.event.pull_request`).
 
 ## Alternatives considered
 
