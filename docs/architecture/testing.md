@@ -200,8 +200,8 @@ Checks that span the workspace rather than one distribution:
 ## Coverage
 
 The authoritative Python gate is the `test` job, not Codecov. Pytest runs with
-coverage on and `--cov-fail-under=89`, the same floor as
-`[tool.coverage.report] fail_under` in `pyproject.toml` — token-free, so it gates
+coverage on, and pytest-cov enforces `[tool.coverage.report] fail_under`
+(89) from `pyproject.toml` — token-free, so it gates
 a fork PR the same way it gates `main`. On pull requests,
 `scripts/coverage_floor.py` refuses a `pyproject.toml` whose `fail_under` is
 lower than the base branch's, so the floor can only ratchet upward. The 3.12 job

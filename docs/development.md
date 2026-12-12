@@ -770,8 +770,8 @@ unrelated to the code under review.
 ## Test Coverage
 
 The `test` job is the authoritative Python gate. Pytest runs on Python **3.10,
-3.11, and 3.12** with coverage on and `--cov-fail-under=89` — the same floor as
-`[tool.coverage.report] fail_under` in `pyproject.toml` — so a pull request that
+3.11, and 3.12** with coverage on, and pytest-cov enforces
+`[tool.coverage.report] fail_under` (89) from `pyproject.toml` — so a pull request that
 drops the combined number fails in a job that needs no secret, a fork's pull
 request included. Measured on 2026-11-21: **89.52%** (16,467 statements, 1,726
 missed), so the gate has little slack.
@@ -810,8 +810,7 @@ uv run pytest \
   --cov=agentic_odi_mcp_server \
   --cov=agentic_odi_studio_api \
   --cov-report=term-missing \
-  --cov-report=xml:coverage.xml \
-  --cov-fail-under=89
+  --cov-report=xml:coverage.xml
 
 # Studio
 npm --prefix apps/studio run test:coverage

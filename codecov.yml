@@ -8,7 +8,7 @@ coverage:
 
   status:
     # The authoritative Python gate is the `test` job in ci.yml: pytest runs
-    # with --cov-fail-under=89, so it needs no token and fires on forks. The
+    # enforces pyproject's fail_under=89, so it needs no token and fires on forks. The
     # studio job holds the front-end thresholds in vite.config.ts. Codecov is
     # the reporting surface; its 90% target with a 1% dip lands on the same
     # 89% minimum.

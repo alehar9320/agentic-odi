@@ -28,9 +28,9 @@ def test_an_equal_or_higher_floor_is_accepted() -> None:
     assert compare(head=90, base=89) is None
 
 
-def test_ci_passes_the_same_floor_the_pyproject_declares() -> None:
-    """Two copies of the floor would drift; pin them to one number."""
-    floor = floor_from_toml(PYPROJECT.read_text(encoding="utf-8"))
+def test_ci_has_no_second_floor_besides_the_pyproject_one() -> None:
+    """A workflow flag would be the enforced floor while the ratchet guards pyproject."""
+    floor_from_toml(PYPROJECT.read_text(encoding="utf-8"))
     workflow = (PYPROJECT.parent / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 
-    assert set(re.findall(r"--cov-fail-under=(\d+(?:\.\d+)?)", workflow)) == {f"{floor:g}"}
+    assert re.findall(r"--cov-fail-under=(\d+(?:\.\d+)?)", workflow) == []
