@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadPrimitive.If`",
+  "group": "thread",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "We use `AuiIf`; do not mix two conditional idioms in one tree."
+}

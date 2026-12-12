@@ -19,6 +19,7 @@ from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
     IngestRecord,
+    LinkPreviewData,
     RestConnectorSettings,
 )
 from agentic_odi_connectors.paths import cache_path
@@ -85,6 +86,10 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
+# Bound the default urllib transport like the canonical client: an endpoint
+# streaming unbounded bytes must not exhaust memory.
+MAX_RESPONSE_BYTES = 10_000_000
+
 
 def _default_fetch(
     method: str,
@@ -95,7 +100,32 @@ def _default_fetch(
 ) -> FetchResult:
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
     with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        return int(response.status), response.read()
+        payload = response.read(MAX_RESPONSE_BYTES + 1)
+        if len(payload) > MAX_RESPONSE_BYTES:
+            raise ValueError(f"response from {url} exceeds {MAX_RESPONSE_BYTES} bytes")
+        return int(response.status), payload
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """(scheme, host, effective port) for http(s) URLs, else ``None``."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    if scheme not in ("http", "https") or not host:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (scheme, host, port)
+
+
+def _same_origin(url: str, base: str) -> bool:
+    """True when ``url`` resolves to the configured origin (scheme+host+port)."""
+    origin = _origin(url)
+    return origin is not None and origin == _origin(base)
 
 
 def _lookup(payload: Any, path: str) -> Any:
@@ -147,10 +177,15 @@ class RestConnector(Connector):
         if not isinstance(value, str) or not value:
             return None
         if value.startswith(("http://", "https://")):
-            return value
-        # A relative cursor (e.g. "/records?page=2") is relative to the
-        # request that produced it, not to the process working directory.
-        return urllib.parse.urljoin(self.settings.url, value)
+            candidate = value
+        else:
+            # A relative cursor (e.g. "/records?page=2") is relative to the
+            # request that produced it, not to the process working directory.
+            candidate = urllib.parse.urljoin(self.settings.url, value)
+        # Pagination follows only the configured origin: a response naming
+        # another host (absolute or protocol-relative) ends paging instead
+        # of carrying the connector's credentials off-origin.
+        return candidate if _same_origin(candidate, self.settings.url) else None
 
     def _items(self, payload: Any) -> list[Any]:
         if self.settings.records_key:
@@ -198,6 +233,58 @@ class RestConnector(Connector):
             content=content,
             raw=raw,
         )
+
+    async def preview(self, external_id: str) -> LinkPreviewData | None:
+        """Describe one external item by id, or return ``None``.
+
+        Sends one request for the item and maps the JSON body onto
+        ``LinkPreviewData``. A non-2xx response or a body that is not a JSON
+        object returns ``None`` rather than raising.
+        """
+        url = self._item_url(external_id)
+        try:
+            status, body = self._request(url)
+        except Exception:  # noqa: BLE001
+            return None
+        if not 200 <= status < 300:
+            return None
+        try:
+            payload: Any = json.loads(body.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(payload, dict):
+            return None
+        title = payload.get("title") or payload.get("name") or payload.get("id")
+        if title is None:
+            return None
+        status_value = payload.get("status") or payload.get("state")
+        return LinkPreviewData(
+            title=str(title),
+            status=str(status_value) if status_value is not None else None,
+            url=self._preview_url(payload),
+        )
+
+    def _item_url(self, external_id: str) -> str:
+        """Resolve the URL for a single item from its external id.
+
+        The id is appended to the base path and percent-encoded; any query
+        string on the base URL is preserved.
+        """
+        if external_id.startswith(("http://", "https://")) and _same_origin(
+            external_id, self.settings.url
+        ):
+            return external_id
+        parts = urllib.parse.urlsplit(self.settings.url)
+        path = parts.path.rstrip("/")
+        path = f"{path}/{urllib.parse.quote(external_id, safe='')}"
+        return urllib.parse.urlunsplit(parts._replace(path=path))
+
+    def _preview_url(self, payload: dict[str, Any]) -> str | None:
+        for key in ("url", "html_url", "web_url"):
+            value = payload.get(key)
+            if isinstance(value, str) and value:
+                return value
+        return None
 
     async def health(self) -> HealthStatus:
         cached = _cached_health(self.name)

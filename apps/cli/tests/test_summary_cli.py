@@ -102,6 +102,48 @@ def test_summary_json_carries_the_coverage_and_ranking(tmp_path) -> None:
     assert [item["opportunity_score"] for item in payload["underserved"]] == [15.0, 12.0]
 
 
+def test_summary_count_is_the_total_not_the_top_capped_list(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    job_id = _seed(db)
+
+    result = runner.invoke(app, ["--db", db, "summary", job_id, "--top", "1"])
+
+    assert result.exit_code == 0, result.output
+    assert "3 captured, 2 underserved" in result.output
+
+
+def test_summary_top_zero_still_reports_underserved_outcomes(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    job_id = _seed(db)
+
+    result = runner.invoke(app, ["--db", db, "summary", job_id, "--top", "0"])
+
+    assert result.exit_code == 0, result.output
+    assert "2 underserved" in result.output
+    assert "No outcome scores above 10 yet" not in result.output
+
+
+def test_summary_json_carries_the_underserved_count(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    job_id = _seed(db)
+
+    result = runner.invoke(app, ["--db", db, "summary", job_id, "--json", "--top", "1"])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["underserved_count"] == 2
+    assert len(payload["underserved"]) == 1
+
+
+def test_summary_rejects_a_negative_top(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    job_id = _seed(db)
+
+    result = runner.invoke(app, ["--db", db, "summary", job_id, "--top=-1"])
+
+    assert result.exit_code != 0
+
+
 def test_summary_reports_a_missing_job(tmp_path) -> None:
     db = str(tmp_path / "odi.db")
 

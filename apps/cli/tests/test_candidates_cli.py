@@ -95,6 +95,57 @@ def test_delete_candidate(tmp_path):
     assert "not found" in missing.output.lower()
 
 
+def test_duplicates_then_absorb(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
+    interview_id, first_quote = _interview_with_quote(runner, db)
+
+    from agentic_odi_cli.backend import LocalBackend
+
+    backend = LocalBackend(db_path=db)
+    job_id = backend.call("get_jobs", {})[0]["id"]
+    second_quote = backend.call(
+        "add_quote",
+        {"interview_id": interview_id, "text": "Onboarding a new hire takes days."},
+    )["id"]
+
+    ids = []
+    for quote_id in (first_quote, second_quote):
+        extracted = runner.invoke(app, ["--db", db, "interviews", "extract", quote_id, "--json"])
+        ids.append(json.loads(extracted.output)[0]["id"])
+
+    statements = (
+        "Minimize the time it takes to onboard a new hire when they start.",
+        "Minimize the time it takes to onboard a new hire when starting.",
+    )
+    for candidate_id, statement in zip(ids, statements, strict=True):
+        backend.call(
+            "update_candidate",
+            {"candidate_id": candidate_id, "status": "proposed", "statement": statement},
+        )
+
+    duplicates = runner.invoke(app, ["--db", db, "candidates", "duplicates", "--json"])
+    assert duplicates.exit_code == 0, duplicates.output
+    assert json.loads(duplicates.output)["groups"] == [sorted(ids)]
+
+    target = backend.call(
+        "add_outcome",
+        {
+            "job_id": job_id,
+            "statement": statements[0],
+            "importance": 9.0,
+            "satisfaction": 4.0,
+        },
+    )
+    absorbed = runner.invoke(
+        app, ["--db", db, "candidates", "absorb", target["id"], *ids, "--json"]
+    )
+    assert absorbed.exit_code == 0, absorbed.output
+    payload = json.loads(absorbed.output)
+    assert len(payload["evidence"]) == 2
+    assert [candidate["status"] for candidate in payload["merged"]] == ["merged", "merged"]
+
+
 def test_extract_unknown_quote_reports_not_found(tmp_path):
     db = str(tmp_path / "odi.db")
     runner = CliRunner()

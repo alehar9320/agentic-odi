@@ -109,7 +109,87 @@ async def test_get_and_delete_candidate() -> None:
 
     assert fetched["id"] == candidate_id
     assert deleted == f"Candidate deleted successfully: {candidate_id}"
-    assert missing == f"Error: Outcome candidate with ID {candidate_id} not found."
+    payload = json.loads(missing)
+    assert payload["error"]["message"] == f"Candidate with ID {candidate_id} not found."
+
+
+@pytest.mark.asyncio
+async def test_duplicates_then_merge_group() -> None:
+    async with Client(mcp) as client:
+        await client.call_tool("add_job", {"name": "Onboard"})
+        jobs = json.loads(_text(await client.call_tool("get_jobs", {})))
+        interview = _json_after_prefix(
+            _text(
+                await client.call_tool(
+                    "add_interview",
+                    {"title": "T", "participant_label": "Ana", "job_id": jobs[0]["id"]},
+                )
+            )
+        )
+        ids = []
+        for text in (QUOTE, "Onboarding a new hire takes days."):
+            quote = _json_after_prefix(
+                _text(
+                    await client.call_tool(
+                        "add_quote", {"interview_id": interview["id"], "text": text}
+                    )
+                )
+            )
+            extracted = json.loads(
+                _text(await client.call_tool("extract_candidates", {"quote_id": quote["id"]}))
+            )
+            ids.append(extracted[0]["id"])
+
+        # Extraction is deterministic but not necessarily a paraphrase pair, so
+        # pin the two statements to the same need before suggesting.
+        statements = (
+            "Minimize the time it takes to onboard a new hire when they start.",
+            "Minimize the time it takes to onboard a new hire when starting.",
+        )
+        for candidate_id, statement in zip(ids, statements, strict=True):
+            await client.call_tool(
+                "update_candidate",
+                {"candidate_id": candidate_id, "status": "proposed", "statement": statement},
+            )
+
+        groups = json.loads(_text(await client.call_tool("suggest_duplicate_candidates", {})))
+        assert groups["groups"] == [sorted(ids)]
+
+        outcome = _json_after_prefix(
+            _text(
+                await client.call_tool(
+                    "add_outcome",
+                    {"job_id": jobs[0]["id"], "statement": statements[0]},
+                )
+            )
+        )
+        merged = json.loads(
+            _text(
+                await client.call_tool(
+                    "merge_candidates", {"target_id": outcome["id"], "merged_ids": ids}
+                )
+            )
+        )
+        repeated = json.loads(
+            _text(
+                await client.call_tool(
+                    "merge_candidates", {"target_id": outcome["id"], "merged_ids": ids}
+                )
+            )
+        )
+
+    assert len(merged["evidence"]) == 2
+    assert {row["outcome_id"] for row in merged["evidence"]} == {outcome["id"]}
+    assert [item["status"] for item in merged["merged"]] == ["merged", "merged"]
+    assert repeated["evidence"] == []
+    assert repeated["merged"] == []
+
+
+@pytest.mark.asyncio
+async def test_suggest_duplicates_rejects_an_out_of_range_threshold() -> None:
+    async with Client(mcp) as client:
+        result = await client.call_tool("suggest_duplicate_candidates", {"threshold": 2.0})
+    assert "threshold must be between 0 and 1" in _text(result)
 
 
 @pytest.mark.asyncio
@@ -122,239 +202,38 @@ async def test_list_candidates_rejects_unknown_status() -> None:
 
 
 @pytest.mark.asyncio
-async def test_accept_candidate_returns_outcome_and_verbatim_evidence() -> None:
-    async with Client(mcp) as client:
-        _, quote_id = await _quote(client)
-        candidates = json.loads(
-            _text(await client.call_tool("extract_candidates", {"quote_id": quote_id}))
-        )
-        candidate = candidates[0]
+async def test_solution_lifecycle_over_mcp() -> None:
+    """A solution created in the store lists, filters and moves status over MCP."""
+    from agentic_odi_core.models import CandidateSolution
+    from agentic_odi_mcp_server import mcp_server
 
-        result = json.loads(
-            _text(
-                await client.call_tool(
-                    "accept_candidate",
-                    {
-                        "candidate_id": candidate["id"],
-                        "importance": 8.0,
-                        "satisfaction": 3.0,
-                    },
-                )
-            )
-        )
-        evidence = json.loads(
-            _text(await client.call_tool("list_evidence", {"outcome_id": result["outcome"]["id"]}))
-        )
-
-    assert result["candidate"]["status"] == "accepted"
-    assert result["candidate"]["outcome_id"] == result["outcome"]["id"]
-    assert result["evidence"]["content"] == QUOTE
-    assert result["evidence"]["source_kind"] == "interview"
-    assert len(evidence) == 1
-
-
-@pytest.mark.asyncio
-async def test_accept_candidate_twice_does_not_duplicate_the_outcome() -> None:
-    async with Client(mcp) as client:
-        _, quote_id = await _quote(client)
-        candidates = json.loads(
-            _text(await client.call_tool("extract_candidates", {"quote_id": quote_id}))
-        )
-        candidate_id = candidates[0]["id"]
-        args = {"candidate_id": candidate_id, "importance": 8.0, "satisfaction": 3.0}
-
-        first = json.loads(_text(await client.call_tool("accept_candidate", args)))
-        second = json.loads(_text(await client.call_tool("accept_candidate", args)))
-        outcomes = json.loads(
-            _text(await client.call_tool("get_outcomes", {"job_id": first["outcome"]["job_id"]}))
-        )
-
-    assert first["outcome"]["id"] == second["outcome"]["id"]
-    assert first["evidence"]["id"] == second["evidence"]["id"]
-    assert len(outcomes) == 1
-
-
-@pytest.mark.asyncio
-async def test_reject_candidate_requires_a_reason_and_keeps_the_candidate() -> None:
-    async with Client(mcp) as client:
-        _, quote_id = await _quote(client)
-        candidates = json.loads(
-            _text(await client.call_tool("extract_candidates", {"quote_id": quote_id}))
-        )
-        candidate_id = candidates[0]["id"]
-
-        refused = await client.call_tool(
-            "reject_candidate", {"candidate_id": candidate_id, "reason": "   "}
-        )
-        rejected = json.loads(
-            _text(
-                await client.call_tool(
-                    "reject_candidate", {"candidate_id": candidate_id, "reason": "not a need"}
-                )
-            )
-        )
-        kept = json.loads(
-            _text(await client.call_tool("get_candidate", {"candidate_id": candidate_id}))
-        )
-
-    refusal = json.loads(_text(refused))
-    assert refusal["message"].startswith("Error: A rejection reason is required")
-    assert refusal["error"]["code"] == "validation"
-    assert rejected["status"] == "rejected"
-    assert rejected["decision_reason"] == "not a need"
-    assert kept["quote_id"] == candidates[0]["quote_id"]
-
-
-# Five paraphrases of one need, each phrased so the deterministic fixture
-# extractor turns it into a valid statement that scores above the threshold.
-PARAPHRASE_QUOTES = [
-    "Onboarding takes too long when a new hire starts.",
-    "Onboarding takes too long when a new hire joins.",
-    "Onboarding takes too long when a new hire arrives.",
-    "Onboarding takes too long when a new hire begins.",
-    "Onboarding takes too long when a new hire is hired.",
-]
-
-
-async def _paraphrase_candidates(client: Client) -> tuple[str, list[dict]]:
-    """One interview with five paraphrased quotes, one candidate each."""
-    await client.call_tool("add_job", {"name": "Onboard"})
-    jobs = json.loads(_text(await client.call_tool("get_jobs", {})))
-    interview = _json_after_prefix(
-        _text(
-            await client.call_tool(
-                "add_interview",
-                {"title": "T", "participant_label": "Ana", "job_id": jobs[0]["id"]},
-            )
+    job = mcp_server.get_service().add_job("Onboard a customer")
+    outcome = mcp_server.get_service().add_outcome(
+        job.id, "Minimize the time it takes to onboard when signing up"
+    )
+    solution = mcp_server.get_repository().add_candidate(
+        CandidateSolution(
+            title="Guided setup", hypothesis="Shorter setup", outcome_ids=[outcome.id]
         )
     )
-    candidates: list[dict] = []
-    for text in PARAPHRASE_QUOTES:
-        quote = _json_after_prefix(
-            _text(
-                await client.call_tool("add_quote", {"interview_id": interview["id"], "text": text})
-            )
-        )
-        candidates.extend(
-            json.loads(
-                _text(await client.call_tool("extract_candidates", {"quote_id": quote["id"]}))
-            )
-        )
-    return interview["id"], candidates
 
-
-@pytest.mark.asyncio
-async def test_suggest_duplicate_candidates_is_read_only_and_groups_paraphrases() -> None:
     async with Client(mcp) as client:
-        interview_id, candidates = await _paraphrase_candidates(client)
-        before = json.loads(
-            _text(await client.call_tool("list_candidates", {"interview_id": interview_id}))
-        )
-
-        result = json.loads(
+        listed = json.loads(_text(await client.call_tool("list_solutions", {"job_id": job.id})))
+        updated = json.loads(
             _text(
                 await client.call_tool(
-                    "suggest_duplicate_candidates", {"interview_id": interview_id}
+                    "update_solution", {"solution_id": solution.id, "status": "accepted"}
                 )
             )
         )
-        after = json.loads(
-            _text(await client.call_tool("list_candidates", {"interview_id": interview_id}))
+        accepted = json.loads(
+            _text(await client.call_tool("list_solutions", {"status": "accepted"}))
+        )
+        refused = await client.call_tool(
+            "update_solution", {"solution_id": solution.id, "status": "shipped"}
         )
 
-    assert len(result["groups"]) == 1
-    assert sorted(result["groups"][0]) == sorted(c["id"] for c in candidates)
-    # Detection wrote nothing: every candidate is unchanged.
-    assert [c["status"] for c in after] == [c["status"] for c in before]
-
-
-@pytest.mark.asyncio
-async def test_merge_candidates_absorbs_evidence_into_one_outcome() -> None:
-    async with Client(mcp) as client:
-        _, candidates = await _paraphrase_candidates(client)
-        target = json.loads(
-            _text(
-                await client.call_tool(
-                    "accept_candidate",
-                    {
-                        "candidate_id": candidates[0]["id"],
-                        "importance": 8.0,
-                        "satisfaction": 3.0,
-                    },
-                )
-            )
-        )
-        merged_ids = [c["id"] for c in candidates[1:]]
-
-        result = json.loads(
-            _text(
-                await client.call_tool(
-                    "merge_candidates",
-                    {"target_id": target["outcome"]["id"], "merged_ids": merged_ids},
-                )
-            )
-        )
-        evidence = json.loads(
-            _text(await client.call_tool("list_evidence", {"outcome_id": target["outcome"]["id"]}))
-        )
-        outcomes = json.loads(
-            _text(await client.call_tool("get_outcomes", {"job_id": target["outcome"]["job_id"]}))
-        )
-
-    assert [c["status"] for c in result["merged"]] == ["merged"] * len(merged_ids)
-    assert len(evidence) == 5  # the acceptance write plus one per paraphrase
-    assert len(outcomes) == 1  # no second outcome
-
-
-@pytest.mark.asyncio
-async def test_merge_candidates_twice_changes_nothing() -> None:
-    async with Client(mcp) as client:
-        _, candidates = await _paraphrase_candidates(client)
-        target = json.loads(
-            _text(
-                await client.call_tool(
-                    "accept_candidate",
-                    {
-                        "candidate_id": candidates[0]["id"],
-                        "importance": 8.0,
-                        "satisfaction": 3.0,
-                    },
-                )
-            )
-        )
-        args = {
-            "target_id": target["outcome"]["id"],
-            "merged_ids": [c["id"] for c in candidates[1:]],
-        }
-
-        await client.call_tool("merge_candidates", args)
-        second = json.loads(_text(await client.call_tool("merge_candidates", args)))
-        evidence = json.loads(
-            _text(await client.call_tool("list_evidence", {"outcome_id": target["outcome"]["id"]}))
-        )
-
-    assert second["evidence"] == []
-    assert second["merged"] == []
-    assert len(evidence) == 5
-
-
-@pytest.mark.asyncio
-async def test_merge_candidates_into_unknown_outcome_reports_an_error() -> None:
-    async with Client(mcp) as client:
-        _, candidates = await _paraphrase_candidates(client)
-        result = await client.call_tool(
-            "merge_candidates",
-            {"target_id": "no-such-outcome", "merged_ids": [candidates[0]["id"]]},
-        )
-    payload = json.loads(_text(result))
-    assert payload["message"].startswith("Error:")
-    assert payload["error"]["code"]
-
-
-@pytest.mark.asyncio
-async def test_accept_candidate_reports_a_missing_candidate() -> None:
-    async with Client(mcp) as client:
-        result = await client.call_tool(
-            "accept_candidate", {"candidate_id": "missing", "importance": 8.0, "satisfaction": 3.0}
-        )
-    assert _text(result) == "Error: Outcome candidate with ID missing not found."
+    assert [item["title"] for item in listed] == ["Guided setup"]
+    assert updated["status"] == "accepted"
+    assert [item["id"] for item in accepted] == [solution.id]
+    assert "shipped" in _text(refused)

@@ -10,10 +10,19 @@ from __future__ import annotations
 import difflib
 import re
 from collections.abc import Iterable
+from typing import Protocol
 
 # Above this score two statements are close enough to *suggest* as duplicates.
 # It is a suggestion, never a decision: a person chooses the merge target.
 DUPLICATE_THRESHOLD = 0.82
+
+
+class StatementCandidate(Protocol):
+    """The two attributes duplicate detection reads from a candidate."""
+
+    id: str
+    statement: str
+
 
 # Pinned vocabulary. Changing this list changes what counts as a duplicate, so
 # it is treated as a contract: add words deliberately, with a test that shows
@@ -72,6 +81,21 @@ def normalize(text: str) -> str:
     return _WHITESPACE.sub(" ", " ".join(tokens)).strip()
 
 
+def token_overlap(left: str, right: str) -> tuple[float, list[str]]:
+    """Jaccard overlap of the two statements' normalised token sets.
+
+    Returns the score in ``[0, 1]`` and the shared tokens, sorted, so a caller
+    can render a human reason without recomputing the tokens. Two statements
+    that normalise to empty overlap on nothing: score ``0.0``, no shared terms.
+    """
+    left_tokens = set(normalize(left).split())
+    right_tokens = set(normalize(right).split())
+    shared = sorted(left_tokens & right_tokens)
+    union = left_tokens | right_tokens
+    score = len(shared) / len(union) if union else 0.0
+    return score, shared
+
+
 def similar(left: str, right: str) -> float:
     """Return a similarity in ``[0, 1]`` between two statements.
 
@@ -92,16 +116,13 @@ def similar(left: str, right: str) -> float:
     if left_normalized == right_normalized:
         return 1.0
 
-    left_tokens = set(left_normalized.split())
-    right_tokens = set(right_normalized.split())
-    union = left_tokens | right_tokens
-    overlap = len(left_tokens & right_tokens) / len(union) if union else 0.0
+    overlap, _shared = token_overlap(left, right)
     ratio = difflib.SequenceMatcher(None, left_normalized, right_normalized).ratio()
     return (overlap + ratio) / 2
 
 
 def find_duplicate_groups(
-    candidates: Iterable[object], threshold: float = DUPLICATE_THRESHOLD
+    candidates: Iterable[StatementCandidate], threshold: float = DUPLICATE_THRESHOLD
 ) -> list[list[str]]:
     """Group near-duplicate candidates by id, without writing anything.
 
@@ -112,10 +133,10 @@ def find_duplicate_groups(
     match a neighbour still end up together.
 
     Only groups of two or more are returned, each sorted by id, and the groups
-    are ordered by their smallest id — the same input always yields the same
+    are ordered by their smallest id -- the same input always yields the same
     output. A match is a *suggestion*: the caller decides the merge target.
     """
-    items = [(candidate.id, candidate.statement) for candidate in candidates]  # type: ignore[attr-defined]
+    items = [(candidate.id, candidate.statement) for candidate in candidates]
     parent = {candidate_id: candidate_id for candidate_id, _ in items}
 
     def find(candidate_id: str) -> str:
@@ -146,7 +167,7 @@ def find_duplicate_groups(
 
 
 def duplicate_suggestions(
-    candidates: Iterable[object], threshold: float = DUPLICATE_THRESHOLD
+    candidates: Iterable[StatementCandidate], threshold: float = DUPLICATE_THRESHOLD
 ) -> list[tuple[str, list[str]]]:
     """For each candidate with near-duplicates, its id and the other ids.
 

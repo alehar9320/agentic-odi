@@ -65,6 +65,35 @@ def test_infer_baseline_marks_keyword_poor_pages_low_confidence() -> None:
     assert scores == {}
 
 
+def test_infer_baseline_ignores_substring_keyword_matches() -> None:
+    signals = onboard.PageSignals(
+        title="Capital Device Ltd helps hospitals",
+        meta_description="Medical device capital planning for hospital procurement teams",
+    )
+
+    baseline, scores = onboard.infer_baseline(signals)
+
+    assert scores == {}
+    assert baseline.current_focus is None
+    assert baseline.primary_user is None
+    assert baseline.business_model is None
+    assert baseline.confidence == 0.0
+
+
+def test_infer_baseline_counts_whole_words_and_plurals() -> None:
+    signals = onboard.PageSignals(
+        title="API developer platform",
+        meta_description="Build APIs for software developers with our API gateway",
+    )
+
+    baseline, scores = onboard.infer_baseline(signals)
+
+    assert scores == {"api": 6, "developer": 4, "platform": 1}
+    assert baseline.current_focus == "api"
+    assert baseline.primary_user == "Software developers"
+    assert baseline.confidence == 1.0
+
+
 def test_extract_signals_reads_title_meta_and_domain() -> None:
     html = (
         "<html><head><title>Acme DevTools</title>"
@@ -187,3 +216,25 @@ def test_maybe_run_first_launch_shows_the_card(monkeypatch) -> None:
     output = "".join(printed)
     assert "First-run onboarding card" in output
     assert "consent" in output
+
+
+def test_user_agent_carries_the_running_version() -> None:
+    from agentic_odi_cli import version
+
+    assert onboard.UA == f"agentic-odi/{version.__version__}"
+
+
+def test_the_fetch_sends_the_running_version_as_its_user_agent(monkeypatch) -> None:
+    from agentic_odi_cli import version
+
+    seen: dict[str, str] = {}
+
+    def _record(url, **kwargs):
+        seen.update(kwargs["headers"])
+        return _Response("<html><title>Acme</title></html>")
+
+    monkeypatch.setattr(onboard.httpx, "get", _record)
+
+    onboard.fetch_signals("https://acme.test")
+
+    assert seen["User-Agent"] == f"agentic-odi/{version.__version__}"

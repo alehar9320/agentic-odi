@@ -13,6 +13,7 @@ questions reached the person is refused even when its claim check reads complete
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -26,6 +27,12 @@ OpportunitySegment = Literal["underserved", "appropriate", "overserved", "unscor
 
 # Above 10 is underserved, exactly 10 is appropriately served, and below 10 is overserved.
 UNDERSERVED_SCORE = 10.0
+
+#: M2-14 advisory threshold. This is a *product* warning line, not a claim that a
+#: sample below it is statistically worthless or that one above it is reliable.
+#: It is one named constant so the advice and the number it cites cannot drift
+#: apart across the CLI, the landscape and the brief.
+MIN_MEANINGFUL_N = 20
 _CONTEXT_MARKERS = (" when ", " while ", " before ", " after ", " during ", " if ", " as ")
 _SOLUTION_NOUNS = (
     "notification",
@@ -155,14 +162,109 @@ class OutcomeStatementError(ValidationError):
 
 
 def classify_opportunity(score: float | None) -> OpportunitySegment:
-    """Bucket an outcome's opportunity score for segmentation."""
-    if score is None:
+    """Bucket an outcome's opportunity score for segmentation.
+
+    A missing or non-finite score is unscored, never a segment: NaN would
+    otherwise fall through every comparison to ``overserved`` and ``+inf``
+    would pass the threshold into ``underserved``.
+    """
+    if score is None or not math.isfinite(score):
         return "unscored"
     if score > UNDERSERVED_SCORE:
         return "underserved"
     if score == UNDERSERVED_SCORE:
         return "appropriate"
     return "overserved"
+
+
+#: Which dimension triggered an advisory when the two samples differ.
+AdvisoryDimension = Literal["importance", "satisfaction", "both"]
+
+
+@dataclass(frozen=True)
+class Advisory:
+    """A below-threshold warning about a score's sample (M2-14).
+
+    ``message`` is the one sentence every surface renders, so the CLI, the
+    landscape chip and the brief cannot word the same warning differently.
+    ``n``, ``threshold`` and ``method`` are the structured companions a test (and
+    a UI chip) can assert against instead of parsing the sentence.
+
+    The advisory is a statement about the data, never a verdict on the score: it
+    does not hide the outcome, change its ranking, or promise that a sample at or
+    above the threshold is statistically valid.
+    """
+
+    n: int
+    threshold: int
+    method: str
+    dimension: AdvisoryDimension
+    message: str
+
+
+def n_advisory(outcome: Outcome) -> Advisory | None:
+    """Warn when a score's recorded sample is below the advisory threshold (M2-14).
+
+    Returns ``None`` when no advisory applies, which is the case for an estimate,
+    an unknown count, a sample at or above :data:`MIN_MEANINGFUL_N`, or an
+    outcome with no score. The advisory uses the *smaller* of the two counts and
+    names the dimension that triggered it, because a single number would hide
+    which half of the pair is thin.
+
+    An estimate or an unknown count produces ``None`` rather than a fabricated
+    ``n=0``: the confidence classifier already reports those as ``none``, and
+    inventing a zero here would turn an unknown into a fact.
+    """
+    return advisory_for(
+        method=outcome.score_method,
+        importance_n=outcome.importance_n,
+        satisfaction_n=outcome.satisfaction_n,
+        opportunity_score=outcome.opportunity_score,
+    )
+
+
+def advisory_for(
+    *,
+    method: str,
+    importance_n: int | None,
+    satisfaction_n: int | None,
+    opportunity_score: float | None,
+) -> Advisory | None:
+    """The advisory over raw score fields, so a dict-based surface agrees (M2-14).
+
+    The CLI and the Studio read an outcome as a plain mapping, not an
+    :class:`~agentic_odi_core.models.Outcome`; this is the one implementation
+    they call so the wording and the triggering rule cannot drift from the model.
+    """
+    if opportunity_score is None or method == "estimate":
+        return None
+    known = {
+        dimension: n
+        for dimension, n in (("importance", importance_n), ("satisfaction", satisfaction_n))
+        if n is not None
+    }
+    if not known:
+        return None
+    smallest = min(known.values())
+    if smallest >= MIN_MEANINGFUL_N:
+        return None
+    below = [dimension for dimension, n in known.items() if n == smallest]
+    if len(below) == 2:
+        dimension: AdvisoryDimension = "both"
+    elif below[0] == "importance":
+        dimension = "importance"
+    else:
+        dimension = "satisfaction"
+    return Advisory(
+        n=smallest,
+        threshold=MIN_MEANINGFUL_N,
+        method=method,
+        dimension=dimension,
+        message=(
+            f"n={smallest} ({dimension}) is below the advisory threshold of "
+            f"{MIN_MEANINGFUL_N}; treat this score as a lead to confirm, not a finding."
+        ),
+    )
 
 
 def _find_unit_of_measure(text: str) -> str | None:
@@ -204,8 +306,10 @@ def evaluate_outcome_statement(statement: str) -> dict[str, Any]:
     suggestions: list[str] = []
     checks: list[dict[str, Any]] = []
 
-    # Rule 1: direction
-    direction = next((value for value in _DIRECTIONS if lowered.startswith(value)), None)
+    # Rule 1: direction -- a whole word, not a glued prefix ("Maximizefoo"
+    # states no direction), matching every other lexical rule's boundary.
+    direction_match = re.match(rf"({'|'.join(_DIRECTIONS)})\b", lowered)
+    direction = direction_match.group(1) if direction_match else None
     if direction is None:
         issues.append("Statement must start with 'Minimize' or 'Maximize'.")
         suggestions.append(
@@ -476,6 +580,19 @@ class ScoreBeforeQuestionsError(OdiError):
     """
 
 
+def _word_tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.casefold())
+
+
+def _contains_token_sequence(haystack: list[str], needle: list[str]) -> bool:
+    if not needle:
+        return False
+    return any(
+        haystack[start : start + len(needle)] == needle
+        for start in range(len(haystack) - len(needle) + 1)
+    )
+
+
 def assert_asked_before_scoring(
     transcript: Sequence[InterviewTurn],
     check: ClaimCheck | None,
@@ -509,8 +626,14 @@ def assert_asked_before_scoring(
             "three or four of them and let the person answer before any number appears."
         )
     for answer in check.answers:
+        # Hearing is token containment, not substring containment: a blank
+        # answer is a substring of everything, and "yes" hides inside
+        # "Yesterday" -- neither was ever said. Verbatim phrases still match
+        # across punctuation, because tokens ignore it.
+        answer_tokens = _word_tokens(answer)
         heard = any(
-            turn.speaker == "customer" and answer.strip().casefold() in turn.text.casefold()
+            turn.speaker == "customer"
+            and _contains_token_sequence(_word_tokens(turn.text), answer_tokens)
             for turn in transcript[:scored_at]
         )
         if not heard:

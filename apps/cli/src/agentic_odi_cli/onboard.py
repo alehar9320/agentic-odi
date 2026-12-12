@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import sys
 
 import httpx
 import typer
 
-from agentic_odi_cli import profile
+from agentic_odi_cli import profile, version
+
+log = logging.getLogger(__name__)
 
 # ── PageSignals ──────────────────────────────────────────────────────────────
 
@@ -108,6 +111,11 @@ PRIMARY_USER_KEYWORDS = {
 CONFIDENCE_THRESHOLD = 3
 
 
+def _keyword_count(lowered: str, keyword: str) -> int:
+    """Whole-word occurrences of ``keyword`` (optional plural) in ``lowered``."""
+    return len(re.findall(rf"\b{re.escape(keyword)}s?\b", lowered))
+
+
 def _infer_from_text(text: str, keyword_map: dict[str, str]) -> tuple[str | None, float]:
     """Derive a value from text using keyword matching.
 
@@ -117,7 +125,7 @@ def _infer_from_text(text: str, keyword_map: dict[str, str]) -> tuple[str | None
     best_match: str | None = None
     best_score = 0
     for keyword, value in keyword_map.items():
-        count = lowered.count(keyword)
+        count = _keyword_count(lowered, keyword)
         if count:
             score = count
             if score > best_score:
@@ -138,7 +146,7 @@ def infer_baseline(signals: PageSignals) -> tuple[profile.Baseline, dict[str, in
     scores: dict[str, int] = {}
     text = (signals.title or "") + " " + (signals.meta_description or "")
     for keyword, weight in DOMAIN_KEYWORDS.items():
-        count = text.lower().count(keyword)
+        count = _keyword_count(text.lower(), keyword)
         if count:
             scores[keyword] = count * weight
 
@@ -181,7 +189,7 @@ def infer_baseline(signals: PageSignals) -> tuple[profile.Baseline, dict[str, in
 
 # ── URL signal fetching ─────────────────────────────────────────────────────
 
-UA = "agentic-odi/0.1.0"
+UA = f"agentic-odi/{version.__version__}"
 
 
 def fetch_signals(url: str, timeout: float = 8.0) -> tuple[profile.Baseline | PageSignals, bool]:
@@ -194,7 +202,10 @@ def fetch_signals(url: str, timeout: float = 8.0) -> tuple[profile.Baseline | Pa
     try:
         response = httpx.get(url, timeout=timeout, headers={"User-Agent": UA})
         response.raise_for_status()
-    except Exception:  # noqa: BLE001 - any fetch failure falls back to the typed path
+    except Exception as exc:  # noqa: BLE001 - any fetch failure falls back to the typed path
+        log.warning(
+            "page fetch failed, using the typed path (url=%s, error=%s)", url, type(exc).__name__
+        )
         # Fetch failure → typed path
         return _default_signals(low_confidence=True)
 

@@ -14,10 +14,13 @@ never the tool that happened to run.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
+
+log = logging.getLogger(__name__)
 
 ClaimStatus = Literal["cited", "hypothesis", "uncited"]
 
@@ -26,6 +29,9 @@ MAX_EVIDENCE_PER_CLAIM = 3
 
 #: Why a cited claim was downgraded. Stable, so the client can explain it.
 UNKNOWN_EVIDENCE_ID = "unknown_evidence_id"
+
+#: A sentence named more records than it may carry; the first three stand.
+TOO_MANY_EVIDENCE_IDS = "too_many_evidence_ids"
 
 #: Tools whose arguments or results name a record the reply may cite.
 EVIDENCE_TOOLS: frozenset[str] = frozenset(
@@ -37,22 +43,41 @@ _LIST_PREFIX = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _HEADING_PREFIX = re.compile(r"^\s*#{1,6}\s+")
 
 #: A period after one of these is punctuation inside the word, not a sentence end.
+#: Every entry is a word after which a period does not end a sentence. A wrongly-added
+#: entry merges two claims, which is worse than splitting one.
 _ABBREVIATIONS: frozenset[str] = frozenset(
     {
-        "e.g",
-        "i.e",
-        "etc",
-        "vs",
+        "ag",
+        "al",
+        "approx",
+        "assn",
+        "bv",
+        "co",
+        "corp",
+        "dept",
         "dr",
+        "e.g",
+        "esq",
+        "etc",
+        "fig",
+        "gmbh",
+        "i.e",
+        "inc",
+        "jr",
+        "llc",
+        "ltd",
         "mr",
         "mrs",
         "ms",
-        "prof",
-        "st",
-        "approx",
         "no",
-        "fig",
-        "al",
+        "plc",
+        "prof",
+        "pty",
+        "sa",
+        "sr",
+        "st",
+        "univ",
+        "vs",
     }
 )
 
@@ -65,6 +90,8 @@ _IMPERATIVE_VERBS: frozenset[str] = frozenset(
         "check",
         "choose",
         "click",
+        "compare",
+        "confirm",
         "connect",
         "copy",
         "create",
@@ -72,9 +99,14 @@ _IMPERATIVE_VERBS: frozenset[str] = frozenset(
         "edit",
         "focus",
         "follow",
+        "label",
+        "link",
+        "mark",
+        "note",
         "open",
         "pick",
         "press",
+        "rate",
         "read",
         "record",
         "review",
@@ -82,14 +114,40 @@ _IMPERATIVE_VERBS: frozenset[str] = frozenset(
         "save",
         "search",
         "select",
+        "sort",
         "start",
         "stop",
+        "tag",
         "tell",
         "try",
         "type",
         "use",
+        "verify",
         "write",
     }
+)
+
+#: An opener that is also a noun ("record", "run", "review") looks like an
+#: instruction, but only is one when the sentence carries no finite verb. A
+#: declarative reads "<noun> <finite verb>" ("Review latency is …"); an
+#: instruction reads "<verb> <object>" ("Check the invoice …"). The finite
+#: verbs are the auxiliaries and modals plus the common irregular past forms
+#: and the regular ``-ed`` ending, checked across the first six words.
+_IMPERATIVE_OPENERS = re.compile(
+    r"^(?:" + "|".join(sorted(_IMPERATIVE_VERBS)) + r")\b", re.IGNORECASE
+)
+_DECLARATIVE_CONTINUATION = re.compile(
+    r"\b(?:"
+    r"is|are|was|were|am|be|been|being|"
+    r"has|have|had|do|does|did|"
+    r"will|would|shall|should|can|could|may|might|must|"
+    r"fell|felt|found|gave|goes|went|grown|grew|ran|rise|rose|"
+    r"saw|seen|sent|took|taken|came|come|made|said|told|"
+    r"thought|brought|bought|caught|taught|kept|left|lost|met|"
+    r"paid|put|read|sold|spent|stood|understood|won|wrote|written|"
+    r"[a-z]{4,}ed"
+    r")\b",
+    re.IGNORECASE,
 )
 
 
@@ -125,6 +183,25 @@ class Claim:
         }
 
 
+def _fence_spans(text: str) -> list[tuple[int, int]]:
+    """(start, stop) spans of triple-backtick/tilde fenced blocks, delimiters included.
+
+    An unterminated fence runs to EOF, matching ``_mask_code``'s masking.
+    """
+    spans: list[tuple[int, int]] = []
+    index = 0
+    while index < len(text):
+        marker = text[index : index + 3]
+        if marker in ("```", "~~~"):
+            end = text.find(marker, index + 3)
+            stop = len(text) if end == -1 else end + 3
+            spans.append((index, stop))
+            index = stop
+            continue
+        index += 1
+    return spans
+
+
 def _mask_code(text: str) -> str:
     """Blank out code spans, keeping every offset and newline in place.
 
@@ -135,8 +212,9 @@ def _mask_code(text: str) -> str:
     index = 0
     length = len(text)
     while index < length:
-        if text.startswith("```", index):
-            end = text.find("```", index + 3)
+        if text.startswith(("```", "~~~"), index):
+            marker = text[index : index + 3]
+            end = text.find(marker, index + 3)
             stop = length if end == -1 else end + 3
             for position in range(index, stop):
                 if chars[position] != "\n":
@@ -229,13 +307,19 @@ def _strip_markers(text: str) -> tuple[str, list[tuple[str, tuple[str, ...]]]]:
 
 
 def _is_exempt(text: str) -> bool:
-    """Questions and instructions make no claim, so they carry no marker."""
+    """Questions and instructions make no claim, so they carry no marker.
+
+    A declarative that merely opens with a verb that is also a noun is not an
+    instruction: it makes a claim and must carry a marker like any other.
+    """
     if not text:
         return True
     if text.endswith("?"):
         return True
-    first = re.match(r"[A-Za-z']+", text)
-    return bool(first and first.group(0).lower() in _IMPERATIVE_VERBS)
+    if not _IMPERATIVE_OPENERS.match(text):
+        return False
+    head = " ".join(text.split()[:6])
+    return _DECLARATIVE_CONTINUATION.search(head) is None
 
 
 def _records(value: Any) -> Iterable[dict[str, Any]]:
@@ -289,11 +373,15 @@ class EvidenceIndex:
         arguments: dict[str, Any] | None = None,
         result_text: str | None = None,
     ) -> None:
-        """Collect the ids one evidence tool call used or returned."""
+        """Collect the records one evidence tool call returned.
+
+        Arguments are the model's assertions, never evidence of existence:
+        remembering an argument id would let a fabricated citation classify
+        as cited. Only records parsed from the result enter the index; the
+        resolver remains the fallback for ids no tool returned.
+        """
         if tool_name not in EVIDENCE_TOOLS:
             return
-        # The result carries the record's label; the arguments only carry an id.
-        # Reading the result first keeps the better snapshot.
         if result_text:
             try:
                 payload = json.loads(result_text)
@@ -304,16 +392,6 @@ class EvidenceIndex:
                     snapshot = _snapshot_from_record(record)
                     if snapshot is not None:
                         self.remember(snapshot)
-        if arguments:
-            for key in ("evidence_id", "id"):
-                value = arguments.get(key)
-                if isinstance(value, str) and value.strip():
-                    self.remember(EvidenceSnapshot(value.strip(), value.strip(), ""))
-            raw_ids = arguments.get("evidence_ids")
-            if isinstance(raw_ids, list):
-                for value in raw_ids:
-                    if isinstance(value, str) and value.strip():
-                        self.remember(EvidenceSnapshot(value.strip(), value.strip(), ""))
 
     def resolve(self, evidence_id: str) -> EvidenceSnapshot | None:
         known = self.snapshots.get(evidence_id)
@@ -322,7 +400,12 @@ class EvidenceIndex:
         if self.resolver is not None:
             try:
                 return self.resolver(evidence_id)
-            except Exception:  # noqa: BLE001 - a resolver is optional context
+            except Exception as exc:  # noqa: BLE001 - a resolver is optional context
+                log.warning(
+                    "evidence resolver failed (evidence_id=%s, error=%s)",
+                    evidence_id,
+                    type(exc).__name__,
+                )
                 return None
         return None
 
@@ -338,16 +421,17 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
         return claims
 
     masked = _mask_code(text)
+    fence_spans = _fence_spans(text)
     offset = 0
-    fenced = False
     for line in text.split("\n"):
         line_start = offset
         offset += len(line) + 1
         stripped = line.strip()
-        if stripped.startswith("```"):
-            fenced = not fenced
+        if any(
+            start <= line_start + len(line) and stop > line_start for start, stop in fence_spans
+        ):
             continue
-        if fenced or not stripped:
+        if not stripped:
             continue
         if _HEADING_PREFIX.match(line):
             continue
@@ -355,7 +439,8 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
         masked_line = masked[line_start : line_start + len(line)]
         if _LIST_PREFIX.match(line):
             body = _LIST_PREFIX.sub("", line, count=1)
-            units = [body]
+            masked_body = masked_line[len(line) - len(body) :]
+            units = _sentences(body, masked_body) or [body]
         else:
             body = line
             masked_body_end = len(masked_line)
@@ -376,9 +461,11 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
             if hypothesis:
                 status = "hypothesis"
             elif evidence_ids:
+                unique_ids = list(dict.fromkeys(evidence_ids))
+                overflow = len(unique_ids) > MAX_EVIDENCE_PER_CLAIM
                 resolved: list[EvidenceSnapshot] = []
                 unknown = False
-                for evidence_id in list(dict.fromkeys(evidence_ids))[:MAX_EVIDENCE_PER_CLAIM]:
+                for evidence_id in unique_ids[:MAX_EVIDENCE_PER_CLAIM]:
                     snapshot = index.resolve(evidence_id) if index is not None else None
                     if snapshot is None:
                         if index is None:
@@ -393,6 +480,8 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
                 else:
                     status = "cited"
                     evidence = tuple(resolved)
+                    if overflow:
+                        reason = TOO_MANY_EVIDENCE_IDS
             else:
                 if _is_exempt(display):
                     continue
@@ -414,6 +503,7 @@ __all__ = [
     "EVIDENCE_TOOLS",
     "MAX_EVIDENCE_PER_CLAIM",
     "UNKNOWN_EVIDENCE_ID",
+    "TOO_MANY_EVIDENCE_IDS",
     "Claim",
     "ClaimStatus",
     "EvidenceIndex",

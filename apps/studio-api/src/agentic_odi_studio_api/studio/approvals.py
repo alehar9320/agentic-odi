@@ -34,6 +34,7 @@ class ApprovalRequest:
     name: str
     arguments: dict[str, object]
     prompt: str
+    consequence: str
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> dict[str, object]:
@@ -43,6 +44,7 @@ class ApprovalRequest:
             "name": self.name,
             "arguments": self.arguments,
             "prompt": self.prompt,
+            "consequence": self.consequence,
             "created_at": self.created_at,
         }
 
@@ -62,7 +64,9 @@ class ApprovalRegistry:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._pending: dict[str, asyncio.Future[ApprovalDecision]] = {}
+        self._pending: dict[
+            str, tuple[asyncio.Future[ApprovalDecision], asyncio.AbstractEventLoop]
+        ] = {}
 
     def open(
         self,
@@ -71,6 +75,7 @@ class ApprovalRegistry:
         name: str,
         arguments: dict[str, object],
         prompt: str,
+        consequence: str = "",
     ) -> tuple[ApprovalRequest, asyncio.Future[ApprovalDecision]]:
         """Register a gate and return its description and the future to await."""
         loop = asyncio.get_running_loop()
@@ -80,19 +85,28 @@ class ApprovalRegistry:
             name=name,
             arguments=arguments,
             prompt=prompt,
+            consequence=consequence,
         )
         future: asyncio.Future[ApprovalDecision] = loop.create_future()
         with self._lock:
-            self._pending[request.id] = future
+            self._pending[request.id] = (future, loop)
         return request, future
 
     def resolve(self, approval_id: str, decision: ApprovalDecision) -> None:
         """Answer a pending gate. Raises when the gate is unknown or already closed."""
         with self._lock:
-            future = self._pending.pop(approval_id, None)
-        if future is None or future.done():
+            pending = self._pending.pop(approval_id, None)
+        if pending is None:
             raise ApprovalNotFoundError(approval_id)
-        future.set_result(decision)
+        future, loop = pending
+        if future.done():
+            raise ApprovalNotFoundError(approval_id)
+
+        def _deliver() -> None:
+            if not future.done():
+                future.set_result(decision)
+
+        loop.call_soon_threadsafe(_deliver)
 
     def discard(self, approval_id: str) -> None:
         """Forget a gate without answering it (the turn ended first)."""
@@ -104,7 +118,7 @@ class ApprovalRegistry:
         with self._lock:
             pending = list(self._pending.items())
             self._pending.clear()
-        for _approval_id, future in pending:
+        for _approval_id, (future, _loop) in pending:
             if not future.done():
                 future.cancel()
 

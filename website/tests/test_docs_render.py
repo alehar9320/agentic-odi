@@ -130,6 +130,27 @@ def test_unpublished_guides_link_back_to_the_repository():
     )
 
 
+def test_html_comments_are_dropped_from_a_guide():
+    """A tool's generation marker is a comment, so it must not render as text."""
+    html = markdown_render.render(
+        "Before.\n\n<!-- BEGIN GENERATED -->\n\n| a |\n|---|\n| 1 |\n\n<!-- END GENERATED -->\n",
+        source_path="docs/integration.md",
+    )
+    assert "BEGIN GENERATED" not in html
+    assert "END GENERATED" not in html
+    assert "Before." in html
+    assert "<table>" in html
+
+
+def test_a_comment_shown_inside_a_code_fence_is_kept():
+    """A comment is only stripped as prose; an example in a fence is content."""
+    html = markdown_render.render(
+        "```html\n<!-- example -->\n```\n",
+        source_path="docs/integration.md",
+    )
+    assert "&lt;!-- example --&gt;" in html or "<!-- example -->" in html
+
+
 def test_a_mermaid_fence_is_a_diagram_not_highlighted_code():
     html = markdown_render.render('```mermaid\ngraph BT\n    a["core"] --> b["cli"]\n```\n')
     assert '<pre class="mermaid">' in html
@@ -189,3 +210,35 @@ def test_code_blocks_keep_every_byte():
     assert (
         compact_html(html).strip() == '<pre class="highlight"><code>a\n  b\n</code></pre><p>x</p>'
     )
+
+
+def test_compact_markup_preserves_spaces_between_inline_tags():
+    from build_site import _compact_markup
+
+    html = '<p>Use <a href="/x">the tool</a> <strong>daily</strong> now</p>'
+
+    assert _compact_markup(html) == html
+
+
+def test_compact_markup_preserves_spaces_around_inline_code():
+    from build_site import _compact_markup
+
+    html = "<p>Use <code>odi</code> now</p>"
+
+    assert _compact_markup(html) == html
+
+
+def test_compact_markup_drops_whitespace_between_block_tags():
+    from build_site import _compact_markup
+
+    html = "<div>\n  <p>one</p>\n  <p>two</p>\n</div>"
+
+    assert _compact_markup(html) == "<div><p>one</p><p>two</p></div>"
+
+
+def test_compact_markup_keeps_pre_content_byte_identical():
+    from build_site import _compact_markup
+
+    html = "<pre><code>a\n  b\n</code></pre>"
+
+    assert _compact_markup(html) == html

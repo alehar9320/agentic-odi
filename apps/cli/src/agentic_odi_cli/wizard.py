@@ -64,7 +64,14 @@ def run_connect_wizard(current_config: ChatConfig) -> ChatConfig | None:
         # Step 3 — API Key (hidden)
         # ------------------------------------------------------------------
         raw_key = getpass.getpass("API key (hidden): ").strip()
-        api_key = raw_key if raw_key else (current_config.api_key or "")
+        if raw_key:
+            api_key = raw_key
+        elif base_url == (current_config.base_url or ""):
+            api_key = current_config.api_key or ""
+        else:
+            # The endpoint changed: the old key was issued for the old
+            # provider, so it must never be saved under the new one.
+            api_key = ""
 
         # ------------------------------------------------------------------
         # Step 4 — Model

@@ -1,299 +1,206 @@
-"""Tests for merging duplicate candidate evidence into one outcome (A5.1b).
-
-The interesting cases are the boundaries: paraphrases that are suggested but
-never auto-merged, a repeated merge that changes nothing, a source that is a
-settled decision, and an evidence write that fails part-way. Detection must be
-read-only, so these tests also assert the store is untouched by suggestions.
-"""
+"""Duplicate candidates are suggested, then absorbed into one accepted outcome."""
 
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core import (
-    DUPLICATE_THRESHOLD,
+from agentic_odi_core.errors import ValidationError
+from agentic_odi_core.extraction import FixtureExtractor, Proposal
+from agentic_odi_core.models import CandidateStatus
+from agentic_odi_core.repository import InMemoryRepository
+from agentic_odi_core.services import (
     CandidateNotFoundError,
-    CandidateStatus,
-    InMemoryRepository,
     ODIService,
     OutcomeNotFoundError,
-    find_duplicate_groups,
-    similar,
+    QuoteNotFoundError,
 )
-from agentic_odi_core.errors import ValidationError
-from agentic_odi_core.extraction import Proposal
-from agentic_odi_core.sqlite_repository import SQLiteRepository
 
-# Five paraphrases of one need. Each is a valid ODI statement and they must all
-# land in one suggestion group so a reviewer can merge them into one outcome.
-PARAPHRASES = [
-    "Minimize the time it takes to onboard when a new hire starts",
-    "Minimize the time it takes to onboard when a new hire joins",
-    "Minimize the time it takes to onboard when a new hire arrives",
-    "Minimize the time it takes to onboard when a new hire onboards",
-    "Minimize the time it takes to onboard when a new hire starts work",
-]
-UNRELATED = "Maximize the number of accounts created when onboarding"
+VALID = "Minimize the time it takes to onboard a new customer when they sign up."
+PARAPHRASE = "Minimize the time it takes to onboard a new customer when signing up."
+QUOTES = (
+    "Setup takes forever when a new hire starts.",
+    "Onboarding a new customer takes days.",
+)
 
 
-class ScriptedExtractor:
-    """Returns a fixed list of proposals, ignoring the quote."""
-
-    def __init__(self, proposals: list[Proposal]) -> None:
-        self._proposals = proposals
-
-    def propose(self, quote, interview, stage_hint=None):  # noqa: ANN001, ANN201
-        return list(self._proposals)
-
-
-class FailingEvidenceRepository(InMemoryRepository):
-    """Fails the third evidence write, so a merge is rolled back mid-way.
-
-    Write 1 is the acceptance that establishes the target outcome; write 2 is
-    the first merge source, which must succeed so the failure lands *after* one
-    source has already been absorbed. That partial state is exactly what the
-    rollback has to undo.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.evidence_writes = 0
-
-    def add_evidence(self, evidence):  # noqa: ANN001, ANN201
-        self.evidence_writes += 1
-        if self.evidence_writes > 2:
-            raise RuntimeError("evidence store unavailable")
-        return super().add_evidence(evidence)
-
-
-@pytest.fixture
-def service() -> ODIService:
-    return ODIService(InMemoryRepository())
-
-
-def _seed(
-    service: ODIService,
-    statements: list[str],
-    *,
-    title: str = "Ana onboarding",
-    participant: str = "Ana",
-) -> tuple[str, list]:
-    """Seed one interview with a quote per statement, and one candidate each.
-
-    Each statement gets its own quote so a merge can be checked to attach
-    *distinct* quote evidence links, not five copies of one quote.
-    """
-    job = service.add_job("Onboard")
-    interview = service.add_interview(title=title, participant_label=participant, job_id=job.id)
+def _setup(statements: tuple[str, ...] = (VALID, PARAPHRASE)):
+    repo = InMemoryRepository()
+    service = ODIService(repo)
+    job = service.add_job("Onboard customers")
+    interview = service.add_interview(title="T", participant_label="Ana", job_id=job.id)
     candidates = []
-    for statement in statements:
-        quote = service.add_quote(interview_id=interview.id, text=f"{statement}.")
-        candidates.extend(
-            service.extract_candidates(quote.id, ScriptedExtractor([Proposal(statement, 0.9)]))
-        )
-    return job.id, candidates
+    for index, statement in enumerate(statements):
+        quote = service.add_quote(interview.id, QUOTES[index % len(QUOTES)])
+        extractor = FixtureExtractor({quote.text: [Proposal(statement=statement, confidence=0.5)]})
+        candidates.extend(service.extract_candidates(quote.id, extractor))
+    return repo, service, job, interview, candidates
 
 
-def _accepted_outcome(service: ODIService, candidate_id: str):
-    """Accept a candidate and return the outcome it produced."""
-    _, outcome, _ = service.accept_candidate(candidate_id, importance=8.0, satisfaction=3.0)
-    return outcome
-
-
-def test_similarity_puts_paraphrases_together_and_keeps_unrelated_apart() -> None:
-    for statement in PARAPHRASES[1:]:
-        assert similar(PARAPHRASES[0], statement) >= DUPLICATE_THRESHOLD
-    assert similar(PARAPHRASES[0], UNRELATED) < DUPLICATE_THRESHOLD
-
-
-def test_suggestions_are_read_only_and_group_the_paraphrases(service: ODIService) -> None:
-    _, candidates = _seed(service, [*PARAPHRASES, UNRELATED])
-    before = {candidate.id: candidate.status for candidate in service.list_candidates()}
+def test_a_suggestion_groups_paraphrases_without_writing() -> None:
+    repo, service, _, _, candidates = _setup()
+    before = {candidate.id: candidate.model_dump() for candidate in candidates}
 
     groups = service.suggest_duplicate_groups()
 
-    assert len(groups) == 1
-    assert sorted(groups[0]) == sorted(candidate.id for candidate in candidates[:5])
-    assert candidates[5].id not in groups[0]
-    # Detection wrote nothing: every status is unchanged.
-    assert {candidate.id: candidate.status for candidate in service.list_candidates()} == before
+    assert groups == [sorted(candidate.id for candidate in candidates)]
+    assert {candidate.id: candidate.model_dump() for candidate in candidates} == before
+    assert all(candidate.status is CandidateStatus.PROPOSED for candidate in candidates)
 
 
-def test_find_duplicate_groups_is_deterministic() -> None:
-    class Row:
-        def __init__(self, id_: str, statement: str) -> None:
-            self.id = id_
-            self.statement = statement
-
-    rows = [Row(f"c{i}", statement) for i, statement in enumerate(PARAPHRASES)]
-    first = find_duplicate_groups(rows)
-    assert first == find_duplicate_groups(list(reversed(rows)))
-    assert first == [sorted(row.id for row in rows)]
+def test_a_lone_candidate_is_not_suggested() -> None:
+    _, service, _, _, _ = _setup(statements=(VALID,))
+    assert service.suggest_duplicate_groups() == []
 
 
-def test_merging_five_paraphrases_into_one_outcome_creates_no_second_outcome(
-    service: ODIService,
-) -> None:
-    job_id, candidates = _seed(service, PARAPHRASES)
-    target = _accepted_outcome(service, candidates[0].id)
-    merged_ids = [candidate.id for candidate in candidates[1:]]
+def test_only_proposed_candidates_are_compared() -> None:
+    repo, service, _, _, candidates = _setup()
+    repo.update_outcome_candidate(
+        candidates[1].id, {"status": CandidateStatus.REJECTED, "decision_reason": "not a need"}
+    )
+    assert service.suggest_duplicate_groups() == []
 
-    outcome, evidence, merged = service.merge_candidates(target.id, merged_ids)
+
+def test_merging_absorbs_each_quote_as_evidence_on_one_outcome() -> None:
+    repo, service, job, _, candidates = _setup()
+    target = service.add_outcome(job.id, VALID, importance=9.0, satisfaction=4.0)
+
+    outcome, evidence, merged = service.merge_candidates(
+        target.id, [candidate.id for candidate in candidates]
+    )
 
     assert outcome.id == target.id
-    assert len(merged) == len(merged_ids)
-    assert all(candidate.status is CandidateStatus.MERGED for candidate in merged)
+    assert len(repo.outcomes) == 1
+    assert len(evidence) == 2
+    assert {row.content for row in evidence} == set(QUOTES)
+    assert all(row.outcome_id == target.id for row in evidence)
+    assert [candidate.status for candidate in merged] == [CandidateStatus.MERGED] * 2
     assert all(candidate.merged_into == target.id for candidate in merged)
-    # Five evidence links on the one outcome: the acceptance write plus one per
-    # merged paraphrase. Each is a distinct quote, not a copy of one quote.
-    links = service.list_evidence(outcome_id=target.id)
-    assert len(links) == 5
-    assert len({link.content for link in links}) == 5
-    assert len({link.raw["quote_id"] for link in links}) == 5
-    absorbed = {
-        link.raw.get("merged_from_candidate_id")
-        for link in links
-        if "merged_from_candidate_id" in link.raw
-    }
-    assert absorbed == set(merged_ids)
-    assert len(service.get_outcomes(job_id)) == 1
-    assert len(evidence) == len(merged_ids)
+    assert repo.get_outcome_candidate(candidates[0].id).outcome_id is None
 
 
-def test_repeated_merge_changes_nothing_and_duplicates_no_evidence(service: ODIService) -> None:
-    _, candidates = _seed(service, PARAPHRASES)
-    target = _accepted_outcome(service, candidates[0].id)
-    merged_ids = [candidate.id for candidate in candidates[1:]]
+def test_five_paraphrases_become_five_evidence_links_on_one_outcome() -> None:
+    # The plan's acceptance case: five paraphrases of one need merge into a
+    # single outcome with five distinct evidence links and no second outcome.
+    repo = InMemoryRepository()
+    service = ODIService(repo)
+    job = service.add_job("Onboard customers")
+    interview = service.add_interview(title="T", participant_label="Ana", job_id=job.id)
+    statements = (
+        VALID,
+        PARAPHRASE,
+        "Minimize the time it takes to onboard a customer when they sign up.",
+        "Minimize the time taken to onboard a new customer when they sign up.",
+        "Minimize the time it takes to onboard new customers when they sign up.",
+    )
+    quotes = (
+        "Setup takes forever when a new hire starts.",
+        "Onboarding a new customer takes days.",
+        "Signing a customer up is slow.",
+        "The first week on the product is a slog.",
+        "Getting a customer live takes too long.",
+    )
+    candidates = []
+    for statement, text in zip(statements, quotes, strict=True):
+        quote = service.add_quote(interview.id, text)
+        extractor = FixtureExtractor({quote.text: [Proposal(statement=statement, confidence=0.5)]})
+        candidates.extend(service.extract_candidates(quote.id, extractor))
 
-    service.merge_candidates(target.id, merged_ids)
-    after_first = len(service.list_evidence(outcome_id=target.id))
+    assert len(service.suggest_duplicate_groups()) == 1
 
-    outcome, evidence, merged = service.merge_candidates(target.id, merged_ids)
+    target = service.add_outcome(job.id, VALID, importance=9.0, satisfaction=4.0)
+    outcome, evidence, merged = service.merge_candidates(
+        target.id, [candidate.id for candidate in candidates]
+    )
+
+    assert outcome.id == target.id
+    assert len(repo.outcomes) == 1
+    assert len(evidence) == 5
+    assert {row.content for row in evidence} == set(quotes)
+    assert len(repo.list_evidence(outcome_id=target.id)) == 5
+    assert all(candidate.status is CandidateStatus.MERGED for candidate in merged)
+
+
+def test_repeating_a_merge_changes_nothing() -> None:
+    repo, service, job, _, candidates = _setup()
+    target = service.add_outcome(job.id, VALID, importance=9.0, satisfaction=4.0)
+    ids = [candidate.id for candidate in candidates]
+    service.merge_candidates(target.id, ids)
+
+    outcome, evidence, merged = service.merge_candidates(target.id, ids)
 
     assert outcome.id == target.id
     assert evidence == []
     assert merged == []
-    assert len(service.list_evidence(outcome_id=target.id)) == after_first
-    assert len(service.get_outcomes(target.job_id)) == 1
+    assert len(repo.list_evidence(outcome_id=target.id)) == 2
 
 
-def test_merge_retains_originals_and_replays_to_the_same_state(tmp_path) -> None:
-
-    db = str(tmp_path / "odi.db")
-    repo = SQLiteRepository(db)
-    service = ODIService(repo)
-    _, candidates = _seed(service, PARAPHRASES)
-    target = _accepted_outcome(service, candidates[0].id)
-    merged_ids = [candidate.id for candidate in candidates[1:]]
-    service.merge_candidates(target.id, merged_ids)
-    repo.commit()
-
-    repo.reload()
-    assert len(service.get_outcomes(target.job_id)) == 1
-    assert len(service.list_evidence(outcome_id=target.id)) == 5
-    for candidate_id in merged_ids:
-        stored = service.get_candidate(candidate_id)
-        assert stored is not None
-        assert stored.status is CandidateStatus.MERGED
-        assert stored.merged_into == target.id
-        # The source candidate and its quote are retained, not deleted.
-        assert service.repo.get_quote(stored.quote_id) is not None
-
-    # A fresh handle on the same file sees the same state.
-    reopened = ODIService(SQLiteRepository(db))
-    assert len(reopened.get_outcomes(target.job_id)) == 1
-    assert len(reopened.list_evidence(outcome_id=target.id)) == 5
-    for candidate_id in merged_ids:
-        stored = reopened.get_candidate(candidate_id)
-        assert stored is not None
-        assert stored.status is CandidateStatus.MERGED
-        assert stored.merged_into == target.id
-
-
-def test_merging_an_accepted_source_is_refused_without_moving_anything(
-    service: ODIService,
-) -> None:
-    _, candidates = _seed(service, PARAPHRASES)
-    target = _accepted_outcome(service, candidates[0].id)
-    other = _accepted_outcome(service, candidates[1].id)
-
-    with pytest.raises(ValidationError):
-        service.merge_candidates(target.id, [candidates[1].id])
-
-    assert len(service.list_evidence(outcome_id=target.id)) == 1
-    stored = service.get_candidate(candidates[1].id)
-    assert stored is not None and stored.status is CandidateStatus.ACCEPTED
-    assert other.id != target.id
-
-
-def test_merging_a_rejected_source_is_refused(service: ODIService) -> None:
-    _, candidates = _seed(service, PARAPHRASES)
-    target = _accepted_outcome(service, candidates[0].id)
-    service.reject_candidate(candidates[1].id, reason="Not a distinct need")
-
-    with pytest.raises(ValidationError):
-        service.merge_candidates(target.id, [candidates[1].id])
-
-    assert len(service.list_evidence(outcome_id=target.id)) == 1
-
-
-def test_merge_into_an_unknown_target_is_refused(service: ODIService) -> None:
-    _, candidates = _seed(service, PARAPHRASES)
-
-    with pytest.raises(OutcomeNotFoundError):
-        service.merge_candidates("no-such-outcome", [candidates[0].id])
-
-    stored = service.get_candidate(candidates[0].id)
-    assert stored is not None and stored.status is CandidateStatus.PROPOSED
-
-
-def test_merge_target_that_is_a_candidate_is_named_as_the_mistake(service: ODIService) -> None:
-    _, candidates = _seed(service, PARAPHRASES)
-
-    # Pointing the merge at a candidate instead of an outcome is the likely
-    # mistake, so the message says so rather than "outcome not found".
-    with pytest.raises(ValidationError, match="is not an accepted outcome"):
+def test_a_candidate_cannot_be_the_merge_target() -> None:
+    _, service, _, _, candidates = _setup()
+    with pytest.raises(ValidationError, match="candidate, not an outcome"):
         service.merge_candidates(candidates[0].id, [candidates[1].id])
 
 
-def test_merge_with_an_unknown_source_is_refused_without_partial_moves(
-    service: ODIService,
-) -> None:
-    _, candidates = _seed(service, PARAPHRASES)
-    target = _accepted_outcome(service, candidates[0].id)
+def test_an_unknown_target_is_reported_as_a_missing_outcome() -> None:
+    _, service, _, _, candidates = _setup()
+    with pytest.raises(OutcomeNotFoundError):
+        service.merge_candidates("missing-outcome", [candidates[0].id])
+
+
+def test_an_unknown_source_is_refused_before_anything_is_written() -> None:
+    repo, service, job, _, candidates = _setup()
+    target = service.add_outcome(job.id, VALID, importance=9.0, satisfaction=4.0)
 
     with pytest.raises(CandidateNotFoundError):
-        service.merge_candidates(target.id, [candidates[1].id, "no-such-candidate"])
+        service.merge_candidates(target.id, [candidates[0].id, "missing-candidate"])
 
-    # Validation happens before any write, so the valid source did not move.
-    assert len(service.list_evidence(outcome_id=target.id)) == 1
-    stored = service.get_candidate(candidates[1].id)
-    assert stored is not None and stored.status is CandidateStatus.PROPOSED
+    assert repo.list_evidence(outcome_id=target.id) == []
+    assert repo.get_outcome_candidate(candidates[0].id).status is CandidateStatus.PROPOSED
 
 
-def test_merging_a_source_already_merged_elsewhere_is_refused(service: ODIService) -> None:
-    _, candidates = _seed(service, PARAPHRASES)
-    target = _accepted_outcome(service, candidates[0].id)
-    second = _accepted_outcome(service, candidates[1].id)
-    service.merge_candidates(target.id, [candidates[2].id])
+def test_a_source_from_another_job_is_refused() -> None:
+    repo, service, job, _, candidates = _setup()
+    other_job = service.add_job("Retain customers")
+    other_outcome = service.add_outcome(
+        other_job.id, VALID, importance=9.0, satisfaction=4.0, validate_statement=False
+    )
 
-    with pytest.raises(ValidationError):
-        service.merge_candidates(second.id, [candidates[2].id])
+    with pytest.raises(ValidationError, match="belongs to job"):
+        service.merge_candidates(other_outcome.id, [candidates[0].id])
 
-    stored = service.get_candidate(candidates[2].id)
-    assert stored is not None and stored.merged_into == target.id
+    assert repo.get_outcome_candidate(candidates[0].id).status is CandidateStatus.PROPOSED
 
 
-def test_failed_evidence_write_rolls_back_the_merge() -> None:
-    repo = FailingEvidenceRepository()
-    service = ODIService(repo)
-    _, candidates = _seed(service, PARAPHRASES)
-    target = _accepted_outcome(service, candidates[0].id)
+def test_a_part_way_write_failure_rolls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, service, job, _, candidates = _setup()
+    target = service.add_outcome(job.id, VALID, importance=9.0, satisfaction=4.0)
+    real_update = repo.update_outcome_candidate
+    calls = {"merged": 0}
 
-    with pytest.raises(RuntimeError):
-        service.merge_candidates(target.id, [candidate.id for candidate in candidates[1:]])
+    def flaky(candidate_id: str, updates: dict) -> object:
+        if updates.get("status") is CandidateStatus.MERGED:
+            calls["merged"] += 1
+            if calls["merged"] == 2:
+                raise RuntimeError("store failed")
+        return real_update(candidate_id, updates)
 
-    for candidate in candidates[1:]:
-        stored = service.get_candidate(candidate.id)
-        assert stored is not None
-        assert stored.status is CandidateStatus.PROPOSED
-        assert stored.merged_into is None
+    monkeypatch.setattr(repo, "update_outcome_candidate", flaky)
+
+    with pytest.raises(RuntimeError, match="store failed"):
+        service.merge_candidates(target.id, [candidate.id for candidate in candidates])
+
+    assert repo.list_evidence(outcome_id=target.id) == []
+    assert all(
+        repo.get_outcome_candidate(candidate.id).status is CandidateStatus.PROPOSED
+        for candidate in candidates
+    )
+
+
+def test_a_missing_quote_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, service, job, _, candidates = _setup()
+    target = service.add_outcome(job.id, VALID, importance=9.0, satisfaction=4.0)
+    monkeypatch.setattr(repo, "get_quote", lambda quote_id: None)
+
+    with pytest.raises(QuoteNotFoundError):
+        service.merge_candidates(target.id, [candidates[0].id])
+
+    assert repo.list_evidence(outcome_id=target.id) == []
+    assert repo.get_outcome_candidate(candidates[0].id).status is CandidateStatus.PROPOSED

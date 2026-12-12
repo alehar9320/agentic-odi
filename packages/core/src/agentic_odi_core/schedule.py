@@ -114,6 +114,20 @@ def _parse_relative(expr: str) -> timedelta:
     return total
 
 
+def _looks_like_iso(expr: str) -> bool:
+    """True for strings shaped like a date/timestamp attempt, never cron."""
+    if "T" in expr:
+        return True
+    return (
+        len(expr) >= 10
+        and expr[:4].isdigit()
+        and expr[4:5] == "-"
+        and expr[5:7].isdigit()
+        and expr[7:8] == "-"
+        and expr[8:10].isdigit()
+    )
+
+
 def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
     if now is None:
         now = datetime.now(timezone.utc)
@@ -124,16 +138,21 @@ def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
         expr = _CRON_ALIASES[expr]
     if expr.startswith("+"):
         return now + _parse_relative(expr)
-    # ISO timestamp
+    # ISO timestamp: probe first, verdict second. Only a parse failure may
+    # fall through to cron; a parsed timestamp decides here, so a past time
+    # raises its own error instead of being swallowed into a cron complaint.
     try:
         dt = datetime.fromisoformat(expr.replace("Z", "+00:00"))
+    except ValueError:
+        dt = None
+    if dt is not None:
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         if dt <= now:
             raise ValueError("schedule time is in the past")
         return dt.astimezone(timezone.utc)
-    except ValueError:
-        pass
+    if _looks_like_iso(expr):
+        raise ValueError(f"invalid ISO-8601 timestamp: {expr!r}")
     # cron
     parsed = _parse_cron(expr)
     candidate = now.replace(second=0, microsecond=0, tzinfo=timezone.utc) + timedelta(minutes=1)
@@ -147,6 +166,20 @@ def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
 
 def validate_schedule_expression(expression: str) -> None:
     compute_next_run(expression)
+
+
+MAX_RETRY_ATTEMPTS = 3
+MAX_RETRY_DELAY_MINUTES = 30
+
+
+def retry_delay_minutes(attempts: int) -> int:
+    """Backoff for a run that just failed, capped so a flaky run never waits forever.
+
+    ``attempts`` is the number of consecutive failures so far, so the first
+    failure (``attempts == 1``) waits two minutes, the second four, and every
+    failure after the cap waits ``MAX_RETRY_DELAY_MINUTES``.
+    """
+    return min(2**attempts, MAX_RETRY_DELAY_MINUTES)
 
 
 def is_due(expression: str, last_run: datetime | None = None, now: datetime | None = None) -> bool:

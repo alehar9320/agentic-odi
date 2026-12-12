@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { beforeEach } from "vitest";
 
 // assistant-ui's viewport measures the scroll container. jsdom has no layout,
 // so the observer only needs to exist and to be inert.
@@ -63,3 +64,59 @@ if (typeof globalThis.ResizeObserver === "undefined") {
     writable: true,
   });
 }
+
+// The studio reads the address bar on boot. A test is a page load, so each one
+// starts at the home address instead of inheriting a deep link from the test
+// before it.
+beforeEach(() => {
+  window.history.replaceState({}, "", "/");
+});
+// jsdom 31 does not implement object URLs. Node's `URL.createObjectURL` is still
+// reachable and looks callable, but it reads a Node `Blob`'s internal buffer and
+// throws on jsdom's `Blob` ("Cannot read properties of undefined (reading
+// '_buffer')"), so a `typeof` guard in the component cannot detect it. Give the
+// environment a working pair; tests that assert on downloads stub these
+// themselves and `vi.unstubAllGlobals()` restores this pair afterwards.
+let objectUrlCount = 0;
+
+Object.defineProperty(globalThis.URL, "createObjectURL", {
+  value: () => `blob:jsdom/${++objectUrlCount}`,
+  configurable: true,
+  writable: true,
+});
+
+Object.defineProperty(globalThis.URL, "revokeObjectURL", {
+  value: () => {},
+  configurable: true,
+  writable: true,
+});
+
+// jsdom lacks the Popover API, Web Animations, and layout geometry that
+// @ui-sdk/core popups and menus call when opening.
+if (typeof HTMLElement.prototype.showPopover !== "function") {
+  HTMLElement.prototype.showPopover = function () {};
+}
+if (typeof HTMLElement.prototype.hidePopover !== "function") {
+  HTMLElement.prototype.hidePopover = function () {};
+}
+if (typeof Element.prototype.getAnimations !== "function") {
+  Element.prototype.getAnimations = () => [];
+}
+if (typeof Element.prototype.scrollIntoView !== "function") {
+  Element.prototype.scrollIntoView = function () {};
+}
+if (typeof Element.prototype.checkVisibility !== "function") {
+  Element.prototype.checkVisibility = () => true;
+}
+if (typeof document.elementFromPoint !== "function") {
+  document.elementFromPoint = () => null;
+}
+if (typeof document.elementsFromPoint !== "function") {
+  document.elementsFromPoint = () => [];
+}
+document.head.append(
+  Object.assign(document.createElement("style"), {
+    textContent: "[popover]:not([hidden]) { display: block !important }",
+  }),
+);
+

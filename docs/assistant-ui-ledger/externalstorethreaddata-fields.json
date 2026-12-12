@@ -1,0 +1,8 @@
+{
+  "capability": "`ExternalStoreThreadData` fields",
+  "group": "thread-list",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/StudioRuntime.tsx",
+  "delivered": "#1350",
+  "notes": "`status`, `id`, `title` mapped in `StudioRuntime.tsx` — ordering stays in `StudioContext`."
+}
