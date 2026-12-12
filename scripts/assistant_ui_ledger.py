@@ -206,12 +206,23 @@ def render_count_markdown(entries: Sequence[LedgerEntry]) -> str:
     )
 
 
+def _cell(text: str) -> str:
+    """Make one ledger field safe for a markdown table cell.
+
+    A literal ``|`` would forge extra columns and a newline would forge
+    extra rows/headings in the published page, so pipes are escaped and
+    line breaks collapse to spaces. Legitimate single-line cells (every
+    shipped entry) are byte-identical after this.
+    """
+    return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("|", "\\|")
+
+
 def _format_file_cell(file_path: str | None) -> str:
-    return f"`{file_path}`" if file_path else "—"
+    return f"`{_cell(file_path)}`" if file_path else "—"
 
 
 def _format_delivered_cell(delivered: str | None) -> str:
-    return delivered if delivered else "—"
+    return _cell(delivered) if delivered else "—"
 
 
 def render_ledger_markdown(entries: Sequence[LedgerEntry]) -> str:
@@ -234,8 +245,8 @@ def render_ledger_markdown(entries: Sequence[LedgerEntry]) -> str:
         ]
         for entry in group_entries:
             table_lines.append(
-                f"| {entry.capability} | {entry.status} | {_format_file_cell(entry.file)} "
-                f"| {_format_delivered_cell(entry.delivered)} | {entry.notes} |"
+                f"| {_cell(entry.capability)} | {_cell(entry.status)} | {_format_file_cell(entry.file)} "
+                f"| {_format_delivered_cell(entry.delivered)} | {_cell(entry.notes)} |"
             )
         parts.append("\n".join(table_lines))
         sections.append("\n\n".join(parts))
@@ -253,7 +264,7 @@ def render_projection_markdown(entries: Sequence[LedgerEntry]) -> str:
     for entry in _sorted_entries(entries):
         if entry.status in {"Adopted", "Partial"}:
             lines.append(
-                f"| {entry.capability} | {entry.status} | {entry.notes} "
+                f"| {_cell(entry.capability)} | {_cell(entry.status)} | {_cell(entry.notes)} "
                 f"| {_format_delivered_cell(entry.delivered)} |"
             )
     return "\n".join(lines)
@@ -370,10 +381,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     entries, load_errors = load_entries(ROOT)
+    # Every mode validates before rendering: --check is "validate only",
+    # not the only validating mode. An invalid ledger must never reach a
+    # rendered table (or the website build that mirrors this gate).
+    issues = list(load_errors)
+    issues.extend(validate_entries(entries, root=ROOT, delivered=None))
+    issues.extend(planned_entries_cite_installed_primitives(entries, root=ROOT))
     if args.check:
-        issues = list(load_errors)
-        issues.extend(validate_entries(entries, root=ROOT, delivered=None))
-        issues.extend(planned_entries_cite_installed_primitives(entries, root=ROOT))
         for issue in issues:
             print(f"assistant-ui ledger: {issue}", file=sys.stderr)
         if issues:
@@ -381,9 +395,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"assistant-ui ledger: {len(entries)} entries valid.")
         return 0
 
-    if load_errors:
-        for err in load_errors:
-            print(f"assistant-ui ledger: {err}", file=sys.stderr)
+    if issues:
+        for issue in issues:
+            print(f"assistant-ui ledger: {issue}", file=sys.stderr)
         return 1
 
     if args.render:

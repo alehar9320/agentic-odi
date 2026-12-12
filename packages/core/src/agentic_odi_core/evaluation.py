@@ -13,6 +13,7 @@ questions reached the person is refused even when its claim check reads complete
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -161,8 +162,13 @@ class OutcomeStatementError(ValidationError):
 
 
 def classify_opportunity(score: float | None) -> OpportunitySegment:
-    """Bucket an outcome's opportunity score for segmentation."""
-    if score is None:
+    """Bucket an outcome's opportunity score for segmentation.
+
+    A missing or non-finite score is unscored, never a segment: NaN would
+    otherwise fall through every comparison to ``overserved`` and ``+inf``
+    would pass the threshold into ``underserved``.
+    """
+    if score is None or not math.isfinite(score):
         return "unscored"
     if score > UNDERSERVED_SCORE:
         return "underserved"
@@ -300,8 +306,10 @@ def evaluate_outcome_statement(statement: str) -> dict[str, Any]:
     suggestions: list[str] = []
     checks: list[dict[str, Any]] = []
 
-    # Rule 1: direction
-    direction = next((value for value in _DIRECTIONS if lowered.startswith(value)), None)
+    # Rule 1: direction -- a whole word, not a glued prefix ("Maximizefoo"
+    # states no direction), matching every other lexical rule's boundary.
+    direction_match = re.match(rf"({'|'.join(_DIRECTIONS)})\b", lowered)
+    direction = direction_match.group(1) if direction_match else None
     if direction is None:
         issues.append("Statement must start with 'Minimize' or 'Maximize'.")
         suggestions.append(
@@ -572,6 +580,19 @@ class ScoreBeforeQuestionsError(OdiError):
     """
 
 
+def _word_tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.casefold())
+
+
+def _contains_token_sequence(haystack: list[str], needle: list[str]) -> bool:
+    if not needle:
+        return False
+    return any(
+        haystack[start : start + len(needle)] == needle
+        for start in range(len(haystack) - len(needle) + 1)
+    )
+
+
 def assert_asked_before_scoring(
     transcript: Sequence[InterviewTurn],
     check: ClaimCheck | None,
@@ -605,8 +626,14 @@ def assert_asked_before_scoring(
             "three or four of them and let the person answer before any number appears."
         )
     for answer in check.answers:
+        # Hearing is token containment, not substring containment: a blank
+        # answer is a substring of everything, and "yes" hides inside
+        # "Yesterday" -- neither was ever said. Verbatim phrases still match
+        # across punctuation, because tokens ignore it.
+        answer_tokens = _word_tokens(answer)
         heard = any(
-            turn.speaker == "customer" and answer.strip().casefold() in turn.text.casefold()
+            turn.speaker == "customer"
+            and _contains_token_sequence(_word_tokens(turn.text), answer_tokens)
             for turn in transcript[:scored_at]
         )
         if not heard:

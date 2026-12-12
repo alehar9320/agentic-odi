@@ -50,6 +50,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_evidence_cli.py` | Tests for the evidence CLI group. |
 | `apps/cli/tests/test_insight_commands.py` | The insight commands work on the local backend, without an MCP server. |
 | `apps/cli/tests/test_interviews_cli.py` | Tests for the interviews CLI group (A1). |
+| `apps/cli/tests/test_interviews_review.py` | Tests for the keyboard review pass (A5.2 · ALH-153). |
 | `apps/cli/tests/test_jobs_cli.py` | Tests for the Jobs CLI command group. |
 | `apps/cli/tests/test_link_outcome_errors.py` | Linking an outcome to an objective that does not exist is a backend error. |
 | `apps/cli/tests/test_links_cli.py` | Tests for the links CLI group. |
@@ -94,6 +95,7 @@ isolation, and coverage rules stay in
 | `apps/mcp-server/tests/test_server_tools.py` | — |
 | `apps/mcp-server/tests/test_signals.py` | The three signal tools round-trip through the live MCP registry. |
 | `apps/mcp-server/tests/test_spine_tools.py` | The spine and candidate tools over the MCP boundary. |
+| `apps/mcp-server/tests/test_studio_token.py` | Tests for the MCP server's sidecar-token issuance and its file mode. |
 | `apps/mcp-server/tests/test_tool_branches.py` | Branch coverage for MCP tool prompts, errors, and full updates. |
 | `apps/mcp-server/tests/test_tool_progress.py` | Long tools report progress so the Studio can stop looking hung. |
 | `apps/mcp-server/tests/test_tool_spec_validation.py` | Startup validation refuses a contract that the server cannot serve. |
@@ -112,6 +114,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_approvals.py` | The write-approval gate: it resolves once, expires, and never leaks. |
 | `apps/studio-api/tests/test_studio_auth.py` | Authentication requirements for the Living Studio sidecar API (``/api/*``). |
 | `apps/studio-api/tests/test_studio_brief.py` | The user's onboarding context must reach the model and the offline fallback. |
+| `apps/studio-api/tests/test_studio_candidate_review.py` | Router tests for candidate review decisions (A5.1a) and merges (A5.1b). |
 | `apps/studio-api/tests/test_studio_capabilities.py` | Tests for the sidecar capabilities manifest. |
 | `apps/studio-api/tests/test_studio_chat_branches.py` | Branch tests for the streaming tool loop in ``studio.chat``. |
 | `apps/studio-api/tests/test_studio_chat_prompt.py` | What the Studio's system prompt tells the agent to do before it scores. |
@@ -142,6 +145,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_paths.py` | Tests for the per-install sidecar token file and its mode. |
 | `apps/studio-api/tests/test_studio_probes.py` | Tests for endpoint probing and LLM health classification. |
 | `apps/studio-api/tests/test_studio_proposals.py` | The proposal routes: mine evidence, review it, approve or reject it. |
+| `apps/studio-api/tests/test_studio_provenance.py` | Router tests for provenance (A10 / ALH-23). |
 | `apps/studio-api/tests/test_studio_router.py` | Tests for successful passthrough responses from the Studio router. |
 | `apps/studio-api/tests/test_studio_schedule_retry.py` | The schedule route tells the truth about a failed run, not just its status. |
 | `apps/studio-api/tests/test_studio_secrets.py` | The model key leaves the browser for the sidecar's write-only store. |
@@ -152,6 +156,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_studies.py` | Studies through the sidecar: the same records under both backends. |
 | `apps/studio-api/tests/test_studio_traceability.py` | The traceability route and the alignment routes. |
 | `apps/studio-api/tests/test_studio_ui_spec.py` | Tests for the catalog-driven UI validator. |
+| `apps/studio-api/tests/test_studio_vision.py` | Vision and the bets saved against it survive the browser (#312). |
 | `apps/studio/src/App.test.tsx` | The probe breaker (#536) asks this to tell a flaky network from a refusal. |
 | `apps/studio/src/api/sse.test.ts` | — |
 | `apps/studio/src/api/studioApi.local.test.ts` | A static host that answered an `/api` call with the SPA shell, not JSON. */ |
@@ -197,6 +202,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/index.test.ts` | The records are the caller's to show now. |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
 | `apps/studio/src/bff/outbox.test.ts` | A LockManager that grants `ifAvailable` requests and refuses otherwise. */ |
+| `apps/studio/src/bff/pending.test.ts` | — |
 | `apps/studio/src/bff/storageFacts.test.ts` | — |
 | `apps/studio/src/bff/store/identityMigration.test.ts` | The identity backfill (#1294) must finish after an open that died partway |
 | `apps/studio/src/bff/store/indexedDbStore.test.ts` | Every store and index the v2 schema declares, read from a live connection. */ |
@@ -298,7 +304,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/diagnostics/bundle.test.ts` | #800: About and diagnostics must report the same runtime facts, and those |
 | `apps/studio/src/diagnostics/redact.test.ts` | — |
 | `apps/studio/src/features/flags.test.ts` | — |
-| `apps/studio/src/install.test.ts` | `isInstalled()` answers one question — is the page running as its own |
+| `apps/studio/src/install.test.ts` | A storage double that only needs the two methods the controller uses. */ |
 | `apps/studio/src/lib/autocomplete.test.ts` | — |
 | `apps/studio/src/lib/blockedReason.test.ts` | Every id the capability registry models, spelled out so a new one fails here. */ |
 | `apps/studio/src/lib/boot.test.ts` | — |
@@ -325,6 +331,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/profile.test.ts` | — |
 | `apps/studio/src/lib/records.test.ts` | The shape the person opening the file in a spreadsheet sees: one header, then each |
 | `apps/studio/src/lib/relativeTime.test.ts` | — |
+| `apps/studio/src/lib/routes.test.ts` | — |
 | `apps/studio/src/lib/sampleLoop.test.ts` | Bundled sample data, never the person's live canvas. |
 | `apps/studio/src/lib/scoreVocabulary.test.ts` | — |
 | `apps/studio/src/lib/session.test.ts` | — |
@@ -437,6 +444,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_persistence_parity.py` | A field added on one persistence link must exist on all of them. |
 | `packages/core/tests/test_promotion_identity.py` | One customer quote must not become three opportunities. |
 | `packages/core/tests/test_proposals.py` | Tests for proposal lifecycle (issue #80). |
+| `packages/core/tests/test_provenance.py` | Provenance travels with the number (A10 / ALH-23). |
 | `packages/core/tests/test_recovery.py` | Tests for backup and restore (issue #1133). |
 | `packages/core/tests/test_remote.py` | Tests for the shared MCP tool-result error parser. |
 | `packages/core/tests/test_repository.py` | Tests for the in-memory Repository implementation. |
@@ -494,6 +502,8 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_ci_label.py` | The CI Label workflow: `ci-pending` while CI runs, and only that label. |
 | `tests/scripts/test_ci_release.py` | — |
 | `tests/scripts/test_cli_docs.py` | Assert that docs/cli.md stays synchronized with registered Typer CLI commands. |
+| `tests/scripts/test_coverage_floor.py` | Unit tests for scripts/coverage_floor.py (issue #88). |
+| `tests/scripts/test_coverage_map.py` | Unit tests for scripts/coverage_map.py (issue #88). |
 | `tests/scripts/test_dev.py` | — |
 | `tests/scripts/test_dev_main.py` | Tests for the launcher lifecycle: start, poll, and shut down both services. |
 | `tests/scripts/test_doc_check.py` | Unit tests for scripts/doc_check.py (issue #97). |

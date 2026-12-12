@@ -85,11 +85,15 @@ describe("replayCaptures", () => {
     const sidecar = new FakeSidecar();
     await service.queueCapture({ job_id: job.id, ...CAPTURE });
 
-    // The first send reaches the sidecar and the response is lost, so the
-    // record stays pending and the person's connection retries it.
+    // The first send reaches the sidecar and the response is lost. The drain
+    // records the failure on the record and keeps it pending instead of ending
+    // the run, so the person's next attempt retries it.
     sidecar.loseNextResponse = true;
-    await expect(replayCaptures({ store, send: sidecar.send })).rejects.toThrow();
+    expect(await replayCaptures({ store, send: sidecar.send })).toBe(0);
     expect(await service.countQueuedCaptures()).toBe(1);
+    const [pending] = await listQueuedCaptures(store);
+    expect(pending.attempts).toBe(1);
+    expect(pending.last_error).toBe("Failed to fetch");
 
     const sent = await replayCaptures({ store, send: sidecar.send });
     expect(sent).toBe(1);

@@ -116,6 +116,12 @@ def perform_update(
     install_root: Path,
 ) -> Path:
     """Verify, extract, and atomically activate ``version``; return its dir."""
+    # The version names a directory this function recursively deletes and
+    # replaces, so it must be one plain path segment: separators, ``.``/
+    # ``..``, absolute paths, and the empty string would let a crafted
+    # version (CLI flag or release tag) escape ``versions/`` entirely.
+    if not version or version in {".", ".."} or "/" in version or "\\" in version:
+        raise UpdateError(f"invalid version: {version!r}")
     install_root = Path(install_root)
     versions = install_root / "versions"
     versions.mkdir(parents=True, exist_ok=True)
@@ -125,8 +131,10 @@ def perform_update(
         if not verify_checksum(archive_path, expected_sha):
             raise UpdateError(f"checksum mismatch for {archive_path.name}")
 
-        tmp_dir = Path(tempfile.mkdtemp(prefix=".extract-", dir=versions))
         final_dir = versions / version
+        if final_dir.resolve().parent != versions.resolve():
+            raise UpdateError(f"invalid version: {version!r}")
+        tmp_dir = Path(tempfile.mkdtemp(prefix=".extract-", dir=versions))
         try:
             extract_archive(archive_path, tmp_dir)
             if final_dir.is_symlink() or final_dir.is_file():

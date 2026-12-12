@@ -13,6 +13,13 @@ import type { LocalStore, OutboxRecord } from "./store/types";
 export const DRAIN_LOCK_NAME = "outbox-drain";
 /** How long a lease is valid before another drain may reclaim it. */
 export const DEFAULT_LEASE_TTL_MS = 15_000;
+/**
+ * Sends attempted per record before it dead-letters to `failed`. A poison
+ * record (permanent server rejection) must not wedge the queue behind it
+ * forever: after this many attempts it is retained, marked failed, and the
+ * records behind it flow again.
+ */
+export const DEFAULT_MAX_ATTEMPTS = 5;
 
 export type DrainSend = (record: OutboxRecord) => Promise<void> | void;
 
@@ -32,6 +39,11 @@ export interface DrainOptions {
    */
   locks?: LockManager | null;
   /**
+   * Attempts per record before it dead-letters to `failed`. Defaults to
+   * `DEFAULT_MAX_ATTEMPTS`.
+   */
+  maxAttempts?: number;
+  /**
    * Restrict the drain to the records this predicate accepts. Omitted, every
    * pending record is sent; a caller that owns one kind of record passes its
    * own test so a drain never sends a record another path queued.
@@ -46,6 +58,8 @@ export interface DrainOutcome {
   ran: boolean;
   /** How many records this run sent. */
   sent: number;
+  /** How many records this run dead-lettered to `failed`. */
+  failed: number;
   reason?: DrainSkipReason;
 }
 
@@ -63,7 +77,7 @@ async function runWithLock(
   locks: LockManager,
   options: DrainOptions,
 ): Promise<DrainOutcome> {
-  let outcome: DrainOutcome = { ran: false, sent: 0, reason: "locked" };
+  let outcome: DrainOutcome = { ran: false, sent: 0, failed: 0, reason: "locked" };
   let entered = false;
   try {
     await locks.request(DRAIN_LOCK_NAME, { ifAvailable: true }, async (lock) => {
@@ -71,7 +85,7 @@ async function runWithLock(
       if (!lock) {
         return;
       }
-      outcome = { ran: true, sent: await drainPending(options) };
+      outcome = { ran: true, ...(await drainPending(options)) };
     });
   } catch (error) {
     // A context that exposes `navigator.locks` but refuses to grant one is the
@@ -92,7 +106,7 @@ async function runWithLease(options: DrainOptions): Promise<DrainOutcome> {
 
   const held = await options.store.claimDrainLease(holder, now(), ttl);
   if (held) {
-    return { ran: false, sent: 0, reason: "lease-held" };
+    return { ran: false, sent: 0, failed: 0, reason: "lease-held" };
   }
 
   // Renew while the drain runs so a slow drain keeps its claim, and so a crash
@@ -102,38 +116,80 @@ async function runWithLease(options: DrainOptions): Promise<DrainOutcome> {
   }, Math.max(1, Math.floor(ttl / 2)));
 
   try {
-    return { ran: true, sent: await drainPending(options) };
+    return { ran: true, ...(await drainPending(options)) };
   } finally {
     clearInterval(timer);
     await options.store.releaseDrainLease(holder).catch(() => undefined);
   }
 }
 
-async function drainPending(options: DrainOptions): Promise<number> {
+function errorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return (text || "send failed").slice(0, 500);
+}
+
+async function drainPending(options: DrainOptions): Promise<{ sent: number; failed: number }> {
+  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const records = await options.store.listOutbox();
   const select = options.select ?? (() => true);
+  //: A dependency is judged on the state it had when this drain started: one
+  //: this drain already acknowledged counts as done.
+  const byId = new Map(records.map((record) => [record.id, record]));
   let sent = 0;
+  let failed = 0;
   for (const record of records) {
     if (record.state !== "pending" || !select(record)) {
       continue;
     }
-    await options.send(record);
-    // `send` may have moved the record on (a capture the sidecar refused is
-    // marked failed so it does not block the ones behind it). Acknowledge only
-    // what is still pending, so that decision is not overwritten.
-    const current = await options.store.getOutbox(record.id);
-    if (current && current.state !== "pending") {
+    // A dependent whose dependency is in this drain but not yet acknowledged
+    // waits: sending it now could orphan it on the server. It burns no
+    // attempt and stays pending for a later drain.
+    const blocked = record.depends_on.some((dependencyId) => {
+      const dependency = byId.get(dependencyId);
+      return dependency !== undefined && dependency.state !== "acknowledged";
+    });
+    if (blocked) {
       continue;
     }
-    await options.store.putOutbox({
-      ...record,
-      state: "acknowledged",
-      attempts: record.attempts + 1,
-      acknowledged_at: nowIso(),
-    });
-    sent += 1;
+    let updated: OutboxRecord;
+    try {
+      await options.send(record);
+      // `send` may have moved the record on (a capture the sidecar refused is
+      // marked failed so it does not block the ones behind it). Acknowledge only
+      // what is still pending, so that decision is not overwritten.
+      const current = await options.store.getOutbox(record.id);
+      if (current && current.state !== "pending") {
+        continue;
+      }
+      updated = {
+        ...record,
+        state: "acknowledged",
+        attempts: record.attempts + 1,
+        last_error: null,
+        acknowledged_at: nowIso(),
+      };
+      sent += 1;
+    } catch (error) {
+      // Failure is per-record, never terminal for the run: persist the
+      // attempt, keep the record pending for a later drain, and move on.
+      // At the attempt ceiling it dead-letters to `failed` so the records
+      // behind it are no longer wedged behind a poison head.
+      const attempts = record.attempts + 1;
+      const dead = attempts >= maxAttempts;
+      updated = {
+        ...record,
+        attempts,
+        last_error: errorText(error),
+        state: dead ? "failed" : "pending",
+      };
+      if (dead) {
+        failed += 1;
+      }
+    }
+    byId.set(updated.id, updated);
+    await options.store.putOutbox(updated);
   }
-  return sent;
+  return { sent, failed };
 }
 
 function resolveLocks(explicit?: LockManager | null): LockManager | null {
