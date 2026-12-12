@@ -1,0 +1,241 @@
+name: PR merge autopilot
+
+# Sole owner of the AI merge path: it computes readiness from the head
+# commit's check suite, writes every merge label, and arms or disarms
+# ``gh pr merge --auto``. There is no label-event trigger, because GitHub does
+# not deliver ``labeled`` events caused by ``GITHUB_TOKEN`` -- the cascade that
+# produced those labels therefore never fired (#1267).
+#
+# Readiness is computed, not an input. ``scripts/pr_ai_authorize.py
+# --decide`` returns the decision and the label/arming changes it implies, and
+# performs no mutating call. Advisory checks (``End-to-end``) are notes, never
+# gates: GitHub reports ``UNSTABLE`` while one is red, so requiring a ``clean``
+# merge state is what made ``ready-for-merge`` unreachable.
+#
+# Self-protection: a pull request that edits this workflow is never armed. It
+# carries ``do-not-merge`` until a human lands it.
+#
+# Deterministic: no LLM calls, no pull request code executed.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  # ``check_suite`` does not fire for suites GitHub Actions created itself, so
+  # only ``workflow_run`` can see ``CI green`` and ``PR guardrails`` finish.
+  workflow_run:
+    workflows: ["CI", "PR guardrails"]
+    types: [completed]
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Compute and report without writing anything"
+        type: boolean
+        default: true
+
+# ``github.ref`` is ``refs/heads/main`` for every ``workflow_run`` and
+# ``schedule`` run, so a group keyed on it would cancel every pull request's
+# run but one. Key on the pull request or the head commit instead, and never
+# cancel: a superseded run's decision is still a decision about a real commit.
+concurrency:
+  group: pr-merge-autopilot-${{ github.event.pull_request.number || github.event.workflow_run.head_sha || github.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: read
+  issues: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  autopilot:
+    name: Decide and arm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      issues: write
+    steps:
+      # A fork pull request gets a read-only token, so it cannot be labeled or
+      # armed. Say so instead of failing red on a pull request we may not touch.
+      - name: Note fork pull requests
+        if: ${{ github.event.pull_request.head.repo.fork }}
+        run: echo "::notice::Skipping the merge autopilot for a fork pull request (read-only token)."
+
+      # The decision is a tested Python entrypoint, so the job needs a tree.
+      # Check out the base ref, not the head: a workflow holding a write token
+      # must never execute pull request code.
+      - name: Checkout base branch
+        if: ${{ ! github.event.pull_request.head.repo.fork }}
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref || github.ref }}
+          persist-credentials: false
+
+      - name: Ensure the merge labels exist
+        if: >-
+          ${{ ! github.event.pull_request.head.repo.fork &&
+          ((github.event_name == 'workflow_dispatch' && !inputs.dry_run) ||
+          (github.event_name != 'workflow_dispatch' && vars.AGENTIC_ODI_MERGE_AUTOPILOT_WRITE == 'true')) }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh label create merge-conflict --color b60205 \
+            --description "Pull request has merge conflicts" --repo "$REPO" --force
+          gh label create ready-for-merge --color 00aa00 \
+            --description "Required checks are green and no merge conflicts" --repo "$REPO" --force
+          gh label create ai-merge-safe --color 0e8a16 \
+            --description "An AI agent may be trusted to merge this PR" --repo "$REPO" --force
+          gh label create ai-merge-authorized --color 0e8a16 \
+            --description "Readiness computed; AI agent may auto-merge" --repo "$REPO" --force
+
+      - name: Resolve pull request numbers to process
+        if: ${{ ! github.event.pull_request.head.repo.fork }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "${{ github.event.pull_request.number }}" > "$RUNNER_TEMP/pr-numbers.txt"
+          elif [ "${{ github.event_name }}" = "workflow_run" ]; then
+            head_sha="${{ github.event.workflow_run.head_sha }}"
+            gh api "repos/$REPO/commits/$head_sha/pulls" --paginate \
+              --jq '.[] | select(.state == "open") | .number' \
+              > "$RUNNER_TEMP/pr-numbers.txt" || true
+          else
+            # Every `gh pr list` passes `--limit`: without it the sweep sees at
+            # most 30 rows and a pull request outside the first page is never
+            # revisited.
+            gh pr list --repo "$REPO" --base main --state open --limit 200 \
+              --json number -q '.[].number' > "$RUNNER_TEMP/pr-numbers.txt"
+            queued="$(wc -l < "$RUNNER_TEMP/pr-numbers.txt" | tr -d ' ')"
+            if [ "$queued" -ge 200 ]; then
+              echo "::warning::The open pull request queue reached the 200-row cap; some pull requests were not considered."
+            fi
+          fi
+
+      - name: Decide and act
+        if: ${{ ! github.event.pull_request.head.repo.fork }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          AGENTIC_ODI_E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
+          AUTOPILOT_WRITE: ${{ vars.AGENTIC_ODI_MERGE_AUTOPILOT_WRITE }}
+        run: |
+          # Automatic triggers default to a dry run until the rollout switch
+          # AGENTIC_ODI_MERGE_AUTOPILOT_WRITE=true is enabled, so the autopilot
+          # cannot fight the legacy workflows before label ownership transfers.
+          # Manual dispatch keeps its own dry_run input (default: true).
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            DRY_RUN="${{ inputs.dry_run }}"
+          elif [ "$AUTOPILOT_WRITE" = "true" ]; then
+            DRY_RUN="false"
+          else
+            DRY_RUN="true"
+          fi
+
+          {
+            echo "### Merge autopilot"
+            echo
+            echo "| PR | State | Decision | Actions |"
+            echo "|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while IFS= read -r PR_NUMBER; do
+            [ -z "$PR_NUMBER" ] && continue
+
+            # Self-protection: never arm a pull request that edits this
+            # workflow, and disarm it if it was already armed. Enumerate every
+            # page and fail closed on any API error.
+            files_file="$RUNNER_TEMP/pr-files-$PR_NUMBER.txt"
+            if ! gh api "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --paginate \
+              --jq '.[].filename' > "$files_file"; then
+              echo "PR #$PR_NUMBER: skipped (could not enumerate changed files; failing closed)" \
+                >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if grep -qx '.github/workflows/pr-merge-autopilot.yml' "$files_file"; then
+              self_edit_note="skipped (edits the autopilot; needs a human)"
+              if [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" \
+                --json autoMergeRequest -q 'if .autoMergeRequest == null then "no" else "yes" end')" = "yes" ]; then
+                if [ "$DRY_RUN" != "true" ]; then
+                  gh pr merge --disable-auto "$PR_NUMBER" --repo "$REPO" || true
+                  self_edit_note="skipped (edits the autopilot; needs a human; disarmed)"
+                else
+                  self_edit_note="skipped (edits the autopilot; needs a human; would disarm, dry run)"
+                fi
+              fi
+              echo "PR #$PR_NUMBER: $self_edit_note" \
+                >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+
+            armed="no"
+            if [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" \
+              --json autoMergeRequest -q 'if .autoMergeRequest == null then "no" else "yes" end')" = "yes" ]; then
+              armed="yes"
+            fi
+
+            decide_args=(--decide "$PR_NUMBER" --repo "$REPO" --json)
+            if [ "$armed" = "yes" ]; then decide_args+=(--armed); fi
+            if ! decision="$(python3 scripts/pr_ai_authorize.py "${decide_args[@]}")"; then
+              echo "PR #$PR_NUMBER: could not gather facts" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+
+            state="$(jq -r '.state' <<<"$decision")"
+            reasons="$(jq -r '.reasons | join("; ")' <<<"$decision")"
+            notes="$(jq -r '.notes | join("; ")' <<<"$decision")"
+            add="$(jq -r '.actions.add[]?' <<<"$decision")"
+            remove="$(jq -r '.actions.remove[]?' <<<"$decision")"
+            arm="$(jq -r '.actions.arm' <<<"$decision")"
+            disarm="$(jq -r '.actions.disarm' <<<"$decision")"
+            head="$(jq -r '.head // ""' <<<"$decision")"
+
+            done_list=""
+            for label in $add; do
+              done_list="$done_list +$label"
+              if [ "$DRY_RUN" != "true" ]; then
+                gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$label"
+              fi
+            done
+            for label in $remove; do
+              done_list="$done_list -$label"
+              # Removing an absent label is a harmless no-op, so it is tolerated.
+              if [ "$DRY_RUN" != "true" ]; then
+                gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label "$label" || true
+              fi
+            done
+            if [ "$arm" = "true" ] && [ -n "$head" ]; then
+              done_list="$done_list arm"
+              if [ "$DRY_RUN" != "true" ]; then
+                gh pr merge --auto --squash "$PR_NUMBER" --repo "$REPO" --match-head-commit "$head"
+              fi
+            fi
+            if [ "$disarm" = "true" ]; then
+              done_list="$done_list disarm"
+              if [ "$DRY_RUN" != "true" ]; then
+                gh pr merge --disable-auto "$PR_NUMBER" --repo "$REPO" || true
+              fi
+            fi
+
+            if [ -z "$done_list" ]; then done_list="no change"; fi
+            if [ "$DRY_RUN" = "true" ]; then done_list="$done_list (dry run)"; fi
+
+            {
+              echo "| #$PR_NUMBER | $state | ${reasons:-ready} | ${done_list} |"
+              if [ -n "$notes" ]; then
+                echo
+                echo "> PR #$PR_NUMBER note: $notes"
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "PR #$PR_NUMBER: $state — ${done_list}${notes:+ (note: $notes)}"
+          done < "$RUNNER_TEMP/pr-numbers.txt"
