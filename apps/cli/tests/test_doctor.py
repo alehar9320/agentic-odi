@@ -13,6 +13,7 @@ from agentic_odi_cli.doctor import (
     Check,
     Report,
     _redact,
+    _redact_userinfo,
     _url_host,
     _url_port,
     check_db_integrity,
@@ -101,8 +102,6 @@ def test_api_key_never_appears_and_url_userinfo_is_redacted(monkeypatch):
     assert "pass" not in _redact("https://user:pass@example.com/mcp")
 
 
-<<<<<<< HEAD
-<<<<<<< HEAD
 def test_redact_scrubs_secret_query_params_in_bare_urls(monkeypatch):
     monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
 
@@ -173,6 +172,8 @@ def test_get_reports_http_error_status_as_failure(monkeypatch) -> None:
 
     assert ok is False
     assert payload == {"error": {"message": "boom"}}
+
+
 def test_url_helpers_tolerate_malformed_bracketed_hosts() -> None:
     assert _url_port("http://[::1/mcp") is None
     assert _url_host("http://[::1/mcp") is None
@@ -183,7 +184,6 @@ def test_url_helpers_parse_valid_urls() -> None:
     assert _url_host("http://localhost:8000/mcp") == "localhost"
     assert _url_port("https://example.com/mcp") == 443
     assert _url_port("http://[::1]:99999/mcp") is None
-
 
 
 def test_unknown_flag_is_a_usage_error():

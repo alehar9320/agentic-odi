@@ -217,20 +217,28 @@ def _timestamp() -> str:
 def _integrity_ok(path: Path) -> bool:
     """True when SQLite can open ``path`` and its integrity check passes.
 
-    A missing file is not a valid database: SQLite would otherwise create an
-    empty one and report ``ok``, which would let a restore clobber the live
-    store with nothing.
+    A missing or empty file is not a valid database: SQLite would otherwise
+    create (or report ``ok`` on) an empty one, which would let a restore
+    clobber the live store with nothing.
     """
-    if not path.is_file():
+    try:
+        if path.stat().st_size == 0:
+            return False
+    except OSError:
         return False
     conn = sqlite3.connect(str(path))
     try:
         res = conn.execute("PRAGMA integrity_check").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            return False
+        return (
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1").fetchone()
+            is not None
+        )
     except sqlite3.DatabaseError:
         return False
     finally:
         conn.close()
-    return bool(res) and str(res[0]).lower() == "ok"
 
 
 def backup_database(db_path: str, *, directory=None) -> Path:
