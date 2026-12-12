@@ -409,6 +409,99 @@ def test_job_delete_cascades_interviews_and_quotes(tmp_path) -> None:
         assert repo.list_outcome_candidates() == []
 
 
+def _seed_cascade_entities(repo: Repository) -> None:
+    from agentic_odi_core.models import (
+        BetRecord,
+        DecisionRecord,
+        ExtractedCandidate,
+        MeasurementRecord,
+        SurveyInputSet,
+    )
+
+    repo.add_extracted_candidate(
+        ExtractedCandidate(
+            id="ec-1",
+            quote_id="quote-1",
+            statement="Minimize setup time",
+            job_id="job-1",
+            step_id="step-1",
+            outcome_id="outcome-1",
+        )
+    )
+    repo.add_decision(
+        DecisionRecord(
+            id="dec-1",
+            subject_id="outcome-1",
+            choice="ship",
+            rationale="evidence",
+            decided_at="2026-01-01T00:00:00+00:00",
+        )
+    )
+    repo.add_bet(
+        BetRecord(
+            id="bet-1",
+            decision_id="dec-1",
+            statement="Activation rises",
+            metric="activation_rate",
+        )
+    )
+    repo.add_measurement(
+        MeasurementRecord(
+            id="meas-1",
+            bet_id="bet-1",
+            metric="activation_rate",
+            observed_at="2026-01-02T00:00:00+00:00",
+        )
+    )
+    repo.add_survey_input_set(
+        SurveyInputSet(
+            outcome_id="outcome-1",
+            job_id="job-1",
+            input_ref="survey-inputs-v1:test",
+            pairs=[(8.0, 6.0)],
+            respondent_refs=["r-1"],
+        )
+    )
+
+
+def test_delete_job_cascades_extracted_decisions_and_survey_sets(repo: Repository) -> None:
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+
+    assert repo.delete_job("job-1") is True
+
+    assert repo.list_extracted_candidates() == []
+    assert repo.get_decision("dec-1") is None
+    assert repo.get_bet("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+    assert repo.get_survey_input_set("outcome-1") is None
+
+
+def test_delete_step_cascades_extracted_decisions_and_survey_sets(repo: Repository) -> None:
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+
+    assert repo.delete_step("step-1") is True
+
+    assert repo.list_extracted_candidates() == []
+    assert repo.get_decision("dec-1") is None
+    assert repo.get_bet("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+    assert repo.get_survey_input_set("outcome-1") is None
+
+
+def test_delete_outcome_cascades_extracted_and_decisions(repo: Repository) -> None:
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+
+    assert repo.delete_outcome("outcome-1") is True
+
+    assert repo.list_extracted_candidates() == []
+    assert repo.get_decision("dec-1") is None
+    assert repo.get_bet("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+
+
 @pytest.mark.parametrize(
     "entity",
     [
