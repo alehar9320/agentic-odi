@@ -648,6 +648,14 @@ class StudioMemory:
             if exists is None:
                 raise ConversationNotFoundError(conversation_id)
 
+            if parent_id is not None:
+                parent = self._connection.execute(
+                    "SELECT 1 FROM turns WHERE conversation_id = ? AND message_id = ?",
+                    (conversation_id, parent_id),
+                ).fetchone()
+                if parent is None:
+                    raise MemoryError(f"unknown parent turn: {parent_id}")
+
             cursor = self._connection.execute(
                 "INSERT INTO turns "
                 "(conversation_id, role, content, created_at, message_id, parent_id, parts) "
@@ -773,6 +781,13 @@ class StudioMemory:
             ).fetchone()
             if exists is None:
                 raise ConversationNotFoundError(conversation_id)
+            if head_id is not None:
+                head = self._connection.execute(
+                    "SELECT 1 FROM turns WHERE conversation_id = ? AND message_id = ?",
+                    (conversation_id, head_id),
+                ).fetchone()
+                if head is None:
+                    raise MemoryError(f"unknown head turn: {head_id}")
             self._connection.execute(
                 "UPDATE conversations SET head_id = ?, updated_at = ? WHERE id = ?",
                 (head_id, now, conversation_id),

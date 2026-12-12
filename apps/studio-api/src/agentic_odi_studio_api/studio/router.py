@@ -2017,6 +2017,10 @@ def patch_conversation(
                 message=f"Conversation {conversation_id} not found",
             )
         ) from exc
+    except StudioMemoryError as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.VALIDATION, message=str(exc))
+        ) from exc
     return ConversationResponse(conversation=conversation.to_dict())
 
 
