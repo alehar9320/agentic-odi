@@ -112,16 +112,53 @@ def _configured_token() -> str:
     return ""
 
 
+# Mirrors ``TOKEN_FILE_MODE``/``TOKEN_DIR_MODE`` in the studio-api sidecar
+# (``studio/paths.py``): the token file is the sidecar's bearer credential, so
+# it must not be group- or world-readable on a shared machine. This module
+# cannot import that app, so the convention is restated here.
+_TOKEN_FILE_MODE = 0o600
+_TOKEN_DIR_MODE = 0o700
+
+
+def _tighten_token(path: Path) -> None:
+    """Tighten a token file and its directory in place, silently.
+
+    A refused chmod (managed profile, non-POSIX platform) must never be
+    fatal: the token still works, it is merely no more exposed than before.
+    """
+    for target, mode in ((path, _TOKEN_FILE_MODE), (path.parent, _TOKEN_DIR_MODE)):
+        try:
+            os.chmod(target, mode)
+        except OSError:
+            pass
+
+
 def _studio_token() -> str:
     """Issue (or return) the per-install sidecar token shared with the sidecar."""
     path = _token_path()
     if path.is_file():
         existing = path.read_text(encoding="utf-8").strip()
         if existing:
+            _tighten_token(path)
             return existing
     token = os.urandom(24).hex()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(token, encoding="utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=_TOKEN_DIR_MODE)
+    # Create with an explicit mode rather than relying on the process umask,
+    # so the token is never world- or group-readable, even briefly.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _TOKEN_FILE_MODE)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(token)
+    except BaseException:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        log.warning("Failed to write the sidecar token file; removing the partial token.")
+        raise
+    # Covers a pre-existing loose (e.g. empty) file, whose mode ``os.open``
+    # does not change, and an already-existing loose directory.
+    _tighten_token(path)
     return token
 
 
@@ -1570,7 +1607,12 @@ def list_candidates(
         return _fail(ValueError(f"unknown candidate status: {status}"))
     if quote_id is not None or job_id is not None:
         spine_items = get_repository().list_extracted_candidates(
-            quote_id=quote_id, job_id=job_id, status=resolved, limit=limit, offset=offset
+            quote_id=quote_id,
+            job_id=job_id,
+            interview_id=interview_id,
+            status=resolved,
+            limit=limit,
+            offset=offset,
         )
         return json.dumps([item.model_dump(mode="json") for item in spine_items])
     items = get_service().list_candidates(

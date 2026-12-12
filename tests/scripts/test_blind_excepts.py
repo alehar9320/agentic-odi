@@ -62,7 +62,7 @@ ALLOWED: dict[str, str] = {
     "apps/cli/src/agentic_odi_cli/update.py::maybe_auto_update#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/app.py::create_app._idle_checkpoint#1": "nosec B110 - a checkpoint is best-effort",
     "apps/studio-api/src/agentic_odi_studio_api/studio/chat.py::_apply_add_connector#1": "reviewed 2026-11-16; optional context",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/chat.py::_turn_frames#1": "tool errors are counted and surfaced via counters",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/chat.py::_turn_frames#5": "tool errors are counted and surfaced via counters",
     "apps/studio-api/src/agentic_odi_studio_api/studio/mcp_data.py::call_mcp_tool#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/memory.py::StudioMemory.__init__#1": "BaseException re-raised as StoreCorrupt",
     "apps/studio-api/src/agentic_odi_studio_api/studio/paths.py::issue_token#1": "reviewed 2026-11-20; inherited from main",
@@ -177,10 +177,11 @@ def _iter_broad_excepts(tree: ast.AST) -> list[tuple[str, ast.ExceptHandler]]:
             for child in ast.iter_child_nodes(node):
                 visit(child, next_scope)
             return
-        if isinstance(node, ast.ExceptHandler) and _is_broad(node) and _log_level(node) is None:
+        if isinstance(node, ast.ExceptHandler) and _is_broad(node):
             qualname = ".".join(scope) if scope else "<module>"
             counts[qualname] = counts.get(qualname, 0) + 1
-            found.append((f"{qualname}#{counts[qualname]}", node))
+            if _log_level(node) is None:
+                found.append((f"{qualname}#{counts[qualname]}", node))
         for child in ast.iter_child_nodes(node):
             visit(child, scope)
 
@@ -251,6 +252,21 @@ def test_symbol_key_survives_line_shift() -> None:
     assert shifted_keys == base_keys
 
 
+def test_fixing_first_handler_does_not_shift_second_key() -> None:
+    two_unlogged = (
+        "def f():\n"
+        "    try:\n        x = 1\n    except Exception:\n        pass\n"
+        "    try:\n        y = 2\n    except Exception:\n        pass\n"
+    )
+    first_fixed = (
+        "def f():\n"
+        "    try:\n        x = 1\n    except Exception as exc:\n        log.warning('x %s', exc)\n"
+        "    try:\n        y = 2\n    except Exception:\n        pass\n"
+    )
+    assert [sym for sym, _ in _iter_broad_excepts(ast.parse(two_unlogged))] == ["f#1", "f#2"]
+    assert [sym for sym, _ in _iter_broad_excepts(ast.parse(first_fixed))] == ["f#2"]
+
+
 def test_flags_a_handler_that_swallows_without_logging() -> None:
     # The failure mode the issue asks for, proven against source that is
     # deliberately not in the baseline.
@@ -278,5 +294,10 @@ def test_leaves_a_narrow_handler_alone() -> None:
 if __name__ == "__main__":  # pragma: no cover - developer convenience
     for path, line, reason, key in blind_excepts():
         old_key = f"{path}:{line}"
-        note = ALLOWED.get(old_key) or reason or "reviewed 2026-11-16; optional context"
+        note = (
+            ALLOWED.get(key)
+            or ALLOWED.get(old_key)
+            or reason
+            or "reviewed 2026-11-16; optional context"
+        )
         print(f'    "{key}": "{note}",')

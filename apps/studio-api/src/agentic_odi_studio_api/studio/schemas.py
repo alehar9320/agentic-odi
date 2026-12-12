@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from agentic_odi_core import BusinessValue, ClaimCheck, CustomerValue
 from agentic_odi_core.models import JobStage
@@ -262,17 +262,26 @@ class FocusRef(BaseModel):
     id: str = Field(min_length=1, max_length=64)
 
 
+#: Attachments are context, not a corpus: five files, mirroring the slice
+#: the chat loop enforces - now bounded at parse time instead of after it.
+MAX_ATTACHMENTS = 5
+
+#: A client resends its whole history per turn; bound the parse, not just
+#: the use. Generous vs any real conversation, finite vs unbounded input.
+MAX_CHAT_MESSAGES = 1000
+
+
 class ChatRequest(BaseModel):
     base_url: str
     api_key: str = ""
     model: str
     mcp_url: str
     routing_mode: str = "auto"
-    messages: list[ChatMessage] = Field(default_factory=list)
+    messages: list[ChatMessage] = Field(default_factory=list, max_length=MAX_CHAT_MESSAGES)
     brief: StudioBrief | None = None
     ui_catalog: UiCatalogRequest | None = None
     conversation_id: str | None = None
-    attachments: list[AttachmentRef] = Field(default_factory=list)
+    attachments: list[AttachmentRef] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
     #: Ask before a tool writes. Off by default so the CLI and older clients keep
     #: their current, unprompted behaviour.
     approvals: bool = False
@@ -542,6 +551,77 @@ class PromoteEvidenceRequest(BaseModel):
     satisfaction: float | None = None
     force: bool = False
     mcp_url: str = ""
+
+
+class V2MOMRequest(BaseModel):
+    """The four lists and the statement, bounded like every other stored text.
+
+    ``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to
+    free text; an unbounded body is a body-size bug, so the contract names it.
+    """
+
+    vision: str = Field(default="", max_length=2_000)
+    values: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    methods: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    obstacles: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    measures: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+
+
+class ThesisRequest(BaseModel):
+    """A bet on one outcome.
+
+    The job and the scores come from the outcome the server looks up, so a
+    number in this body is ignored: a browser cannot claim a score the store does
+    not hold. ``created_at`` is the idempotency key used when a thesis that lived
+    in a browser is posted again.
+    """
+
+    outcome_id: str
+    statement: str = Field(min_length=1, max_length=2_000)
+    rationale: str = Field(default="", max_length=2_000)
+    created_at: str | None = None
+
+
+class ThesisResponse(BaseModel):
+    id: str
+    outcome_id: str
+    job_id: str
+    statement: str
+    rationale: str
+    importance: float
+    satisfaction: float
+    opportunity_score: float
+    created_at: str
+    updated_at: str
+
+
+class V2MOMResponse(BaseModel):
+    vision: str
+    values: list[str]
+    methods: list[str]
+    obstacles: list[str]
+    measures: list[str]
+
+
+class VisionEnvelope(BaseModel):
+    """One vision, or ``None`` before anyone has named it."""
+
+    ok: bool = True
+    result: V2MOMResponse | None = None
+
+
+class ThesisListEnvelope(BaseModel):
+    """The bets saved against outcomes, newest first."""
+
+    ok: bool = True
+    result: list[ThesisResponse] = Field(default_factory=list)
+
+
+class ThesisEnvelope(BaseModel):
+    """One saved bet; ``None`` when the backend has no sidecar to write to."""
+
+    ok: bool = True
+    result: ThesisResponse | None = None
 
 
 class ProposeOutcomeRequest(BaseModel):

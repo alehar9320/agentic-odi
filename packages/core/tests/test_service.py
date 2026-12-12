@@ -331,6 +331,47 @@ def test_add_outcome_requires_existing_job_and_step(service: ODIService) -> None
         service.add_outcome(job.id, "Min x", importance=5.0, satisfaction=5.0, step_id="missing")
 
 
+def test_add_outcome_rejects_a_step_from_another_job(service: ODIService) -> None:
+    job_a = service.add_job("Job A")
+    job_b = service.add_job("Job B")
+    step_b = service.add_step(job_b.id, "B step", order=1, allow_empty_job_map=True)
+
+    with pytest.raises(ValidationError, match="step_id does not belong to job_id"):
+        service.add_outcome(
+            job_a.id,
+            "Minimize the time to onboard a customer when they sign up",
+            importance=5.0,
+            satisfaction=5.0,
+            step_id=step_b.id,
+        )
+
+
+def test_add_customer_outcome_rejects_a_step_from_another_job(service: ODIService) -> None:
+    job_a = service.add_job("Job A")
+    job_b = service.add_job("Job B")
+    step_b = service.add_step(job_b.id, "B step", order=1, allow_empty_job_map=True)
+
+    with pytest.raises(ValidationError, match="step_id does not belong to job_id"):
+        service.add_customer_outcome(
+            job_a.id, _customer_value(), _business_value(), step_id=step_b.id
+        )
+
+
+def test_add_outcome_accepts_a_step_of_its_own_job(service: ODIService) -> None:
+    job = service.add_job("Job")
+    step = service.add_step(job.id, "Step", order=1, allow_empty_job_map=True)
+
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time to onboard a customer when they sign up",
+        importance=5.0,
+        satisfaction=5.0,
+        step_id=step.id,
+    )
+
+    assert outcome.step_id == step.id
+
+
 def test_update_outcome_recomputes_opportunity_score(service: ODIService) -> None:
     job = service.add_job("Job")
     outcome = service.add_outcome(
@@ -479,6 +520,46 @@ def test_add_evidence_deduplicates_by_fingerprint(service: ODIService) -> None:
     #: Same quote imported twice resolves to the one evidence record.
     assert second.id == first.id
     assert service.list_evidence(job_id=job.id) == [first]
+
+
+def test_evidence_fingerprint_distinguishes_boundary_shifted_fields() -> None:
+    from agentic_odi_core.repository import compute_evidence_fingerprint
+
+    first = compute_evidence_fingerprint(
+        "manual", "src", "name", "content|https://x", "https://y", None
+    )
+    second = compute_evidence_fingerprint(
+        "manual", "src", "name", "content", "https://x|https://y", None
+    )
+
+    assert first != second
+    # Preserved equivalences: url None == "", raw None == {}.
+    assert compute_evidence_fingerprint(
+        "manual", "src", "name", "content", None, None
+    ) == compute_evidence_fingerprint("manual", "src", "name", "content", "", {})
+
+
+def test_add_evidence_does_not_dedupe_boundary_shifted_records(service: ODIService) -> None:
+    job = service.add_job("Job")
+    first = service.add_evidence(
+        source_name="src",
+        source_kind="manual",
+        name="name",
+        content="content|https://x",
+        url="https://y",
+        job_id=job.id,
+    )
+    second = service.add_evidence(
+        source_name="src",
+        source_kind="manual",
+        name="name",
+        content="content",
+        url="https://x|https://y",
+        job_id=job.id,
+    )
+
+    assert second.id != first.id
+    assert len(service.list_evidence(job_id=job.id)) == 2
 
 
 def test_add_evidence_different_content_is_not_deduplicated(service: ODIService) -> None:
@@ -872,6 +953,21 @@ def test_list_candidate_solutions_narrows_by_job_outcomes_not_by_a_stored_column
     }
     assert inside.id in {solution.id for solution in service.list_candidate_solutions()}
     assert [s.title for s in service.list_candidate_solutions(status="accepted")] == ["Both jobs"]
+
+
+def test_list_candidate_solutions_rejects_negative_limit_and_offset(service: ODIService) -> None:
+    _add_solution(service, "Guided setup", [])
+
+    with pytest.raises(ValueError, match="limit must be >= 0"):
+        service.list_candidate_solutions(limit=-1)
+    with pytest.raises(ValueError, match="offset must be >= 0"):
+        service.list_candidate_solutions(offset=-1)
+
+
+def test_list_candidate_solutions_zero_limit_is_empty(service: ODIService) -> None:
+    _add_solution(service, "Guided setup", [])
+
+    assert service.list_candidate_solutions(limit=0) == []
 
 
 def test_update_candidate_solution_persists_the_transition_and_refuses_bad_input(

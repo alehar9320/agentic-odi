@@ -176,14 +176,22 @@ def defaults() -> dict[str, str]:
 
 
 def is_endpoint_reachable(url: str, timeout: float = 0.3) -> bool:
-    """Quick socket check to verify a port is open without hanging on HTTP reads."""
+    """Quick socket check to verify a port is open without hanging on HTTP reads.
+
+    A URL without an http(s) scheme or a hostname is unreachable by
+    definition: guessing localhost would probe a machine the caller never
+    named, and malformed ports must fail soft, not crash the caller.
+    """
     try:
         parsed = urlparse(url)
-        host = parsed.hostname or "localhost"
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        scheme = parsed.scheme.lower()
+        host = parsed.hostname
+        if scheme not in ("http", "https") or not host:
+            return False
+        port = parsed.port or (443 if scheme == "https" else 80)
         with socket.create_connection((host, port), timeout=timeout):
             return True
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 

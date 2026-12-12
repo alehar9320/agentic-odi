@@ -540,6 +540,30 @@ def test_an_image_attachment_becomes_a_vision_part() -> None:
     }
 
 
+def test_chat_request_bounds_attachments_and_messages() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        _request(attachments=[AttachmentRef(name="x")] * 6)
+    with pytest.raises(ValidationError):
+        _request(messages=[ChatMessage(role="user", content="hi")] * 1001)
+
+
+def test_image_parts_only_forward_matching_image_data_urls() -> None:
+    evil = AttachmentRef(
+        name="x.png", content_type="image/png", data_url="https://evil.example/x.png"
+    )
+    html = AttachmentRef(
+        name="y.png",
+        content_type="image/png",
+        data_url="data:text/html;base64,AAAA",
+    )
+    mismatched = AttachmentRef(
+        name="z.png", content_type="image/jpeg", data_url="data:image/png;base64,AAAA"
+    )
+    assert chat._image_parts([evil, html, mismatched]) == []
+
+
 def test_attachments_are_bounded(monkeypatch) -> None:
     attachments = [
         AttachmentRef(name=f"note-{index}.md", content_type="text/markdown", text="x" * 500)

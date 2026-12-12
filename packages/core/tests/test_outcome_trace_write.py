@@ -159,3 +159,25 @@ def test_update_outcome_refuses_an_unknown_objective() -> None:
             outcome.id,
             {"objectives": [{"field": "measure", "text": "Ship the abandoned wizard"}]},
         )
+
+
+@pytest.mark.parametrize(
+    "objectives",
+    [
+        [{"field": "method"}],
+        [{"bogus": 1}],
+        ["method"],
+        [None],
+    ],
+)
+def test_malformed_objective_links_are_validation_errors(objectives) -> None:
+    service = _service()
+
+    with pytest.raises(ValidationError, match="objective link"):
+        service.add_outcome(
+            job_id="job-1",
+            statement=_STATEMENT,
+            importance=8,
+            satisfaction=4,
+            objectives=objectives,
+        )

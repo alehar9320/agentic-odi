@@ -12,6 +12,7 @@ The store is deliberately small and boring: stdlib ``sqlite3``, one file under
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import threading
 import uuid
@@ -21,9 +22,9 @@ from pathlib import Path
 from typing import Any
 
 from agentic_odi_core import Brief
-from agentic_odi_core.errors import StoreCorrupt
+from agentic_odi_core.errors import SchemaVersionError, StoreCorrupt
 from agentic_odi_core.integrity import ensure_intact
-from agentic_odi_core.migrations import Migration, migrate
+from agentic_odi_core.migrations import Migration, current_version, migrate
 from agentic_odi_core.paths import default_studio_db_path
 
 from agentic_odi_studio_api.studio.claims import (
@@ -252,6 +253,34 @@ class Observation:
 
 
 @dataclass
+class Thesis:
+    id: str
+    outcome_id: str
+    job_id: str
+    statement: str
+    rationale: str = ""
+    importance: float = 5.0
+    satisfaction: float = 5.0
+    opportunity_score: float = 5.0
+    created_at: str = ""
+    updated_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "outcome_id": self.outcome_id,
+            "job_id": self.job_id,
+            "statement": self.statement,
+            "rationale": self.rationale,
+            "importance": self.importance,
+            "satisfaction": self.satisfaction,
+            "opportunity_score": self.opportunity_score,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+
+@dataclass
 class Share:
     """One scoped, expiring, read-only capability.
 
@@ -330,6 +359,24 @@ CREATE TABLE IF NOT EXISTS observations (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS theses (
+    id TEXT PRIMARY KEY,
+    outcome_id TEXT,
+    job_id TEXT,
+    statement TEXT NOT NULL,
+    rationale TEXT NOT NULL DEFAULT '',
+    importance REAL NOT NULL DEFAULT 5.0,
+    satisfaction REAL NOT NULL DEFAULT 5.0,
+    opportunity_score REAL NOT NULL DEFAULT 5.0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS theses_by_outcome ON theses(outcome_id);
+CREATE INDEX IF NOT EXISTS theses_by_job ON theses(job_id);
+-- A thesis is identified by the outcome it bets on and the moment it was saved,
+-- so re-posting a migrated thesis updates nothing and adds no duplicate.
+CREATE UNIQUE INDEX IF NOT EXISTS theses_by_outcome_created ON theses(outcome_id, created_at);
 CREATE INDEX IF NOT EXISTS observations_by_status ON observations(status);
 
 CREATE TABLE IF NOT EXISTS brief (
@@ -473,6 +520,7 @@ class StudioMemory:
                 # conversation history is recoverable in a way the canvas is
                 # not, and the message should say so.
                 ensure_intact(self._connection, str(self.db_path), label="Your Studio memory")
+                self._refuse_future_version(current_version(self._connection))
             self._connection.execute("PRAGMA foreign_keys = ON")
             if not self._memory:
                 self._connection.execute("PRAGMA journal_mode = WAL")
@@ -493,6 +541,17 @@ class StudioMemory:
         except BaseException:
             self._connection.close()
             raise
+
+    def _refuse_future_version(self, version: int) -> None:
+        """Stop on a store from a newer build, before anything writes to it."""
+        target = max((step.version for step in STUDIO_MIGRATIONS), default=0)
+        if version > target:
+            raise SchemaVersionError(
+                f"the store at {self.db_path} was written by a newer build "
+                f"(schema v{version}); this build supports schema "
+                f"v{target}. Run `odi update` to upgrade, "
+                "or use the newer build."
+            )
 
     def close(self) -> None:
         with self._lock:
@@ -601,6 +660,18 @@ class StudioMemory:
             ).fetchone()
             if exists is None:
                 raise ConversationNotFoundError(conversation_id)
+
+            # A client retry resends the same message_id: that is one turn
+            # arriving twice, not two turns. Return the row already stored
+            # (first write wins) instead of forking the transcript.
+            if message_id:
+                existing_turn = self._connection.execute(
+                    "SELECT id FROM turns WHERE conversation_id = ? AND message_id = ? "
+                    "ORDER BY id ASC LIMIT 1",
+                    (conversation_id, message_id),
+                ).fetchone()
+                if existing_turn is not None:
+                    return int(existing_turn[0])
 
             cursor = self._connection.execute(
                 "INSERT INTO turns "
@@ -934,14 +1005,21 @@ class StudioMemory:
     def _find_observation(
         self, subject_type: str | None, subject_id: str | None, text: str
     ) -> Observation | None:
-        """The row already carrying this exact claim about this exact subject."""
+        """The live row already carrying this exact claim about this exact subject.
+
+        Dismissed rows are history, not dedupe targets: when the only prior
+        assertion was dismissed, ``add_observation`` inserts a fresh row
+        instead of resurrecting (and returning) the dead one.
+        """
         if subject_type is None and subject_id is None:
             query = "SELECT * FROM observations WHERE subject_type IS NULL AND subject_id IS NULL"
             params: tuple[Any, ...] = ()
         else:
             query = "SELECT * FROM observations WHERE subject_type = ? AND subject_id = ?"
             params = (subject_type, subject_id)
-        query += " AND text = ? ORDER BY created_at ASC, rowid ASC LIMIT 1"
+        query += (
+            " AND text = ? AND status != 'dismissed' ORDER BY created_at ASC, rowid ASC LIMIT 1"
+        )
         row = self._connection.execute(query, (*params, text)).fetchone()
         return self._observation_from_row(row) if row is not None else None
 
@@ -971,6 +1049,33 @@ class StudioMemory:
             if row is None:
                 raise ObservationNotFoundError(observation_id)
 
+            # A text edit rewrites this row's dedupe identity: refuse to
+            # create a second live row for a claim another live row already
+            # carries (the invariant add_observation enforces on insert).
+            # Dismissed rows are not dedupe targets.
+            new_text = updates.get("text")
+            if new_text is not None and new_text != row["text"]:
+                subject_type = row["subject_type"] if "subject_type" in row.keys() else None
+                subject_id = row["subject_id"] if "subject_id" in row.keys() else None
+                if subject_type is None and subject_id is None:
+                    conflict = self._connection.execute(
+                        "SELECT id FROM observations WHERE id != ?"
+                        " AND subject_type IS NULL AND subject_id IS NULL"
+                        " AND text = ? AND status != 'dismissed' LIMIT 1",
+                        (observation_id, new_text),
+                    ).fetchone()
+                else:
+                    conflict = self._connection.execute(
+                        "SELECT id FROM observations WHERE id != ?"
+                        " AND subject_type = ? AND subject_id = ?"
+                        " AND text = ? AND status != 'dismissed' LIMIT 1",
+                        (observation_id, subject_type, subject_id, new_text),
+                    ).fetchone()
+                if conflict is not None:
+                    raise MemoryError(
+                        f"another observation already states {new_text!r} for this subject"
+                    )
+
             if updates:
                 updates["updated_at"] = _now()
                 assignments = ", ".join(f"{column} = ?" for column in updates)
@@ -992,11 +1097,95 @@ class StudioMemory:
             if cursor.rowcount == 0:
                 raise ObservationNotFoundError(observation_id)
 
+    def list_theses(self) -> list[Thesis]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM theses ORDER BY created_at DESC"
+            ).fetchall()
+        return [self._thesis_from_row(row) for row in rows]
+
+    def add_thesis(
+        self,
+        outcome_id: str,
+        job_id: str,
+        statement: str,
+        rationale: str = "",
+        importance: float = 5.0,
+        satisfaction: float = 5.0,
+        *,
+        opportunity_score: float,
+        created_at: str | None = None,
+    ) -> Thesis:
+        """Record one bet on an outcome, once.
+
+        The scores are the caller's recomputation from the live outcome, never a
+        number the browser sent. ``(outcome_id, created_at)`` is the idempotency
+        key: posting the same bet again returns the row already stored instead of
+        a second copy, which is what makes re-running the browser migration safe.
+        """
+        now = _now()
+        stamped = created_at or now
+        # Clamps alone fabricate values from NaN (min/max return the other
+        # operand) and pass NaN opportunity into sqlite as NULL: require
+        # finite numbers first, then keep the finite-range clamp.
+        importance_value = float(importance)
+        satisfaction_value = float(satisfaction)
+        opportunity_value = float(opportunity_score)
+        if not (
+            math.isfinite(importance_value)
+            and math.isfinite(satisfaction_value)
+            and math.isfinite(opportunity_value)
+        ):
+            raise MemoryError("thesis scores must be finite numbers")
+        thesis = Thesis(
+            id=uuid.uuid4().hex,
+            outcome_id=outcome_id,
+            job_id=job_id,
+            statement=statement[:2000],
+            rationale=rationale[:1000],
+            importance=max(1.0, min(10.0, importance_value)),
+            satisfaction=max(1.0, min(10.0, satisfaction_value)),
+            opportunity_score=opportunity_value,
+            created_at=stamped,
+            updated_at=now,
+        )
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT INTO theses "
+                "(id, outcome_id, job_id, statement, rationale, importance, satisfaction, opportunity_score, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(outcome_id, created_at) DO NOTHING",
+                (
+                    thesis.id,
+                    thesis.outcome_id,
+                    thesis.job_id,
+                    thesis.statement,
+                    thesis.rationale,
+                    thesis.importance,
+                    thesis.satisfaction,
+                    thesis.opportunity_score,
+                    thesis.created_at,
+                    thesis.updated_at,
+                ),
+            )
+            row = self._connection.execute(
+                "SELECT * FROM theses WHERE outcome_id = ? AND created_at = ?",
+                (outcome_id, stamped),
+            ).fetchone()
+        return self._thesis_from_row(row)
+
+    def delete_thesis(self, thesis_id: str) -> None:
+        with self._lock, self._connection:
+            cursor = self._connection.execute("DELETE FROM theses WHERE id = ?", (thesis_id,))
+            if cursor.rowcount == 0:
+                raise MemoryError(f"Thesis {thesis_id} not found")
+
     def clear_memory(self) -> None:
         with self._lock, self._connection:
             self._connection.execute("DELETE FROM turn_citations")
             self._connection.execute("DELETE FROM turns")
             self._connection.execute("DELETE FROM observations")
+            self._connection.execute("DELETE FROM theses")
             self._connection.execute("DELETE FROM conversations")
 
     # -- shares ------------------------------------------------------------
@@ -1195,6 +1384,21 @@ class StudioMemory:
             updated_at=row["updated_at"],
         )
 
+    @staticmethod
+    def _thesis_from_row(row: sqlite3.Row) -> Thesis:
+        return Thesis(
+            id=row["id"],
+            outcome_id=row["outcome_id"],
+            job_id=row["job_id"],
+            statement=row["statement"],
+            rationale=row["rationale"],
+            importance=row["importance"],
+            satisfaction=row["satisfaction"],
+            opportunity_score=row["opportunity_score"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+
 
 #: The pre-core Studio tables, named literally so no SQL is built from a value.
 _LEGACY_QUERIES = (
@@ -1286,6 +1490,7 @@ __all__ = [
     "ObservationNotFoundError",
     "Share",
     "StudioMemory",
+    "Thesis",
     "Turn",
     "TurnCitation",
     "default_db_path",

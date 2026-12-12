@@ -651,23 +651,47 @@ class ODIService:
             updates["opportunity_score"] = compute_opportunity_score(importance, satisfaction)
         else:
             updates["opportunity_score"] = None
-        # A band describes one exact score and sample. When a caller changes the
-        # score without supplying a fresh band, the old band is stale: clear it in
-        # the same write rather than letting a new number carry an old range.
-        if "opportunity_low" not in updates and "opportunity_high" not in updates:
-            score_changed = (importance, satisfaction) != (
-                existing.importance,
-                existing.satisfaction,
+        # A band describes one exact score, method and sample. When any of
+        # those change, the old band is stale unless the caller supplied both
+        # endpoints fresh and the new score lies inside them: clear it in the
+        # same write rather than letting a new number carry an old range.
+        # Echoing a stale endpoint back (or only one side) does not describe
+        # the new score, so it clears exactly like an omission.
+        score_changed = (importance, satisfaction) != (
+            existing.importance,
+            existing.satisfaction,
+        )
+        method_changed = method != existing.score_method
+        sample_changed = (importance_n, satisfaction_n) != (
+            existing.importance_n,
+            existing.satisfaction_n,
+        )
+        if score_changed or method_changed or sample_changed:
+            new_score = updates["opportunity_score"]
+            supplied_low = updates.get("opportunity_low")
+            supplied_high = updates.get("opportunity_high")
+            fresh_band = (
+                "opportunity_low" in updates
+                and "opportunity_high" in updates
+                and supplied_low is not None
+                and supplied_high is not None
+                and new_score is not None
+                and supplied_low <= new_score <= supplied_high
             )
-            method_changed = method != existing.score_method
-            if existing.opportunity_low is not None and (score_changed or method_changed):
+            has_band = (
+                existing.opportunity_low is not None
+                or "opportunity_low" in updates
+                or "opportunity_high" in updates
+            )
+            if not fresh_band and has_band:
                 updates["opportunity_low"] = None
                 updates["opportunity_high"] = None
                 updates["interval_n"] = None
                 # The retained paired inputs described the band that was just
                 # invalidated. Keeping them would let a later reader reproduce a
                 # band for a score that no longer exists, so they go with it.
-                self.repo.delete_survey_input_set(outcome_id)
+                if existing.opportunity_low is not None:
+                    self.repo.delete_survey_input_set(outcome_id)
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
             raise OutcomeNotFoundError(outcome_id)
@@ -1080,6 +1104,20 @@ class ODIService:
         steps.sort(key=lambda s: (s.stage_index if s.stage_index is not None else 99, s.order))
         return page(steps, limit, offset)
 
+    def _require_step_of_job(self, job_id: str, step_id: str | None) -> None:
+        """A step given with a job must exist and belong to that job.
+
+        Mirrors `add_evidence`'s coherence rule: existence alone is not
+        enough, or Job A's outcome can attach to Job B's job-map step.
+        """
+        if step_id is None:
+            return
+        step = self.repo.get_step(step_id)
+        if step is None:
+            raise StepNotFoundError(step_id)
+        if step.job_id != job_id:
+            raise ValidationError("step_id does not belong to job_id")
+
     def add_outcome(
         self,
         job_id: str,
@@ -1097,8 +1135,7 @@ class ODIService:
     ) -> Outcome:
         if self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
-        if step_id is not None and self.repo.get_step(step_id) is None:
-            raise StepNotFoundError(step_id)
+        self._require_step_of_job(job_id, step_id)
         if importance is not None and not (1.0 <= importance <= 10.0):
             raise ValueOutOfRangeError("importance must be between 1.0 and 10.0")
         if satisfaction is not None and not (1.0 <= satisfaction <= 10.0):
@@ -1222,8 +1259,7 @@ class ODIService:
     ) -> CustomerOutcome:
         if self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
-        if step_id is not None and self.repo.get_step(step_id) is None:
-            raise StepNotFoundError(step_id)
+        self._require_step_of_job(job_id, step_id)
         if isinstance(customer_value, dict):
             cv = CustomerValue.model_validate(customer_value)
         else:
@@ -1915,11 +1951,7 @@ class ODIService:
             candidates = [c for c in candidates if c.status == resolved_status]
         # Newest first for consistent UX across surfaces
         candidates.sort(key=lambda c: c.created_at, reverse=True)
-        if offset:
-            candidates = candidates[offset:]
-        if limit is not None:
-            candidates = candidates[:limit]
-        return candidates
+        return page(candidates, limit, offset)
 
     def update_candidate_solution(
         self, candidate_id: str, updates: dict[str, Any]
@@ -2777,7 +2809,9 @@ class ODIService:
             return None
         resolved: list[dict[str, str]] = []
         seen: set[tuple[str, str]] = set()
-        for entry in objectives:
+        for index, entry in enumerate(objectives):
+            if not isinstance(entry, Mapping) or "field" not in entry or "text" not in entry:
+                raise ValidationError(f"objective link {index} must have 'field' and 'text'")
             field = str(entry["field"])
             objective = self._resolve_objective(field, str(entry["text"]))
             if (objective.field, objective.key) in seen:
