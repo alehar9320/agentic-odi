@@ -374,27 +374,18 @@ def test_next_url_rejects_cross_origin_cursors() -> None:
     )
 
 
-def test_default_fetch_bounds_response_reads(monkeypatch) -> None:
+@pytest.mark.asyncio
+async def test_default_fetch_bounds_response_reads(monkeypatch) -> None:
     import agentic_odi_connectors.rest.connector as rest_connector
+    import httpx
 
-    class _Response:
-        status = 200
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * (rest_connector.MAX_RESPONSE_BYTES + 1))
 
-        def read(self, size=-1):
-            return b"x" * 100 if not size or size < 0 else b"x" * size
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-    monkeypatch.setattr(
-        rest_connector.urllib.request, "urlopen", lambda req, timeout=None: _Response()
-    )
+    _install_default_client(monkeypatch, handler)
 
     with pytest.raises(ValueError, match="exceeds"):
-        rest_connector._default_fetch("GET", "https://api.example/x", {}, None, 1.0)
+        await rest_connector._default_fetch("GET", "https://api.example/x", {}, None, 1.0)
 
 
 @pytest.mark.asyncio
