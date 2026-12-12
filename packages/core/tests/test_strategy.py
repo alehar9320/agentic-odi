@@ -139,6 +139,19 @@ def test_a_new_market_rejection_says_why_when_nothing_is_orphaned() -> None:
     assert "already in the store" in rejection["why"]
 
 
+def test_a_new_market_rejection_with_orphans_names_the_priority_loss() -> None:
+    segment = _segment(SegmentVerdict.UNDERSERVED, ["gap"])
+    orphan = _outcome("Minimize the time to answer a questionnaire", 9, 2, "orphan", job_id="gone")
+
+    strategy = propose_strategy([segment], [_job()], [_GAP, _SERVED, orphan])
+
+    assert strategy is not None
+    assert strategy.kind is StrategyKind.DIFFERENTIATED
+    rejection = next(entry for entry in strategy.rejected if entry["kind"] == "new_market")
+    assert "already in the store" not in rejection["why"]
+    assert "stronger evidence" in rejection["why"]
+
+
 def test_nothing_is_recommended_when_no_path_has_evidence() -> None:
     appropriately = _outcome("Minimize the time to rotate the secret", 6, 4, "a")
     segment = _segment(SegmentVerdict.APPROPRIATELY_SERVED, ["a"])
