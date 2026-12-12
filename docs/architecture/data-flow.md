@@ -204,6 +204,21 @@ in the profile directory. `GET /api/settings` answers with `has_api_key`
 and a mask (`sk-…4f2a`), never the value, and a chat turn left without a key
 gets the stored one substituted server-side.
 
+#### Browser fallback
+
+`apps/studio` calls the sidecar first. A transport failure — no answer, a
+502/503/504 proxy response with no sidecar body, or the hosted Worker's
+`sidecar_unavailable` code — falls through to the browser BFF. Reads, canvas
+writes, and the chat stream all take that path, with one exception:
+shared-artifact reads (`fetchSharedArtifact`) call the sidecar directly and do
+not fall back, so shared links need the sidecar. A write drops `mcp_url` on the
+way in, because IndexedDB has no server to address; when browser storage is
+unavailable an in-memory store is used instead and captures last only for the
+session. An application error the
+sidecar actually returned (a 422, `mcp_unreachable`, a rejected key) is not a
+transport failure and is shown as-is: falling back would hide the reason and
+leave two copies of the truth.
+
 ### Schema migrations
 
 A schema change is a new numbered migration, never an edit to an old one. Both
