@@ -87,6 +87,30 @@ def test_local_backend_get_outcomes_unknown_sort_raises_backend_error(tmp_path):
         backend.call("get_outcomes", {"job_id": "job-1", "sort": "bogus"})
 
 
+def test_list_candidates_honours_interview_filter_in_extracted_branch(tmp_path):
+    from agentic_odi_core.models import ExtractedCandidate
+
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    _seed_job(backend)
+    for interview_id, quote_id in (("IV-A", "q-a"), ("IV-B", "q-b")):
+        backend.service.repo.add_extracted_candidate(
+            ExtractedCandidate(
+                quote_id=quote_id,
+                quote_text="text " + quote_id,
+                interview_id=interview_id,
+                job_id="job-1",
+                statement="Minimize the time to do x",
+            )
+        )
+
+    scoped = backend.call("list_candidates", {"interview_id": "IV-A", "job_id": "job-1"})
+    assert [item["quote_id"] for item in scoped] == ["q-a"]
+
+    contradictory = backend.call("list_candidates", {"quote_id": "q-a", "interview_id": "IV-B"})
+    assert contradictory == []
+
+
+
 def test_local_backend_round_trips_customer_outcomes(tmp_path):
     backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
     _seed_job(backend)

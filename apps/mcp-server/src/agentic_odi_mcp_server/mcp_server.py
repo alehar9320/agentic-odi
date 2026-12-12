@@ -1604,7 +1604,12 @@ def list_candidates(
         return _fail(ValueError(f"unknown candidate status: {status}"))
     if quote_id is not None or job_id is not None:
         spine_items = get_repository().list_extracted_candidates(
-            quote_id=quote_id, job_id=job_id, status=resolved, limit=limit, offset=offset
+            quote_id=quote_id,
+            job_id=job_id,
+            interview_id=interview_id,
+            status=resolved,
+            limit=limit,
+            offset=offset,
         )
         return json.dumps([item.model_dump(mode="json") for item in spine_items])
     items = get_service().list_candidates(

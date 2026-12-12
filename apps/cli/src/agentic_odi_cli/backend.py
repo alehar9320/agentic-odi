@@ -1094,6 +1094,7 @@ class LocalBackend(Backend):
             extracted = self.service.repo.list_extracted_candidates(
                 quote_id=args.get("quote_id"),
                 job_id=args.get("job_id"),
+                interview_id=args.get("interview_id"),
                 status=status,
                 limit=args.get("limit"),
                 offset=args.get("offset", 0),

@@ -963,6 +963,7 @@ class SQLiteRepository(Repository):
         status: CandidateStatus | None = None,
         limit: int | None = None,
         offset: int = 0,
+        interview_id: str | None = None,
     ) -> list[ExtractedCandidate]:
         with self._lock:
             self._sync()
@@ -971,6 +972,8 @@ class SQLiteRepository(Repository):
                 items = [c for c in items if c.quote_id == quote_id]
             if job_id is not None:
                 items = [c for c in items if c.job_id == job_id]
+            if interview_id is not None:
+                items = [c for c in items if c.interview_id == interview_id]
             if status is not None:
                 items = [c for c in items if c.status is status]
             return page(items, limit, offset)
