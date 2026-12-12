@@ -110,7 +110,6 @@ def test_list_candidates_honours_interview_filter_in_extracted_branch(tmp_path):
     assert contradictory == []
 
 
-
 def test_local_backend_round_trips_customer_outcomes(tmp_path):
     backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
     _seed_job(backend)
