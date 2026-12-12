@@ -365,6 +365,7 @@ def restore_database(backup_path: str | Path, db_path: str) -> Path:
     try:
         shutil.copy2(bpath, db)
     except BaseException:
+        logging.exception("restore copy failed; rolling back %s", db)
         _rollback()
         raise
 
