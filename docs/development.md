@@ -967,6 +967,8 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/banners/catalog.test.ts` | `apps/studio/src/banners/catalog.ts`<br>`apps/studio/src/banners/types.ts` |
 | `apps/studio/src/banners/store.test.ts` | `apps/studio/src/banners/store.ts` |
 | `apps/studio/src/bff/auth/session.test.ts` | `apps/studio/src/bff/auth/session.ts` |
+| `apps/studio/src/bff/capabilities/browserModel.test.ts` | `apps/studio/src/bff/capabilities/browserModel.ts` |
+| `apps/studio/src/bff/capabilities/catalog.test.ts` | `apps/studio/src/bff/capabilities/catalog.ts` |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | `apps/studio/src/bff/capabilities/registry.ts` |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | `apps/studio/src/bff/chat/browserModel.ts` |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | `apps/studio/src/bff/chat/localRouter.ts`<br>`apps/studio/src/bff/chat/webLlmAdapter.ts` |
@@ -1383,6 +1385,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/test_underserved_threshold_parity.py` | `packages/core/src/agentic_odi_core/evaluation.py` |
 | `tests/test_worker_build_route.py` | — no direct source pair |
 | `tests/test_worker_capabilities_route.py` | — no direct source pair |
+| `tests/test_worker_capability_catalog.py` | — no direct source pair |
 | `tests/test_worker_csp_rationale.py` | — no direct source pair |
 | `tests/test_worker_deploy_route.py` | — no direct source pair |
 | `tests/test_worker_error_origin.py` | — no direct source pair |
