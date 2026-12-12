@@ -183,6 +183,25 @@ class Claim:
         }
 
 
+def _fence_spans(text: str) -> list[tuple[int, int]]:
+    """(start, stop) spans of triple-backtick/tilde fenced blocks, delimiters included.
+
+    An unterminated fence runs to EOF, matching ``_mask_code``'s masking.
+    """
+    spans: list[tuple[int, int]] = []
+    index = 0
+    while index < len(text):
+        marker = text[index : index + 3]
+        if marker in ("```", "~~~"):
+            end = text.find(marker, index + 3)
+            stop = len(text) if end == -1 else end + 3
+            spans.append((index, stop))
+            index = stop
+            continue
+        index += 1
+    return spans
+
+
 def _mask_code(text: str) -> str:
     """Blank out code spans, keeping every offset and newline in place.
 
@@ -193,8 +212,9 @@ def _mask_code(text: str) -> str:
     index = 0
     length = len(text)
     while index < length:
-        if text.startswith("```", index):
-            end = text.find("```", index + 3)
+        if text.startswith(("```", "~~~"), index):
+            marker = text[index : index + 3]
+            end = text.find(marker, index + 3)
             stop = length if end == -1 else end + 3
             for position in range(index, stop):
                 if chars[position] != "\n":
@@ -407,16 +427,17 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
         return claims
 
     masked = _mask_code(text)
+    fence_spans = _fence_spans(text)
     offset = 0
-    fenced = False
     for line in text.split("\n"):
         line_start = offset
         offset += len(line) + 1
         stripped = line.strip()
-        if stripped.startswith("```"):
-            fenced = not fenced
+        if any(
+            start <= line_start + len(line) and stop > line_start for start, stop in fence_spans
+        ):
             continue
-        if fenced or not stripped:
+        if not stripped:
             continue
         if _HEADING_PREFIX.match(line):
             continue
