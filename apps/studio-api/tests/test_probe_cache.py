@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import stat
 
 from agentic_odi_core import InMemoryRepository
 from agentic_odi_studio_api.app import create_app
@@ -186,6 +188,27 @@ def test_saving_config_writes_the_profile_the_cli_reads(monkeypatch, tmp_path):
         "model": "saved-model",
         "mcp_url": "http://saved:8000/mcp",
     }
+
+
+def test_saved_profile_file_is_owner_only(monkeypatch, tmp_path):
+    if os.name != "posix":
+        return
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+
+    response = _client().post(
+        "/api/config",
+        json={
+            "base_url": "http://saved/v1",
+            "api_key": "saved-key",
+            "model_name": "saved-model",
+            "mcp_url": "http://saved:8000/mcp",
+        },
+    )
+
+    assert response.status_code == 200
+    saved = tmp_path / "agentic-odi" / "llm_profile.json"
+    assert stat.S_IMODE(saved.stat().st_mode) == 0o600
+    assert stat.S_IMODE(saved.parent.stat().st_mode) == 0o700
 
 
 def test_saving_config_drops_the_cached_verdict(monkeypatch, tmp_path):
