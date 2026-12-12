@@ -34,7 +34,7 @@ on:
         default: false
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -58,7 +58,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           DISPATCH_TAG: ${{ inputs.tag }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           FORCE: ${{ inputs.force }}
         run: |
@@ -66,7 +65,7 @@ jobs:
           tag=""
           case "$EVENT" in
             push)              tag="${GITHUB_REF_NAME}" ;;
-            release)           tag="${RELEASE_TAG:-$GITHUB_REF_NAME}" ;;
+            release)           tag="${GITHUB_REF_NAME}" ;;
             workflow_dispatch) tag="$DISPATCH_TAG" ;;
             workflow_run)      tag="$RUN_BRANCH" ;;
           esac
@@ -135,6 +134,9 @@ jobs:
           - os: macos
             runner: macos-14
             target: macos_arm64
+          # `macos-15-intel` is GitHub's x86_64 macOS image, supported through
+          # August 2027. `macos-13` retired on 2025-12-04, and a job on a retired
+          # label queues forever instead of failing, stalling the whole release.
           - os: macos
             runner: macos-15-intel
             target: macos_x86_64
