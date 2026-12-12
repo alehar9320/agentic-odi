@@ -452,7 +452,8 @@ def store_cmd(
     from agentic_odi_core.paths import default_odi_db_path
     from agentic_odi_core.sqlite_repository import SQLiteRepository
 
-    db_path = context.config().db_path or str(default_odi_db_path())
+    configured_db_path = context.config().db_path
+    db_path = configured_db_path if configured_db_path is not None else str(default_odi_db_path())
     try:
         repo = SQLiteRepository(db_path=db_path)
     except Exception as exc:  # noqa: BLE001 - surfaced verbatim, it is the point

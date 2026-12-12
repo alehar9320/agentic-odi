@@ -172,3 +172,12 @@ def test_store_reports_the_env_override_when_no_db_flag_is_given(monkeypatch, tm
 
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)["db_path"] == str(odi)
+
+
+def test_store_refuses_a_blank_db_flag(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    result = runner.invoke(app, ["--no-update", "--db", "", "store", "--json"])
+
+    assert result.exit_code != 0
+    assert "blank" in result.output.lower()

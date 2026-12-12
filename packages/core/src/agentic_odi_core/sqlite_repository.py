@@ -83,6 +83,13 @@ class SQLiteRepository(Repository):
         workspace_id: str | None = None,
         device_id: str | None = None,
     ) -> None:
+        if db_path is not None and not str(db_path).strip():
+            # "" would open SQLite's anonymous temp DB: writes succeed and
+            # vanish on close. Refuse loudly instead (round 56).
+            raise OdiValidationError(
+                "db_path must not be blank: pass a file path, ':memory:', "
+                "or omit it for the default store"
+            )
         if db_path is None:
             db_path = str(default_odi_db_path())
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)

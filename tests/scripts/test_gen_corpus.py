@@ -5,7 +5,9 @@ from __future__ import annotations
 import sqlite3
 
 import gen_corpus
+import pytest
 from agentic_odi_core.corpus import REFERENCE_JOBS, REFERENCE_OUTCOMES, build_corpus
+from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 
@@ -57,3 +59,8 @@ def test_generator_replays_into_the_reference_study(tmp_path) -> None:
         repo.close()
 
     assert build_corpus().digest() == build_corpus().digest()
+
+
+def test_gen_corpus_refuses_a_blank_out() -> None:
+    with pytest.raises(ValidationError, match="blank"):
+        gen_corpus.main(["--out", ""])
