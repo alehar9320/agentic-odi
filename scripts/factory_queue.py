@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
+import math
 import subprocess
 from collections import Counter
 from dataclasses import dataclass
@@ -43,8 +43,6 @@ from pr_triage import (
 
 SCHEMA_VERSION = "factory-queue-v1"
 STALE_CLAIM_AGE = timedelta(hours=24)
-# Whole-token issue references: "#12" in "#123"/"#123456" must not match.
-_ISSUE_REF_RE = re.compile(r"(?<![\w#])#(\d+)(?!\w)")
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
@@ -76,9 +74,6 @@ class PRCandidate:
     author_login: str
     head_ref: str
     body: str
-    # The payload's author type ("Bot"/"User"/...). Defaults to "User" for
-    # payloads that carry no type, preserving the previous classification.
-    author_type: str = "User"
 
 
 def _ci_status_from_rollup(rollup: Any) -> str:
@@ -131,13 +126,6 @@ def parse_candidates(raw: object, repo: str | None = None) -> list[PRCandidate]:
         )
         author_obj = item.get("author") or {}
         author_login = str(author_obj.get("login") or "") if isinstance(author_obj, dict) else ""
-        author_type = (
-            author_obj.get("type")
-            if isinstance(author_obj, dict)
-            and isinstance(author_obj.get("type"), str)
-            and author_obj.get("type")
-            else "User"
-        )
         merge_state = str(item.get("mergeStateStatus") or "UNKNOWN").upper()
         ci_status = _ci_status_from_rollup(item.get("statusCheckRollup"))
         out.append(
@@ -156,7 +144,6 @@ def parse_candidates(raw: object, repo: str | None = None) -> list[PRCandidate]:
                 labels=labels,
                 files=files,
                 author_login=author_login,
-                author_type=author_type,
                 head_ref=str(item.get("headRefName") or ""),
                 body=str(item.get("body") or ""),
             )
@@ -165,8 +152,7 @@ def parse_candidates(raw: object, repo: str | None = None) -> list[PRCandidate]:
 
 
 def _pick_size(labels: frozenset[str]) -> str:
-    # Fail-safe: largest present wins, mirroring _pick_risk's HIGH-first.
-    for s in ("size/XL", "size/L", "size/M", "size/S", "size/XS"):
+    for s in ("size/XS", "size/S", "size/M", "size/L", "size/XL"):
         if s in labels:
             return s
     return "size/M"
@@ -234,7 +220,7 @@ def rank_pr_actions(candidates: list[PRCandidate], now: datetime) -> list[dict[s
 
         vendor = classify_provenance(
             pr_user_login=pr.author_login,
-            pr_user_type=pr.author_type,
+            pr_user_type="User",
             branch=pr.head_ref,
             commit_identities=[],
         )
@@ -293,7 +279,6 @@ def find_stale_claims(
     repo_slug = repo or "alehar9320/agentic-odi"
     stale: list[dict[str, Any]] = []
     joined_bodies = "\n".join(open_pr_bodies)
-    referenced = {int(m) for m in _ISSUE_REF_RE.findall(joined_bodies)}
     for issue in issues:
         if not isinstance(issue, dict):
             continue
@@ -301,7 +286,7 @@ def find_stale_claims(
         updated_at = _ts(str(issue.get("updatedAt") or "1970-01-01T00:00:00Z"))
         if now - updated_at <= STALE_CLAIM_AGE:
             continue
-        if number in referenced:
+        if f"#{number}" in joined_bodies:
             continue
         age_hours = int((now - updated_at).total_seconds() // 3600)
         stale.append(
@@ -327,10 +312,7 @@ def compute_velocity(merged_prs: list[dict[str, Any]], now: datetime) -> dict[st
             if not isinstance(pr, dict) or not pr.get("mergedAt"):
                 continue
             merged_at = _ts(str(pr["mergedAt"]))
-            # The window is [now - days, now]: a future-dated merge (clock
-            # skew or malformed payload) is not yet velocity, however real
-            # it will become when time catches up.
-            if cutoff <= merged_at <= now:
+            if merged_at >= cutoff:
                 rows.append((pr, merged_at))
 
         durations: list[float] = []
@@ -339,14 +321,14 @@ def compute_velocity(merged_prs: list[dict[str, Any]], now: datetime) -> dict[st
         for pr, merged_at in rows:
             created_at = _ts(str(pr.get("createdAt") or pr["mergedAt"]))
             durations.append(max(0.0, (merged_at - created_at).total_seconds() / 3600.0))
-            author_obj = pr.get("author") if isinstance(pr.get("author"), dict) else {}
+            author = (
+                (pr.get("author") or {}).get("login", "")
+                if isinstance(pr.get("author"), dict)
+                else ""
+            )
             vendor = classify_provenance(
-                pr_user_login=str(author_obj.get("login") or ""),
-                pr_user_type=(
-                    author_obj.get("type")
-                    if isinstance(author_obj.get("type"), str) and author_obj.get("type")
-                    else "User"
-                ),
+                pr_user_login=str(author),
+                pr_user_type="User",
                 branch=str(pr.get("headRefName") or ""),
                 commit_identities=[],
             )
@@ -355,8 +337,17 @@ def compute_velocity(merged_prs: list[dict[str, Any]], now: datetime) -> dict[st
             if match:
                 try:
                     meta = json.loads(match.group(1))
-                    if isinstance(meta, dict) and isinstance(meta.get("cost_usd"), (int, float)):
-                        reported_costs.append(float(meta["cost_usd"]))
+                    if isinstance(meta, dict):
+                        cost = meta.get("cost_usd")
+                        # Self-reported telemetry: a bool is not a number, and
+                        # negative/non-finite values are malformed, not spend.
+                        if (
+                            isinstance(cost, (int, float))
+                            and not isinstance(cost, bool)
+                            and math.isfinite(cost)
+                            and cost >= 0
+                        ):
+                            reported_costs.append(float(cost))
                 except ValueError:
                     pass
 
