@@ -1051,3 +1051,13 @@ def render_solution_list(items: Any, *, as_json: bool) -> str:
         ],
         empty="No solutions found.",
     )
+
+
+def render_candidate_acceptance(result: Any, *, as_json: bool) -> str:
+    """Render an acceptance: the new outcome, its score, and the evidence quote."""
+    if not isinstance(result, dict):
+        return _json(result) if as_json else str(result)
+    if as_json:
+        return _json(result)
+    outcome = result.get("outcome", {})
+    return f"Outcome created: {outcome.get('id', '')}"

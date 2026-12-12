@@ -795,6 +795,8 @@ The copilot does not only talk. When a surface carries the evidence better than 
 paragraph, the agent renders one **inline in the conversation**: a scored
 outcome, a ranked opportunity board, a before/after simulation of a bet, a
 customer quote with its lineage, the eight-stage job map, an opportunity thesis,
+a decision record, an outcome-based segment, the strategy it implies, or the
+candidate review queue with each proposal beside the sentence it came from.
 a decision record, an outcome-based segment, the strategy it implies, or a
 finding with the number and the step behind it.
 Three properties keep this safe and cheap to extend:
