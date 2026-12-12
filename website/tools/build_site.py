@@ -810,6 +810,16 @@ def build(out_dir: Path, *, check: bool = False) -> int:
             raise SystemExit(1)
         return len(files)
 
+    # Containment pre-pass, before anything is deleted or written: every
+    # rendered name must resolve inside the output directory. A crafted
+    # guide slug (``../../../pwned``) or an absolute rendered name would
+    # otherwise write outside --out anywhere writable.
+    resolved_out = out_dir.resolve()
+    for name in files:
+        target = (resolved_out / name).resolve()
+        if not target.is_relative_to(resolved_out):
+            raise ValueError(f"rendered file {name!r} escapes the output directory {resolved_out}")
+
     if out_dir.exists():
         shutil.rmtree(out_dir)
     for name, data in files.items():

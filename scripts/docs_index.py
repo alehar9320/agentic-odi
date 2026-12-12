@@ -41,6 +41,10 @@ BEGIN_MARKER = "<!-- BEGIN GENERATED: docs -->"
 END_MARKER = "<!-- END GENERATED: docs -->"
 
 FRONT_MATTER_RE = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
+# A slug becomes a URL segment AND a filesystem path segment
+# (``docs/{slug}/index.html``) in the website build, so it must be a plain
+# lowercase kebab token: no separators, dots, or traversal can slip through.
+_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _FRONT_MATTER_STRIP_RE = re.compile(r"^---\n.*?\n---\n?", re.DOTALL)
 
 # Virtual pages have no markdown source file: they are rendered from templates
@@ -120,6 +124,8 @@ def collect_guides() -> list[dict[str, Any]]:
         if missing:
             raise ValueError(f"{relative}: missing front matter fields: {missing}")
         slug = fm.get("slug", path.stem)
+        if not _SLUG_RE.match(str(slug)):
+            raise ValueError(f"{relative}: invalid slug {slug!r}: must match {_SLUG_RE.pattern}")
         guides.append(
             {
                 "source": f"docs/{relative}",
@@ -136,6 +142,15 @@ def collect_guides() -> list[dict[str, Any]]:
     # keep being built; without them the MCP reference page is never emitted and
     # the site's content-sync tests fail.
     guides.extend(VIRTUAL_PAGES)
+    seen_slugs: dict[str, str] = {}
+    for guide in guides:
+        slug = str(guide["slug"])
+        if slug in seen_slugs:
+            raise ValueError(
+                f"duplicate slug {slug!r}: {guide.get('source', '<virtual>')} and "
+                f"{seen_slugs[slug]} would overwrite each other's page"
+            )
+        seen_slugs[slug] = str(guide.get("source", "<virtual>"))
     return guides
 
 
