@@ -269,13 +269,13 @@ def stats(
     records = _records(store, workspace_id)
     summary: dict[str, dict[str, Any]] = {}
     for name in FUNNEL_NAMES:
-        seen = [
-            str(event["payload"].get("at"))
-            for event in records
-            if event["payload"].get("name") == name
-        ]
+        matching = [event for event in records if event["payload"].get("name") == name]
+        # Bounds come only from string timestamps: a payload missing `at`
+        # (or carrying a non-string) still counts as an occurrence, but
+        # republishing str(None) as a timestamp would invent history.
+        seen = [at for event in matching if isinstance((at := event["payload"].get("at")), str)]
         summary[name] = {
-            "counts": len(seen),
+            "counts": len(matching),
             "first_seen": seen[0] if seen else None,
             "last_seen": seen[-1] if seen else None,
         }
