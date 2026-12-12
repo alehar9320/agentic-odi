@@ -59,7 +59,7 @@ def _clean_speaker(text: str) -> str:
 def _time_to_ms(value: str) -> int:
     parts = value.split(":")
     if len(parts) == 2:
-        hours = 0
+        hours = "0"
         minutes, rest = parts
     else:
         hours, minutes, rest = parts
