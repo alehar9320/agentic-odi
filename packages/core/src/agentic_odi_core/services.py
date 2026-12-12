@@ -2810,7 +2810,9 @@ class ODIService:
             return None
         resolved: list[dict[str, str]] = []
         seen: set[tuple[str, str]] = set()
-        for entry in objectives:
+        for index, entry in enumerate(objectives):
+            if not isinstance(entry, Mapping) or "field" not in entry or "text" not in entry:
+                raise ValidationError(f"objective link {index} must have 'field' and 'text'")
             field = str(entry["field"])
             objective = self._resolve_objective(field, str(entry["text"]))
             if (objective.field, objective.key) in seen:
