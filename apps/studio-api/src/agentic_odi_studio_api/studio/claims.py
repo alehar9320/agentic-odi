@@ -373,11 +373,15 @@ class EvidenceIndex:
         arguments: dict[str, Any] | None = None,
         result_text: str | None = None,
     ) -> None:
-        """Collect the ids one evidence tool call used or returned."""
+        """Collect the records one evidence tool call returned.
+
+        Arguments are the model's assertions, never evidence of existence:
+        remembering an argument id would let a fabricated citation classify
+        as cited. Only records parsed from the result enter the index; the
+        resolver remains the fallback for ids no tool returned.
+        """
         if tool_name not in EVIDENCE_TOOLS:
             return
-        # The result carries the record's label; the arguments only carry an id.
-        # Reading the result first keeps the better snapshot.
         if result_text:
             try:
                 payload = json.loads(result_text)
@@ -388,16 +392,6 @@ class EvidenceIndex:
                     snapshot = _snapshot_from_record(record)
                     if snapshot is not None:
                         self.remember(snapshot)
-        if arguments:
-            for key in ("evidence_id", "id"):
-                value = arguments.get(key)
-                if isinstance(value, str) and value.strip():
-                    self.remember(EvidenceSnapshot(value.strip(), value.strip(), ""))
-            raw_ids = arguments.get("evidence_ids")
-            if isinstance(raw_ids, list):
-                for value in raw_ids:
-                    if isinstance(value, str) and value.strip():
-                        self.remember(EvidenceSnapshot(value.strip(), value.strip(), ""))
 
     def resolve(self, evidence_id: str) -> EvidenceSnapshot | None:
         known = self.snapshots.get(evidence_id)

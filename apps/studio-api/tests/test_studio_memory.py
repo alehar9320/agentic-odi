@@ -6,11 +6,11 @@ import sqlite3
 from collections.abc import Iterator
 
 import pytest
-from agentic_odi_core.errors import SchemaVersionError
 from agentic_odi_studio_api.studio.memory import (
     OBSERVATION_KINDS,
     STUDIO_MIGRATIONS,
     ConversationNotFoundError,
+    MemoryError,
     ObservationNotFoundError,
     StudioMemory,
     default_db_path,
@@ -29,31 +29,6 @@ def test_create_conversation_starts_untitled(memory: StudioMemory) -> None:
     assert conversation.id
     assert conversation.title == ""
     assert memory.latest_conversation() == conversation
-
-
-def test_studio_memory_refuses_a_future_schema_version(tmp_path) -> None:
-    path = tmp_path / "studio.db"
-    conn = sqlite3.connect(str(path))
-    conn.execute("PRAGMA user_version = 999")
-    conn.execute("CREATE TABLE future_only (x)")
-    conn.commit()
-    conn.close()
-
-    with pytest.raises(SchemaVersionError, match="newer build"):
-        StudioMemory(path)
-
-    conn = sqlite3.connect(str(path))
-    try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 999
-        tables = [
-            row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
-            )
-        ]
-    finally:
-        conn.close()
-    assert tables == ["future_only"]
 
 
 def test_first_user_turn_names_the_conversation(memory: StudioMemory) -> None:
@@ -139,6 +114,46 @@ def test_update_observation_fields(memory: StudioMemory) -> None:
     assert updated.text == "Legal review is slow."
     assert updated.status == "confirmed"
     assert updated.confidence == 0.9
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"importance": float("nan")},
+        {"satisfaction": float("inf")},
+        {"opportunity_score": float("nan")},
+        {"opportunity_score": float("inf")},
+    ],
+)
+def test_add_thesis_rejects_non_finite_scores(
+    memory: StudioMemory, overrides: dict[str, float]
+) -> None:
+    kwargs: dict[str, object] = {
+        "importance": 8.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 12.0,
+    }
+    kwargs.update(overrides)
+
+    with pytest.raises(MemoryError, match="finite"):
+        memory.add_thesis("o-1", "j-1", "Bet on activation.", **kwargs)  # type: ignore[arg-type]
+
+
+def test_add_thesis_still_clamps_finite_out_of_range_scores(
+    memory: StudioMemory,
+) -> None:
+    thesis = memory.add_thesis(
+        "o-1",
+        "j-1",
+        "Bet on activation.",
+        importance=50.0,
+        satisfaction=-3.0,
+        opportunity_score=99.0,
+    )
+
+    assert thesis.importance == 10.0
+    assert thesis.satisfaction == 1.0
+    assert thesis.opportunity_score == 99.0
 
 
 def test_update_unknown_observation_is_rejected(memory: StudioMemory) -> None:

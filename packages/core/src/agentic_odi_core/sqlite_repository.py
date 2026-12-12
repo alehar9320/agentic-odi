@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
@@ -58,6 +59,8 @@ from agentic_odi_core.repository import (
     sort_outcomes,
     unread_signals,
 )
+
+log = logging.getLogger(__name__)
 
 #: Writes that are derived from the store rather than inputs to it. Their own
 #: revision must not make a later derivation look stale. Signals are facts
@@ -135,6 +138,7 @@ class SQLiteRepository(Repository):
         self._last_input_event_id = 0
         self._legacy_method_ids = set()
         self._method_backfilled_ids = set()
+        self._warned_merge_drops: set[tuple[str, str, str]] = set()
         for ev in self.store.get_stream(workspace_id=self._workspace_id, replay_order=True):
             self._apply_event(ev)
 
@@ -455,17 +459,27 @@ class SQLiteRepository(Repository):
         ]:
             del self.alternative_links[key]
 
-    @staticmethod
-    def _merge_updates(entities: dict[str, Any], p: dict, model: type[BaseModel]) -> None:
+    def _warn_merge_drop(self, model: type[BaseModel], entity_id: Any, reason: str) -> None:
+        key = (model.__name__, str(entity_id), reason)
+        if key in self._warned_merge_drops:
+            return
+        self._warned_merge_drops.add(key)
+        log.warning("dropping replayed %s update for %s: %s", model.__name__, entity_id, reason)
+
+    def _merge_updates(self, entities: dict[str, Any], p: dict, model: type[BaseModel]) -> None:
         entity = entities.get(p["id"])
         if entity is None:
+            self._warn_merge_drop(model, p["id"], "missing entity")
             return
         current = entity.model_dump(mode="json", exclude_unset=True)
         current.update(p.get("updates", {}))
         try:
             entities[p["id"]] = model.model_validate(current)
         except ValidationError:
-            pass
+            # Replay must converge, not crash on one bad historical event --
+            # but the drop must be visible: log and snapshot disagreeing is
+            # exactly what an operator needs to see.
+            self._warn_merge_drop(model, p["id"], "failed validation")
 
     def last_event_id(self) -> int:
         """Rowid of the event most recently applied, 0 before any write."""
@@ -963,7 +977,6 @@ class SQLiteRepository(Repository):
         status: CandidateStatus | None = None,
         limit: int | None = None,
         offset: int = 0,
-        interview_id: str | None = None,
     ) -> list[ExtractedCandidate]:
         with self._lock:
             self._sync()
@@ -972,8 +985,6 @@ class SQLiteRepository(Repository):
                 items = [c for c in items if c.quote_id == quote_id]
             if job_id is not None:
                 items = [c for c in items if c.job_id == job_id]
-            if interview_id is not None:
-                items = [c for c in items if c.interview_id == interview_id]
             if status is not None:
                 items = [c for c in items if c.status is status]
             return page(items, limit, offset)
@@ -1399,8 +1410,6 @@ class SQLiteRepository(Repository):
     def list_messages(
         self, conversation_id: str, limit: int | None = None, before: str | None = None
     ) -> list[Message]:
-        if limit is not None and limit < 0:
-            raise ValueError("limit must be >= 0")
         with self._lock:
             self._sync()
             items = [
@@ -1410,11 +1419,10 @@ class SQLiteRepository(Repository):
             ]
             if before is not None:
                 ids = [message.id for message in items]
-                if before not in ids:
-                    raise ValueError(f"unknown message: {before}")
-                items = items[: ids.index(before)]
+                if before in ids:
+                    items = items[: ids.index(before)]
             if limit is not None:
-                items = items[-limit:] if limit else []
+                items = items[-limit:]
             return items
 
     def save_brief(self, brief: Brief) -> Brief:

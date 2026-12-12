@@ -23,6 +23,7 @@ from agentic_odi_studio_api.studio.errors import StudioHTTPError
 from agentic_odi_studio_api.studio.paths import load_token
 from agentic_odi_studio_api.studio.probes import is_endpoint_reachable
 from agentic_odi_studio_api.studio.seed import seed_payload
+from agentic_odi_studio_api.studio.sharing import is_loopback_base
 
 log = logging.getLogger(__name__)
 
@@ -32,9 +33,14 @@ CanvasKind = Literal["live", "seed", "empty"]
 
 
 def _client(url: str) -> McpClient:
-    """The MCP client the server will accept: it gates every tool call."""
+    """The MCP client the server will accept: it gates every tool call.
+
+    The sidecar token is scoped to loopback origins only: it is the
+    credential for this machine's API, so a foreign or LAN MCP URL must
+    never receive it (mirrors the LLM stored-key origin rule).
+    """
     token = load_token()
-    headers = {"Authorization": f"Bearer {token}"} if token else None
+    headers = {"Authorization": f"Bearer {token}"} if token and is_loopback_base(url) else None
     return McpClient(StreamableHttpTransport(url=url, headers=headers))
 
 
