@@ -325,7 +325,12 @@ class LocalBackend(Backend):
             kwargs["limit"] = args["limit"]
         if "offset" in args:
             kwargs["offset"] = args["offset"]
-        outcomes = self.service.get_outcomes(**kwargs)
+        if "sort" in args:
+            kwargs["sort"] = args["sort"]
+        try:
+            outcomes = self.service.get_outcomes(**kwargs)
+        except ValueError as exc:
+            raise BackendError(str(exc)) from exc
         return [outcome.model_dump() for outcome in outcomes]
 
     def _get_outcome(self, args: dict[str, Any]) -> dict[str, Any]:
