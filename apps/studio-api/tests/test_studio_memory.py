@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Iterator
 
 import pytest
+from agentic_odi_core.errors import SchemaVersionError
 from agentic_odi_studio_api.studio.memory import (
     OBSERVATION_KINDS,
     STUDIO_MIGRATIONS,
@@ -28,6 +29,31 @@ def test_create_conversation_starts_untitled(memory: StudioMemory) -> None:
     assert conversation.id
     assert conversation.title == ""
     assert memory.latest_conversation() == conversation
+
+
+def test_studio_memory_refuses_a_future_schema_version(tmp_path) -> None:
+    path = tmp_path / "studio.db"
+    conn = sqlite3.connect(str(path))
+    conn.execute("PRAGMA user_version = 999")
+    conn.execute("CREATE TABLE future_only (x)")
+    conn.commit()
+    conn.close()
+
+    with pytest.raises(SchemaVersionError, match="newer build"):
+        StudioMemory(path)
+
+    conn = sqlite3.connect(str(path))
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 999
+        tables = [
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+            )
+        ]
+    finally:
+        conn.close()
+    assert tables == ["future_only"]
 
 
 def test_first_user_turn_names_the_conversation(memory: StudioMemory) -> None:
