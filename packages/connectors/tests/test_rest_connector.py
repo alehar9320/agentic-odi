@@ -379,20 +379,13 @@ def test_next_url_rejects_cross_origin_cursors() -> None:
 def test_default_fetch_bounds_response_reads(monkeypatch) -> None:
     import agentic_odi_connectors.rest.connector as rest_connector
 
-    class _Response:
-        status = 200
-
-        def read(self, size=-1):
-            return b"x" * 100 if not size or size < 0 else b"x" * size
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * (rest_connector.MAX_RESPONSE_BYTES + 1))
 
     monkeypatch.setattr(
-        rest_connector.urllib.request, "urlopen", lambda req, timeout=None: _Response()
+        rest_connector,
+        "new_sync_http_client",
+        lambda **kwargs: httpx.Client(transport=httpx.MockTransport(handler)),
     )
 
     with pytest.raises(ValueError, match="exceeds"):
