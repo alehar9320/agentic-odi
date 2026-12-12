@@ -41,7 +41,7 @@ def test_every_tool_has_summary_effect_and_returns() -> None:
 
 def test_effect_derivation_matches_naming_rule() -> None:
     """Known pure calculations are reads; other unrecognized verbs default to writes."""
-    pure_calculations = {"evaluate_outcome", "compute_opportunity"}
+    pure_calculations = {"evaluate_outcome", "compute_opportunity", "explain_opportunity"}
     # A ``links_*`` name is not self-describing, so a read link tool declares its
     # effect explicitly rather than relying on the prefix rule.
     read_exceptions = {"links_list", "links_traverse", "links_suggest"}

@@ -399,6 +399,15 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["statement"],
                 "type": "object",
             },
+            "explain_opportunity": {
+                "additionalProperties": False,
+                "properties": {
+                    "importance": {"type": "number"},
+                    "satisfaction": {"type": "number"},
+                },
+                "required": ["importance", "satisfaction"],
+                "type": "object",
+            },
             "extract_candidates": {
                 "additionalProperties": False,
                 "properties": {
@@ -1428,6 +1437,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "A verdict with coded issues and suggestions.",
                 "stage": "2",
                 "summary": "Evaluate an outcome statement against ODI format rules.",
+            },
+            "explain_opportunity": {
+                "arguments": ["importance", "satisfaction"],
+                "effect": "read",
+                "required": ["importance", "satisfaction"],
+                "returns": "Explanation dict.",
+                "stage": "4",
+                "summary": "Explain how an ODI opportunity score is computed.",
             },
             "extract_candidates": {
                 "arguments": ["job_id", "job_name", "quote", "quote_id", "stage_hint"],

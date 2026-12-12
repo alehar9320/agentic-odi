@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-101 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+102 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -213,6 +213,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `evaluate_outcome` | `read` | 2 | `statement` | Check a statement against the ODI format before saving it. |
 | `get_odi_schema` | `read` | — | — | Return the canonical JSON schema for every ODI entity. |
 | `compute_opportunity` | `read` | 4 | `importance`, `satisfaction` | Score an importance and satisfaction pair. |
+| `explain_opportunity` | `read` | 4 | `importance`, `satisfaction` |  |
 | `get_odi_framework_guidelines` | `read` | — | — | Say which tool to use at each stage of ODI. |
 | `get_capabilities` | `read` | — | — | Describe what the assistant can help with. |
 | `get_capabilities_manifest` | `read` | — | — | Return the whole tool surface as machine-readable JSON. |

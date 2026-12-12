@@ -154,6 +154,7 @@ from agentic_odi_core.models import (
     compute_opportunity_score,
     confidence_weighted_inputs,
     create_job,
+    explain_opportunity_score,
     job_stage_catalog,
     utc_now_iso,
 )
@@ -522,6 +523,7 @@ __all__ = [
     "TemplateEngine",
     "build_repository",
     "compute_opportunity_score",
+    "explain_opportunity_score",
     "confidence_weighted_inputs",
     "configure_logging",
     "create_job",

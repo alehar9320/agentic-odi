@@ -319,7 +319,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/guidance.test.ts` | — |
 | `apps/studio/src/lib/intro.test.ts` | — |
 | `apps/studio/src/lib/modelEndpoint.test.ts` | Every shape a person may write it in, including the one docs/local-llm.md |
-| `apps/studio/src/lib/odi.test.ts` | The fixture is the contract between the Python service and the TypeScript |
+| `apps/studio/src/lib/odi.test.ts` | Vitest runs with the studio package as its working directory. |
 | `apps/studio/src/lib/offlinePage.test.ts` | #546: the offline shell is a page, not a React route, so the only way to keep |
 | `apps/studio/src/lib/onlineStatus.test.tsx` | jsdom's `navigator.onLine` is a plain property; redefine it per test and put |
 | `apps/studio/src/lib/palette.test.ts` | — |

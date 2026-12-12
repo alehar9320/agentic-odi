@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -32,6 +32,19 @@ import {
   UNSCORED_LABEL,
 } from "./odi";
 
+interface OpportunityScoreRow {
+  importance: number;
+  satisfaction: number;
+  score: number;
+  underserved: boolean;
+}
+
+// Vitest runs with the studio package as its working directory.
+const SHARED_FIXTURE = join(
+  process.cwd(),
+  "../../packages/core/tests/fixtures/opportunity_scores.json",
+);
+const SHARED_ROWS = JSON.parse(readFileSync(SHARED_FIXTURE, "utf8")) as OpportunityScoreRow[];
 // The fixture is the contract between the Python service and the TypeScript
 // client. It lives in `packages/core/tests/fixtures/opportunity-score.json` and
 // is read by both languages; neither side may re-derive its expected values.
@@ -115,6 +128,17 @@ describe("opportunityScore", () => {
   it("never subtracts when satisfaction exceeds importance", () => {
     expect(opportunityScore(4, 9)).toBeCloseTo(4, 5);
     expect(opportunityScore(8, 8)).toBeCloseTo(8, 5);
+  });
+});
+
+describe("opportunityScore against packages/core's fixture", () => {
+  it("explains every committed row the same way Python does", () => {
+    expect(SHARED_ROWS).toHaveLength(5);
+    for (const row of SHARED_ROWS) {
+      const score = opportunityScore(row.importance, row.satisfaction);
+      expect(score, `${row.importance}/${row.satisfaction}`).toBeCloseTo(row.score, 5);
+      expect(isUnderserved(score), `${row.importance}/${row.satisfaction}`).toBe(row.underserved);
+    }
   });
 });
 
