@@ -153,6 +153,37 @@ def test_an_empty_key_is_rejected_and_the_stored_one_kept(tmp_path, monkeypatch)
     assert load_model_key() == KEY
 
 
+def test_post_settings_rejects_empty_key_without_persisting_other_changes(
+    tmp_path, monkeypatch
+) -> None:
+    client = _client(tmp_path, monkeypatch)
+    client.post("/api/settings", json={"base_url": "http://original.example/v1"})
+
+    response = client.post(
+        "/api/settings", json={"base_url": "http://changed.example/v1", "api_key": ""}
+    )
+
+    assert response.status_code == 422
+    assert client.get("/api/settings").json()["base_url"] == "http://original.example/v1"
+
+
+def test_post_settings_rolls_back_settings_when_the_key_cannot_be_saved(
+    tmp_path, monkeypatch
+) -> None:
+    client = _client(tmp_path, monkeypatch)
+    client.post("/api/settings", json={"base_url": "http://original.example/v1"})
+    blocker = tmp_path / "config" / "agentic-odi"
+    blocker.parent.mkdir(parents=True, exist_ok=True)
+    blocker.write_text("not a directory", encoding="utf-8")
+
+    response = client.post(
+        "/api/settings", json={"base_url": "http://changed.example/v1", "api_key": KEY}
+    )
+
+    assert response.status_code == 500
+    assert client.get("/api/settings").json()["base_url"] == "http://original.example/v1"
+
+
 def test_the_config_endpoint_still_leaks_nothing(tmp_path, monkeypatch) -> None:
     client = _client(tmp_path, monkeypatch)
     client.post("/api/settings", json={"api_key": KEY})
