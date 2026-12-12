@@ -121,6 +121,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Candidates
+         * @description List proposed candidates, filtered by interview and/or status.
+         */
+        get: operations["get_candidates_api_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Duplicate Candidates
+         * @description Suggest groups of proposed candidates that look like the same need.
+         *
+         *     Read-only: nothing is written and nothing is merged. A match is a
+         *     suggestion; a person picks the target and merges the rest into it.
+         */
+        get: operations["get_duplicate_candidates_api_candidates_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates/{candidate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Candidate
+         * @description Accept, reject, merge, or edit one candidate without losing its evidence.
+         *
+         *     ``{"status": "accepted"}`` needs the outcome's importance and satisfaction;
+         *     ``{"status": "rejected"}`` needs a nonblank reason; ``{"status": "merged"}``
+         *     needs the accepted outcome id in ``merged_into``; omitting ``status`` edits
+         *     the statement only.
+         */
+        patch: operations["patch_candidate_api_candidates__candidate_id__patch"];
+        trace?: never;
+    };
     "/api/canvas": {
         parameters: {
             query?: never;
@@ -2078,6 +2146,36 @@ export interface components {
             value_metrics?: components["schemas"]["ValueMetric"][];
         };
         /**
+         * DecideCandidateRequest
+         * @description One reviewer decision on a candidate.
+         *
+         *     ``status`` is ``accepted``, ``rejected`` or ``merged``. Accepting requires
+         *     the importance and satisfaction the outcome contract needs; rejecting
+         *     requires a nonblank ``reason``; merging requires the accepted outcome id in
+         *     ``merged_into``. Omitting ``status`` edits the statement only.
+         */
+        DecideCandidateRequest: {
+            /** Importance */
+            importance?: number | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Merged Into */
+            merged_into?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Satisfaction */
+            satisfaction?: number | null;
+            /** Statement */
+            statement?: string | null;
+            /** Status */
+            status?: ("accepted" | "rejected" | "merged") | null;
+            /** Step Id */
+            step_id?: string | null;
+        };
+        /**
          * Direction
          * @enum {string}
          */
@@ -3345,6 +3443,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BriefResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_candidates_api_candidates_get: {
+        parameters: {
+            query?: {
+                interview_id?: string | null;
+                status?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_duplicate_candidates_api_candidates_duplicates_get: {
+        parameters: {
+            query?: {
+                interview_id?: string | null;
+                threshold?: number | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_candidate_api_candidates__candidate_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideCandidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

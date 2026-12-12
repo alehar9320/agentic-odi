@@ -216,6 +216,8 @@ class DecideCandidateRequest(BaseModel):
     step_id: str | None = None
     merged_into: str | None = None
     mcp_url: str = ""
+
+
 class AddAlternativeRequest(BaseModel):
     mcp_url: str = ""
     job_id: str
