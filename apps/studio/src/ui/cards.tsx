@@ -1,3 +1,4 @@
+import { isSimulatedCanvas } from "../lib/canvasProvenance";
 import {
   formatMemberMean,
   formatOpportunityScore,
@@ -8,7 +9,7 @@ import {
 } from "../lib/odi";
 import { useStudio } from "../state/StudioContext";
 import { readActions } from "./actions";
-import { ActionRow, MeterBar, ScorePill, type NodeProps } from "./primitives";
+import { ActionRow, MeterBar, ScorePill, StatValue, type NodeProps } from "./primitives";
 import { num, str, type Tone } from "./props";
 import { Markdown } from "../components/chat/Markdown";
 
@@ -61,7 +62,7 @@ function memberList(value: unknown): SegmentMember[] {
       statement:
         typeof candidate.statement === "string" && candidate.statement !== ""
           ? candidate.statement
-          : candidate.id,
+          : "Untitled outcome",
       opportunityScore: typeof score === "number" && Number.isFinite(score) ? score : null,
     });
   }
@@ -113,9 +114,10 @@ export function OutcomeCard({ node }: NodeProps) {
     <article
       className={`ui-card ui-card--outcome${underserved ? " ui-card--urgent" : ""}`}
       aria-label={`Outcome ${id}`}
+      title={id}
     >
       <header className="ui-card__head">
-        <span className="ui-card__id">{id}</span>
+        <span className="ui-card__id">Outcome</span>
         {sample ? (
           <span
             className="badge badge--amber"
@@ -214,7 +216,7 @@ export function OpportunityBoard({ node }: NodeProps) {
   const title = str(node.props, "title");
   const rows = recordList(node.props.outcomes)
     .map((outcome) => ({
-      id: str(outcome, "id", "—"),
+      id: str(outcome, "id"),
       statement: str(outcome, "statement"),
       score: scoreOf(outcome),
     }))
@@ -238,10 +240,12 @@ export function OpportunityBoard({ node }: NodeProps) {
               return (
                 <tr
                   className={underserved ? "ui-table__row--urgent" : undefined}
-                  key={`${row.id}-${index}`}
+                  key={`${row.id || index}-${index}`}
                 >
                   <td>
-                    <span className="ui-card__id">{row.id}</span>
+                    <span className="ui-card__id" title={row.id || undefined}>
+                      Outcome
+                    </span>
                     <span className="ui-table__statement">{row.statement}</span>
                   </td>
                   <td>
@@ -291,9 +295,10 @@ export function ImpactSimulation({ node }: NodeProps) {
     <article
       className="ui-card ui-card--impact"
       aria-label={`Impact simulation for ${outcomeId}`}
+      title={outcomeId}
     >
       <header className="ui-card__head">
-        <span className="ui-card__id">{outcomeId}</span>
+        <span className="ui-card__id">Outcome</span>
         <span className="ui-caption">Impact simulation</span>
         <span className="badge badge--amber">Simulated</span>
       </header>
@@ -451,7 +456,7 @@ export function DecisionRecord({ node }: NodeProps) {
         {outcomeId ? (
           <div className="ui-field">
             <dt>Serves</dt>
-            <dd>{outcomeId}</dd>
+            <dd title={outcomeId}>{str(node.props, "statement") || "an outcome"}</dd>
           </div>
         ) : null}
         <div className="ui-field">
@@ -491,7 +496,7 @@ function formatConfidence(confidence: number): string {
 
 export function SegmentCard({ node }: NodeProps) {
   const id = str(node.props, "id", "Segment");
-  const name = str(node.props, "name", id);
+  const name = str(node.props, "name", "Segment");
   const people = str(node.props, "people");
   const jobStatement = str(node.props, "jobStatement");
   const rationale = str(node.props, "rationale");
@@ -514,10 +519,9 @@ export function SegmentCard({ node }: NodeProps) {
   }
 
   return (
-    <article className="ui-card ui-card--segment" aria-label={`Segment: ${name}`}>
+    <article className="ui-card ui-card--segment" aria-label={`Segment: ${name}`} title={id}>
       <header className="ui-card__head">
-        <span className="ui-card__id">{id}</span>
-        <span className="ui-caption">Segment</span>
+        <span className="ui-card__id">Segment</span>
         {/* A verdict is never shown apart from the confidence behind it. */}
         <ScorePill tone={VERDICT_TONE[verdict] ?? "neutral"}>
           {`${VERDICT_LABEL[verdict] ?? verdict} · ${formatConfidence(confidence)} confidence`}
@@ -542,7 +546,7 @@ export function SegmentCard({ node }: NodeProps) {
         ) : null}
         <div className="ui-field">
           <dt>Evidence</dt>
-          <dd>{`${outcomeIds.length} outcomes: ${outcomeIds.join(", ") || "none"}`}</dd>
+          <dd title={outcomeIds.join(", ") || undefined}>{`${outcomeIds.length} outcomes`}</dd>
         </div>
         {rationale ? (
           <div className="ui-field">
@@ -573,8 +577,8 @@ export function SegmentCard({ node }: NodeProps) {
                     }
                   }}
                   aria-label={`Open ${member.id}: ${member.statement}`}
+                  title={member.id}
                 >
-                  <span className="ui-member__id">{member.id}</span>
                   <span className="ui-member__statement">{member.statement}</span>
                   <span
                     className={`ui-member__score${
@@ -602,7 +606,9 @@ export function SegmentCard({ node }: NodeProps) {
 
       {unclustered.length > 0 ? (
         <p className="ui-caption">
-          {`Unclustered — too few outcomes to be a market: ${unclustered.join(", ")}`}
+          <span title={unclustered.join(", ")}>
+            {`Unclustered — too few outcomes to be a market (${unclustered.length})`}
+          </span>
         </p>
       ) : null}
 
@@ -639,7 +645,7 @@ export function StrategyCard({ node }: NodeProps) {
       <header className="ui-card__head">
         <span className="ui-card__id">Innovation strategy</span>
         <ScorePill tone={KIND_TONE[kind] ?? "neutral"}>{KIND_LABEL[kind] ?? kind}</ScorePill>
-        {segmentId ? <span className="ui-caption">for {segmentId}</span> : null}
+        {segmentId ? <span className="ui-caption" title={segmentId}>for a segment</span> : null}
       </header>
 
       <p className="ui-card__statement">
@@ -674,6 +680,95 @@ export function StrategyCard({ node }: NodeProps) {
           );
         })}
       </div>
+
+      <ActionRow actions={readActions(node.props)} />
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* finding-card                                                        */
+/* ------------------------------------------------------------------ */
+
+const FINDING_KIND: Record<string, { label: string; tone: Tone }> = {
+  key_finding: { label: "Key finding", tone: "warning" },
+  risk: { label: "Risk", tone: "critical" },
+  opportunity: { label: "Opportunity", tone: "positive" },
+};
+
+const IMPACT_BAND: Record<string, { label: string; tone: Tone }> = {
+  high: { label: "High impact", tone: "critical" },
+  medium: { label: "Medium impact", tone: "warning" },
+  low: { label: "Low impact", tone: "info" },
+};
+
+/**
+ * One finding, as the agent stands behind it.
+ *
+ * Every number is a prop the agent supplied from real canvas data: the card
+ * computes nothing, so it cannot turn an opinion into a measurement. The step
+ * is the one thing read back from the canvas — a named step must be a real
+ * `Step.name`, and an unknown name is omitted rather than drawn as if the job
+ * contained it.
+ */
+export function FindingCard({ node }: NodeProps) {
+  const { canvasState } = useStudio();
+  const canvas = canvasState.data;
+  const kind = FINDING_KIND[str(node.props, "kind", "key_finding")] ?? FINDING_KIND.key_finding;
+  const headline = str(node.props, "headline");
+  const impact = IMPACT_BAND[str(node.props, "impact")];
+  const detail = str(node.props, "detail");
+  const metric = record(node.props.metric);
+  const metricLabel = str(metric, "label", "Impact");
+  const metricValue = str(metric, "value");
+  const metricDelta = str(metric, "delta");
+  const stepName = str(node.props, "step");
+  const steps = canvas?.steps ?? [];
+  const step = stepName ? steps.find((candidate) => candidate.name === stepName) : undefined;
+  // `order` counts within a job, so the total has to come from the same job: a
+  // canvas with three jobs would otherwise caption every step "of 24".
+  const siblings = step?.job_id
+    ? steps.filter((candidate) => candidate.job_id === step.job_id)
+    : steps;
+  const stepPosition =
+    step && typeof step.order === "number" && step.order > 0
+      ? `Step ${step.order} of ${siblings.length}`
+      : "Step";
+  const sample = isSimulatedCanvas(canvas);
+
+  return (
+    <article
+      className="ui-card ui-card--finding"
+      aria-label={headline ? `Finding: ${headline}` : "Finding"}
+    >
+      <header className="ui-card__head">
+        <span className="ui-card__id">{kind.label}</span>
+        {sample ? (
+          <span className="badge badge--amber" title="This is bundled sample data, not yours.">
+            Sample
+          </span>
+        ) : null}
+        {impact ? <ScorePill tone={impact.tone}>{impact.label}</ScorePill> : null}
+      </header>
+
+      <h4 className="ui-card__title">{headline}</h4>
+
+      {step ? <p className="ui-caption">{`${stepPosition} · ${step.name}`}</p> : null}
+
+      {metricValue ? (
+        <StatValue
+          label={metricLabel}
+          value={metricValue}
+          {...(metricDelta ? { delta: metricDelta } : {})}
+          tone={impact?.tone ?? "neutral"}
+        />
+      ) : null}
+
+      {detail ? (
+        <div className="ui-text">
+          <Markdown source={detail} />
+        </div>
+      ) : null}
 
       <ActionRow actions={readActions(node.props)} />
     </article>

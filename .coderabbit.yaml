@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!**/package-lock.json"
+    - "!uv.lock"
+    - "!apps/studio/openapi.json"
+    - "!apps/studio/src/api/schema.d.ts"
+    - "!docs/tour/tour.cast"
+    - "!docs/tour/README.md"
+    - "!docs/reference/test-map.md"
+chat:
+  auto_reply: true

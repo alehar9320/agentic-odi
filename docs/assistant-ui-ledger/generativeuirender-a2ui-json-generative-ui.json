@@ -1,0 +1,8 @@
+{
+  "capability": "`GenerativeUIRender` / A2UI / `json-generative-ui`",
+  "group": "generative-ui-and-mcp-apps",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Model-authored UI would bypass schema validation. Revisit only with server-side validation and a CSP story."
+}
