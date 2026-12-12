@@ -467,6 +467,36 @@ number with nothing behind it says so rather than borrowing a measured claim's
 look. On the card the indicator is itself the control that reveals the linked
 quotes, through the same reveal path the **Evidence** button drives.
 
+#### Provenance travels with the number
+
+An opportunity score nobody can trace is an opinion with a decimal point. Every
+outcome a person accepts from a candidate carries at least one `Evidence` row
+whose `content` is the quote **verbatim** — never paraphrased or summarised —
+with `source_kind: "interview"` and the interview title as `source_name`. The
+`raw` payload holds `{interview_id, quote_id}` so the row can point back at the
+sentence it came from.
+
+The outcome detail card and the landscape row show a **source count**, and that
+count is the length of `list_evidence(outcome_id=...)`, read live through
+`GET /api/outcomes/{id}/evidence`. It is never a stored counter: a
+denormalised count is a second truth that can drift from the records it claims
+to summarise. Opening the count lists each source with the quote beside it.
+
+Deleting an interview **keeps** the evidence. The quote text and the interview
+title stay readable, and only `raw["quote_id"]` is nulled, because the quote it
+named is gone; `raw["interview_id"]` stays as an unavailable historical id. The
+`INTERVIEW_DELETED` event records which evidence rows were changed
+(`cascaded_evidence_ids`), so a replay reproduces the nulled link rather than
+resurrecting it. A decision made from a quote must outlive the transcript, and
+the dangling link is the honest representation of that.
+
+The evidence row carries no speaker or date of its own. Once the interview is
+deleted those stay **visibly unknown**; the studio does not invent attribution
+from a record that is gone. The three states — no evidence, an unknown outcome,
+and a failed fetch — are distinct: an empty outcome says *nothing yet*, an
+unknown id is a not-found error, and a failed read says so without rendering as
+empty.
+
 ### The thread is the room
 
 Capture, scoring, simulation, and decisions are conversations. The storefront
@@ -795,6 +825,8 @@ The copilot does not only talk. When a surface carries the evidence better than 
 paragraph, the agent renders one **inline in the conversation**: a scored
 outcome, a ranked opportunity board, a before/after simulation of a bet, a
 customer quote with its lineage, the eight-stage job map, an opportunity thesis,
+a decision record, an outcome-based segment, the strategy it implies, or the
+candidate review queue with each proposal beside the sentence it came from.
 a decision record, an outcome-based segment, the strategy it implies, or a
 finding with the number and the step behind it.
 Three properties keep this safe and cheap to extend:
