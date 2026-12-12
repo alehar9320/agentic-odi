@@ -441,3 +441,25 @@ def test_stats_bounds_tie_breaking_and_z_suffix(store) -> None:
     assert launch["counts"] == 2
     assert launch["first_seen"] == "2026-01-01T00:00:00Z"
     assert launch["last_seen"] == "2026-01-01T00:00:00"
+
+
+def test_stats_bounds_come_only_from_string_timestamps(store) -> None:
+    store.append(FUNNEL_EVENT, {"name": "launch"})
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T00:00:00+00:00"})
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": 12345})
+
+    launch = stats(store)["launch"]
+
+    assert launch["counts"] == 3
+    assert launch["first_seen"] == "2026-01-01T00:00:00+00:00"
+    assert launch["last_seen"] == "2026-01-01T00:00:00+00:00"
+
+
+def test_stats_all_malformed_timestamps_have_no_bounds(store) -> None:
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": None})
+
+    launch = stats(store)["launch"]
+
+    assert launch["counts"] == 1
+    assert launch["first_seen"] is None
+    assert launch["last_seen"] is None
