@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from agentic_odi_core.corpus import REFERENCE_JOBS, REFERENCE_OUTCOMES, build_corpus
 from agentic_odi_core.sqlite_repository import SQLiteRepository
@@ -36,11 +37,41 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=REFERENCE_JOBS,
         help=f"Jobs to generate (default {REFERENCE_JOBS}).",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Write into an existing non-empty store (regenerate in place).",
+    )
     return parser.parse_args(argv)
+
+
+def _assert_fresh_store(out: str) -> None:
+    """Refuse to inject a corpus into a store that already holds events.
+
+    A missing path and a zero-byte placeholder are fresh (SQLite treats
+    both as a new database). Anything else with events in it is someone's
+    workspace (or a previous corpus run): refuse loudly instead of
+    silently mixing generated records into real data.
+    """
+    path = Path(out)
+    if not path.exists() or path.stat().st_size == 0:
+        return
+    probe = SQLiteRepository(out)
+    try:
+        has_events = bool(probe.store.get_stream())
+    finally:
+        probe.close()
+    if has_events:
+        raise SystemExit(
+            f"refusing to write corpus into existing store {out}: it already contains "
+            "events. Choose a fresh --out or pass --force to regenerate into it."
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if not args.force:
+        _assert_fresh_store(args.out)
     corpus = build_corpus(outcomes=args.outcomes, jobs=args.jobs)
 
     repo = SQLiteRepository(args.out)

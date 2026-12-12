@@ -5,7 +5,9 @@ from __future__ import annotations
 import sqlite3
 
 import gen_corpus
+import pytest
 from agentic_odi_core.corpus import REFERENCE_JOBS, REFERENCE_OUTCOMES, build_corpus
+from agentic_odi_core.models import Job
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 
@@ -57,3 +59,46 @@ def test_generator_replays_into_the_reference_study(tmp_path) -> None:
         repo.close()
 
     assert build_corpus().digest() == build_corpus().digest()
+
+
+def _seeded_store(db_path: str) -> None:
+    repo = SQLiteRepository(db_path)
+    try:
+        repo.add_job(Job(id="real-job", name="My real job"))
+    finally:
+        repo.close()
+
+
+def _job_ids(db_path: str) -> list[str]:
+    repo = SQLiteRepository(db_path)
+    try:
+        return [job.id for job in repo.list_jobs()]
+    finally:
+        repo.close()
+
+
+def test_gen_corpus_refuses_to_write_into_an_existing_store(tmp_path) -> None:
+    db_path = str(tmp_path / "store.db")
+    _seeded_store(db_path)
+
+    with pytest.raises(SystemExit, match="refusing"):
+        gen_corpus.main(["--out", db_path, "--jobs", "2", "--outcomes", "4"])
+
+    assert _job_ids(db_path) == ["real-job"]
+
+
+def test_gen_corpus_force_writes_into_an_existing_store(tmp_path) -> None:
+    db_path = str(tmp_path / "store.db")
+    _seeded_store(db_path)
+
+    assert gen_corpus.main(["--out", db_path, "--jobs", "1", "--outcomes", "1", "--force"]) == 0
+
+    assert "JOB-0000" in _job_ids(db_path)
+
+
+def test_gen_corpus_accepts_a_zero_byte_placeholder(tmp_path) -> None:
+    db_path = tmp_path / "placeholder.db"
+    db_path.touch()
+
+    assert gen_corpus.main(["--out", str(db_path), "--jobs", "1", "--outcomes", "1"]) == 0
+    assert _job_ids(str(db_path)) == ["JOB-0000"]
