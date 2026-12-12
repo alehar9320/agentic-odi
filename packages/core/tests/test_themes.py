@@ -267,6 +267,22 @@ def test_update_outcome_refuses_a_foreign_or_missing_theme_id(service: ODIServic
     assert stored is not None and stored.theme_ids == []
 
 
+def test_a_moved_outcome_may_join_a_theme_of_the_job_it_moves_to(service: ODIService) -> None:
+    job_id = _job_id(service)
+    other = service.add_job("Onboard a supplier", None)
+    outcome_id = _outcome(
+        service, job_id, "Minimize the time it takes to find a payment when reconciling"
+    )
+    target = service.add_theme(name="Supplier paperwork", job_id=other.id)
+
+    #: The scope is the job the outcome ends up in, so moving and filing in one
+    #: call is allowed; the stored job is not the one that decides.
+    moved = service.update_outcome(outcome_id, {"job_id": other.id, "theme_ids": [target.id]})
+
+    assert moved.job_id == other.id
+    assert moved.theme_ids == [target.id]
+
+
 # --- the service: deleting -----------------------------------------------------
 
 

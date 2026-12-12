@@ -992,14 +992,19 @@ class ODIService:
                     self.repo.delete_survey_input_set(outcome_id)
         theme_ids = updates.get("theme_ids")
         if theme_ids is not None:
+            #: Judge the scope against the job the outcome has after this write,
+            #: not the one it has stored: the same call may move it to another
+            #: job, and only the job it ends up in decides which themes it may
+            #: join.
+            resulting_job_id = updates.get("job_id", existing.job_id)
             for theme_id in theme_ids:
                 theme = self.repo.get_theme(theme_id)
                 if theme is None:
                     raise ThemeNotFoundError(theme_id)
-                if theme.job_id is not None and theme.job_id != existing.job_id:
+                if theme.job_id is not None and theme.job_id != resulting_job_id:
                     raise ValidationError(
                         f"Theme {theme_id} organizes job {theme.job_id}, not the outcome's job "
-                        f"{existing.job_id}; an outcome may only join a theme in its scope."
+                        f"{resulting_job_id}; an outcome may only join a theme in its scope."
                     )
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
