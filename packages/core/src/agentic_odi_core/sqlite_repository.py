@@ -256,6 +256,8 @@ class SQLiteRepository(Repository):
             self._cascade_decisions()
             for key in [k for k, v in self.alternatives.items() if v.job_id == job_id]:
                 del self.alternatives[key]
+            for key in [k for k, v in self.segments.items() if v.job_id == job_id]:
+                del self.segments[key]
             self._drop_orphan_alternative_links()
             #: Do not destroy research evidence: unlink references to the removed
             #: job, its steps and its outcomes instead of deleting the rows.

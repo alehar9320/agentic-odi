@@ -1125,6 +1125,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/segment_market": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Segment Market
+         * @description Trigger segmentation for the given job (or all jobs if not specified).
+         *
+         *     This is a test-only endpoint to enable visual regression tests for the
+         *     segments view. In production, segmentation is driven by the agent.
+         */
+        post: operations["post_segment_market_api_segment_market_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/segments": {
         parameters: {
             query?: never;
@@ -2563,6 +2586,83 @@ export interface components {
              */
             trigger_type: string;
         };
+        /**
+         * Segment
+         * @description A group of people plus the functional job they are trying to do.
+         *
+         *     The unit of analysis is the outcome: ``outcome_ids`` is the evidence, and
+         *     ``verdict`` is derived from it, never typed in. ``verdict`` is ``None`` when
+         *     an outcome in the group has no score, because a segment cannot be classified
+         *     from partial evidence. No demographic attribute appears here by design.
+         */
+        Segment: {
+            /**
+             * Computed At Event Id
+             * @description The store revision this segment was derived from. None when it was derived before the field existed, which reads as unknown, not fresh.
+             */
+            computed_at_event_id?: number | null;
+            /**
+             * Confidence
+             * @description How much evidence supports this
+             */
+            confidence: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at?: string;
+            /** Id */
+            id?: string;
+            /**
+             * Job Id
+             * @description The Job this segment is scoped to
+             */
+            job_id?: string | null;
+            /**
+             * Job Statement
+             * @description The functional job in their words
+             */
+            job_statement: string;
+            /**
+             * Name
+             * @description Human label, e.g. "Platform engineers, secrets rotation"
+             */
+            name: string;
+            /**
+             * Outcome Ids
+             * @description The evidence for this segment
+             */
+            outcome_ids?: string[];
+            /**
+             * People
+             * @description The group, in the person's words when they are recorded
+             */
+            people: string;
+            /**
+             * People Inferred
+             * @description True when `people` was derived from the outcomes, not supplied
+             * @default false
+             */
+            people_inferred: boolean;
+            /**
+             * Rationale
+             * @description Why this verdict, naming the outcomes behind it
+             */
+            rationale: string;
+            /**
+             * Stale
+             * @description Computed at read time, never stored: whether the store has moved on since computed_at_event_id. None when no read has labelled it yet.
+             */
+            stale?: boolean | null;
+            /** @description Derived from the outcomes; None means not enough signal */
+            verdict?: components["schemas"]["SegmentVerdict"] | null;
+        };
+        /**
+         * SegmentVerdict
+         * @description Stage 5's verdict on a group of people, computed from their outcomes.
+         * @enum {string}
+         */
+        SegmentVerdict: "underserved" | "overserved" | "appropriately_served";
         /**
          * SettingsResponse
          * @description The sidecar's non-secret settings, plus whether a key is set.
@@ -5671,6 +5771,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_segment_market_api_segment_market_post: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Segment"][];
                 };
             };
             /** @description Validation Error */

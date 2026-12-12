@@ -507,6 +507,63 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Visual regression tests for the five core screens in both themes at desktop
+  # and mobile viewports. This is a screenshot contract that blocks merges when
+  # rendering changes. See `apps/studio/e2e/visual.spec.ts` for the test matrix.
+  visual:
+    name: Visual regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/studio
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the Studio
+        run: npm run build
+
+      - name: Install the browser
+        # The runner's Microsoft apt source intermittently returns 403
+        # ("repository is no longer signed"), which aborts `apt-get update`
+        # inside `--with-deps` before any test runs. Nothing in this job
+        # needs that source, so drop it first; `rm -f` is a no-op without it.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          npx playwright install --with-deps chromium
+
+      - name: Run the visual regression suite
+        run: npm run test:e2e:visual
+
+      - name: Upload the Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-report
+          path: apps/studio/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload the visual baselines on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-diffs
+          path: apps/studio/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Component snapshots are published by `chromatic.yml`, which runs on push.
   # Chromatic recommends push over pull_request because a PR run checks out an
   # ephemeral merge commit that diffs against the wrong baseline.
@@ -952,7 +1009,7 @@ jobs:
   ci-green:
     name: CI green
     runs-on: ubuntu-latest
-    needs: [lint, typecheck, security, dependencies, docs, workflow-analysis, test, smoke, website, studio, contrast, tauri-check, tauri-build, e2e, e2e-smoke]
+    needs: [lint, typecheck, security, dependencies, docs, workflow-analysis, test, smoke, website, studio, contrast, visual, tauri-check, tauri-build, e2e, e2e-smoke]
     if: always()
     steps:
       - name: Verify the required jobs and report what was verified
@@ -968,6 +1025,7 @@ jobs:
           WEBSITE: ${{ needs.website.result }}
           STUDIO: ${{ needs.studio.result }}
           CONTRAST: ${{ needs.contrast.result }}
+          VISUAL: ${{ needs.visual.result }}
           TAURI_CHECK: ${{ needs.tauri-check.result }}
           TAURI_BUILD: ${{ needs.tauri-build.result }}
           # The browser suite is the one lane allowed to be red without blocking
@@ -982,7 +1040,7 @@ jobs:
           E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
         run: |
           failed=0
-          for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE; do
+          for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST VISUAL TAURI_CHECK TAURI_BUILD E2E_SMOKE; do
             result="${!job}"
             if [ "$result" != "success" ]; then
               echo "::error::$job did not succeed ($result)"
@@ -1029,6 +1087,7 @@ jobs:
             printf '| %s | %s | %s |\n' website "$WEBSITE" required
             printf '| %s | %s | %s |\n' studio "$STUDIO" required
             printf '| %s | %s | %s |\n' "contrast gate" "$CONTRAST" required
+            printf '| %s | %s | %s |\n' "visual regression" "$VISUAL" required
             printf '| %s | %s | %s |\n' tauri-check "$TAURI_CHECK" required
             printf '| %s | %s | %s |\n' tauri-build "$TAURI_BUILD" required
             printf '| %s | %s | %s |\n' "e2e smoke (browser)" "$E2E_SMOKE" required

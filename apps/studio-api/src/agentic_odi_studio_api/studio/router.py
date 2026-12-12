@@ -34,6 +34,7 @@ from agentic_odi_core import (
     OutcomeProposal,
     OutcomeStatementError,
     ProposalStatus,
+    Segment,
     SegmentNotFoundError,
     StepNotFoundError,
     ToolName,
@@ -1292,6 +1293,34 @@ async def get_segments(
         segment.model_dump(mode="json")
         for segment in _service(request).list_segments(job_id=job_id)
     ]
+
+
+@router.post("/segment_market", response_model=list[Segment])
+async def post_segment_market(
+    request: Request,
+    job_id: str | None = Query(None),
+    mcp_url: str | None = Query(None),
+) -> list[dict[str, Any]]:
+    """Trigger segmentation for the given job (or all jobs if not specified).
+
+    This is a test-only endpoint to enable visual regression tests for the
+    segments view. In production, segmentation is driven by the agent.
+    """
+    if _uses_mcp(request):
+        arguments: dict[str, Any] = {}
+        if job_id:
+            arguments["job_id"] = job_id
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.SEGMENT_MARKET.value, arguments
+        )
+        parsed = _json_or_raw(result)
+        return parsed if isinstance(parsed, list) else []
+    try:
+        segments = _service(request).segment_market(job_id=job_id)
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("segment_market failed (%s)", type(exc).__name__)
+        raise _as_http_error(exc) from exc
+    return [segment.model_dump(mode="json") for segment in segments]
 
 
 @router.get("/studies", response_model=list[dict[str, Any]])

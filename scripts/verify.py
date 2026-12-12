@@ -66,6 +66,7 @@ CI_JOB_COVERAGE: dict[str, tuple[str, ...]] = {
     "website": ("changed", "default", "full"),
     "studio": ("changed", "default", "full"),
     "contrast": (),
+    "visual": (),
     "tauri-check": (),
     "tauri-build": (),
     "e2e": (),
@@ -86,6 +87,10 @@ CI_ONLY_REASONS: dict[str, str] = {
         "workflow definitions, not the diff, so CI owns it (see docs/development.md)"
     ),
     "contrast": "drives Chromium against a built Studio; browser lane",
+    "visual": (
+        "drives Chromium against a built Studio and both services; the screenshot "
+        "contract, and a browser lane that blocks a merge, so CI owns it"
+    ),
     "tauri-check": "needs the Rust toolchain and the Linux webview libraries",
     "tauri-build": (
         "builds and bundles the desktop app; needs the Rust toolchain and the webview libraries"
@@ -101,11 +106,13 @@ CI_ONLY_REASONS: dict[str, str] = {
 }
 
 TIER_NOTES = {
-    "changed": ("Not run: mypy, studio unit tests, website build, e2e, tauri, dependency audit."),
-    "default": "Not run: e2e (owned by the e2e lane), tauri, dependency audit.",
+    "changed": (
+        "Not run: mypy, studio unit tests, website build, e2e, visual, tauri, dependency audit."
+    ),
+    "default": "Not run: e2e and visual (owned by the browser lanes), tauri, dependency audit.",
     "full": (
-        "Not run: e2e and e2e-smoke (owned by the e2e lane), tauri-check, tauri-build, "
-        "dependency audit."
+        "Not run: e2e, e2e-smoke and visual (owned by the browser lanes), tauri-check, "
+        "tauri-build, dependency audit."
     ),
 }
 

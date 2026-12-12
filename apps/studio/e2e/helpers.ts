@@ -261,6 +261,22 @@ export async function resetRepository(
       `DELETE /api/jobs/${job.id} -> ${deleted.status()}`,
     ).toBeTruthy();
   }
+
+  const evidenceResponse = await request.get(`/api/evidence${query}`);
+  if (evidenceResponse.ok()) {
+    const body = (await evidenceResponse.json()) as {
+      result?: { id: string }[];
+    };
+    for (const record of body.result ?? []) {
+      const deleted = await request.delete(
+        `/api/evidence/${encodeURIComponent(record.id)}${query}`,
+      );
+      expect(
+        deleted.ok() || deleted.status() === 404,
+        `DELETE /api/evidence/${record.id} -> ${deleted.status()}`,
+      ).toBeTruthy();
+    }
+  }
 }
 
 /**

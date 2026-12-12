@@ -400,15 +400,45 @@ its own onboarding code. It belongs in the readiness helper for the same reason
 the reset belongs in a fixture: a spec that has to remember it is a spec that
 will eventually forget (#1118).
 
-### The visual contract is opt-in until it has baselines
+### The visual regression harness
 
-`e2e/visual.spec.ts` compares screens with `toHaveScreenshot`, and this
-repository has committed no baselines: `e2e/visual.spec.ts-snapshots/` does not
-exist. A comparison with no baseline cannot pass, so running it in the product
-lane reddened that lane on every push for a reason no test could fix. It is out
-of `test:e2e` until its Linux baselines are committed and reviewed;
-`npm run test:e2e:visual` writes and compares them with `animations:
-"disabled"`, `caret: "hide"` and `scale: "css"` from `playwright.config.ts`.
+`e2e/visual.spec.ts` is a screenshot contract that renders the five core screens
+— Records, Landscape, Job map, Segments, and Evidence — at two viewports (desktop
+1280×800 and mobile 390×844) and in both themes (dark and light). It also checks
+mobile overflow for Landscape and Segments, and long-job-name wrapping in the
+Landscape at 390px.
+
+```
+5 screens × 2 viewports × 2 themes = 20 baseline tests
++ 2 overflow screens × 2 themes = 4 mobile overflow tests
++ 1 long-name screen × 2 themes = 2 long-name tests
+= 26 total comparisons
+```
+
+The project is called `visual` and runs with `npm run test:e2e:visual`
+(`playwright test --project=visual`). It is a **required** CI job (`.github/workflows/ci.yml`
+job `visual`) and blocks merges when rendering changes.
+
+**Baselines** live under `e2e/visual.spec.ts-snapshots/` and are
+committed to the repository. They are rendered on Linux (the CI runner) with
+`animations: "disabled"`, `caret: "hide"`, and `scale: "css"` from
+`playwright.config.ts`. A baseline change must be reviewed by eye before the
+PR is approved.
+
+**Mobile navigation:** at ≤1023px the left drawer is a Sheet opened via the
+"Show navigation" button in the ShellBar. `helpers.openView` handles this
+automatically.
+
+**Seeding:** every test seeds its canvas through the API before the page opens
+(`e2e/visual/fixtures.ts`). `seedCanvas` creates a job, its outcomes, steps,
+and evidence in that order (outcomes before steps, because steps require
+`allow_empty_job_map=false` by default). Segments and Evidence tests call
+`seedSegments` which triggers segmentation via `POST /api/segment_market`
+(test-only endpoint in `apps/studio-api/src/agentic_odi_studio_api/studio/router.py`).
+
+**Updating baselines:** run `npm run test:e2e:visual -- --update-snapshots` on a
+Linux machine (or in CI via a workflow dispatch), commit the new images, and
+have a reviewer confirm the diffs are intentional.
 
 ### The smoke lane blocks a merge; the full suite is signal
 
