@@ -162,7 +162,10 @@ export function CommandPalette({
   const sortedGroups = groupPaletteItems(items);
 
   return (
-    <div className="palette" role="listbox" id={id} aria-label="Commands">
+    // The mobile head (title + close button) sits outside the listbox: a
+    // listbox may only own options, and the close button hoisted into it was
+    // an axe `aria-required-children` violation.
+    <div className="palette">
       {onClose ? (
         <div className="palette__mobile-head">
           <span className="palette__mobile-handle" aria-hidden="true" />
@@ -179,27 +182,29 @@ export function CommandPalette({
           </div>
         </div>
       ) : null}
-      {items.length ? (
-        sortedGroups.map(([groupName, groupItems]) => (
-          <div key={groupName} className="palette__group">
-            <p className="palette__group-label">{groupName}</p>
-            {groupItems.map((item, index) => (
-              <PaletteOption
-                key={`${groupName}-${item.id}`}
-                id={`${id}-option-${groupName}-${index}`}
-                active={items.indexOf(item) === activeIndex}
-                item={item}
-                onHover={() => onHover(items.indexOf(item))}
-                onChoose={() => onChoose(item)}
-              />
-            ))}
-          </div>
-        ))
-      ) : (
-        <p className="palette__empty">
-          No command matches. Type <code>/help</code> for the full list.
-        </p>
-      )}
+      <div role="listbox" id={id} aria-label="Commands">
+        {items.length ? (
+          sortedGroups.map(([groupName, groupItems]) => (
+            <div key={groupName} className="palette__group">
+              <p className="palette__group-label">{groupName}</p>
+              {groupItems.map((item, index) => (
+                <PaletteOption
+                  key={`${groupName}-${item.id}`}
+                  id={`${id}-option-${groupName}-${index}`}
+                  active={items.indexOf(item) === activeIndex}
+                  item={item}
+                  onHover={() => onHover(items.indexOf(item))}
+                  onChoose={() => onChoose(item)}
+                />
+              ))}
+            </div>
+          ))
+        ) : (
+          <p className="palette__empty">
+            No command matches. Type <code>/help</code> for the full list.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

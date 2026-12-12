@@ -209,6 +209,19 @@ describe("ThreadComposer during IME composition", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
+  it("reopens the palette when the same command is retyped after clearing a dismissed draft", () => {
+    const input = renderComposer();
+
+    fireEvent.change(input, { target: { value: "/" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.change(input, { target: { value: "/" } });
+
+    expect(screen.getByRole("listbox", { name: "Commands" })).toBeInTheDocument();
+  });
+
   it("keeps Shift+Enter a newline and still sends a plain Enter", () => {
     const sendMessage = vi.fn(async () => {});
     const input = renderComposer({ sendMessage });
