@@ -1915,11 +1915,7 @@ class ODIService:
                 if job_outcomes.intersection(solution.outcome_ids)
             ]
         solutions.sort(key=lambda solution: solution.created_at, reverse=True)
-        if offset:
-            solutions = solutions[offset:]
-        if limit is not None:
-            solutions = solutions[:limit]
-        return solutions
+        return page(solutions, limit, offset)
 
     def update_solution(self, candidate_id: str, updates: dict[str, Any]) -> CandidateSolution:
         """Apply a status change (or another field) to a proposed solution."""
