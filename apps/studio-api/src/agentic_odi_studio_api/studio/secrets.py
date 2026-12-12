@@ -46,9 +46,12 @@ def _read() -> dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8")) or {}
+        parsed = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:  # noqa: BLE001
         raise SecretStoreError("The secret store could not be read.") from exc
+    if not isinstance(parsed, dict):
+        raise SecretStoreError("The secret store could not be read.")
+    return parsed
 
 
 def _write(payload: dict[str, Any]) -> None:
