@@ -325,7 +325,12 @@ class LocalBackend(Backend):
             kwargs["limit"] = args["limit"]
         if "offset" in args:
             kwargs["offset"] = args["offset"]
-        outcomes = self.service.get_outcomes(**kwargs)
+        if "sort" in args:
+            kwargs["sort"] = args["sort"]
+        try:
+            outcomes = self.service.get_outcomes(**kwargs)
+        except ValueError as exc:
+            raise BackendError(str(exc)) from exc
         return [outcome.model_dump() for outcome in outcomes]
 
     def _get_outcome(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1089,6 +1094,7 @@ class LocalBackend(Backend):
             extracted = self.service.repo.list_extracted_candidates(
                 quote_id=args.get("quote_id"),
                 job_id=args.get("job_id"),
+                interview_id=args.get("interview_id"),
                 status=status,
                 limit=args.get("limit"),
                 offset=args.get("offset", 0),
@@ -1204,58 +1210,62 @@ class LocalBackend(Backend):
         return compute_opportunity_score(importance, satisfaction)
 
     def _accept_candidate(self, args: dict[str, Any]) -> dict[str, Any]:
-        from agentic_odi_core import (
-            CandidateAlreadyDecidedError,
-            CandidateNotFoundError,
-            JobNotFoundError,
-            StepNotFoundError,
-            ValueOutOfRangeError,
-            job_not_found,
-            step_not_found,
-        )
-        from agentic_odi_core.review import accept_candidate
+        from agentic_odi_core import CandidateNotFoundError, candidate_not_found
 
-        candidate_id = args["candidate_id"]
-        step_id = args.get("step_id")
         try:
-            outcome = accept_candidate(
-                self.service,
-                self.service.repo,
-                candidate_id,
+            candidate, outcome, evidence = self.service.accept_candidate(
+                args["candidate_id"],
+                importance=args["importance"],
+                satisfaction=args["satisfaction"],
                 statement=args.get("statement"),
-                importance=float(args["importance"]),
-                satisfaction=float(args["satisfaction"]),
-                step_id=step_id,
+                step_id=args.get("step_id"),
             )
         except CandidateNotFoundError:
-            raise BackendError(f"Candidate with ID {candidate_id} not found.") from None
-        except CandidateAlreadyDecidedError as exc:
-            raise BackendError(str(exc)) from exc
-        except JobNotFoundError:
-            raise BackendError(job_not_found("")) from None
-        except StepNotFoundError:
-            raise BackendError(step_not_found(step_id)) from None
-        except ValueOutOfRangeError as exc:
-            raise BackendError(_VALUE_RANGE_ERROR) from exc
-        return outcome.model_dump()
+            # The spine extractor stores extracted candidates, a second
+            # candidate system; accept through the review functions instead
+            # of reporting a candidate the store plainly holds.
+            from agentic_odi_core.review import accept_candidate as _review_accept
+
+            try:
+                outcome = _review_accept(
+                    self.service,
+                    self.service.repo,
+                    args["candidate_id"],
+                    statement=args.get("statement"),
+                    importance=float(args["importance"]),
+                    satisfaction=float(args["satisfaction"]),
+                    step_id=args.get("step_id"),
+                )
+            except CandidateNotFoundError:
+                raise BackendError(candidate_not_found(args["candidate_id"])) from None
+            extracted = self.service.repo.get_extracted_candidate(args["candidate_id"])
+            evidence_list = self.service.list_evidence(outcome_id=outcome.id)
+            return {
+                "candidate": extracted.model_dump(mode="json") if extracted else None,
+                "outcome": outcome.model_dump(mode="json"),
+                "evidence": evidence_list[0].model_dump(mode="json") if evidence_list else {},
+            }
+        return {
+            "candidate": candidate.model_dump(mode="json"),
+            "outcome": outcome.model_dump(mode="json"),
+            "evidence": evidence.model_dump(mode="json"),
+        }
 
     def _reject_candidate(self, args: dict[str, Any]) -> dict[str, Any]:
-        from agentic_odi_core import (
-            CandidateAlreadyDecidedError,
-            CandidateNotFoundError,
-        )
-        from agentic_odi_core.errors import ValidationError
-        from agentic_odi_core.review import reject_candidate
+        from agentic_odi_core import CandidateNotFoundError, candidate_not_found
 
-        candidate_id = args["candidate_id"]
         try:
-            candidate = reject_candidate(self.service.repo, candidate_id, reason=args["reason"])
+            candidate = self.service.reject_candidate(args["candidate_id"], reason=args["reason"])
         except CandidateNotFoundError:
-            raise BackendError(f"Candidate with ID {candidate_id} not found.") from None
-        except CandidateAlreadyDecidedError as exc:
-            raise BackendError(str(exc)) from exc
-        except ValidationError as exc:
-            raise BackendError(str(exc)) from exc
+            from agentic_odi_core.review import reject_candidate as _review_reject
+
+            try:
+                extracted = _review_reject(
+                    self.service.repo, args["candidate_id"], reason=args["reason"]
+                )
+            except CandidateNotFoundError:
+                raise BackendError(candidate_not_found(args["candidate_id"])) from None
+            return extracted.model_dump(mode="json")
         return candidate.model_dump(mode="json")
 
     def _merge_candidate(self, args: dict[str, Any]) -> dict[str, Any]:

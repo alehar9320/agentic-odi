@@ -717,6 +717,7 @@
             "items": {
               "$ref": "#/components/schemas/AttachmentRef"
             },
+            "maxItems": 5,
             "title": "Attachments",
             "type": "array"
           },
@@ -763,6 +764,7 @@
             "items": {
               "$ref": "#/components/schemas/ChatMessage"
             },
+            "maxItems": 1000,
             "title": "Messages",
             "type": "array"
           },
@@ -1180,6 +1182,104 @@
           "satisfaction"
         ],
         "title": "CustomerValue",
+        "type": "object"
+      },
+      "DecideCandidateRequest": {
+        "description": "One reviewer decision on a candidate.\n\n``status`` is ``accepted``, ``rejected`` or ``merged``. Accepting requires\nthe importance and satisfaction the outcome contract needs; rejecting\nrequires a nonblank ``reason``; merging requires the accepted outcome id in\n``merged_into``. Omitting ``status`` edits the statement only.",
+        "properties": {
+          "importance": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "merged_into": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Into"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "satisfaction": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "rejected",
+                  "merged"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          }
+        },
+        "title": "DecideCandidateRequest",
         "type": "object"
       },
       "Direction": {
@@ -3857,6 +3957,222 @@
           }
         },
         "summary": "Put Brief"
+      }
+    },
+    "/api/candidates": {
+      "get": {
+        "description": "List proposed candidates, filtered by interview and/or status.",
+        "operationId": "get_candidates_api_candidates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "interview_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interview Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Candidates Api Candidates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Candidates"
+      }
+    },
+    "/api/candidates/duplicates": {
+      "get": {
+        "description": "Suggest groups of proposed candidates that look like the same need.\n\nRead-only: nothing is written and nothing is merged. A match is a\nsuggestion; a person picks the target and merges the rest into it.",
+        "operationId": "get_duplicate_candidates_api_candidates_duplicates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "interview_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interview Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "threshold",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Threshold"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Duplicate Candidates Api Candidates Duplicates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Duplicate Candidates"
+      }
+    },
+    "/api/candidates/{candidate_id}": {
+      "patch": {
+        "description": "Accept, reject, merge, or edit one candidate without losing its evidence.\n\n``{\"status\": \"accepted\"}`` needs the outcome's importance and satisfaction;\n``{\"status\": \"rejected\"}`` needs a nonblank reason; ``{\"status\": \"merged\"}``\nneeds the accepted outcome id in ``merged_into``; omitting ``status`` edits\nthe statement only.",
+        "operationId": "patch_candidate_api_candidates__candidate_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideCandidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Patch Candidate Api Candidates  Candidate Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Candidate"
       }
     },
     "/api/canvas": {

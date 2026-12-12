@@ -651,27 +651,53 @@ class ODIService:
             updates["opportunity_score"] = compute_opportunity_score(importance, satisfaction)
         else:
             updates["opportunity_score"] = None
-        # A band describes one exact score and sample. When a caller changes the
-        # score without supplying a fresh band, the old band is stale: clear it in
-        # the same write rather than letting a new number carry an old range.
+        # A band describes one exact score, method and sample. When any of
+        # those change, the old band is stale unless the caller supplied both
+        # endpoints fresh and the new score lies inside them: clear it in the
+        # same write rather than letting a new number carry an old range.
+        # Echoing a stale endpoint back (or only one side) does not describe
+        # the new score, so it clears exactly like an omission.
         invalidate_inputs = False
-        if "opportunity_low" not in updates and "opportunity_high" not in updates:
-            score_changed = (importance, satisfaction) != (
-                existing.importance,
-                existing.satisfaction,
+        score_changed = (importance, satisfaction) != (
+            existing.importance,
+            existing.satisfaction,
+        )
+        method_changed = method != existing.score_method
+        sample_changed = (importance_n, satisfaction_n) != (
+            existing.importance_n,
+            existing.satisfaction_n,
+        )
+        if score_changed or method_changed or sample_changed:
+            new_score = updates["opportunity_score"]
+            supplied_low = updates.get("opportunity_low")
+            supplied_high = updates.get("opportunity_high")
+            fresh_band = (
+                "opportunity_low" in updates
+                and "opportunity_high" in updates
+                and supplied_low is not None
+                and supplied_high is not None
+                and new_score is not None
+                and supplied_low <= new_score <= supplied_high
             )
-            method_changed = method != existing.score_method
-            if existing.opportunity_low is not None and (score_changed or method_changed):
+            has_band = (
+                existing.opportunity_low is not None
+                or "opportunity_low" in updates
+                or "opportunity_high" in updates
+            )
+            if not fresh_band and has_band:
                 updates["opportunity_low"] = None
                 updates["opportunity_high"] = None
                 updates["interval_n"] = None
                 # The retained paired inputs described the band this write is
-                # about to invalidate. They are deleted below, only once the
-                # write itself has been accepted: a rejected update (the
-                # repository validates the merged record after this service's
-                # own checks) must leave the inputs behind the surviving band
-                # untouched, mirroring _retain_inputs' after-success rule.
-                invalidate_inputs = True
+                # about to invalidate. Keeping them would let a later reader
+                # reproduce a band for a score that no longer exists, so they
+                # go with it — but only once the write itself has been
+                # accepted: a rejected update (the repository validates the
+                # merged record after this service's own checks) must leave
+                # the inputs behind the surviving band untouched, mirroring
+                # _retain_inputs' after-success rule.
+                if existing.opportunity_low is not None:
+                    invalidate_inputs = True
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
             raise OutcomeNotFoundError(outcome_id)
@@ -1086,6 +1112,20 @@ class ODIService:
         steps.sort(key=lambda s: (s.stage_index if s.stage_index is not None else 99, s.order))
         return page(steps, limit, offset)
 
+    def _require_step_of_job(self, job_id: str, step_id: str | None) -> None:
+        """A step given with a job must exist and belong to that job.
+
+        Mirrors `add_evidence`'s coherence rule: existence alone is not
+        enough, or Job A's outcome can attach to Job B's job-map step.
+        """
+        if step_id is None:
+            return
+        step = self.repo.get_step(step_id)
+        if step is None:
+            raise StepNotFoundError(step_id)
+        if step.job_id != job_id:
+            raise ValidationError("step_id does not belong to job_id")
+
     def add_outcome(
         self,
         job_id: str,
@@ -1103,8 +1143,7 @@ class ODIService:
     ) -> Outcome:
         if self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
-        if step_id is not None and self.repo.get_step(step_id) is None:
-            raise StepNotFoundError(step_id)
+        self._require_step_of_job(job_id, step_id)
         if importance is not None and not (1.0 <= importance <= 10.0):
             raise ValueOutOfRangeError("importance must be between 1.0 and 10.0")
         if satisfaction is not None and not (1.0 <= satisfaction <= 10.0):
@@ -1228,8 +1267,7 @@ class ODIService:
     ) -> CustomerOutcome:
         if self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
-        if step_id is not None and self.repo.get_step(step_id) is None:
-            raise StepNotFoundError(step_id)
+        self._require_step_of_job(job_id, step_id)
         if isinstance(customer_value, dict):
             cv = CustomerValue.model_validate(customer_value)
         else:
@@ -1758,6 +1796,133 @@ class ODIService:
             raise CandidateNotFoundError(candidate_id)
         return candidate
 
+    def accept_candidate(
+        self,
+        candidate_id: str,
+        *,
+        importance: float,
+        satisfaction: float,
+        statement: str | None = None,
+        step_id: str | None = None,
+    ) -> tuple[OutcomeCandidate, Outcome, Evidence]:
+        """Turn one proposed candidate into exactly one outcome with its evidence.
+
+        The edited ``statement`` (or the proposed one) is validated *before* any
+        write, then ``add_outcome`` runs, then the verbatim quote is written as
+        an ``Evidence`` row, and only then is the candidate marked ``accepted``
+        with the new ``outcome_id``. If the evidence write fails the new outcome
+        is removed again, so a failure can never leave an accepted candidate
+        without evidence or an orphan outcome.
+
+        Accepting an already-accepted candidate is a no-op that returns what the
+        first acceptance produced, so a retry cannot duplicate either the
+        outcome or the evidence.
+        """
+        candidate = self.repo.get_outcome_candidate(candidate_id)
+        if candidate is None:
+            raise CandidateNotFoundError(candidate_id)
+
+        if candidate.status == CandidateStatus.ACCEPTED and candidate.outcome_id:
+            outcome = self.repo.get_outcome(candidate.outcome_id)
+            if outcome is not None:
+                return candidate, outcome, self._candidate_evidence(candidate)
+        if candidate.status is not CandidateStatus.PROPOSED:
+            raise ValidationError(
+                f"Outcome candidate {candidate_id} is {candidate.status.value}, not proposed"
+            )
+
+        quote = self.repo.get_quote(candidate.quote_id)
+        if quote is None:
+            raise QuoteNotFoundError(candidate.quote_id)
+        interview = self.repo.get_interview(candidate.interview_id)
+        if interview is None:
+            raise InterviewNotFoundError(candidate.interview_id)
+        if interview.job_id is None:
+            raise ValidationError(
+                f"Interview {interview.id} is not linked to a job, so a candidate cannot "
+                "become an outcome. Link the interview to a job first."
+            )
+
+        text = (statement or candidate.statement).strip()
+        verdict = evaluate_outcome_statement(text)
+        if not verdict["valid"]:
+            raise InvalidOutcomeStatementError(verdict)
+
+        outcome = self.add_outcome(
+            interview.job_id,
+            text,
+            importance=importance,
+            satisfaction=satisfaction,
+            step_id=step_id,
+        )
+        try:
+            evidence = self.add_evidence(
+                source_name=interview.title,
+                source_kind="interview",
+                name="quote",
+                content=quote.text,
+                item_type="manual",
+                raw={"interview_id": interview.id, "quote_id": quote.id},
+                outcome_id=outcome.id,
+            )
+        except Exception as exc:
+            log.warning(
+                "quote evidence could not be written; rolling back outcome %s (%s)",
+                outcome.id,
+                type(exc).__name__,
+            )
+            self.repo.delete_outcome(outcome.id)
+            raise
+        accepted = self.repo.update_outcome_candidate(
+            candidate.id,
+            {
+                "status": CandidateStatus.ACCEPTED,
+                "statement": text,
+                "outcome_id": outcome.id,
+            },
+        )
+        if accepted is None:  # the candidate existed a moment ago
+            raise CandidateNotFoundError(candidate.id)
+        return accepted, outcome, evidence
+
+    def reject_candidate(self, candidate_id: str, *, reason: str) -> OutcomeCandidate:
+        """Reject a candidate, keeping it and a nonblank reason.
+
+        The quote stays attached, so a rejected idea is still auditable. An
+        empty reason is refused without touching the store.
+        """
+        candidate = self.repo.get_outcome_candidate(candidate_id)
+        if candidate is None:
+            raise CandidateNotFoundError(candidate_id)
+        cleaned = (reason or "").strip()
+        if not cleaned:
+            raise ValidationError(
+                f"A rejection reason is required for outcome candidate {candidate_id}; "
+                "the reason is kept beside the candidate so the decision is defensible."
+            )
+        if candidate.status is CandidateStatus.ACCEPTED:
+            raise ValidationError(
+                f"Outcome candidate {candidate_id} was accepted; rejecting it would orphan "
+                "the outcome it produced."
+            )
+        rejected = self.repo.update_outcome_candidate(
+            candidate_id,
+            {"status": CandidateStatus.REJECTED, "decision_reason": cleaned},
+        )
+        if rejected is None:  # the candidate existed a moment ago
+            raise CandidateNotFoundError(candidate_id)
+        return rejected
+
+    def _candidate_evidence(self, candidate: OutcomeCandidate) -> Evidence:
+        """The evidence row acceptance wrote for a candidate."""
+        for item in self.repo.list_evidence(outcome_id=candidate.outcome_id):
+            if item.raw.get("quote_id") == candidate.quote_id:
+                return item
+        raise EvidenceNotFoundError(
+            candidate.outcome_id or candidate.id,
+            "Acceptance should have written one evidence row for this candidate.",
+        )
+
     def delete_candidate(self, candidate_id: str) -> None:
         if not self.repo.delete_outcome_candidate(candidate_id):
             raise CandidateNotFoundError(candidate_id)
@@ -1921,11 +2086,7 @@ class ODIService:
                 if job_outcomes.intersection(solution.outcome_ids)
             ]
         solutions.sort(key=lambda solution: solution.created_at, reverse=True)
-        if offset:
-            solutions = solutions[offset:]
-        if limit is not None:
-            solutions = solutions[:limit]
-        return solutions
+        return page(solutions, limit, offset)
 
     def update_solution(self, candidate_id: str, updates: dict[str, Any]) -> CandidateSolution:
         """Apply a status change (or another field) to a proposed solution."""
@@ -2784,7 +2945,9 @@ class ODIService:
             return None
         resolved: list[dict[str, str]] = []
         seen: set[tuple[str, str]] = set()
-        for entry in objectives:
+        for index, entry in enumerate(objectives):
+            if not isinstance(entry, Mapping) or "field" not in entry or "text" not in entry:
+                raise ValidationError(f"objective link {index} must have 'field' and 'text'")
             field = str(entry["field"])
             objective = self._resolve_objective(field, str(entry["text"]))
             if (objective.field, objective.key) in seen:

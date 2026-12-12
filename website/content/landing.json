@@ -165,6 +165,25 @@
         }
       },
       {
+        "type": "candidate-queue",
+        "title": "Review queue",
+        "blurb": "Proposed outcomes beside the sentences they came from, so a person accepts, edits, merges, or rejects with the evidence in view.",
+        "data": {
+          "candidates": [
+            {
+              "statement": "Minimize the time it takes to reconcile invoices",
+              "quote": "I match every invoice to a receipt by hand, every Friday.",
+              "source": "Ana · onboarding call"
+            },
+            {
+              "statement": "Minimize the effort to catch a failed payment",
+              "quote": "We only find out a card failed when the customer emails us.",
+              "source": "Bea · finance call"
+            }
+          ]
+        }
+      },
+      {
         "type": "segment-card",
         "title": "Segment",
         "blurb": "Who the scored outcomes point at: a group of people plus the job they are doing, never a slice by demographic.",

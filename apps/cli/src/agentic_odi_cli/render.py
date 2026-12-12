@@ -329,7 +329,8 @@ def render_job_summary(
     missing = [stage for stage in range(1, JOB_MAP_STAGES + 1) if stage not in covered]
     scored = [item for item in outcomes if isinstance(item.get("opportunity_score"), (int, float))]
     ranked = sorted(scored, key=lambda item: item["opportunity_score"], reverse=True)
-    underserved = [item for item in ranked if item["opportunity_score"] > 10][:top]
+    underserved_all = [item for item in ranked if item["opportunity_score"] > 10]
+    underserved = underserved_all[: max(top, 0)]
 
     if as_json:
         return _json(
@@ -337,6 +338,7 @@ def render_job_summary(
                 "job": job,
                 "step_count": len(steps),
                 "outcome_count": len(outcomes),
+                "underserved_count": len(underserved_all),
                 "underserved": underserved,
                 "phase_coverage": {"covered": covered, "missing": missing},
             }
@@ -356,7 +358,7 @@ def render_job_summary(
                         else ""
                     ),
                 ),
-                ("outcomes", f"{len(outcomes)} captured, {len(underserved)} underserved"),
+                ("outcomes", f"{len(outcomes)} captured, {len(underserved_all)} underserved"),
             ]
         )
     ]
@@ -372,6 +374,11 @@ def render_job_summary(
                 ],
                 empty="No outcome scores above 10 yet.",
             )
+        )
+    elif underserved_all:
+        lines.append("")
+        lines.append(
+            f"{len(underserved_all)} underserved outcome(s) score above 10; showing 0 (--top 0)."
         )
     else:
         lines.append("")
@@ -1044,3 +1051,13 @@ def render_solution_list(items: Any, *, as_json: bool) -> str:
         ],
         empty="No solutions found.",
     )
+
+
+def render_candidate_acceptance(result: Any, *, as_json: bool) -> str:
+    """Render an acceptance: the new outcome, its score, and the evidence quote."""
+    if not isinstance(result, dict):
+        return _json(result) if as_json else str(result)
+    if as_json:
+        return _json(result)
+    outcome = result.get("outcome", {})
+    return f"Outcome created: {outcome.get('id', '')}"

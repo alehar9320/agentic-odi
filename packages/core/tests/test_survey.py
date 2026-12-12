@@ -112,6 +112,48 @@ def test_a_repeated_respondent_is_a_conflict() -> None:
         parse_survey(rows)
 
 
+def test_a_respondent_named_by_id_and_statement_is_a_conflict() -> None:
+    # Parse-time dedupe keys on the raw ref, so these two rows look distinct
+    # until resolution proves they are the same respondent for the same outcome.
+    rows = [
+        {"outcome_id": "o-1", "importance": 8.0, "satisfaction": 5.0, "respondent_id": "r1"},
+        {
+            "outcome_statement": "Minimize the wait",
+            "importance": 8.0,
+            "satisfaction": 5.0,
+            "respondent_id": "r1",
+        },
+    ]
+    responses = parse_survey(rows)
+
+    with pytest.raises(ValidationError, match="already answered"):
+        aggregate_survey(
+            responses,
+            id_by_statement={"Minimize the wait": "o-1"},
+            known_ids={"o-1"},
+        )
+
+
+def test_the_same_respondent_may_answer_different_outcomes() -> None:
+    rows = [
+        {"outcome_id": "o-1", "importance": 8.0, "satisfaction": 5.0, "respondent_id": "r1"},
+        {
+            "outcome_statement": "Minimize the wait",
+            "importance": 9.0,
+            "satisfaction": 6.0,
+            "respondent_id": "r1",
+        },
+    ]
+    result = aggregate_survey(
+        parse_survey(rows),
+        id_by_statement={"Minimize the wait": "o-2"},
+        known_ids={"o-1", "o-2"},
+    )
+
+    assert result.aggregates["o-1"].n == 1
+    assert result.aggregates["o-2"].n == 1
+
+
 # --- B2.2: dry-run plans, line reporting, human-confirmed matching -------------
 
 
