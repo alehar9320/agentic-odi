@@ -34,7 +34,7 @@ def _read_rows(path: str) -> list[dict[str, Any]]:
     sees in their editor rather than the record's ordinal position.
     """
     try:
-        with open(path, newline="", encoding="utf-8") as handle:
+        with open(path, newline="", encoding="utf-8-sig") as handle:
             reader = csv.reader(handle)
             try:
                 header = next(reader)
@@ -49,6 +49,10 @@ def _read_rows(path: str) -> list[dict[str, Any]]:
                 row["_line"] = start
                 rows.append(row)
             return rows
+    except UnicodeDecodeError as err:
+        raise typer.BadParameter(
+            f"cannot read {path}: file is not valid UTF-8 ({err}); re-save it as UTF-8"
+        ) from err
     except OSError as err:
         raise typer.BadParameter(f"cannot read {path}: {err}") from err
 

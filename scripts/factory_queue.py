@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 from collections import Counter
 from dataclasses import dataclass
@@ -336,8 +337,17 @@ def compute_velocity(merged_prs: list[dict[str, Any]], now: datetime) -> dict[st
             if match:
                 try:
                     meta = json.loads(match.group(1))
-                    if isinstance(meta, dict) and isinstance(meta.get("cost_usd"), (int, float)):
-                        reported_costs.append(float(meta["cost_usd"]))
+                    if isinstance(meta, dict):
+                        cost = meta.get("cost_usd")
+                        # Self-reported telemetry: a bool is not a number, and
+                        # negative/non-finite values are malformed, not spend.
+                        if (
+                            isinstance(cost, (int, float))
+                            and not isinstance(cost, bool)
+                            and math.isfinite(cost)
+                            and cost >= 0
+                        ):
+                            reported_costs.append(float(cost))
                 except ValueError:
                     pass
 

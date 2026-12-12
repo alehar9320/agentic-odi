@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 
 from agentic_odi_cli.cli import app
+from agentic_odi_core.models import Outcome
+from agentic_odi_core.sqlite_repository import SQLiteRepository
 from typer.testing import CliRunner
 
 
@@ -75,6 +77,41 @@ def test_clear_removes_only_demo_rows(tmp_path):
     assert jobs.exit_code == 0
     remaining = json.loads(jobs.stdout)
     assert [job["id"] for job in remaining] == [own_job]
+
+
+def test_clear_refuses_when_user_rows_reference_the_demo_workspace(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
+
+    loaded = runner.invoke(app, ["--db", db, "demo", "load", "--json"])
+    assert loaded.exit_code == 0, loaded.output
+    demo_job = json.loads(loaded.stdout)["job_id"]
+
+    repo = SQLiteRepository(db_path=db)
+    repo.add_outcome(
+        Outcome(
+            id="user-outcome-1",
+            job_id=demo_job,
+            statement="Minimize the time it takes to file expenses when travelling.",
+            importance=9.0,
+            satisfaction=2.0,
+        )
+    )
+    repo.commit()
+    repo.close()
+
+    cleared = runner.invoke(app, ["--db", db, "demo", "clear", "--yes"])
+
+    assert cleared.exit_code != 0
+    assert "nothing was removed" in cleared.output
+    jobs = runner.invoke(app, ["--db", db, "jobs", "list", "--json"])
+    assert jobs.exit_code == 0
+    assert [job["id"] for job in json.loads(jobs.stdout)] == [demo_job]
+    outcomes = runner.invoke(
+        app, ["--db", db, "desired-outcomes", "list", "--job-id", demo_job, "--json"]
+    )
+    assert outcomes.exit_code == 0, outcomes.output
+    assert "user-outcome-1" in outcomes.output
 
 
 def test_clear_aborts_without_confirmation(tmp_path):

@@ -65,6 +65,11 @@ def test_opportunity_scores_are_bucketed():
     assert classify_opportunity(None) == "unscored"
 
 
+def test_non_finite_scores_are_unscored():
+    for score in (float("nan"), float("inf"), float("-inf")):
+        assert classify_opportunity(score) == "unscored"
+
+
 def test_rank_by_opportunity_low_orders_by_the_band_low_end():
     from agentic_odi_core.repository import rank_outcomes
 

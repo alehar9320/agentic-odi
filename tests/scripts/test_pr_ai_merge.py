@@ -197,6 +197,107 @@ def test_modified_protected_file_is_not_deleted():
     assert compute_ai_merge_label(facts, PROTECTED) == set()
 
 
+def test_renaming_a_protected_file_away_removes_label():
+    """A rename is deletion-equivalent for the protected file it moves."""
+    facts = base_facts(
+        files=[
+            {
+                "filename": "scripts/x.py",
+                "previous_filename": ".github/workflows/pages.yml",
+                "status": "renamed",
+                "additions": 0,
+                "deletions": 0,
+            }
+        ],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+def test_renaming_onto_a_protected_path_removes_label():
+    facts = base_facts(
+        files=[
+            {
+                "filename": ".github/workflows/ci.yml",
+                "previous_filename": "scripts/y.py",
+                "status": "renamed",
+                "additions": 0,
+                "deletions": 0,
+            }
+        ],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+def test_renaming_a_workflow_away_removes_label_via_previous_path():
+    facts = base_facts(
+        files=[
+            {
+                "filename": "scripts/x.py",
+                "previous_filename": ".github/workflows/other.yml",
+                "status": "renamed",
+                "additions": 0,
+                "deletions": 0,
+            }
+        ],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+def test_direct_infra_path_removes_label_without_area_label():
+    facts = base_facts(
+        files=[{"filename": "infra/cloudflare/worker.ts", "additions": 1, "deletions": 0}],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+@pytest.mark.parametrize(
+    "filename",
+    ["./.github/workflows/ci.yml", ".github\\workflows\\ci.yml"],
+)
+def test_path_variants_of_a_workflow_remove_label(filename):
+    facts = base_facts(
+        files=[{"filename": filename, "additions": 1, "deletions": 0}],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+def test_renaming_a_dependency_manifest_away_removes_label():
+    facts = base_facts(
+        files=[
+            {
+                "filename": "notes.txt",
+                "previous_filename": "pyproject.toml",
+                "status": "renamed",
+                "additions": 0,
+                "deletions": 0,
+            }
+        ],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+def test_an_ordinary_rename_keeps_the_label():
+    facts = base_facts(
+        files=[
+            {
+                "filename": "scripts/b.py",
+                "previous_filename": "scripts/a.py",
+                "status": "renamed",
+                "additions": 1,
+                "deletions": 0,
+            }
+        ],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == {LABEL}
+
+
 # ---------------------------------------------------------------------------
 # Gate 6 — hygiene
 # ---------------------------------------------------------------------------
