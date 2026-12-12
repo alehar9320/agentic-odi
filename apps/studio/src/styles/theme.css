@@ -4493,6 +4493,7 @@ button.message__tag:hover {
   }
 }
 
+
 /* Mobile first-impression layout */
 @media (max-width: 640px) {
   .chat--empty .chat__scroll {
