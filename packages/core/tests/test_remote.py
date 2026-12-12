@@ -11,6 +11,7 @@ from agentic_odi_core.errors import (
     NotFoundError,
     OdiError,
     RateLimitError,
+    StoreCorrupt,
     ValidationError,
 )
 from agentic_odi_core.remote import (
@@ -176,6 +177,19 @@ def test_error_envelope_maps_each_failure_kind_to_a_code() -> None:
                 "message": "too many writes in a minute",
                 "suggestion": "Wait, then try again.",
                 "retryable": True,
+            },
+        ),
+        (
+            StoreCorrupt("/tmp/odi.db", ["database disk image is malformed"]),
+            {
+                "code": "store_corrupt",
+                "message": (
+                    "Your database failed its integrity check: /tmp/odi.db (1 problem found)"
+                ),
+                "suggestion": (
+                    "Restore a backup, then restart. The damaged file was left untouched."
+                ),
+                "retryable": False,
             },
         ),
         (
