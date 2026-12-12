@@ -6,7 +6,6 @@ import uuid
 
 import pytest
 from agentic_odi_core.errors import ConflictError, ValidationError
-from agentic_odi_core.mapping import OutcomeProposal
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -16,8 +15,6 @@ from agentic_odi_core.models import (
     CustomerValue,
     Direction,
     Evidence,
-    ExtractedCandidate,
-    Interview,
     Job,
     Link,
     Outcome,

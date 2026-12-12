@@ -7,7 +7,6 @@ import sqlite3
 import pytest
 from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.mapping import OutcomeProposal
-from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -32,6 +31,7 @@ from agentic_odi_core.models import (
     Strategy,
     StrategyKind,
 )
+from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 
@@ -191,30 +191,38 @@ def test_remaining_update_methods_reject_invalid_updates_on_both_backends(tmp_pa
         )
 
         cases = [
-            (lambda: repo.update_job("job-1", {"name": "!!SENTINEL-SECRET!!"}), "name", "SENTINEL"),
-            (lambda: repo.update_step("step-1", {"stage_index": 999}), "stage_index", "999"),
             (
-                lambda: repo.update_outcome("outcome-1", {"importance": 999.0}),
+                lambda repo=repo: repo.update_job("job-1", {"name": "!!SENTINEL-SECRET!!"}),
+                "name",
+                "SENTINEL",
+            ),
+            (
+                lambda repo=repo: repo.update_step("step-1", {"stage_index": 999}),
+                "stage_index",
+                "999",
+            ),
+            (
+                lambda repo=repo: repo.update_outcome("outcome-1", {"importance": 999.0}),
                 "importance",
                 "999",
             ),
             (
-                lambda: repo.update_proposal("prop-1", {"confidence": 999.0}),
+                lambda repo=repo: repo.update_proposal("prop-1", {"confidence": 999.0}),
                 "confidence",
                 "999",
             ),
             (
-                lambda: repo.update_extracted_candidate("ext-1", {"confidence": 999.0}),
+                lambda repo=repo: repo.update_extracted_candidate("ext-1", {"confidence": 999.0}),
                 "confidence",
                 "999",
             ),
             (
-                lambda: repo.update_interview("int-1", {"title": ["SENTINEL-TITLE"]}),
+                lambda repo=repo: repo.update_interview("int-1", {"title": ["SENTINEL-TITLE"]}),
                 "title",
                 "SENTINEL",
             ),
             (
-                lambda: repo.update_outcome_candidate("oc-1", {"confidence": 999.0}),
+                lambda repo=repo: repo.update_outcome_candidate("oc-1", {"confidence": 999.0}),
                 "confidence",
                 "999",
             ),

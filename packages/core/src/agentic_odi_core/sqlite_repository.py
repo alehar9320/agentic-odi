@@ -50,8 +50,8 @@ from agentic_odi_core.models import (
 from agentic_odi_core.paths import default_odi_db_path
 from agentic_odi_core.repository import (
     V2MOM_ID,
-    _validate_update,
     Repository,
+    _validate_update,
     compute_evidence_fingerprint,
     link_identity,
     page,
