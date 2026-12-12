@@ -208,6 +208,26 @@ describe("toCsv", () => {
     );
   });
 
+  it("neutralizes spreadsheet formula cells with a leading apostrophe", () => {
+    const csv = toCsv(
+      ["=cmd|'/C calc'!A0", "+evil", "-2+3", "@SUM(1+1)", "\t=tab"].map((name) =>
+        shortRow([name]),
+      ),
+    );
+    expect(csv.split("\r\n").slice(2)).toEqual([
+      "'=cmd|'/C calc'!A0,,",
+      "'+evil,,",
+      "'-2+3,,",
+      "'@SUM(1+1),,",
+      "'\t=tab,,",
+    ]);
+  });
+
+  it("still quotes a formula cell that also holds a comma, apostrophe inside", () => {
+    const csv = toCsv([shortRow(["=a,b"])]);
+    expect(csv).toContain("\"'=a,b\"");
+  });
+
   // The header promises a column count; a record missing a cell must keep the other
   // columns lined up rather than shifting them left.
   it("writes an empty cell, never the word undefined, when a record is short", () => {
