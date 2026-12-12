@@ -108,7 +108,7 @@ describe("ChatStage", () => {
     // what the note says.
     harness.state.hostPolicyReason = {
       sentence:
-        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+        "This page's security policy can only call approved model providers. https://example-llm.invalid isn't one of them.",
       action: { label: "Use a supported provider", kind: "add-model" },
     };
 

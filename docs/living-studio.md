@@ -998,12 +998,23 @@ Self-updating and code signing are **env-driven**: if a secret is absent, an
 unsigned artifact is produced instead of failing. CI reads these from GitHub
 Actions secrets.
 
+macOS bundles are **ad-hoc sealed by default**: `bundle.macOS.signingIdentity`
+is `"-"` in `tauri.conf.json`, so the finished `.app` carries a consistent
+signature (`codesign --verify` passes) instead of the linker's signature
+alone, which Gatekeeper reports as "damaged". Ad-hoc is not notarization —
+this project holds no Apple Developer ID certificate, so a downloaded app
+still needs the first-launch **Open Anyway** step documented in
+[Installation](installation.md) (desktop app section). When
+`APPLE_SIGNING_IDENTITY` is set in the environment it overwrites the config
+value, so adding the Developer ID secrets below upgrades CI builds to real
+signing and notarization with no config edit.
+
 | Secret | Purpose |
 |---|---|
-| `TAURI_SIGNING_PRIVATE_KEY` | Signs updater artifacts (`.sig`) and the `latest.json` manifest. A release fails loudly without it. Generate with `npm --prefix apps/studio run tauri signer generate`. |
+| `TAURI_SIGNING_PRIVATE_KEY` | Signs updater artifacts (`.sig`) and the `latest.json` manifest. Without it the release downgrades to unsigned bundles (the `preflight` job warns and sets `signed_updater=false`; `manifest` and `verify` stand down) instead of shipping nothing. Generate with `npm --prefix apps/studio run tauri signer generate`. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Password for the private key (optional when the key has none). |
 | `APPLE_CERTIFICATE` / `APPLE_CERTIFICATE_PASSWORD` | macOS Developer ID certificate (base64 `.p12`) and its password. |
-| `APPLE_SIGNING_IDENTITY` | macOS signing identity. |
+| `APPLE_SIGNING_IDENTITY` | macOS signing identity (e.g. `Developer ID Application: Name (TEAMID)`). Set it together with `APPLE_CERTIFICATE`: the env value overwrites the ad-hoc `"-"` config default, and a certificate whose identity does not contain the configured value fails the build loudly rather than falling back. |
 | `APPLE_ID` / `APPLE_PASSWORD` / `APPLE_TEAM_ID` | macOS notarization credentials. |
 | `WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD` | Windows Authenticode PFX (base64) and its password; imported by CI and injected into the bundle config. |
 

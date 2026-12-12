@@ -135,9 +135,12 @@ def _build_studio_section(tag: str, repo: str, studio_artifacts: list[dict]) -> 
     lines.append("")
     lines.append(
         "> The desktop app self-updates in place via the Tauri updater configured in "
-        "`tauri.conf.json`. macOS may quarantine the app bundle "
-        "(`xattr -d -r com.apple.quarantine '/Applications/Agentic ODI Living Studio.app'` "
-        "if needed); Windows SmartScreen may warn for unsigned builds — choose "
+        "`tauri.conf.json`. The macOS build is ad-hoc signed but not notarized "
+        "(this project has no Apple Developer ID certificate): on first launch, "
+        "right-click the app and choose **Open**, or use **System Settings → "
+        "Privacy & Security → Open Anyway**; a terminal alternative is "
+        "`xattr -d -r com.apple.quarantine '/Applications/Living Studio.app'`. "
+        "Windows SmartScreen may warn for unsigned builds — choose "
         '"More info → Run anyway" if you trust the release.'
     )
     lines.append("")

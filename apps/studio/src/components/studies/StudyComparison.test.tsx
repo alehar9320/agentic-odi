@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Outcome, Study } from "../../types";
 import { StudyComparison } from "./StudyComparison";
-import { buildWaveComparison } from "./studyComparison";
+import { buildWaveComparison } from "./waveComparison";
 
 function study(overrides: Partial<Study> & Pick<Study, "id" | "name" | "wave">): Study {
   return {

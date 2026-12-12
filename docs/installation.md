@@ -57,6 +57,34 @@ Or grab one directly — each link goes to `releases/latest/download/<asset>`:
 [Download macOS Intel](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_x86_64.tar.gz)
 [Download Windows](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_windows_x86_64.zip)
 
+## Living Studio desktop app
+
+The desktop app is a separate download from the CLI archives: a Tauri bundle
+attached to each [release](https://github.com/alehar9320/agentic-odi/releases/latest),
+self-updating in place via the signed updater manifest.
+
+On macOS there is one **universal** `.dmg` for both Apple Silicon and Intel
+Macs. Download it from the latest release, open it, and drag
+**Living Studio** to Applications. The app runs standalone on your device —
+no server, account, Python, or repo checkout needed; live sidecar data is an
+optional add-on that only a repo checkout provides (see the desktop section
+of [The Living Studio](living-studio.md)).
+
+The macOS build is **ad-hoc signed but not notarized** — this project has no
+Apple Developer ID certificate, so Gatekeeper cannot verify it and a
+downloaded copy cannot open on the first double-click:
+
+1. In Finder, **right-click** (or Control-click) **Living Studio** in
+   Applications and choose **Open**, then confirm **Open** in the dialog — or
+2. open **System Settings → Privacy & Security**, scroll to the blocked
+   message for Living Studio, and choose **Open Anyway**; or
+3. remove the quarantine flag yourself:
+   `xattr -d -r com.apple.quarantine '/Applications/Living Studio.app'`
+
+A build that fails `codesign --verify` ("damaged") is a different fault from
+the not-yet-notarized prompt above — report it as a release bug rather than
+working around it.
+
 ## Update
 
 By default, `odi` auto-checks for updates once every 24 hours and applies the

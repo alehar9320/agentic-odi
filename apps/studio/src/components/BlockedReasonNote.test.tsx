@@ -44,10 +44,10 @@ describe("BlockedReasonNote", () => {
     expect(openPanel).toHaveBeenCalledWith("settings");
   });
 
-  it("names the origin the hosted page's policy refused (#1295)", () => {
+  it("names the origin the page's policy refused (#1295)", () => {
     studio.hostPolicyReason = {
       sentence:
-        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+        "This page's security policy can only call approved model providers. https://example-llm.invalid isn't one of them.",
       action: { label: "Use a supported provider", kind: "add-model" },
     };
     openPanel.mockClear();
