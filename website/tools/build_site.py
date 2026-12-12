@@ -242,13 +242,15 @@ def _compact_markup(html: str) -> str:
     The MCP reference is generated: one section per tool, one row per argument.
     The template is already terse, but the blank lines and indentation between
     block elements are still a kilobyte of bytes no reader sees. Preformatted
-    regions keep their exact whitespace, because there it is content.
+    regions keep their exact whitespace, because there it is content. Every
+    other segment follows the same block-aware policy as ``compact_html``
+    (``_collapse``): whitespace between block tags goes, rendered inline
+    spacing stays -- a regex over ``>\\s+<`` cannot tell the two apart.
     """
     parts = re.split(r"(<pre\b[\s\S]*?</pre>|<code\b[\s\S]*?</code>)", html)
     return "".join(
-        part if index % 2 else re.sub(r">\s+<", "><", part).strip()
-        for index, part in enumerate(parts)
-    )
+        part if index % 2 else _collapse(part) for index, part in enumerate(parts)
+    ).strip()
 
 
 def _guide_body(
