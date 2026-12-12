@@ -140,10 +140,19 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
-        result = subprocess.run(cmd, env=env)  # nosec B603 - fixed argv, no shell
+        result = subprocess.run(  # nosec B603 - fixed argv, no shell
+            cmd, env=env, timeout=BUDGET_CEILING_SECONDS
+        )
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s")
         return result.returncode, elapsed
+    except subprocess.TimeoutExpired as e:
+        elapsed = time.time() - start
+        print(
+            f"    elapsed: {elapsed:.1f}s (error: timed out after "
+            f"{BUDGET_CEILING_SECONDS}s per-command ceiling)"
+        )
+        return 124, elapsed
     except (subprocess.SubprocessError, OSError, ValueError) as e:
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s (error: {e})")
@@ -151,6 +160,27 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
 
 
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
+    """Files changed between ``base`` and ``head`` (three-dot/merge-base diff).
+
+    Fails loud: an unresolvable ref or a failed diff raises ``ValueError``
+    naming the ref. There is no fallback file set — silently verifying
+    unstaged working-tree changes instead of the branch diff would turn
+    unverified work into a pass (see module docstring).
+    """
+    for ref in (base, head):
+        try:
+            resolved = subprocess.run(
+                ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except (subprocess.SubprocessError, OSError) as exc:
+            raise ValueError(f"cannot resolve ref {ref!r}: {exc}") from exc
+        if resolved.returncode != 0:
+            detail = (resolved.stderr or resolved.stdout).strip().splitlines()
+            suffix = f": {detail[0]}" if detail else ""
+            raise ValueError(f"cannot resolve ref {ref!r}{suffix}")
     try:
         result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
             ["git", "diff", "--name-only", f"{base}...{head}"],
@@ -158,26 +188,13 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
             text=True,
             check=False,
         )
-        if result.returncode != 0:
-            # try without merge-base
-            result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
-                ["git", "diff", "--name-only", base, head],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        if result.returncode != 0:
-            # try just HEAD vs working tree
-            result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
-                ["git", "diff", "--name-only", "HEAD"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
-        return files
-    except (subprocess.SubprocessError, OSError):
-        return []
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError(f"cannot diff {base!r}...{head!r}: {exc}") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        suffix = f": {detail[0]}" if detail else ""
+        raise ValueError(f"cannot diff {base!r}...{head!r}{suffix}")
+    return [f.strip() for f in result.stdout.splitlines() if f.strip()]
 
 
 def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
@@ -575,7 +592,13 @@ def verify_changed(base: str = "origin/main", head: str = "HEAD") -> int:
         f"{TOTAL_BUDGET_MINUTES} min including cold uv sync"
     )
     print()
-    files = get_changed_files(base, head)
+    try:
+        files = get_changed_files(base, head)
+    except ValueError as exc:
+        print(f"ERROR: {exc}")
+        print("Fetch the base ref (e.g. `git fetch origin main`) or pass an explicit --base.")
+        print("Selection must never turn an unverifiable diff into a passing report.")
+        return 1
     print(f"Changed files: {len(files)}")
     for f in files:
         print(f"  - {f}")
@@ -599,7 +622,13 @@ def verify_default(base: str = "origin/main", head: str = "HEAD") -> int:
         f"per-command ceiling {BUDGET_CEILING_SECONDS}s"
     )
     print()
-    files = get_changed_files(base, head)
+    try:
+        files = get_changed_files(base, head)
+    except ValueError as exc:
+        print(f"ERROR: {exc}")
+        print("Fetch the base ref (e.g. `git fetch origin main`) or pass an explicit --base.")
+        print("Selection must never turn an unverifiable diff into a passing report.")
+        return 1
     print(f"Changed files: {len(files)}")
     for f in files:
         print(f"  - {f}")
