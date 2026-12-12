@@ -144,7 +144,12 @@ def _clean_workspace(tmp_path: Path, released: str, wrangler: str | None = None)
 
     files = {
         ".release-please-manifest.json": json.dumps({".": released}),
-        "pyproject.toml": f'[project]\nversion = "{released}"\n',
+        "pyproject.toml": (
+            f'[project]\nversion = "{released}"\n\n[tool.uv.workspace]\n'
+            "members = [\n"
+            '    "apps/cli",\n    "apps/mcp-server",\n    "apps/studio-api",\n'
+            '    "packages/connectors",\n    "packages/core",\n]\n'
+        ),
         "packages/core/pyproject.toml": f'[project]\nversion = "{released}"\n',
         "packages/connectors/pyproject.toml": f'[project]\nversion = "{released}"\n',
         "apps/cli/pyproject.toml": f'[project]\nversion = "{released}"\n',
@@ -299,9 +304,34 @@ def test_the_parity_script_fails_on_a_drifted_workspace(tmp_path: Path) -> None:
     import check_version_parity
 
     _clean_workspace(tmp_path, "9.9.9")
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.1.0"\n', encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "0.1.0"\n\n[tool.uv.workspace]\n'
+        "members = [\n"
+        '    "apps/cli",\n    "apps/mcp-server",\n    "apps/studio-api",\n'
+        '    "packages/connectors",\n    "packages/core",\n]\n',
+        encoding="utf-8",
+    )
 
     assert check_version_parity.check_parity(tmp_path) == [("pyproject.toml", "0.1.0", "9.9.9")]
+
+
+def test_a_new_workspace_member_is_checked_against_the_release(tmp_path: Path) -> None:
+    import check_version_parity
+
+    _clean_workspace(tmp_path, "9.9.9")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "9.9.9"\n\n[tool.uv.workspace]\nmembers = [\n'
+        '    "apps/cli",\n    "apps/mcp-server",\n    "apps/studio-api",\n'
+        '    "packages/connectors",\n    "packages/core",\n    "packages/newpkg",\n]\n',
+        encoding="utf-8",
+    )
+    newpkg = tmp_path / "packages" / "newpkg"
+    newpkg.mkdir(parents=True)
+    (newpkg / "pyproject.toml").write_text('[project]\nversion = "0.0.1"\n', encoding="utf-8")
+
+    assert check_version_parity.check_parity(tmp_path) == [
+        ("packages/newpkg/pyproject.toml", "0.0.1", "9.9.9")
+    ]
 
 
 def test_no_cli_source_line_hardcodes_a_user_agent_version() -> None:
