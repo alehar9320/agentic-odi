@@ -259,7 +259,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/arrivalCount.test.ts` | The arrival arithmetic behind the scroll control. |
 | `apps/studio/src/components/chat/composerState.test.ts` | — |
 | `apps/studio/src/components/customize/ConnectorSuggestionModal.test.tsx` | — |
-| `apps/studio/src/components/customize/CustomizePage.test.tsx` | `com.acme/thing` installs as `thing`, so matching on the raw name would |
+| `apps/studio/src/components/customize/CustomizePage.test.tsx` | The default fixture's marketplace listing is verified, so exactly one |
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
 | `apps/studio/src/components/layout/LeftDrawer.test.tsx` | Secondary actions stay tucked inside the Studio menu until requested. |
