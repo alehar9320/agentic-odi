@@ -41,12 +41,12 @@ jobs:
     # This job runs the PR's own code, so it holds a read-only token and
     # hands the PNGs to `publish` as an artifact.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "lts/*"
           cache: npm
@@ -76,7 +76,7 @@ jobs:
 
       - name: Upload the Playwright report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pr-screenshots-report
           path: apps/studio/playwright-report
@@ -85,7 +85,7 @@ jobs:
 
       - name: Upload the screenshots
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pr-screenshots
           path: apps/studio/pr-screenshots
@@ -107,7 +107,7 @@ jobs:
       - name: Download the screenshots
         if: ${{ ! github.event.pull_request.head.repo.fork }}
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pr-screenshots
           path: pr-screenshots
