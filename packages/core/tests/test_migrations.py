@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from agentic_odi_core.errors import MigrationError
+from agentic_odi_core.errors import MigrationError, SchemaVersionError
 from agentic_odi_core.intent_store import IntentStore
 from agentic_odi_core.migrations import (
     CURRENT_VERSION,
@@ -69,6 +69,17 @@ def test_a_second_open_is_a_no_op() -> None:
     assert migrate(connection, MIGRATIONS) == CURRENT_VERSION
     assert current_version(connection) == CURRENT_VERSION
     assert connection.execute("SELECT count(*) FROM events").fetchone()[0] == before
+
+
+def test_migrate_refuses_a_future_version() -> None:
+    connection = sqlite3.connect(":memory:")
+    connection.execute("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT)")
+    connection.execute("PRAGMA user_version = 999")
+
+    with pytest.raises(SchemaVersionError, match="newer build"):
+        migrate(connection, MIGRATIONS)
+
+    assert current_version(connection) == 999
 
 
 def test_a_legacy_file_upgrades_and_keeps_every_row() -> None:

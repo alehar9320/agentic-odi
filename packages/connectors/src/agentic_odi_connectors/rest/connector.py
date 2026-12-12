@@ -98,19 +98,23 @@ def _origin(url: str) -> tuple[str, str, int] | None:
     Only http/https URLs with a hostname qualify, and userinfo disqualifies
     outright: credentials belong in configured headers, and a userinfo
     component is a host-spoofing/confusion vector
-    (``https://api.example@attacker.example/``).
+    (``https://api.example@attacker.example/``). Malformed URLs (invalid
+    IPv6 brackets, out-of-range ports) qualify as no origin.
     """
-    parts = urllib.parse.urlsplit(url)
-    scheme = parts.scheme.lower()
-    if scheme not in ("http", "https") or not parts.hostname:
-        return None
-    if parts.username is not None or parts.password is not None:
-        return None
     try:
+        parts = urllib.parse.urlsplit(url)
         port = parts.port
+        hostname = parts.hostname
+        username = parts.username
+        password = parts.password
     except ValueError:
         return None
-    return (scheme, parts.hostname.lower(), port or (443 if scheme == "https" else 80))
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https") or not hostname:
+        return None
+    if username is not None or password is not None:
+        return None
+    return (scheme, hostname.lower(), port or (443 if scheme == "https" else 80))
 
 
 def _same_origin(candidate: str, base: str) -> bool:
@@ -214,7 +218,12 @@ class RestConnector(Connector):
         value = _lookup(payload, self.settings.pagination.next_path)
         if not isinstance(value, str) or not value:
             return None
-        parsed = urllib.parse.urlsplit(value)
+        try:
+            parsed = urllib.parse.urlsplit(value)
+        except ValueError:
+            # A malformed cursor (e.g. invalid IPv6 brackets) has no origin;
+            # stop paging with the records already ingested kept.
+            return None
         if parsed.scheme.lower() in ("http", "https") or parsed.netloc:
             candidate = value
         else:
@@ -314,7 +323,12 @@ class RestConnector(Connector):
         URL — an off-origin id (which may arrive from an LLM tool argument)
         resolves to ``None`` and is never fetched.
         """
-        parsed = urllib.parse.urlsplit(external_id)
+        try:
+            parsed = urllib.parse.urlsplit(external_id)
+        except ValueError:
+            # A malformed URL-like id has no origin; refuse it rather than
+            # raising out of ``preview`` (which returns ``None``, never raises).
+            return None
         if parsed.scheme.lower() in ("http", "https") and parsed.netloc:
             return external_id if _same_origin(external_id, self.settings.url) else None
         parts = urllib.parse.urlsplit(self.settings.url)

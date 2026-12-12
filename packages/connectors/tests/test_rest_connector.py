@@ -8,6 +8,7 @@ import pytest
 from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
+    PaginationSettings,
     RestConnectorSettings,
 )
 from agentic_odi_connectors.protocol import Connector
@@ -469,6 +470,61 @@ async def test_preview_refuses_a_userinfo_spoofed_full_url_id() -> None:
 
     assert preview is None
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_preview_returns_none_for_a_malformed_url_id_without_fetching() -> None:
+    calls: Calls = []
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(url="https://api.example/records"),
+        fetcher=_fetcher(200, {"title": "pwned"}, calls),
+    )
+
+    preview = await connector.preview("https://[invalid/records/1")
+
+    assert preview is None
+    assert calls == []
+
+
+def test_next_url_rejects_cross_origin_cursors() -> None:
+    connector = _connector({}, pagination=PaginationSettings(next_path="next"))
+
+    assert connector._next_url({"next": "https://evil.example/p2"}) is None
+    assert connector._next_url({"next": "//evil.example/p2"}) is None
+    assert connector._next_url({"next": "https://[invalid/p2"}) is None
+    assert connector._next_url({"next": "https://api.example:99999/p2"}) is None
+    assert (
+        connector._next_url({"next": "https://api.example/records?page=2"})
+        == "https://api.example/records?page=2"
+    )
+
+
+def test_default_fetch_bounds_response_reads(monkeypatch) -> None:
+    import agentic_odi_connectors.rest.connector as rest_connector
+
+    class _Response:
+        status = 200
+
+        def read(self, size=-1):
+            return b"x" * 100 if not size or size < 0 else b"x" * size
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class _Opener:
+        def open(self, request, timeout=None):
+            return _Response()
+
+    monkeypatch.setattr(
+        rest_connector.urllib.request, "build_opener", lambda *handlers: _Opener()
+    )
+
+    with pytest.raises(ValueError, match="exceeds"):
+        rest_connector._default_fetch("GET", "https://api.example/x", {}, None, 1.0)
 
 
 @pytest.mark.asyncio
