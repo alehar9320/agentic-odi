@@ -31,7 +31,7 @@ import { dictationSupported } from "../../assistant/dictation";
 import { recallAnnouncement, useComposerHistory } from "../../assistant/composerHistory";
 import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
 import { buildPaletteItems } from "../../lib/palette";
-import { readPaletteRecents } from "../../lib/paletteRecents";
+import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { buildJourneyState, suggestCompletion } from "../../lib/autocomplete";
 import { useStudio } from "../../state/StudioContext";
@@ -185,7 +185,7 @@ function ComposerBody({
   const offline = llmHealth.healthy === false;
   const runtimeState = useAuiState(selectComposerRuntimeState);
   const visualState = resolveComposerVisualState(runtimeState, offline);
-  const recents = useMemo(() => readPaletteRecents(), []);
+  const [recents, setRecents] = useState(() => readPaletteRecents());
   const paletteItems = useMemo(() => {
     if (!paletteOpenFor(text)) {
       return [];
@@ -208,6 +208,10 @@ function ComposerBody({
   const showGhost = Boolean(suggestion && text !== "" && !isWrapped);
 
   function choose(item: PaletteItem) {
+    if (item.destination.kind === "panel") {
+      addPaletteRecent(item.destination.panel);
+      setRecents(readPaletteRecents());
+    }
     aui.composer.setText("");
     setHighlight(0);
     setDismissedFor("");
