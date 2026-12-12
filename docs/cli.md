@@ -846,6 +846,42 @@ python -m agentic_odi_cli connectors ingest --name github
 python -m agentic_odi_cli connectors ingest --name github --dry-run   # preview only
 ```
 
+## Typed links between entities
+
+A link is a typed edge between two ODI entities — "this evidence supports that
+outcome", "this outcome is a step of that job". The `links` group is a thin
+client over the tool layer, so the local store and an MCP server share one code
+path.
+
+```bash
+# Create a link from an evidence record to an outcome
+agentic-odi links add \
+  --source-type evidence --source-id <evidence-id> \
+  --target-type outcome --target-id <outcome-id> \
+  --relationship-type evidence_for
+
+# Point a link at an external system (a Jira ticket, a Linear issue)
+agentic-odi links add \
+  --source-type evidence --source-id <evidence-id> \
+  --target-type outcome --target-id <outcome-id> \
+  --relationship-type relates_to \
+  --external-system jira --external-id PROJ-456
+
+# List every link, filtered by source, target, or relationship type
+agentic-odi links list
+agentic-odi links list --source-id <evidence-id> --relationship-type evidence_for
+agentic-odi links list --limit 50 --offset 10
+
+# Remove a link by ID
+agentic-odi links remove --link-id <link-id>
+agentic-odi links remove --link-id <link-id> --yes
+```
+
+`links list` prints an aligned table by default and the same data as JSON with
+`--json`. `links add` prints the new link's id. A duplicate add surfaces the
+conflict and exits non-zero; an unknown id for `links remove` is reported
+clearly and exits non-zero.
+
 ## Diagnosing a failed start
 
 `odi doctor` aggregates the local checks that explain why the Studio will not

@@ -105,6 +105,7 @@ app.add_typer(
     help="Alias for customer-outcomes.",
     hidden=True,
 )
+app.add_typer(links_app, name="links", help="Manage typed links between ODI entities.")
 app.command(name="score")(score)
 
 
