@@ -1,0 +1,8 @@
+{
+  "capability": "`onDelete` (message)",
+  "group": "runtime-store-and-adapters",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "The transcript is the audit trail behind every claim. A turn can be edited, regenerated, or branched; deleting it breaks the record the ODI method depends on."
+}

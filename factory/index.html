@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Software Factory — Next 3 Actions</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px;
+    }
+    .title-group h1 { margin: 0; font-size: 1.25rem; }
+    .meta { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+    .controls { display: flex; gap: 8px; align-items: center; }
+    select, button {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 10px; font-size: 0.85rem; cursor: pointer;
+    }
+    button:hover, select:hover { border-color: var(--accent); }
+    .banner {
+      background: #451a03; border: 1px solid var(--warn); color: #fde68a;
+      border-radius: 8px; padding: 12px 14px; margin-bottom: 20px; font-size: 0.9rem;
+      display: none;
+    }
+    .banner code { background: rgba(0,0,0,0.35); padding: 2px 6px; border-radius: 4px; }
+    .cards { display: grid; gap: 14px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 16px; display: grid; gap: 10px;
+    }
+    .card-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge {
+      font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: #0f172a; border: 1px solid var(--border); color: var(--text);
+    }
+    .badge.rank { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+    .badge.danger { background: #450a0a; border-color: var(--danger); color: #fecaca; }
+    .badge.warn { background: #451a03; border-color: var(--warn); color: #fde68a; }
+    .card-title { font-size: 1.05rem; font-weight: 600; color: var(--text); text-decoration: none; }
+    .card-title:hover { color: var(--accent); text-decoration: underline; }
+    .why { color: #cbd5e1; font-size: 0.9rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .actions a {
+      text-decoration: none; background: #0f172a; color: var(--accent);
+      border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 0.82rem;
+    }
+    .actions a:hover { border-color: var(--accent); }
+    details { margin-top: 24px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
+    summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; }
+    .bucket-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .pulse {
+      margin-top: 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;
+    }
+    .pulse-box {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+    }
+    .pulse-box h3 { margin: 0 0 8px; font-size: 0.9rem; color: var(--muted); }
+    .pulse-row { display: flex; justify-content: space-between; font-size: 0.88rem; padding: 2px 0; }
+    .empty { color: var(--muted); padding: 20px; text-align: center; background: var(--panel); border-radius: 10px; border: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title-group">
+        <h1>Next 3 Actions</h1>
+        <div class="meta" id="header-meta">Loading queue...</div>
+      </div>
+      <div class="controls">
+        <label for="quota-gear" class="meta">Quota Gear:</label>
+        <select id="quota-gear">
+          <option value="high">High (&gt;60%)</option>
+          <option value="balanced">Balanced (25-60%)</option>
+          <option value="frugal">Frugal (&lt;25%)</option>
+        </select>
+        <button id="refresh-btn" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <div class="banner" id="error-banner"></div>
+
+    <section id="top-3" class="cards"></section>
+
+    <details id="more-drawer">
+      <summary id="more-summary">View more</summary>
+      <div id="more-list" class="cards" style="margin-top: 12px;"></div>
+      <h4 style="margin: 16px 0 6px; font-size: 0.9rem; color: var(--muted);">Queue Buckets (Agent-Owned)</h4>
+      <div id="bucket-grid" class="bucket-grid"></div>
+    </details>
+
+    <section id="factory-pulse" class="pulse"></section>
+  </div>
+
+  <script>
+    const gearSelect = document.getElementById("quota-gear");
+    const savedGear = localStorage.getItem("factory_quota_gear") || "balanced";
+    gearSelect.value = savedGear;
+    gearSelect.addEventListener("change", () => {
+      localStorage.setItem("factory_quota_gear", gearSelect.value);
+    });
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    }
+
+    function renderCard(item, rankNum) {
+      const card = el("article", "card");
+      const top = el("div", "card-top");
+      top.appendChild(el("span", "badge rank", "#" + rankNum));
+      top.appendChild(el("span", "badge", item.action_type === "stale_claim" ? "Stale Claim" : "PR Review"));
+
+      if (item.deep_dive === true) top.appendChild(el("span", "badge danger", "Deep Dive"));
+      if (item.needs_branch_update === true) top.appendChild(el("span", "badge warn", "Update Branch"));
+      if (item.vendor) top.appendChild(el("span", "badge", item.vendor));
+      if (item.size) top.appendChild(el("span", "badge", item.size));
+      if (item.risk_tier) top.appendChild(el("span", "badge", item.risk_tier));
+      if (item.score !== undefined) top.appendChild(el("span", "badge", "score: " + item.score));
+      card.appendChild(top);
+
+      const link = el("a", "card-title", "#" + item.number + " " + (item.title || ""));
+      link.href = item.url || "#";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      card.appendChild(link);
+
+      card.appendChild(el("div", "why", "Why now: " + (item.why_now || "")));
+
+      const actions = el("div", "actions");
+      const openPr = el("a", "", item.action_type === "stale_claim" ? "Open Issue" : "Open PR");
+      openPr.href = item.url || "#";
+      openPr.target = "_blank";
+      openPr.rel = "noopener noreferrer";
+      actions.appendChild(openPr);
+
+      if (item.action_type !== "stale_claim") {
+        const openDiff = el("a", "", "Open Diff");
+        openDiff.href = (item.url || "#") + "/files";
+        openDiff.target = "_blank";
+        openDiff.rel = "noopener noreferrer";
+        actions.appendChild(openDiff);
+
+        const copyBtn = el("button", "", "Copy Fix-Up Prompt");
+        copyBtn.type = "button";
+        copyBtn.addEventListener("click", () => {
+          const prompt = "Use fix-up-pr on PR #" + item.number + " (" + item.url + "): " + (item.why_now || "");
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(prompt).then(() => {
+              copyBtn.textContent = "Copied";
+              setTimeout(() => { copyBtn.textContent = "Copy Fix-Up Prompt"; }, 1500);
+            });
+          }
+        });
+        actions.appendChild(copyBtn);
+      }
+      card.appendChild(actions);
+      return card;
+    }
+
+    function renderPulse(velocity) {
+      const root = document.getElementById("factory-pulse");
+      root.innerHTML = "";
+      for (const winKey of ["7d", "30d"]) {
+        const w = (velocity && velocity[winKey]) || {};
+        const box = el("div", "pulse-box");
+        box.appendChild(el("h3", "", "Factory Pulse (" + winKey + ")"));
+
+        const r1 = el("div", "pulse-row");
+        r1.appendChild(el("span", "", "PRs Merged"));
+        r1.appendChild(el("strong", "", w.prs_merged ?? 0));
+        box.appendChild(r1);
+
+        const r2 = el("div", "pulse-row");
+        r2.appendChild(el("span", "", "Median Cycle"));
+        r2.appendChild(el("strong", "", w.median_hours_to_merge != null ? w.median_hours_to_merge + "h" : "n/a"));
+        box.appendChild(r2);
+
+        const r3 = el("div", "pulse-row");
+        r3.appendChild(el("span", "", "Reported Cost"));
+        r3.appendChild(el("strong", "", w.reported_cost_usd != null ? "$" + Number(w.reported_cost_usd).toFixed(2) : "unreported"));
+        box.appendChild(r3);
+
+        const vendors = Object.entries(w.by_vendor || {});
+        if (vendors.length > 0) {
+          const vRow = el("div", "bucket-grid");
+          for (const [k, v] of vendors) {
+            vRow.appendChild(el("span", "badge", k + ": " + v));
+          }
+          box.appendChild(vRow);
+        }
+        root.appendChild(box);
+      }
+    }
+
+    async function loadQueue() {
+      const banner = document.getElementById("error-banner");
+      banner.style.display = "none";
+      banner.textContent = "";
+      try {
+        const res = await fetch("./factory-queue.json?ts=" + Date.now());
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+
+        document.getElementById("header-meta").textContent =
+          (data.repo || "alehar9320/agentic-odi") +
+          " · " + (data.total_open_prs ?? 0) + " open PRs" +
+          " · updated " + (data.generated_at || "unknown");
+
+        if (data.error) {
+          banner.style.display = "block";
+          banner.textContent = data.error;
+        }
+
+        const top3Root = document.getElementById("top-3");
+        top3Root.innerHTML = "";
+        const top3 = Array.isArray(data.top_3) ? data.top_3 : [];
+        if (top3.length === 0 && !data.error) {
+          top3Root.appendChild(el("div", "empty", "Queue clear — no PRs or stale claims need human action right now."));
+        } else {
+          top3.forEach((item, idx) => top3Root.appendChild(renderCard(item, idx + 1)));
+        }
+
+        const more = Array.isArray(data.more) ? data.more : [];
+        document.getElementById("more-summary").textContent =
+          "View more (" + more.length + " additional actions & queue breakdown)";
+        const moreRoot = document.getElementById("more-list");
+        moreRoot.innerHTML = "";
+        more.forEach((item, idx) => moreRoot.appendChild(renderCard(item, idx + 4)));
+
+        const bucketRoot = document.getElementById("bucket-grid");
+        bucketRoot.innerHTML = "";
+        for (const [k, v] of Object.entries(data.buckets || {})) {
+          bucketRoot.appendChild(el("span", "badge", k + ": " + v));
+        }
+
+        renderPulse(data.velocity || {});
+      } catch (err) {
+        banner.style.display = "block";
+        banner.innerHTML = "";
+        banner.appendChild(document.createTextNode("Could not load ./factory-queue.json (" + err.message + "). Run locally: "));
+        banner.appendChild(el("code", "", "uv run python scripts/factory_queue.py --live --out factory/factory-queue.json"));
+      }
+    }
+
+    document.getElementById("refresh-btn").addEventListener("click", loadQueue);
+    loadQueue();
+  </script>
+</body>
+</html>

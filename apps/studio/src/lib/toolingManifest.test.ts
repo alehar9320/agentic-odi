@@ -23,7 +23,15 @@ const tooling = JSON.parse(read("package.tooling.json")) as {
 };
 
 const TOOLING_PACKAGES = Object.keys(tooling.devDependencies);
-const TOOLING_SCRIPTS = ["test:e2e", "test:e2e:ui", "test:visual", "chromatic", "tauri"];
+const TOOLING_SCRIPTS = [
+  "test:e2e",
+  "test:e2e:smoke",
+  "test:e2e:visual",
+  "test:e2e:ui",
+  "test:visual",
+  "chromatic",
+  "tauri",
+];
 
 describe("optional test tooling (#752)", () => {
   it("declares the seven tooling packages that left the default install", () => {

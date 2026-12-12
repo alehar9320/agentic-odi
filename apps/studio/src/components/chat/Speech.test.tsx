@@ -64,7 +64,7 @@ describe("Read aloud", () => {
   it("speaks a settled reply and offers to stop", () => {
     renderThread();
 
-    fireEvent.click(screen.getByRole("button", { name: "Read reply aloud" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
 
     expect(speech.speak).toHaveBeenCalledWith("Listen to this answer.");
     expect(screen.getByRole("button", { name: "Stop reading" })).toBeInTheDocument();
@@ -74,7 +74,7 @@ describe("Read aloud", () => {
 
   it("stops on request", () => {
     renderThread();
-    fireEvent.click(screen.getByRole("button", { name: "Read reply aloud" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Stop reading" }));
 
@@ -83,7 +83,7 @@ describe("Read aloud", () => {
 
   it("stops on Escape inside the thread", () => {
     const { container } = renderThread();
-    fireEvent.click(screen.getByRole("button", { name: "Read reply aloud" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
 
     fireEvent.keyDown(container.querySelector(".aui-thread-root") ?? document.body, {
       key: "Escape",
@@ -105,6 +105,6 @@ describe("Read aloud", () => {
       </StudioRuntimeProvider>,
     );
 
-    expect(screen.queryByRole("button", { name: "Read reply aloud" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Read aloud" })).toBeNull();
   });
 });

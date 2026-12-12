@@ -35,6 +35,16 @@ export class StudioBff {
     this.capabilities = capabilityRegistry;
   }
 
+  /** True while a full origin has paused every local write. */
+  get storageFull(): boolean {
+    return this.store.storageFull;
+  }
+
+  /** Called when `storageFull` flips, so a caller can stop offering writes. */
+  subscribeStorageFull(listener: () => void): () => void {
+    return this.store.subscribeStorageFull(listener);
+  }
+
   async init(): Promise<void> {
     // Forces the store to open eagerly so later calls are not awaiting open.
     await this.store.nextSeq().catch(() => undefined);
@@ -159,6 +169,10 @@ export class StudioBff {
       statement?: string;
       importance?: number | null;
       satisfaction?: number | null;
+      note?: string | null;
+      importance_n?: number | null;
+      satisfaction_n?: number | null;
+      score_method?: "estimate" | "survey" | "import";
     },
   ): Promise<Outcome> {
     const outcome = await this.data.updateOutcome(outcomeId, payload);
@@ -330,7 +344,7 @@ export class StudioBff {
 
     for (const observation of observationPage.observations ?? []) {
       await this.memory.addObservation({
-        kind: observation.kind,
+        kind: observation.kind ?? observation.category ?? "other",
         text: observation.text,
         data: observation.data ?? {},
         confidence: observation.confidence ?? 0.5,

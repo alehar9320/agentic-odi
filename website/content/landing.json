@@ -54,7 +54,7 @@
     "id": "surfaces",
     "eyebrow": "The surfaces",
     "title": "The agent composes, it does not describe.",
-    "blurb": "The studio answers with a card from a closed catalog, rendered inline in the conversation. Nine shapes, each one a thing you can act on.",
+    "blurb": "The studio answers with a card from a closed catalog, rendered inline in the conversation. Ten shapes, each one a thing you can act on.",
     "cards": [
       {
         "type": "outcome-card",
@@ -165,6 +165,25 @@
         }
       },
       {
+        "type": "candidate-queue",
+        "title": "Review queue",
+        "blurb": "Proposed outcomes beside the sentences they came from, so a person accepts, edits, merges, or rejects with the evidence in view.",
+        "data": {
+          "candidates": [
+            {
+              "statement": "Minimize the time it takes to reconcile invoices",
+              "quote": "I match every invoice to a receipt by hand, every Friday.",
+              "source": "Ana · onboarding call"
+            },
+            {
+              "statement": "Minimize the effort to catch a failed payment",
+              "quote": "We only find out a card failed when the customer emails us.",
+              "source": "Bea · finance call"
+            }
+          ]
+        }
+      },
+      {
         "type": "segment-card",
         "title": "Segment",
         "blurb": "Who the scored outcomes point at: a group of people plus the job they are doing, never a slice by demographic.",
@@ -203,6 +222,22 @@
               "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
             }
           ]
+        }
+      },
+      {
+        "type": "finding-card",
+        "title": "Finding",
+        "blurb": "The one sentence worth opening: the claim, the impact, the measured number, and the step it happens on.",
+        "data": {
+          "kind": "key_finding",
+          "headline": "Waiting on IT approval",
+          "impact": "high",
+          "metric": {
+            "label": "Drop-off at Step 2",
+            "value": "34%"
+          },
+          "step": "Match each line",
+          "detail": "The drop-off is not confusion with the product. It is internal waiting."
         }
       }
     ]

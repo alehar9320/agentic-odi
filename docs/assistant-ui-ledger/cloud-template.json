@@ -1,0 +1,8 @@
+{
+  "capability": "`cloud` template",
+  "group": "templates",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Cloud runtime. The app is local-first with no account and no outbound thread sync (`useRemoteThreadListRuntime` is already rejected)."
+}
