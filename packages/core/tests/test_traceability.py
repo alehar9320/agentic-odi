@@ -159,6 +159,23 @@ def test_objectives_are_read_from_methods_and_measures_only() -> None:
     assert fields == {("method", "M"), ("measure", "K")}
 
 
+def test_duplicate_objective_texts_collapse_to_one_objective() -> None:
+    v2mom = V2MOM(vision="v", methods=["Ship x", "ship x", "Ship x"], measures=[])
+
+    objectives = objectives_from_v2mom(v2mom)
+
+    assert [(objective.field, objective.text) for objective in objectives] == [("method", "Ship x")]
+
+
+def test_a_duplicate_objective_is_unfunded_once() -> None:
+    v2mom = V2MOM(vision="v", methods=["Ship x", "ship x"], measures=[])
+
+    report = compute_traceability_report(v2mom, [])
+
+    assert report.counts["unfunded"] == 1
+    assert len(report.unfunded) == 1
+
+
 def _service_with_job() -> ODIService:
     service = ODIService(InMemoryRepository())
     service.save_v2mom(_vision())
