@@ -526,6 +526,8 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_pr_labeler_workflow.py` | The labeler workflows, pinned so the silent failures cannot come back. |
 | `tests/scripts/test_pr_labels.py` | — |
 | `tests/scripts/test_pr_provenance.py` | — |
+| `tests/scripts/test_pr_ship.py` | Tests for the PR Ship auto-merge engine (``scripts/pr_ship.py``). |
+| `tests/scripts/test_pr_ship_workflow.py` | Contract tests for the PR Ship workflow (``.github/workflows/pr-ship.yml``). |
 | `tests/scripts/test_pr_sweep.py` | ``scripts/pr_sweep.py``, the read-only view of the open pull request queue. |
 | `tests/scripts/test_pr_sweep_workflow.py` | The PR sweep weekly workflow, pinned so the schedule and permissions cannot regress. |
 | `tests/scripts/test_pr_triage.py` | — |

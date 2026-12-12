@@ -1,0 +1,116 @@
+name: PR Ship
+
+# Straightforward Claude-Ship-style auto-merge train.
+#
+# Ensures every non-high-risk PR targeting `main` automatically advances onto
+# `main` (one train car at a time) and squash-merges once CI is green, without
+# human involvement. High-risk PRs (critical paths, governance files, protected
+# file deletions, dependency changes, XL diffs, or human-hold labels) are
+# labeled `ship:high-risk` with an idempotent explanation and left for a human.
+#
+# Deterministic: no LLM calls, no pull request code executed (always checks out
+# `main`). Uses the repository's GitHub App token so `update-branch` and merges
+# trigger `CI`, `PR guardrails`, and `release-please` automatically.
+
+on:
+  workflow_run:
+    workflows: ["CI", "PR guardrails"]
+    types: [completed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Plan only (do not merge, update branches, or label)"
+        type: boolean
+        default: false
+      pr_number:
+        description: "Optional single PR number to evaluate"
+        type: string
+        default: ""
+
+# Serialize the merge train: never cancel a merge or branch update mid-flight.
+concurrency:
+  group: pr-ship-train
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ship:
+    name: Ship PR train
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      checks: read
+    steps:
+      # Always check out `main`, never a PR head: a workflow holding write
+      # permissions must never execute pull request code.
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Check for GitHub App credentials
+        id: app-check
+        env:
+          APP_CLIENT_ID: ${{ secrets.RELEASE_PLEASE_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_CLIENT_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=PR Ship running with GITHUB_TOKEN::RELEASE_PLEASE_APP_CLIENT_ID and/or RELEASE_PLEASE_APP_PRIVATE_KEY are missing. Branch updates made with GITHUB_TOKEN will not trigger CI workflows."
+          fi
+
+      - name: Create GitHub App token
+        id: app-token
+        if: steps.app-check.outputs.configured == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.RELEASE_PLEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Warn when GitHub App token creation fails
+        if: steps.app-check.outputs.configured == 'true' && steps.app-token.outcome != 'success'
+        run: |
+          echo "::warning title=GitHub App token failed — falling back to GITHUB_TOKEN::actions/create-github-app-token failed; falling back to GITHUB_TOKEN. Branch updates with GITHUB_TOKEN will not trigger CI."
+
+      - name: Run PR Ship train
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          REPO: ${{ github.repository }}
+          AGENTIC_ODI_E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          PR_NUMBER: ${{ inputs.pr_number || '' }}
+        run: |
+          set -euo pipefail
+          args=(
+            --live
+            --repo "$REPO"
+            --format markdown
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          )
+          if [ "$DRY_RUN" != "true" ]; then
+            args+=(--apply)
+          fi
+          if [ -n "$PR_NUMBER" ]; then
+            args+=(--pr "$PR_NUMBER")
+          fi
+          python3 scripts/pr_ship.py "${args[@]}"
