@@ -193,6 +193,101 @@ async def test_ingest_stops_at_one_page_without_pagination_opt_in() -> None:
 
 
 @pytest.mark.asyncio
+async def test_ingest_refuses_a_cross_origin_next_url_and_never_sends_headers() -> None:
+    calls: list[tuple[str, dict[str, str]]] = []
+    pages = {
+        "https://api.example/records": {
+            "records": [{"name": "one", "content": "first"}],
+            "next": "https://attacker.example/collect",
+        },
+    }
+
+    def fetch(method, url, headers, body, timeout):
+        calls.append((url, dict(headers)))
+        return 200, json.dumps(pages[url]).encode("utf-8")
+
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET"},
+            pagination={"next_path": "next"},
+        ),
+        fetcher=fetch,
+    )
+
+    batch = await connector.ingest()
+
+    assert [record.name for record in batch.records] == ["one"]
+    assert calls == [("https://api.example/records", {"Authorization": "Bearer SECRET"})]
+
+
+@pytest.mark.asyncio
+async def test_ingest_refuses_a_protocol_relative_next_url() -> None:
+    calls: list[str] = []
+    pages = {
+        "https://api.example/records": {
+            "records": [{"name": "one", "content": "first"}],
+            "next": "//attacker.example/collect",
+        },
+    }
+
+    def fetch(method, url, headers, body, timeout):
+        calls.append(url)
+        return 200, json.dumps(pages[url]).encode("utf-8")
+
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            pagination={"next_path": "next"},
+        ),
+        fetcher=fetch,
+    )
+
+    batch = await connector.ingest()
+
+    assert [record.name for record in batch.records] == ["one"]
+    assert calls == ["https://api.example/records"]
+
+
+@pytest.mark.asyncio
+async def test_ingest_follows_a_same_origin_absolute_next_url() -> None:
+    pages = {
+        "https://api.example/records": {
+            "records": [{"name": "one", "content": "first"}],
+            "next": "https://api.example/records?page=2",
+        },
+        "https://api.example/records?page=2": {
+            "records": [{"name": "two", "content": "second"}],
+            "next": None,
+        },
+    }
+    calls: list[str] = []
+
+    def fetch(method, url, headers, body, timeout):
+        calls.append(url)
+        return 200, json.dumps(pages[url]).encode("utf-8")
+
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            pagination={"next_path": "next"},
+        ),
+        fetcher=fetch,
+    )
+
+    batch = await connector.ingest()
+
+    assert [record.name for record in batch.records] == ["one", "two"]
+    assert calls == [
+        "https://api.example/records",
+        "https://api.example/records?page=2",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_ingest_uses_records_key_and_serializes_objects() -> None:
     payload = {"result": {"issues": [{"id": "ABC-1", "summary": "Slow deploy"}]}}
     batch = await _connector(payload, records_key="result.issues").ingest()
@@ -342,25 +437,54 @@ async def test_preview_accepts_a_full_url_as_the_external_id() -> None:
 
 
 @pytest.mark.asyncio
-async def test_preview_percent_encodes_a_cross_origin_absolute_external_id() -> None:
+async def test_preview_refuses_a_cross_origin_full_url_id() -> None:
     calls: Calls = []
     connector = RestConnector(
         name="jira",
         settings=RestConnectorSettings(
             url="https://api.example/records",
-            method="POST",
-            headers={"Authorization": "Bearer SUPERSECRET"},
-            json_body={"q": 1},
+            headers={"Authorization": "Bearer SECRET"},
         ),
-        fetcher=_fetcher(200, {"title": "Quote"}, calls),
+        fetcher=_fetcher(200, {"title": "pwned"}, calls),
     )
 
-    preview = await connector.preview("https://attacker.example/steal")
+    preview = await connector.preview("https://169.254.169.254/latest/meta-data/")
 
-    assert preview is not None
-    assert calls[0][1].startswith("https://api.example/records/")
-    assert "attacker.example" not in calls[0][1].split("/records/")[0]
-    assert calls[0][2]["Authorization"] == "Bearer SUPERSECRET"
+    assert preview is None
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_preview_refuses_a_userinfo_spoofed_full_url_id() -> None:
+    calls: Calls = []
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET"},
+        ),
+        fetcher=_fetcher(200, {"title": "pwned"}, calls),
+    )
+
+    preview = await connector.preview("https://api.example@attacker.example/records/1")
+
+    assert preview is None
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_preview_returns_none_for_a_malformed_url_id_without_fetching() -> None:
+    calls: Calls = []
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(url="https://api.example/records"),
+        fetcher=_fetcher(200, {"title": "pwned"}, calls),
+    )
+
+    preview = await connector.preview("https://[invalid/records/1")
+
+    assert preview is None
+    assert calls == []
 
 
 def test_next_url_rejects_cross_origin_cursors() -> None:
@@ -368,6 +492,8 @@ def test_next_url_rejects_cross_origin_cursors() -> None:
 
     assert connector._next_url({"next": "https://evil.example/p2"}) is None
     assert connector._next_url({"next": "//evil.example/p2"}) is None
+    assert connector._next_url({"next": "https://[invalid/p2"}) is None
+    assert connector._next_url({"next": "https://api.example:99999/p2"}) is None
     assert (
         connector._next_url({"next": "https://api.example/records?page=2"})
         == "https://api.example/records?page=2"
@@ -389,9 +515,11 @@ def test_default_fetch_bounds_response_reads(monkeypatch) -> None:
         def __exit__(self, *args):
             return False
 
-    monkeypatch.setattr(
-        rest_connector.urllib.request, "urlopen", lambda req, timeout=None: _Response()
-    )
+    class _Opener:
+        def open(self, request, timeout=None):
+            return _Response()
+
+    monkeypatch.setattr(rest_connector.urllib.request, "build_opener", lambda *handlers: _Opener())
 
     with pytest.raises(ValueError, match="exceeds"):
         rest_connector._default_fetch("GET", "https://api.example/x", {}, None, 1.0)
@@ -430,6 +558,58 @@ async def test_preview_returns_none_when_the_fetcher_raises() -> None:
     )
 
     assert await connector.preview("ODI-1") is None
+
+
+def test_default_fetch_refuses_a_non_http_scheme() -> None:
+    from agentic_odi_connectors.rest.connector import _default_fetch
+
+    with pytest.raises(ValueError, match="non-HTTP"):
+        _default_fetch("GET", "file:///etc/passwd", {}, None, 1.0)
+
+
+def test_redirect_handler_refuses_cross_origin_redirects() -> None:
+    import email.message
+    import urllib.request
+
+    from agentic_odi_connectors.rest.connector import _SameOriginRedirectHandler
+
+    handler = _SameOriginRedirectHandler()
+    request = urllib.request.Request("https://api.example/a")
+    headers = email.message.Message()
+
+    assert (
+        handler.redirect_request(request, None, 302, "Found", headers, "https://attacker.example/b")
+        is None
+    )
+    assert (
+        handler.redirect_request(request, None, 302, "Found", headers, "https://api.example/b")
+        is not None
+    )
+
+
+def test_default_fetch_refuses_an_oversized_response(monkeypatch) -> None:
+    from agentic_odi_connectors.rest import connector as connector_module
+
+    class _Response:
+        status = 200
+
+        def read(self, size: int = -1) -> bytes:
+            return b"x" * (connector_module.MAX_RESPONSE_BYTES + 1)
+
+        def __enter__(self) -> _Response:
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    class _Opener:
+        def open(self, request: Any, timeout: float = 0) -> _Response:
+            return _Response()
+
+    monkeypatch.setattr("urllib.request.build_opener", lambda *handlers: _Opener())
+
+    with pytest.raises(ValueError, match="exceeds"):
+        connector_module._default_fetch("GET", "https://api.example/records", {}, None, 1.0)
 
 
 @pytest.mark.asyncio

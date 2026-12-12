@@ -248,7 +248,12 @@ preserved. The response must be a JSON object; `title`, `name`, or `id` supplies
 the title, `status` or `state` supplies the status, and `url`, `html_url`, or
 `web_url` supplies the link. Non-success responses, non-JSON bodies, non-object
 payloads, and fetch errors return `None` rather than raising. Tests inject the
-fetcher, so preview coverage does not touch the network.
+fetcher, so preview coverage does not touch the network. A full URL supplied
+as the external id is honoured only when it is same-origin with the configured
+collection URL, and pagination cursors are followed only same-origin:
+off-origin targets are refused without a request, so configured headers are
+never sent to a server- or caller-chosen host. The default transport likewise
+refuses non-HTTP schemes, cross-origin redirects, and oversized responses.
 
 Every evidence draft is an `EvidenceDraft` model, so construction raises before
 a record that crossed a process boundary can reach the ODI store with a missing

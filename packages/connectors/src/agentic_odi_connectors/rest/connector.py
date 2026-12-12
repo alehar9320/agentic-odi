@@ -86,9 +86,64 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
-# Bound the default urllib transport like the canonical client: an endpoint
-# streaming unbounded bytes must not exhaust memory.
+#: One response fits in memory or the fetch refuses it: an unbounded
+#: ``response.read()`` lets a hostile endpoint exhaust the process before
+#: JSON parsing ever sees the bytes.
 MAX_RESPONSE_BYTES = 10_000_000
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """The ``(scheme, host, effective port)`` a URL belongs to, or ``None``.
+
+    Only http/https URLs with a hostname qualify, and userinfo disqualifies
+    outright: credentials belong in configured headers, and a userinfo
+    component is a host-spoofing/confusion vector
+    (``https://api.example@attacker.example/``). Malformed URLs (invalid
+    IPv6 brackets, out-of-range ports) qualify as no origin.
+    """
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+        hostname = parts.hostname
+        username = parts.username
+        password = parts.password
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https") or not hostname:
+        return None
+    if username is not None or password is not None:
+        return None
+    return (scheme, hostname.lower(), port or (443 if scheme == "https" else 80))
+
+
+def _same_origin(candidate: str, base: str) -> bool:
+    """True when ``candidate`` is on the same origin as the configured ``base``."""
+    candidate_origin = _origin(candidate)
+    return candidate_origin is not None and candidate_origin == _origin(base)
+
+
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only within the origin that issued the request.
+
+    The stdlib opener copies request headers (including ``Authorization``)
+    onto redirect targets, so a cross-origin redirect would hand the
+    configured credentials to a server-chosen host. Refusing the redirect
+    surfaces as an ``HTTPError`` the callers already fail closed on.
+    """
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if not _same_origin(newurl, req.full_url):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _default_fetch(
@@ -98,34 +153,17 @@ def _default_fetch(
     body: bytes | None,
     timeout: float,
 ) -> FetchResult:
+    # A URL can arrive from a response or a tool argument; only HTTP may be
+    # fetched (mirrors marketplace._default_fetcher), never file:// etc.
+    if urllib.parse.urlsplit(url).scheme.lower() not in ("http", "https"):
+        raise ValueError(f"Refusing to fetch a non-HTTP URL: {url}")
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
+    opener = urllib.request.build_opener(_SameOriginRedirectHandler())
+    with opener.open(request, timeout=timeout) as response:  # nosec B310
         payload = response.read(MAX_RESPONSE_BYTES + 1)
         if len(payload) > MAX_RESPONSE_BYTES:
-            raise ValueError(f"response from {url} exceeds {MAX_RESPONSE_BYTES} bytes")
+            raise ValueError(f"Response from {url} exceeds {MAX_RESPONSE_BYTES} bytes; refusing it")
         return int(response.status), payload
-
-
-def _origin(url: str) -> tuple[str, str, int] | None:
-    """(scheme, host, effective port) for http(s) URLs, else ``None``."""
-    try:
-        parts = urllib.parse.urlsplit(url)
-        port = parts.port
-    except ValueError:
-        return None
-    scheme = parts.scheme.lower()
-    host = (parts.hostname or "").lower()
-    if scheme not in ("http", "https") or not host:
-        return None
-    if port is None:
-        port = 443 if scheme == "https" else 80
-    return (scheme, host, port)
-
-
-def _same_origin(url: str, base: str) -> bool:
-    """True when ``url`` resolves to the configured origin (scheme+host+port)."""
-    origin = _origin(url)
-    return origin is not None and origin == _origin(base)
 
 
 def _lookup(payload: Any, path: str) -> Any:
@@ -157,13 +195,17 @@ class RestConnector(Connector):
 
     def _request(self, url: str | None = None) -> FetchResult:
         body = None
-        headers = dict(self.settings.headers)
+        target = url or self.settings.url
+        # Configured credentials leave only for the configured origin. Callers
+        # already refuse off-origin targets; this keeps the invariant true
+        # even if a future caller loads a URL from elsewhere.
+        headers = dict(self.settings.headers) if _same_origin(target, self.settings.url) else {}
         if self.settings.json_body is not None:
             body = json.dumps(self.settings.json_body).encode("utf-8")
             headers.setdefault("Content-Type", "application/json")
         return self._fetch(
             self.settings.method,
-            url or self.settings.url,
+            target,
             headers,
             body,
             self.settings.timeout,
@@ -176,15 +218,21 @@ class RestConnector(Connector):
         value = _lookup(payload, self.settings.pagination.next_path)
         if not isinstance(value, str) or not value:
             return None
-        if value.startswith(("http://", "https://")):
+        try:
+            parsed = urllib.parse.urlsplit(value)
+        except ValueError:
+            # A malformed cursor (e.g. invalid IPv6 brackets) has no origin;
+            # stop paging with the records already ingested kept.
+            return None
+        if parsed.scheme.lower() in ("http", "https") or parsed.netloc:
             candidate = value
         else:
             # A relative cursor (e.g. "/records?page=2") is relative to the
-            # request that produced it, not to the process working directory.
+            # configured collection URL, not to the process working directory.
             candidate = urllib.parse.urljoin(self.settings.url, value)
-        # Pagination follows only the configured origin: a response naming
-        # another host (absolute or protocol-relative) ends paging instead
-        # of carrying the connector's credentials off-origin.
+        # The response is the least-trusted party in this exchange: a cursor
+        # pointing off the configured origin ends paging instead of sending
+        # the configured headers to a server-chosen host.
         return candidate if _same_origin(candidate, self.settings.url) else None
 
     def _items(self, payload: Any) -> list[Any]:
@@ -242,6 +290,8 @@ class RestConnector(Connector):
         object returns ``None`` rather than raising.
         """
         url = self._item_url(external_id)
+        if url is None:
+            return None
         try:
             status, body = self._request(url)
         except Exception:  # noqa: BLE001
@@ -264,16 +314,23 @@ class RestConnector(Connector):
             url=self._preview_url(payload),
         )
 
-    def _item_url(self, external_id: str) -> str:
+    def _item_url(self, external_id: str) -> str | None:
         """Resolve the URL for a single item from its external id.
 
         The id is appended to the base path and percent-encoded; any query
-        string on the base URL is preserved.
+        string on the base URL is preserved. A full URL offered as the id is
+        honoured only when it is same-origin with the configured collection
+        URL — an off-origin id (which may arrive from an LLM tool argument)
+        resolves to ``None`` and is never fetched.
         """
-        if external_id.startswith(("http://", "https://")) and _same_origin(
-            external_id, self.settings.url
-        ):
-            return external_id
+        try:
+            parsed = urllib.parse.urlsplit(external_id)
+        except ValueError:
+            # A malformed URL-like id has no origin; refuse it rather than
+            # raising out of ``preview`` (which returns ``None``, never raises).
+            return None
+        if parsed.scheme.lower() in ("http", "https") and parsed.netloc:
+            return external_id if _same_origin(external_id, self.settings.url) else None
         parts = urllib.parse.urlsplit(self.settings.url)
         path = parts.path.rstrip("/")
         path = f"{path}/{urllib.parse.quote(external_id, safe='')}"
