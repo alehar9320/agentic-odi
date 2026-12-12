@@ -156,6 +156,7 @@ export async function streamBrowserModelPrompt(options: {
   const legacy = getLegacyApi();
 
   let session: BrowserLanguageModelSession;
+  let effectivePrompt = options.prompt;
   if (modern && typeof modern.create === "function") {
     const initialPrompts: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
       { role: "system", content: options.systemPrompt },
@@ -167,6 +168,12 @@ export async function streamBrowserModelPrompt(options: {
       signal: options.signal,
     });
   } else if (legacy && typeof legacy.create === "function") {
+    const prior = (options.history ?? [])
+      .filter((m) => m.content.trim())
+      .map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${m.content}`);
+    if (prior.length > 0) {
+      effectivePrompt = [...prior, `User: ${options.prompt}`].join("\n\n");
+    }
     session = await legacy.create({
       systemPrompt: options.systemPrompt,
       signal: options.signal,
@@ -178,7 +185,7 @@ export async function streamBrowserModelPrompt(options: {
   let accumulated = "";
   try {
     if (typeof session.promptStreaming === "function") {
-      const stream = session.promptStreaming(options.prompt, { signal: options.signal });
+      const stream = session.promptStreaming(effectivePrompt, { signal: options.signal });
       for await (const chunk of stream) {
         if (options.signal?.aborted) {
           const err = new Error("Aborted");
@@ -201,7 +208,7 @@ export async function streamBrowserModelPrompt(options: {
     }
 
     if (typeof session.prompt === "function") {
-      const reply = await session.prompt(options.prompt, { signal: options.signal });
+      const reply = await session.prompt(effectivePrompt, { signal: options.signal });
       if (options.signal?.aborted) {
         const err = new Error("Aborted");
         err.name = "AbortError";

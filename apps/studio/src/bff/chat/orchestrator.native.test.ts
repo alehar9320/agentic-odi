@@ -245,4 +245,52 @@ describe("ChatOrchestrator browser-native mode", () => {
 
     expect(spy).toHaveBeenCalledOnce();
   });
+
+  it("passes prior turns in history and only the latest user turn in prompt", async () => {
+    const store = new MemoryLocalStore();
+    const data = new LocalDataService(store);
+    const memory = new LocalMemoryService(store);
+    const { BrowserLlmRouter } = await import("./localRouter");
+    const streamPrompt = vi.fn(async (opts: { prompt: string; history?: Array<{ role: string; content: string }>; onDelta: (d: string) => void }) => {
+      opts.onDelta("Follow-up.");
+      return "Follow-up.";
+    });
+    const router = new BrowserLlmRouter({
+      detectBrowserModel: async () => "unavailable",
+      probeWebGpuEligibility: async () => ({
+        supported: true,
+        autoEligible: true,
+        saveData: false,
+        lowMemory: false,
+        lowQuota: false,
+      }),
+      webLlm: {
+        loadedModelId: () => "SmolLM2-360M-Instruct-q4f16_1-MLC",
+        isCached: async () => true,
+        load: async () => undefined,
+        streamPrompt,
+        unload: async () => undefined,
+      },
+    });
+    await router.probeIdle();
+    const orchestrator = new ChatOrchestrator(store, data, memory, router);
+
+    const { onEvent } = collectEvents();
+    await orchestrator.stream(
+      requestFor([
+        { id: "u-1", parentId: null, role: "user", content: "First question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "First answer" },
+        { id: "u-2", parentId: "a-1", role: "user", content: "Latest question" },
+      ]),
+      onEvent,
+    );
+
+    expect(streamPrompt).toHaveBeenCalledOnce();
+    const call = streamPrompt.mock.calls[0]?.[0];
+    expect(call?.prompt).toBe("Latest question");
+    expect(call?.history).toEqual([
+      { role: "user", content: "First question" },
+      { role: "assistant", content: "First answer" },
+    ]);
+  });
 });

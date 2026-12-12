@@ -1132,26 +1132,57 @@ export function saveSettings(payload: {
 }
 
 const LOCAL_BRIEF_KEY = "agentic_odi_studio_brief_v1";
+const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
+
+function readLocalBrief(): StudioBrief | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
+    return raw ? (JSON.parse(raw) as StudioBrief) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The brief the CLI and MCP server also read; `localStorage` holds it in standalone web mode. */
 export async function fetchBrief(): Promise<StudioBrief | null> {
   return withLocal(
     async () => {
-      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
-      return body.brief ? toBrief(body.brief) : null;
-    },
-    async () => {
+      let pending: boolean;
       try {
-        const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
-        return raw ? (JSON.parse(raw) as StudioBrief) : null;
+        pending = globalThis.localStorage?.getItem(LOCAL_BRIEF_PENDING_KEY) === "1";
       } catch {
-        return null;
+        pending = false;
       }
+      if (pending) {
+        const localBrief = readLocalBrief();
+        if (localBrief) {
+          try {
+            const synced = await putJson<{ brief: StoredBrief | null }>("/api/brief", localBrief);
+            try {
+              globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+            } catch {
+              /* best-effort cleanup */
+            }
+            return synced.brief ? toBrief(synced.brief) : localBrief;
+          } catch {
+            return localBrief;
+          }
+        }
+      }
+      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
+      const remote = body.brief ? toBrief(body.brief) : null;
+      if (remote) {
+        try {
+          globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(remote));
+        } catch {
+          /* best-effort local cache */
+        }
+      }
+      return remote;
     },
+    async () => readLocalBrief(),
   );
 }
-
-const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
 
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
   return withLocal(
