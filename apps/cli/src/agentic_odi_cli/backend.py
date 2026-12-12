@@ -1292,10 +1292,13 @@ class LocalBackend(Backend):
         from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
 
         threshold = args.get("threshold")
-        groups = self.service.suggest_duplicate_groups(
-            args.get("interview_id"),
-            DUPLICATE_THRESHOLD if threshold is None else float(threshold),
-        )
+        try:
+            groups = self.service.suggest_duplicate_groups(
+                args.get("interview_id"),
+                DUPLICATE_THRESHOLD if threshold is None else float(threshold),
+            )
+        except ValueError as exc:
+            raise BackendError(str(exc)) from exc
         return {"groups": groups}
 
     def _merge_candidates(self, args: dict[str, Any]) -> dict[str, Any]:
