@@ -16,8 +16,12 @@ vi.mock("../../api/studioApi", async (importOriginal) => ({
 vi.mock("../../state/StudioContext", () => ({
   useStudio: vi.fn(),
 }));
+vi.mock("../../state/settings/SettingsContext", () => ({
+  useSettings: vi.fn(),
+}));
 
 import { useStudio } from "../../state/StudioContext";
+import { useSettings } from "../../state/settings/SettingsContext";
 import type { StudioContextValue } from "../../state/StudioContext";
 
 const transport: UpdateTransport = {
@@ -94,6 +98,12 @@ describe("Settings saves per field", () => {
   it("saves a changed model when the field is left and says so once", () => {
     const saveSettings = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext({ saveSettings }));
+    vi.mocked(useSettings).mockReturnValue({
+      settings: stubContext({ saveSettings }).settings,
+      saveSettings,
+      theme: "dark" as const,
+      setTheme: vi.fn(),
+    });
 
     renderPanel();
 
@@ -116,6 +126,12 @@ describe("Settings saves per field", () => {
   it("fires no request for an unchanged value", () => {
     const saveSettings = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext({ saveSettings }));
+    vi.mocked(useSettings).mockReturnValue({
+      settings: stubContext({ saveSettings }).settings,
+      saveSettings,
+      theme: "dark" as const,
+      setTheme: vi.fn(),
+    });
 
     renderPanel();
 
@@ -130,6 +146,12 @@ describe("Settings saves per field", () => {
   it("refuses an invalid URL beside the field and keeps the old value in use", () => {
     const saveSettings = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext({ saveSettings }));
+    vi.mocked(useSettings).mockReturnValue({
+      settings: stubContext({ saveSettings }).settings,
+      saveSettings,
+      theme: "dark" as const,
+      setTheme: vi.fn(),
+    });
 
     renderPanel();
 
@@ -146,6 +168,12 @@ describe("Settings saves per field", () => {
   it("refuses a bridge URL that is not an address", () => {
     const saveSettings = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext({ saveSettings }));
+    vi.mocked(useSettings).mockReturnValue({
+      settings: stubContext({ saveSettings }).settings,
+      saveSettings,
+      theme: "dark" as const,
+      setTheme: vi.fn(),
+    });
 
     renderPanel();
     openSection("Connections");
@@ -161,6 +189,12 @@ describe("Settings saves per field", () => {
   it("saves the bridge URL on blur, once", () => {
     const saveSettings = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext({ saveSettings }));
+    vi.mocked(useSettings).mockReturnValue({
+      settings: stubContext({ saveSettings }).settings,
+      saveSettings,
+      theme: "dark" as const,
+      setTheme: vi.fn(),
+    });
 
     renderPanel();
     openSection("Connections");
@@ -181,6 +215,12 @@ describe("Settings saves per field", () => {
   it("writes a new API key to the sidecar, not to settings", async () => {
     const saveSettings = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext({ saveSettings }));
+    vi.mocked(useSettings).mockReturnValue({
+      settings: stubContext({ saveSettings }).settings,
+      saveSettings,
+      theme: "dark" as const,
+      setTheme: vi.fn(),
+    });
 
     renderPanel();
 
