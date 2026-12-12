@@ -1210,58 +1210,31 @@ class LocalBackend(Backend):
         return compute_opportunity_score(importance, satisfaction)
 
     def _accept_candidate(self, args: dict[str, Any]) -> dict[str, Any]:
-        from agentic_odi_core import (
-            CandidateAlreadyDecidedError,
-            CandidateNotFoundError,
-            JobNotFoundError,
-            StepNotFoundError,
-            ValueOutOfRangeError,
-            job_not_found,
-            step_not_found,
-        )
-        from agentic_odi_core.review import accept_candidate
+        from agentic_odi_core import CandidateNotFoundError, candidate_not_found
 
-        candidate_id = args["candidate_id"]
-        step_id = args.get("step_id")
         try:
-            outcome = accept_candidate(
-                self.service,
-                self.service.repo,
-                candidate_id,
+            candidate, outcome, evidence = self.service.accept_candidate(
+                args["candidate_id"],
+                importance=args["importance"],
+                satisfaction=args["satisfaction"],
                 statement=args.get("statement"),
-                importance=float(args["importance"]),
-                satisfaction=float(args["satisfaction"]),
-                step_id=step_id,
+                step_id=args.get("step_id"),
             )
         except CandidateNotFoundError:
-            raise BackendError(f"Candidate with ID {candidate_id} not found.") from None
-        except CandidateAlreadyDecidedError as exc:
-            raise BackendError(str(exc)) from exc
-        except JobNotFoundError:
-            raise BackendError(job_not_found("")) from None
-        except StepNotFoundError:
-            raise BackendError(step_not_found(step_id)) from None
-        except ValueOutOfRangeError as exc:
-            raise BackendError(_VALUE_RANGE_ERROR) from exc
-        return outcome.model_dump()
+            raise BackendError(candidate_not_found(args["candidate_id"])) from None
+        return {
+            "candidate": candidate.model_dump(mode="json"),
+            "outcome": outcome.model_dump(mode="json"),
+            "evidence": evidence.model_dump(mode="json"),
+        }
 
     def _reject_candidate(self, args: dict[str, Any]) -> dict[str, Any]:
-        from agentic_odi_core import (
-            CandidateAlreadyDecidedError,
-            CandidateNotFoundError,
-        )
-        from agentic_odi_core.errors import ValidationError
-        from agentic_odi_core.review import reject_candidate
+        from agentic_odi_core import CandidateNotFoundError, candidate_not_found
 
-        candidate_id = args["candidate_id"]
         try:
-            candidate = reject_candidate(self.service.repo, candidate_id, reason=args["reason"])
+            candidate = self.service.reject_candidate(args["candidate_id"], reason=args["reason"])
         except CandidateNotFoundError:
-            raise BackendError(f"Candidate with ID {candidate_id} not found.") from None
-        except CandidateAlreadyDecidedError as exc:
-            raise BackendError(str(exc)) from exc
-        except ValidationError as exc:
-            raise BackendError(str(exc)) from exc
+            raise BackendError(candidate_not_found(args["candidate_id"])) from None
         return candidate.model_dump(mode="json")
 
     def _merge_candidate(self, args: dict[str, Any]) -> dict[str, Any]:

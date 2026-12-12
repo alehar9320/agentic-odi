@@ -472,7 +472,7 @@ def test_candidate_acceptance_round_trips_through_sqlite(tmp_path) -> None:
     repo.add_quote(
         InterviewQuote(id="quote-1", interview_id="interview-1", text="Slow.", ordinal=0)
     )
-    repo.add_candidate(
+    repo.add_outcome_candidate(
         OutcomeCandidate(
             id="candidate-1",
             interview_id="interview-1",

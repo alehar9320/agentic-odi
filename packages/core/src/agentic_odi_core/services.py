@@ -1884,7 +1884,8 @@ class ODIService:
         cleaned = (reason or "").strip()
         if not cleaned:
             raise ValidationError(
-                f"Candidate {candidate_id} requires a non-empty rejection reason."
+                f"A rejection reason is required for outcome candidate {candidate_id}; "
+                "the reason is kept beside the candidate so the decision is defensible."
             )
         if candidate.status is CandidateStatus.ACCEPTED:
             raise ValidationError(

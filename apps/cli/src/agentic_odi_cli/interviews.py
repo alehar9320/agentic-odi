@@ -16,6 +16,7 @@ import typer
 from agentic_odi_cli.backend import run_tool
 from agentic_odi_cli.render import (
     render_candidate,
+    render_candidate_acceptance,
     render_candidate_list,
     render_candidate_merge,
     render_deleted,
@@ -277,14 +278,18 @@ def delete_candidate(
 
 @candidates_app.command("accept")
 def accept_candidate(
-    candidate_id: str = typer.Argument(..., help="Candidate ID"),
-    importance: float = typer.Option(..., min=1.0, max=10.0, help="Importance score (1-10)"),
-    satisfaction: float = typer.Option(..., min=1.0, max=10.0, help="Satisfaction score (1-10)"),
-    statement: str | None = typer.Option(None, help="An edited statement to accept instead."),
-    step_id: str | None = typer.Option(None, help="Optional Step ID to attach the outcome to."),
+    candidate_id: str = typer.Argument(..., help="Outcome candidate ID"),
+    importance: float = typer.Option(..., help="Importance score, 1.0 to 10.0"),
+    satisfaction: float = typer.Option(..., help="Current satisfaction, 1.0 to 10.0"),
+    statement: str | None = typer.Option(None, help="Edit the statement before accepting"),
+    step_id: str | None = typer.Option(None, help="Job-map Step the new outcome belongs to"),
     json_output: bool = JSON_OPTION,
 ) -> None:
-    """Accept a candidate, creating exactly one Outcome."""
+    """Accept a candidate into exactly one outcome, with its quote as evidence.
+
+    The statement is validated before anything is written; accepting twice
+    returns the first outcome, so a retry never duplicates it.
+    """
     args: dict[str, Any] = {
         "candidate_id": candidate_id,
         "importance": importance,
@@ -294,39 +299,67 @@ def accept_candidate(
         args["statement"] = statement
     if step_id is not None:
         args["step_id"] = step_id
-    outcome = run_tool("accept_candidate", args)
-    if json_output:
-        typer.echo(json.dumps(outcome, indent=2))
-    else:
-        typer.echo(
-            f"Outcome created: {outcome.get('id') if isinstance(outcome, dict) else outcome}"
-        )
+    typer.echo(render_candidate_acceptance(run_tool("accept_candidate", args), as_json=json_output))
 
 
 @candidates_app.command("reject")
 def reject_candidate(
-    candidate_id: str = typer.Argument(..., help="Candidate ID"),
-    reason: str = typer.Option(..., help="Why the candidate is rejected (required)."),
+    candidate_id: str = typer.Argument(..., help="Outcome candidate ID"),
+    reason: str = typer.Option(..., help="Why the candidate is rejected (required)"),
     json_output: bool = JSON_OPTION,
 ) -> None:
-    """Reject a candidate. The reason is required and kept."""
-    candidate = run_tool("reject_candidate", {"candidate_id": candidate_id, "reason": reason})
-    typer.echo(render_candidate(candidate, as_json=json_output))
+    """Reject a candidate, keeping it and the reason beside its quote."""
+    typer.echo(
+        render_candidate(
+            run_tool("reject_candidate", {"candidate_id": candidate_id, "reason": reason}),
+            as_json=json_output,
+        )
+    )
+
+
+@candidates_app.command("duplicates")
+def duplicates(
+    interview_id: str | None = typer.Option(None, help="Only candidates for this interview"),
+    threshold: float | None = typer.Option(
+        None, help="Similarity threshold, 0 to 1 (default: 0.82)"
+    ),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Suggest groups of candidates that look like the same need. Read-only.
+
+    Nothing is written and nothing is merged: a person chooses which candidate
+    becomes the outcome target, then merges the rest into it.
+    """
+    args: dict[str, Any] = {}
+    if interview_id is not None:
+        args["interview_id"] = interview_id
+    if threshold is not None:
+        args["threshold"] = threshold
+    typer.echo(
+        render_duplicate_groups(run_tool("suggest_duplicate_candidates", args), as_json=json_output)
+    )
 
 
 @candidates_app.command("merge")
-def merge_candidate(
-    candidate_id: str = typer.Argument(..., help="Candidate ID"),
-    merged_into: str = typer.Option(..., help="The existing Outcome ID to fold into."),
+def merge_candidates(
+    target_id: str = typer.Argument(..., help="Outcome ID to merge evidence into"),
+    merged_ids: list[str] = typer.Argument(  # noqa: B008
+        ..., help="Proposed candidate IDs to absorb"
+    ),
     json_output: bool = JSON_OPTION,
 ) -> None:
-    """Fold a candidate into an existing Outcome. Creates no outcome."""
-    candidate = run_tool(
-        "merge_candidate", {"candidate_id": candidate_id, "merged_into": merged_into}
+    """Merge proposed candidates' evidence into one accepted outcome.
+
+    The target is an accepted outcome; each source candidate's verbatim quote is
+    added as evidence on it and the candidate is marked ``merged``. No second
+    outcome is created and the sources and quotes are retained.
+    """
+    typer.echo(
+        render_candidate_merge(
+            run_tool("merge_candidates", {"target_id": target_id, "merged_ids": merged_ids}),
+            as_json=json_output,
+        )
     )
-    typer.echo(render_candidate(candidate, as_json=json_output))
-
-
 @candidates_app.command("duplicates")
 def duplicates(
     interview_id: str | None = typer.Option(None, help="Only candidates for this interview"),
