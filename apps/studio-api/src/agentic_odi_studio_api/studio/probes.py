@@ -217,9 +217,6 @@ def classify_llm_error(exc: Exception) -> tuple[str, str]:
         return "connection_error", OFFLINE_MESSAGE
 
     lower = message.lower()
-    if "missing credentials" in lower:
-        _LOGGER.debug("model credentials missing: %s", message)
-        return "auth", "No API key was provided. Add one in Settings."
     connection_indicators = [
         "connection error",
         "connection aborted",
@@ -246,20 +243,22 @@ async def list_models(base_url: str, api_key: str) -> tuple[list[str], str | Non
     if not is_endpoint_reachable(base_url, timeout=0.4):
         return [], OFFLINE_MESSAGE
 
-    try:
-        client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=2.0)
-        page = await asyncio.wait_for(client.models.list(), timeout=2.0)
-    except Exception as exc:  # noqa: BLE001 - a probe reports a failure, it never raises
-        log.warning("model listing failed (base_url=%s, error=%s)", base_url, type(exc).__name__)
-        status, detail = classify_llm_error(exc)
-        return [], f"{status}: {detail}"
+    async with AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=2.0) as client:
+        try:
+            page = await asyncio.wait_for(client.models.list(), timeout=2.0)
+        except Exception as exc:  # noqa: BLE001 - a probe reports a failure, it never raises
+            log.warning(
+                "model listing failed (base_url=%s, error=%s)", base_url, type(exc).__name__
+            )
+            status, detail = classify_llm_error(exc)
+            return [], f"{status}: {detail}"
 
-    # The async SDK returns an `AsyncPage`, whose items live on `.data`; the page
-    # itself is not synchronously iterable, so read the payload explicitly. A
-    # compatible server with an unusual shape yields no ids rather than a 500.
-    items = getattr(page, "data", None) or []
-    ids = {str(getattr(model, "id", "") or "") for model in items}
-    return sorted(model_id for model_id in ids if model_id), None
+        # The async SDK returns an `AsyncPage`, whose items live on `.data`; the page
+        # itself is not synchronously iterable, so read the payload explicitly. A
+        # compatible server with an unusual shape yields no ids rather than a 500.
+        items = getattr(page, "data", None) or []
+        ids = {str(getattr(model, "id", "") or "") for model in items}
+        return sorted(model_id for model_id in ids if model_id), None
 
 
 async def _probe_llm_health(base_url: str, api_key: str, model_name: str) -> tuple[bool, str]:
@@ -268,14 +267,16 @@ async def _probe_llm_health(base_url: str, api_key: str, model_name: str) -> tup
     if not is_endpoint_reachable(base_url, timeout=0.3):
         return False, OFFLINE_MESSAGE
 
-    try:
-        client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=1.2)
-        await asyncio.wait_for(client.models.list(), timeout=1.2)
-        return True, "LLM backend is reachable."
-    except Exception as exc:  # noqa: BLE001 - a probe reports a failure, it never raises
-        log.warning("LLM health probe failed (base_url=%s, error=%s)", base_url, type(exc).__name__)
-        status, detail = classify_llm_error(exc)
-        return False, f"{status}: {detail}"
+    async with AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=1.2) as client:
+        try:
+            await asyncio.wait_for(client.models.list(), timeout=1.2)
+            return True, "LLM backend is reachable."
+        except Exception as exc:  # noqa: BLE001 - a probe reports a failure, it never raises
+            log.warning(
+                "LLM health probe failed (base_url=%s, error=%s)", base_url, type(exc).__name__
+            )
+            status, detail = classify_llm_error(exc)
+            return False, f"{status}: {detail}"
 
 
 async def check_llm_health(base_url: str, api_key: str, model_name: str) -> tuple[bool, str]:
@@ -324,9 +325,7 @@ async def probe_llm_health(
                     }
 
     healthy, message = await _probe_llm_health(base_url, api_key, model_name)
-    # checked_at is a calendar instant: stamp it from the wall clock, never
-    # from the monotonic value used above for TTL ageing.
-    result = ProbeResult(healthy=healthy, message=message, checked_at=_iso_utc(time.time()))
+    result = ProbeResult(healthy=healthy, message=message, checked_at=_iso_utc(t))
 
     with _PROBE_CACHE_LOCK:
         _PROBE_CACHE[key] = (t, result)
