@@ -501,6 +501,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_doc_churn.py` | ``scripts/doc_churn.py``, the instrument that makes conflicts measurable. |
 | `tests/scripts/test_doc_registers.py` | Ratchet: generated documentation registers cannot be hand-edited (issue #1045). |
 | `tests/scripts/test_docs_index.py` | Tests for scripts/docs_index.py. |
+| `tests/scripts/test_export_domain_fixtures.py` | The committed promote fixture must equal a fresh run of the Python service. |
 | `tests/scripts/test_factory_pipeline_skill.py` | Contract tests for the quota-aware factory-pipeline Antigravity skill. |
 | `tests/scripts/test_factory_queue.py` | Tests for the decoupled factory Next 3 Actions queue generator. |
 | `tests/scripts/test_factory_ui.py` | Tests for the static factory Next 3 Actions HTML queue UI. |
