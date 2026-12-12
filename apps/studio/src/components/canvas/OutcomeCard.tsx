@@ -17,6 +17,7 @@ import {
   opportunityPill,
   scoreConfidence,
 } from "../../lib/odi";
+import { isSafeHref } from "../../lib/safeHref";
 import { useStudio } from "../../state/StudioContext";
 import type { ExistingSolution, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
 import { CopyIcon } from "../icons";
@@ -282,9 +283,13 @@ export function OutcomeCard({
                   {item.url && (
                     <>
                       {" · "}
-                      <a href={item.url} target="_blank" rel="noopener noreferrer">
-                        Source ↗
-                      </a>
+                      {isSafeHref(item.url) ? (
+                        <a href={item.url} target="_blank" rel="noopener noreferrer">
+                          Source ↗
+                        </a>
+                      ) : (
+                        <span>Source ↗</span>
+                      )}
                     </>
                   )}
                 </span>

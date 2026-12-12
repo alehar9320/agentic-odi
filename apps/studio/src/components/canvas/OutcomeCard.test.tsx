@@ -184,6 +184,41 @@ describe("OutcomeCard claim check", () => {
     }
   });
 
+  it("renders an unsafe stored evidence URL as text, never a link", () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [],
+        steps: [],
+        outcomes: [],
+        evidence: [
+          {
+            id: "E-1",
+            outcome_id: "O-101",
+            content: "We sync secrets by hand every deploy.",
+            source_name: "Linear",
+            url: "javascript:alert(1)",
+          },
+        ],
+        source: "local",
+      },
+    } as unknown as typeof harness.state.canvasState;
+
+    try {
+      const { container } = render(<OutcomeCard outcome={checked} />);
+      fireEvent.click(screen.getByRole("button", { name: /Partly verified/i }));
+
+      expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
+      expect(screen.queryByRole("link", { name: /Source/ })).toBeNull();
+      expect(screen.getByText(/Source ↗/)).toBeInTheDocument();
+    } finally {
+      harness.state.canvasState = {
+        kind: "ready",
+        data: { jobs: [], steps: [], outcomes: [], source: "seed" },
+      };
+    }
+  });
+
   it("stays quiet when there is no number to stand behind", () => {
     const { container } = render(<OutcomeCard outcome={{ ...outcome, opportunity_score: null }} />);
 
