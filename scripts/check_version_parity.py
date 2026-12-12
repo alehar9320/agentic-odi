@@ -24,14 +24,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-PYPROJECTS = (
-    "pyproject.toml",
-    "packages/core/pyproject.toml",
-    "packages/connectors/pyproject.toml",
-    "apps/cli/pyproject.toml",
-    "apps/mcp-server/pyproject.toml",
-    "apps/studio-api/pyproject.toml",
-)
 BUILD_INFO = "apps/cli/src/agentic_odi_cli/_build_info.py"
 STUDIO_PACKAGE_JSON = "apps/studio/package.json"
 TAURI_CONF = "apps/studio/src-tauri/tauri.conf.json"
@@ -39,6 +31,7 @@ TAURI_CARGO = "apps/studio/src-tauri/Cargo.toml"
 WRANGLER_CONF = "wrangler.jsonc"
 
 _PROJECT_SECTION = re.compile(r"^\[project\]\s*$")
+_WORKSPACE_SECTION = re.compile(r"^\[tool\.uv\.workspace\]\s*$")
 _VERSION_LINE = re.compile(r'^version\s*=\s*"([^"]+)"\s*$')
 _BUILD_INFO_VERSION = re.compile(r'^VERSION\s*=\s*"([^"]+)"')
 # Unanchored, because the key sits inside `"vars": { ... }`, which may be
@@ -99,6 +92,39 @@ def _version_on_a_line(path: Path, pattern: re.Pattern[str], what: str) -> str:
     raise AssertionError(f"no {what} in {path}")
 
 
+def _workspace_pyprojects(root: Path) -> tuple[str, ...]:
+    """Root pyproject plus each declared workspace member's pyproject.
+
+    Derived from ``[tool.uv.workspace] members`` in the root pyproject —
+    the same declaration uv consumes — so a new member is parity-checked
+    from day one instead of escaping via a stale hardcoded list. A
+    missing section or members list fails loud rather than silently
+    narrowing the checked set.
+    """
+    root_pyproject = root / "pyproject.toml"
+    in_workspace = False
+    section_lines: list[str] = []
+    found_section = False
+    for line in root_pyproject.read_text(encoding="utf-8").splitlines():
+        if line.startswith("["):
+            if in_workspace:
+                break
+            in_workspace = bool(_WORKSPACE_SECTION.match(line))
+            found_section = found_section or in_workspace
+            continue
+        if in_workspace:
+            section_lines.append(line)
+    if not found_section:
+        raise AssertionError(f"no [tool.uv.workspace] section in {root_pyproject}")
+    match = re.search(r"members\s*=\s*\[(.*?)\]", "\n".join(section_lines), re.DOTALL)
+    if not match:
+        raise AssertionError(f"no [tool.uv.workspace] members in {root_pyproject}")
+    members = re.findall(r"[\"']([^\"']+)[\"']", match.group(1))
+    if not members:
+        raise AssertionError(f"no [tool.uv.workspace] members in {root_pyproject}")
+    return ("pyproject.toml", *(f"{member}/pyproject.toml" for member in members))
+
+
 def released_version(root: Path) -> str:
     manifest = json.loads((root / ".release-please-manifest.json").read_text(encoding="utf-8"))
     return manifest["."]
@@ -106,7 +132,7 @@ def released_version(root: Path) -> str:
 
 def declared_versions(root: Path) -> list[tuple[str, str]]:
     """Every version the workspace declares, as ``(relative_path, version)``."""
-    declared = [(rel, _declared_version(root / rel)) for rel in PYPROJECTS]
+    declared = [(rel, _declared_version(root / rel)) for rel in _workspace_pyprojects(root)]
     declared.append(
         (BUILD_INFO, _version_on_a_line(root / BUILD_INFO, _BUILD_INFO_VERSION, "VERSION"))
     )
