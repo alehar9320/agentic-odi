@@ -1168,7 +1168,7 @@ class LocalBackend(Backend):
         job_id = args.get("job_id")
         if job_id is not None:
             if self.service.get_job(job_id) is None:
-                return json.dumps({**result, "job_id": job_id, "error": job_not_found(job_id)})
+                raise BackendError(job_not_found(job_id)) from None
             result["job_id"] = job_id
             result["existing_outcomes"] = [
                 {
