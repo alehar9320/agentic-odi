@@ -198,7 +198,7 @@ export function Composer({
             placeholder ??
             (offline
               ? "Model offline — type / for commands, or capture what you know…"
-              : "Start with what's on your mind…")
+              : "Ask anything, or paste notes from a customer…")
           }
           aria-haspopup="listbox"
           aria-controls={paletteOpen ? paletteId : undefined}

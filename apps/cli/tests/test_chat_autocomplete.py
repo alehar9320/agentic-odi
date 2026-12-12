@@ -90,7 +90,7 @@ async def test_non_tty_reader_uses_builtin_input(monkeypatch: pytest.MonkeyPatch
     ("keys", "expected"),
     [
         ("Min\t\r", "Minimize the time it takes to "),
-        ("\t\r", "Help me draft desired outcomes for my job in ODI form."),
+        ("\t\r", "Turn this into clear goals our customers care about."),
         ("/st\t\r", "/status"),
         ("zz\t\r", "zz"),
     ],

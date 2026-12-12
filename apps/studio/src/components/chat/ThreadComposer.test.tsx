@@ -556,10 +556,10 @@ describe("ThreadComposer autocomplete", () => {
 
   it("shows the no_job hint as placeholder on empty draft and inserts it on Tab", () => {
     const input = renderComposer({ canvas: emptyCanvas });
-    expect(input.placeholder).toBe("Help me name the job my customers are trying to get done.");
+    expect(input.placeholder).toBe("Let's figure out what our customers are struggling with.");
 
     fireEvent.keyDown(input, { key: "Tab" });
-    expect(input.value).toBe("Help me name the job my customers are trying to get done.");
+    expect(input.value).toBe("Let's figure out what our customers are struggling with.");
   });
 
   it("shows ghost suffix while typing and completes on Tab", () => {
@@ -618,7 +618,7 @@ describe("ThreadComposer autocomplete", () => {
 
   it("keeps default placeholder when canvas is null", () => {
     const input = renderComposer({ canvas: null });
-    expect(input.placeholder).toBe("What do you want to make happen?");
+    expect(input.placeholder).toBe("Ask anything, or paste notes from a customer…");
   });
 
   it("still provides local autocomplete when model is offline", () => {

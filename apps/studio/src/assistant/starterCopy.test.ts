@@ -33,8 +33,8 @@ function cardAt(index: number): StudioSuggestion {
 /** The three first-run cards, their exported prompts, and the object each names. */
 const STARTERS = [
   { card: cardAt(0), prompt: NOTES_PROMPT, material: "notes" },
-  { card: cardAt(1), prompt: CHURN_PROMPT, material: "churn" },
-  { card: cardAt(2), prompt: ROADMAP_PROMPT, material: "roadmap" },
+  { card: cardAt(1), prompt: CHURN_PROMPT, material: "customers" },
+  { card: cardAt(2), prompt: ROADMAP_PROMPT, material: "idea" },
 ];
 
 /**
@@ -108,9 +108,9 @@ function copyOf(): string[] {
 describe("first-run starter copy", () => {
   it("offers the three situations in order", () => {
     expect(EMPTY_CANVAS.map((card) => card.title)).toEqual([
-      "Turn 40 interview notes into one bet",
-      "Find what the churn spike is telling you",
-      "Inherit a roadmap without inheriting its assumptions",
+      "Sort through customer notes",
+      "Spot where customers get stuck",
+      "Test a product idea",
     ]);
   });
 
@@ -176,11 +176,8 @@ describe("first-run starter copy", () => {
     }
   });
 
-  it("keeps the interview count as the person's own example and no other numeral", () => {
-    // "40 interview notes" is the material a person brings, quoted as an
-    // example. Every other number in the copy has to be removed or listed here
-    // deliberately, so the cards never present a figure as our finding.
-    const ALLOWED_NUMERALS = ["40"];
+  it("keeps no numerals in the starter copy", () => {
+    const ALLOWED_NUMERALS: string[] = [];
 
     const numerals = (copyOf().join(" ").match(/\b\d+\b/g) ?? []);
     expect([...new Set(numerals)]).toEqual(ALLOWED_NUMERALS);

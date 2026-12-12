@@ -168,12 +168,12 @@ describe("studio shell", () => {
     render(<App />);
 
     expect(
-      await screen.findByRole("heading", { name: "What do you want to win?" }),
+      await screen.findByRole("heading", { name: "Find what's worth building." }),
     ).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
     // The first run offers a situation the person recognises, not our nouns.
     expect(
-      screen.getByRole("button", { name: /turn 40 interview notes into one bet/i }),
+      screen.getByRole("button", { name: /sort through customer notes/i }),
     ).toBeInTheDocument();
     // The classic UI is secondary: no workspace surface until you ask for one.
     expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
@@ -183,7 +183,7 @@ describe("studio shell", () => {
     render(<App />);
 
     const start = await screen.findByRole("button", {
-      name: /turn 40 interview notes into one bet/i,
+      name: /sort through customer notes/i,
     });
     await act(async () => {
       fireEvent.click(start);
@@ -196,7 +196,7 @@ describe("studio shell", () => {
           messages: [
             expect.objectContaining({
               content:
-                "I have about 40 interview notes from the last month. Help me turn them into one opportunity we can defend: read what I paste, group what customers are trying to do, draft the desired outcomes in ODI form, and tell me which one is most underserved and what evidence is still missing.",
+                "I have notes from customer calls. Read what I paste, pull out what people are trying to accomplish and where they get stuck, and point out what we still need to verify.",
             }),
           ],
         }),
@@ -273,7 +273,7 @@ describe("studio shell", () => {
     expect(screen.getByRole("button", { name: /copy reply/i })).toBeInTheDocument();
     // The invitation gives way to the transcript; the starters stay in the
     // composer, where they remain reachable for the rest of the thread.
-    expect(screen.queryByRole("heading", { name: "What do you want to win?" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Find what's worth building." })).not.toBeInTheDocument();
   });
 
   it("returns home from the wordmark by starting a new thread", async () => {
@@ -296,7 +296,7 @@ describe("studio shell", () => {
     });
     expect(screen.queryByText("Where do I start?")).toBeNull();
     expect(
-      await screen.findByRole("heading", { name: "What do you want to win?" }),
+      await screen.findByRole("heading", { name: "Find what's worth building." }),
     ).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole("button", { name: /undo/i }));
@@ -340,7 +340,7 @@ describe("studio shell", () => {
 
     const composer = await screen.findByRole("textbox", { name: /message the studio/i });
     expect(
-      screen.getByRole("button", { name: /turn 40 interview notes into one bet/i }),
+      screen.getByRole("button", { name: /sort through customer notes/i }),
     ).toBeInTheDocument();
 
     fireEvent.change(composer, { target: { value: "Where do I start?" } });
@@ -473,7 +473,7 @@ describe("studio shell", () => {
       expect(screen.queryByText("What are you building?", { selector: "strong" })).toBeNull();
     });
     expect(
-      screen.getByRole("heading", { name: "What do you want to win?" }),
+      screen.getByRole("heading", { name: "Find what's worth building." }),
     ).toBeInTheDocument();
   });
 
@@ -505,7 +505,7 @@ describe("first-run tour", () => {
     render(<App />);
 
     expect(
-      await screen.findByRole("heading", { name: "What do you want to win?" }),
+      await screen.findByRole("heading", { name: "Find what's worth building." }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
     // No interview behind it either: the stage is the first thing that asks.
@@ -525,7 +525,7 @@ describe("first-run tour", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("heading", { level: 2 })).toHaveTextContent(
-      "What do you want to win?",
+      "Find what's worth building.",
     );
   });
 
@@ -665,7 +665,7 @@ describe("first run", () => {
     render(<App />);
 
     expect(
-      await screen.findByRole("heading", { name: "What do you want to win?" }),
+      await screen.findByRole("heading", { name: "Find what's worth building." }),
     ).toBeInTheDocument();
     expect(screen.queryByText("What are you building?", { selector: "strong" })).toBeNull();
     expect(window.localStorage.getItem("studio.setupDismissed")).toBeNull();
@@ -676,7 +676,7 @@ describe("first run", () => {
     render(<App />);
 
     expect(
-      await screen.findByRole("heading", { name: "What do you want to win?" }),
+      await screen.findByRole("heading", { name: "Find what's worth building." }),
     ).toBeInTheDocument();
     // Nothing to correct before the first exchange.
     expect(screen.queryByText(/I don't know your product yet/)).toBeNull();
@@ -716,7 +716,7 @@ describe("first run", () => {
 
     // Closing the surface returns to the home stage, not back into setup.
     expect(
-      await screen.findByRole("heading", { name: "What do you want to win?" }),
+      await screen.findByRole("heading", { name: "Find what's worth building." }),
     ).toBeInTheDocument();
     expect(screen.queryByText("What are you building?", { selector: "strong" })).toBeNull();
   });
