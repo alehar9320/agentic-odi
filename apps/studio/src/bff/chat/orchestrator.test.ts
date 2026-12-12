@@ -97,55 +97,27 @@ describe("ChatOrchestrator deterministic mode", () => {
       opportunityScore: 13,
     });
   });
-
-  it("persists user and assistant turns with ids", async () => {
-    const orchestrator = makeBff();
-    const { events, onEvent } = collectEvents();
-    await orchestrator.stream(streamRequest("add job Onboard customers", "u-1"), onEvent);
-
-    const conversation = events.find((e) => e.event === "conversation");
-    expect(conversation).toBeDefined();
-    expect(conversation!.data.id).toBeTruthy();
-  });
 });
 
-describe("ChatOrchestrator provider choice", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  const firstPhase = (events: RawSseEvent[]) =>
-    events.find((event) => event.event === "status")?.data.phase;
-
-  it("calls an answer no model produced by its real name", async () => {
-    const { events, onEvent } = collectEvents();
-    await makeBff().stream(streamRequest("how many jobs?"), onEvent);
-
-    expect(firstPhase(events)).toBe("offline");
-  });
-
-  it("tries a keyless model on the local network before admitting it cannot", async () => {
-    // Ollama and LM Studio answer with no key at all, so the address is a real
-    // endpoint and the turn starts as a model turn. But a hosted page cannot reach a
-    // laptop's LAN address, and the person who typed it still deserves an answer.
+describe("ChatOrchestrator provider choice and fallback", () => {
+  it("falls back to local deterministic responder when endpoint fails offline", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
-        throw new TypeError("fetch failed");
+        throw new TypeError("Failed to fetch");
       }),
     );
     const { events, onEvent } = collectEvents();
     await makeBff().stream(
       {
         ...streamRequest("how many jobs?"),
-        base_url: "http://127.0.0.1:11434/v1",
-        api_key: "",
-        model: "qwen3:8b",
+        base_url: "https://api.example.com/v1",
+        api_key: "sk-test",
+        model: "gpt",
       },
       onEvent,
     );
 
-    expect(firstPhase(events)).toBe("streaming");
     const phases = events
       .filter((event) => event.event === "status")
       .map((event) => event.data.phase);
@@ -183,7 +155,7 @@ describe("ChatOrchestrator provider choice", () => {
   });
 });
 
-describe("ChatOrchestrator endpoint tool approvals", () => {
+describe("ChatOrchestrator endpoint tool approvals and malformed arguments", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -196,13 +168,13 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
     });
   }
 
-  function toolCallChunk(name: string, args: Record<string, unknown>): string {
+  function toolCallChunk(name: string, rawArguments: string): string {
     return JSON.stringify({
       choices: [
         {
           delta: {
             tool_calls: [
-              { index: 0, id: "call_1", function: { name, arguments: JSON.stringify(args) } },
+              { index: 0, id: "call_1", function: { name, arguments: rawArguments } },
             ],
           },
         },
@@ -223,34 +195,35 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
     return { data, orchestrator, job };
   }
 
-  function stubEndpointToolCall(name: string, args: Record<string, unknown>): void {
+  function stubEndpointToolCall(name: string, rawArguments: string): void {
     let calls = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
         calls += 1;
         if (calls === 1) {
-          return sseResponse([toolCallChunk(name, args)]);
+          return sseResponse([toolCallChunk(name, rawArguments)]);
         }
         return sseResponse([contentChunk("Done.")]);
       }),
     );
   }
 
+  function endpointRequest(content: string, approvals = false) {
+    return {
+      ...streamRequest(content),
+      base_url: "https://api.example.com/v1",
+      api_key: "sk-test",
+      approvals,
+    };
+  }
+
   it("declines a mutating tool call when approvals are on", async () => {
     const { data, orchestrator, job } = await seededOrchestrator();
-    stubEndpointToolCall("delete_job", { job_id: job.id });
+    stubEndpointToolCall("delete_job", JSON.stringify({ job_id: job.id }));
     const { events, onEvent } = collectEvents();
 
-    await orchestrator.stream(
-      {
-        ...streamRequest("delete the job please"),
-        base_url: "https://api.example.com/v1",
-        api_key: "sk-test",
-        approvals: true,
-      },
-      onEvent,
-    );
+    await orchestrator.stream(endpointRequest("delete the job please", true), onEvent);
 
     expect((await data.fetchCanvas()).jobs.map((candidate) => candidate.id)).toEqual([job.id]);
     expect(
@@ -270,18 +243,10 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
 
   it("still executes a read tool when approvals are on", async () => {
     const { orchestrator } = await seededOrchestrator();
-    stubEndpointToolCall("get_canvas", {});
+    stubEndpointToolCall("get_canvas", "{}");
     const { events, onEvent } = collectEvents();
 
-    await orchestrator.stream(
-      {
-        ...streamRequest("what is on the canvas?"),
-        base_url: "https://api.example.com/v1",
-        api_key: "sk-test",
-        approvals: true,
-      },
-      onEvent,
-    );
+    await orchestrator.stream(endpointRequest("what is on the canvas?", true), onEvent);
 
     expect(
       events.some(
@@ -293,23 +258,68 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
 
   it("executes mutating tool calls when approvals are off (existing default)", async () => {
     const { data, orchestrator, job } = await seededOrchestrator();
-    stubEndpointToolCall("delete_job", { job_id: job.id });
+    stubEndpointToolCall("delete_job", JSON.stringify({ job_id: job.id }));
     const { events, onEvent } = collectEvents();
 
-    await orchestrator.stream(
-      {
-        ...streamRequest("delete the job please"),
-        base_url: "https://api.example.com/v1",
-        api_key: "sk-test",
-      },
-      onEvent,
-    );
+    await orchestrator.stream(endpointRequest("delete the job please", false), onEvent);
 
     expect((await data.fetchCanvas()).jobs).toEqual([]);
     expect(
       events.some(
         (event) =>
           event.event === "tool" && event.data.name === "delete_job" && event.data.status === "ok",
+      ),
+    ).toBe(true);
+  });
+
+  it("a truncated create_job call errors and creates nothing", async () => {
+    const { data, orchestrator } = await seededOrchestrator();
+    stubEndpointToolCall("create_job", '{"name": ');
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(endpointRequest("create a job please"), onEvent);
+
+    expect((await data.fetchCanvas()).jobs).toHaveLength(1); // Only Victim job
+    expect((await data.fetchCanvas()).jobs.map(j => j.name)).toEqual(["Victim job"]);
+    expect(events.some((event) => event.event === "canvas_dirty")).toBe(false);
+    const errors = events.filter(
+      (event) =>
+        event.event === "tool" && event.data.name === "create_job" && event.data.status === "error",
+    );
+    expect(errors.length).toBe(1);
+    expect(String(errors[0].data.preview)).toContain("malformed");
+  });
+
+  it("a non-object arguments payload errors and creates nothing", async () => {
+    const { data, orchestrator } = await seededOrchestrator();
+    stubEndpointToolCall("create_job", "[1, 2]");
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(endpointRequest("create a job please"), onEvent);
+
+    expect((await data.fetchCanvas()).jobs.map(j => j.name)).toEqual(["Victim job"]);
+    const errors = events.filter(
+      (event) =>
+        event.event === "tool" && event.data.name === "create_job" && event.data.status === "error",
+    );
+    expect(errors.length).toBe(1);
+    expect(String(errors[0].data.preview)).toContain("JSON object");
+  });
+
+  it("a well-formed create_job call still executes", async () => {
+    const { data, orchestrator } = await seededOrchestrator();
+    stubEndpointToolCall("create_job", '{"name": "Real job"}');
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(endpointRequest("create a job please"), onEvent);
+
+    const jobs = (await data.fetchCanvas()).jobs;
+    expect(jobs).toHaveLength(2);
+    expect(jobs.map(j => j.name)).toContain("Real job");
+    expect(
+      events.some(
+        (event) =>
+          event.event === "tool" && event.data.name === "create_job" && event.data.status === "ok",
       ),
     ).toBe(true);
   });

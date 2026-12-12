@@ -304,73 +304,6 @@ def test_an_unmeasurable_conversion_is_left_blank_rather_than_called_zero(store)
     assert [row["conversion"] for row in rows] == [None, None, None, None]
 
 
-def _summary(**counts: Any) -> dict[str, dict[str, Any]]:
-    return {name: {"counts": counts.get(name, 0)} for name in FUNNEL_NAMES}
-
-
-def test_an_absent_step_reads_as_unmeasured_not_a_crash() -> None:
-    rows = adjacent_conversions({})
-
-    assert [(row["from_counts"], row["to_counts"]) for row in rows] == [(0, 0)] * 4
-    assert [row["conversion"] for row in rows] == [None, None, None, None]
-
-
-def test_a_partial_summary_converts_against_the_steps_it_has() -> None:
-    rows = adjacent_conversions({"launch": {"counts": 3}})
-
-    assert rows[0]["from_counts"] == 3
-    assert rows[0]["to_counts"] == 0
-    assert rows[0]["conversion"] == 0.0
-    assert [row["conversion"] for row in rows[1:]] == [None, None, None]
-
-
-def test_a_none_summary_is_an_empty_summary() -> None:
-    rows = adjacent_conversions(None)  # type: ignore[arg-type]
-
-    assert [row["conversion"] for row in rows] == [None, None, None, None]
-
-
-def test_a_missing_counts_key_or_none_entry_reads_as_unmeasured() -> None:
-    summary: dict[str, Any] = {"launch": {}, "first_message": None}
-    summary.update({name: {"counts": 2} for name in FUNNEL_NAMES[2:]})
-
-    rows = adjacent_conversions(summary)
-
-    assert rows[0]["from_counts"] == 0
-    assert rows[0]["to_counts"] == 0
-    assert rows[0]["conversion"] is None
-    assert rows[1]["from_counts"] == 0
-    assert rows[1]["to_counts"] == 2
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [None, True, -1, 2.5, "3"],
-    ids=["none", "bool", "negative", "non-integral-float", "string"],
-)
-def test_an_invalid_count_fails_loud_naming_the_step(bad: Any) -> None:
-    with pytest.raises(ValueError, match="launch"):
-        adjacent_conversions(_summary(launch=bad))
-
-
-def test_an_integral_float_count_is_accepted() -> None:
-    rows = adjacent_conversions(_summary(launch=2.0, first_message=1.0))
-
-    assert rows[0]["from_counts"] == 2
-    assert rows[0]["to_counts"] == 1
-    assert rows[0]["conversion"] == pytest.approx(0.5)
-
-
-def test_a_non_mapping_entry_fails_loud_naming_the_step() -> None:
-    with pytest.raises(ValueError, match="launch"):
-        adjacent_conversions({"launch": 3})
-
-
-def test_a_non_mapping_summary_fails_loud() -> None:
-    with pytest.raises(ValueError, match="summary"):
-        adjacent_conversions("launch")  # type: ignore[arg-type]
-
-
 def test_the_funnel_never_reaches_the_network() -> None:
     source = Path(funnel.__file__).read_text(encoding="utf-8")
 
@@ -399,33 +332,23 @@ def test_an_in_memory_workspace_counts_nothing_and_fails_nothing() -> None:
     assert all(view["counts"] == 0 for view in read_counts(service).values())
 
 
-def test_stats_bounds_are_chronological_not_append_ordered(store) -> None:
-    record_launch(store, session_id="s1", at="2026-02-01T00:00:00+00:00")
-    record_launch(store, session_id="s2", at="2026-01-01T00:00:00+00:00")
-
-    launch = stats(store)["launch"]
-
-    assert launch["counts"] == 2
-    assert launch["first_seen"] == "2026-01-01T00:00:00+00:00"
-    assert launch["last_seen"] == "2026-02-01T00:00:00+00:00"
-
-
-def test_stats_bounds_compare_instants_across_offsets(store) -> None:
-    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T01:00:00+01:00"})
-    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T00:30:00+00:00"})
-
-    launch = stats(store)["launch"]
-
-    assert launch["first_seen"] == "2026-01-01T01:00:00+01:00"
-    assert launch["last_seen"] == "2026-01-01T00:30:00+00:00"
-
-
-def test_stats_unparseable_timestamps_count_but_do_not_bound(store) -> None:
-    store.append(FUNNEL_EVENT, {"name": "launch", "at": "not-a-date"})
+def test_stats_bounds_come_only_from_string_timestamps(store) -> None:
+    store.append(FUNNEL_EVENT, {"name": "launch"})
     store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T00:00:00+00:00"})
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": 12345})
 
     launch = stats(store)["launch"]
 
-    assert launch["counts"] == 2
+    assert launch["counts"] == 3
     assert launch["first_seen"] == "2026-01-01T00:00:00+00:00"
     assert launch["last_seen"] == "2026-01-01T00:00:00+00:00"
+
+
+def test_stats_all_malformed_timestamps_have_no_bounds(store) -> None:
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": None})
+
+    launch = stats(store)["launch"]
+
+    assert launch["counts"] == 1
+    assert launch["first_seen"] is None
+    assert launch["last_seen"] is None

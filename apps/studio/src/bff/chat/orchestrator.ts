@@ -250,6 +250,7 @@ interface ToolCall {
   name: string;
   arguments: string;
   argumentsObj: Record<string, unknown>;
+  argumentsError?: string;
   output?: unknown;
 }
 
@@ -895,9 +896,16 @@ export class ChatOrchestrator {
 
     for (const call of toolCalls.values()) {
       try {
-        call.argumentsObj = JSON.parse(call.arguments || "{}");
-      } catch {
-        call.argumentsObj = {};
+        const parsed: unknown = JSON.parse(call.arguments || "{}");
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+          call.argumentsError = "tool arguments must be a JSON object";
+        } else {
+          call.argumentsObj = parsed as Record<string, unknown>;
+        }
+      } catch (error) {
+        call.argumentsError = `malformed tool arguments JSON: ${
+          error instanceof Error ? error.message : String(error)
+        }`;
       }
     }
 
@@ -924,6 +932,17 @@ export class ChatOrchestrator {
           "so nothing was changed. Reconnect the sidecar to approve writes.";
         call.output = { error: denial };
         emit(toolEvent(call.name, "declined", denial), onEvent);
+        emit(toolResultEvent(call.name, call.output), onEvent);
+        continue;
+      }
+
+      // A malformed call never executes -- not even with the empty arguments
+      // it used to collapse to. The error rides back as this call's tool
+      // result so the model can retry with well-formed JSON next round.
+      if (call.argumentsError) {
+        const denial = `Error calling ${call.name}: ${call.argumentsError}`;
+        call.output = { error: denial };
+        emit(toolEvent(call.name, "error", denial), onEvent);
         emit(toolResultEvent(call.name, call.output), onEvent);
         continue;
       }

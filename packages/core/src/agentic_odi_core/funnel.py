@@ -256,21 +256,6 @@ def reset(
     )
 
 
-def _parse_instant(value: str) -> datetime | None:
-    """Parse an ISO-8601 timestamp to an aware UTC instant, or None.
-
-    A trailing ``Z`` is normalized; a naive value reads as UTC (stored
-    timestamps are UTC). Anything unparseable is None, never a guess.
-    """
-    try:
-        parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
-
-
 def stats(
     store: EventStore | None,
     *,
@@ -285,74 +270,29 @@ def stats(
     summary: dict[str, dict[str, Any]] = {}
     for name in FUNNEL_NAMES:
         matching = [event for event in records if event["payload"].get("name") == name]
-        # Bounds are chronological (min/max parseable instant), not append
-        # order: backfilled events arrive out of order. Occurrences without
-        # a usable string timestamp still count, but contribute no bound.
-        timed = [
-            (instant, at)
-            for event in matching
-            if isinstance((at := event["payload"].get("at")), str)
-            and (instant := _parse_instant(at)) is not None
-        ]
+        # Bounds come only from string timestamps: a payload missing `at`
+        # (or carrying a non-string) still counts as an occurrence, but
+        # republishing str(None) as a timestamp would invent history.
+        seen = [at for event in matching if isinstance((at := event["payload"].get("at")), str)]
         summary[name] = {
             "counts": len(matching),
-            "first_seen": min(timed, key=lambda pair: pair[0])[1] if timed else None,
-            "last_seen": max(timed, key=lambda pair: pair[0])[1] if timed else None,
+            "first_seen": seen[0] if seen else None,
+            "last_seen": seen[-1] if seen else None,
         }
     return summary
 
 
-def _count_for(summary: Any, name: str) -> int:
-    """The count for one step, where absent means unmeasured and invalid fails loud.
-
-    A missing step, a ``None`` entry, or a missing ``counts`` key reads as
-    ``0`` — the answer :func:`stats` gives for a step that has not happened.
-    A present count that is ``None``, a bool, negative, non-integral, or
-    non-numeric raises instead of being laundered into a plausible rate.
-    """
-    if summary is None:
-        return 0
-    if not isinstance(summary, Mapping):
-        raise ValueError(
-            f"funnel summary must be a mapping of step names to counts, got {summary!r}"
-        )
-    entry = summary.get(name)
-    if entry is None:
-        return 0
-    if not isinstance(entry, Mapping):
-        raise ValueError(
-            f"funnel count for {name!r} must be a non-negative integer, got entry {entry!r}"
-        )
-    if "counts" not in entry:
-        return 0
-    raw = entry["counts"]
-    if isinstance(raw, bool) or raw is None:
-        raise ValueError(f"funnel count for {name!r} must be a non-negative integer, got {raw!r}")
-    if isinstance(raw, int):
-        value = raw
-    elif isinstance(raw, float) and raw.is_integer():
-        value = int(raw)
-    else:
-        raise ValueError(f"funnel count for {name!r} must be a non-negative integer, got {raw!r}")
-    if value < 0:
-        raise ValueError(f"funnel count for {name!r} must be a non-negative integer, got {raw!r}")
-    return value
-
-
-def adjacent_conversions(
-    summary: Mapping[str, Mapping[str, Any]] | None,
-) -> list[dict[str, Any]]:
+def adjacent_conversions(summary: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Compare each step to the one before it, in funnel order.
 
     A conversion with nothing in its denominator is left blank rather than
     called zero: "we cannot tell yet" and "nobody got this far" are different
-    facts, and the table should not confuse them. A step absent from the
-    summary is unmeasured (zero), never a crash; see :func:`_count_for`.
+    facts, and the table should not confuse them.
     """
     rows: list[dict[str, Any]] = []
     for previous, following in pairwise(FUNNEL_NAMES):
-        from_counts = _count_for(summary, previous)
-        to_counts = _count_for(summary, following)
+        from_counts = int(summary[previous]["counts"])
+        to_counts = int(summary[following]["counts"])
         rows.append(
             {
                 "from": previous,
