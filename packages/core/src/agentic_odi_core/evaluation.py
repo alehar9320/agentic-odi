@@ -572,6 +572,19 @@ class ScoreBeforeQuestionsError(OdiError):
     """
 
 
+def _word_tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.casefold())
+
+
+def _contains_token_sequence(haystack: list[str], needle: list[str]) -> bool:
+    if not needle:
+        return False
+    return any(
+        haystack[start : start + len(needle)] == needle
+        for start in range(len(haystack) - len(needle) + 1)
+    )
+
+
 def assert_asked_before_scoring(
     transcript: Sequence[InterviewTurn],
     check: ClaimCheck | None,
@@ -605,8 +618,14 @@ def assert_asked_before_scoring(
             "three or four of them and let the person answer before any number appears."
         )
     for answer in check.answers:
+        # Hearing is token containment, not substring containment: a blank
+        # answer is a substring of everything, and "yes" hides inside
+        # "Yesterday" -- neither was ever said. Verbatim phrases still match
+        # across punctuation, because tokens ignore it.
+        answer_tokens = _word_tokens(answer)
         heard = any(
-            turn.speaker == "customer" and answer.strip().casefold() in turn.text.casefold()
+            turn.speaker == "customer"
+            and _contains_token_sequence(_word_tokens(turn.text), answer_tokens)
             for turn in transcript[:scored_at]
         )
         if not heard:
