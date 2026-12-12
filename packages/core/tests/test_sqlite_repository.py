@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 
 import pytest
@@ -179,6 +180,40 @@ def test_snapshot_ignores_unknown_event_types(tmp_path) -> None:
 
     reloaded = SQLiteRepository(db_path)
 
+    assert reloaded.list_jobs() == []
+
+
+def test_unknown_event_types_are_logged_once_per_type(tmp_path, caplog) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.store.append("SOMETHING_ELSE", {"id": "x"})
+    repo.store.append("SOMETHING_ELSE", {"id": "y"})
+    repo.store.append("FUTURE_THING", {"id": "z"})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    warnings = [
+        record for record in caplog.records if record.name == "agentic_odi_core.sqlite_repository"
+    ]
+    assert len(warnings) == 2
+    assert "SOMETHING_ELSE" in warnings[0].getMessage()
+    assert "FUTURE_THING" in warnings[1].getMessage()
+    assert reloaded.list_jobs() == []
+
+
+def test_funnel_events_replay_silently_without_warnings(tmp_path, caplog) -> None:
+    # FUNNEL_EVENT is a known non-entity type: replay ignores it by design
+    # (the funnel reader reads it from the store), so it must not warn --
+    # every CLI sync would otherwise print the warning into command output.
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.store.append("FUNNEL_EVENT", {"name": "job_created"})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    assert not [r for r in caplog.records if "FUNNEL_EVENT" in r.getMessage()]
     assert reloaded.list_jobs() == []
 
 

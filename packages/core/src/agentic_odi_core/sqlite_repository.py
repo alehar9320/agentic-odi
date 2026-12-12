@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
@@ -59,6 +60,8 @@ from agentic_odi_core.repository import (
     unread_signals,
 )
 
+log = logging.getLogger(__name__)
+
 #: Writes that are derived from the store rather than inputs to it. Their own
 #: revision must not make a later derivation look stale. Signals are facts
 #: *about* the store, and segmentation reads jobs, steps, and outcomes — never
@@ -74,6 +77,12 @@ _DERIVED_EVENT_TYPES = frozenset(
         "SIGNAL_DISMISSED",
     }
 )
+
+#: Non-entity events that share the log by design. FUNNEL_EVENT analytics are
+#: replayed straight from the store by the funnel reader; repository replay
+#: intentionally does nothing with them (and must not warn -- every CLI
+#: command that syncs would otherwise print it).
+_IGNORED_EVENT_TYPES = frozenset({"FUNNEL_EVENT"})
 
 
 class SQLiteRepository(Repository):
@@ -135,6 +144,7 @@ class SQLiteRepository(Repository):
         self._last_input_event_id = 0
         self._legacy_method_ids = set()
         self._method_backfilled_ids = set()
+        self._warned_unknown_event_types: set[str] = set()
         for ev in self.store.get_stream(workspace_id=self._workspace_id, replay_order=True):
             self._apply_event(ev)
 
@@ -417,6 +427,21 @@ class SQLiteRepository(Repository):
             self.links[p["id"]] = Link.model_validate(p)
         elif et == "LINK_DELETED":
             self.links.pop(p["id"], None)
+        elif et in _IGNORED_EVENT_TYPES:
+            pass
+        else:
+            # Forward compatibility: an older binary opening a newer store
+            # skips event types it does not know (pinned semantics) -- but
+            # never silently: warn once per type per instance so the skip
+            # is visible in logs instead of masquerading as a clean replay.
+            if et not in self._warned_unknown_event_types:
+                self._warned_unknown_event_types.add(et)
+                log.warning(
+                    "ignoring unknown event type %r (event id=%s); "
+                    "the store may be ahead of this version",
+                    et,
+                    ev["id"],
+                )
         self._last_event_id = max(self._last_event_id, ev["id"])
         if et not in _DERIVED_EVENT_TYPES:
             self._last_input_event_id = max(self._last_input_event_id, ev["id"])
@@ -963,7 +988,6 @@ class SQLiteRepository(Repository):
         status: CandidateStatus | None = None,
         limit: int | None = None,
         offset: int = 0,
-        interview_id: str | None = None,
     ) -> list[ExtractedCandidate]:
         with self._lock:
             self._sync()
@@ -972,8 +996,6 @@ class SQLiteRepository(Repository):
                 items = [c for c in items if c.quote_id == quote_id]
             if job_id is not None:
                 items = [c for c in items if c.job_id == job_id]
-            if interview_id is not None:
-                items = [c for c in items if c.interview_id == interview_id]
             if status is not None:
                 items = [c for c in items if c.status is status]
             return page(items, limit, offset)
@@ -1399,8 +1421,6 @@ class SQLiteRepository(Repository):
     def list_messages(
         self, conversation_id: str, limit: int | None = None, before: str | None = None
     ) -> list[Message]:
-        if limit is not None and limit < 0:
-            raise ValueError("limit must be >= 0")
         with self._lock:
             self._sync()
             items = [
@@ -1410,11 +1430,10 @@ class SQLiteRepository(Repository):
             ]
             if before is not None:
                 ids = [message.id for message in items]
-                if before not in ids:
-                    raise ValueError(f"unknown message: {before}")
-                items = items[: ids.index(before)]
+                if before in ids:
+                    items = items[: ids.index(before)]
             if limit is not None:
-                items = items[-limit:] if limit else []
+                items = items[-limit:]
             return items
 
     def save_brief(self, brief: Brief) -> Brief:
