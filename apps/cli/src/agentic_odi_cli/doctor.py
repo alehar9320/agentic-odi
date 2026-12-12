@@ -109,8 +109,11 @@ def _redact(text: str) -> str:
 
 
 def _redact_userinfo(text: str) -> str:
-    parts = urllib.parse.urlsplit(text)
-    if parts.scheme and parts.netloc and "@" in parts.netloc:
+    try:
+        parts = urllib.parse.urlsplit(text)
+    except ValueError:
+        parts = None
+    if parts is not None and parts.scheme and parts.netloc and "@" in parts.netloc:
         netloc = parts.netloc.rsplit("@", 1)[1]
         return urllib.parse.urlunsplit(
             (parts.scheme, f"***@{netloc}", parts.path, parts.query, parts.fragment)

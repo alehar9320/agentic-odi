@@ -13,6 +13,7 @@ from agentic_odi_cli.doctor import (
     Check,
     Report,
     _redact,
+    _redact_userinfo,
     check_db_integrity,
     check_db_path,
     find_repo_root,
@@ -97,6 +98,24 @@ def test_api_key_never_appears_and_url_userinfo_is_redacted(monkeypatch):
     assert secret not in result.stderr
     assert "user" not in _redact("https://user:pass@example.com/mcp")
     assert "pass" not in _redact("https://user:pass@example.com/mcp")
+
+
+def test_redact_survives_a_bare_malformed_ipv6_url() -> None:
+    assert _redact_userinfo("http://user:pass@[::1") == "http://***@[::1"
+    redacted = _redact("http://user:pass@[::1")
+    assert redacted == "http://***@[::1"
+    assert "pass" not in redacted
+
+
+def test_check_dict_survives_a_bare_malformed_ipv6_detail() -> None:
+    check = Check(id="x", status="fail", summary="probe", detail="http://user:pass@[::1")
+
+    assert check.as_dict()["detail"] == "http://***@[::1"
+
+
+def test_redact_still_handles_valid_and_embedded_ipv6_urls() -> None:
+    assert _redact("http://user:pass@[::1]/v1") == "http://***@[::1]/v1"
+    assert _redact("failed at http://user:pass@[::1 refused") == "failed at http://***@[::1 refused"
 
 
 def test_unknown_flag_is_a_usage_error():
