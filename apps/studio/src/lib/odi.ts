@@ -125,7 +125,12 @@ export function formatBand(outcome: BandMetadata): string {
   if (low === high) {
     return method === "estimate" ? "no band" : `±0 (n=1)`;
   }
-  return `${Math.round(low)}–${Math.round(high)}`;
+  const roundedLow = Math.round(low);
+  const roundedHigh = Math.round(high);
+  if (roundedLow === roundedHigh) {
+    return `${low.toFixed(1)}–${high.toFixed(1)}`;
+  }
+  return `${roundedLow}–${roundedHigh}`;
 }
 
 /**

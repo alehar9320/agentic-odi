@@ -217,7 +217,7 @@ describe("OpportunityLandscape Data Visualization", () => {
       },
     } as unknown as CanvasState;
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
     expect(row).toHaveTextContent("2");

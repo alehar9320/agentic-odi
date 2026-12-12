@@ -287,6 +287,12 @@ describe("formatBand", () => {
     ).toBe("8–11");
   });
 
+  it("keeps narrow distinct bounds distinguishable when whole-number rounding collapses them", () => {
+    expect(
+      formatBand({ score_method: "survey", opportunity_low: 9.6, opportunity_high: 10.4 }),
+    ).toBe("9.6–10.4");
+  });
+
   it("marks a zero-width survey band so it is not read as certainty", () => {
     expect(
       formatBand({ score_method: "survey", opportunity_low: 10, opportunity_high: 10 }),
