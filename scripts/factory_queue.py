@@ -151,7 +151,8 @@ def parse_candidates(raw: object, repo: str | None = None) -> list[PRCandidate]:
 
 
 def _pick_size(labels: frozenset[str]) -> str:
-    for s in ("size/XS", "size/S", "size/M", "size/L", "size/XL"):
+    # Fail-safe: largest present wins, mirroring _pick_risk's HIGH-first.
+    for s in ("size/XL", "size/L", "size/M", "size/S", "size/XS"):
         if s in labels:
             return s
     return "size/M"
