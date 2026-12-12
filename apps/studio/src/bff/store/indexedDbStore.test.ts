@@ -294,6 +294,7 @@ describe("IndexedDbLocalStore", () => {
     expect(after.evidence).toEqual([]);
     expect(after.interview_drafts).toEqual([]);
     expect(after.score_snapshots).toEqual([]);
+    expect(after.signals).toEqual([]);
     store.close();
 
     // The migrated schema equals a fresh database: same stores, key paths,
@@ -599,6 +600,12 @@ function expectedSchema() {
       keyPath: "id",
       autoIncrement: false,
       indexes: ["by-outcome"],
+    },
+    {
+      store: "signals",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-created"],
     },
     {
       store: "steps",

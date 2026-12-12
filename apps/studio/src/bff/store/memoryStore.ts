@@ -13,6 +13,7 @@ import {
   type StoredJob,
   type StoredOutcome,
   type StoredScoreSnapshot,
+  type StoredSignal,
   type StoredStep,
   type StoredTurn,
   type WorkspaceSnapshot,
@@ -27,6 +28,7 @@ export class MemoryLocalStore implements LocalStore {
   private readonly steps = new Map<string, StoredStep>();
   private readonly outcomes = new Map<string, StoredOutcome>();
   private readonly scoreSnapshots = new Map<string, StoredScoreSnapshot>();
+  private readonly signals = new Map<string, StoredSignal>();
   private readonly evidence = new Map<string, StoredEvidence>();
   private readonly observations = new Map<string, Observation>();
   private readonly conversations = new Map<string, StoredConversation>();
@@ -149,6 +151,23 @@ export class MemoryLocalStore implements LocalStore {
         }
       }
     });
+  }
+
+  async putSignal(signal: StoredSignal): Promise<void> {
+    this.signals.set(signal.id, signal);
+  }
+
+  async listSignals(
+    options: { unreadOnly?: boolean; limit?: number } = {},
+  ): Promise<StoredSignal[]> {
+    const rows = [...this.signals.values()]
+      .filter((signal) => !options.unreadOnly || signal.read_at == null)
+      .sort((left, right) => left.seq - right.seq);
+    return options.limit === undefined ? rows : rows.slice(0, options.limit);
+  }
+
+  async getSignal(id: string): Promise<StoredSignal | undefined> {
+    return this.signals.get(id);
   }
 
   async listEvidence(jobId?: string): Promise<StoredEvidence[]> {
@@ -422,6 +441,7 @@ export class MemoryLocalStore implements LocalStore {
       score_snapshots: [...this.scoreSnapshots.values()].sort(
         (left, right) => left.seq - right.seq,
       ),
+      signals: [...this.signals.values()].sort((left, right) => left.seq - right.seq),
     };
   }
 
@@ -457,6 +477,10 @@ export class MemoryLocalStore implements LocalStore {
       for (const scoreSnapshot of snapshot.score_snapshots ?? []) {
         this.scoreSnapshots.set(scoreSnapshot.id, scoreSnapshot);
       }
+      this.signals.clear();
+      for (const signal of snapshot.signals ?? []) {
+        this.signals.set(signal.id, signal);
+      }
       // A snapshot carries no queued intents, so importing drops them, matching
       // the IndexedDB store's clearAll-then-restore.
       this.outbox.clear();
@@ -467,6 +491,7 @@ export class MemoryLocalStore implements LocalStore {
         ...snapshot.steps.map((step) => step.seq),
         ...snapshot.outcomes.map((outcome) => outcome.seq),
         ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
+        ...(snapshot.signals ?? []).map((signal) => signal.seq),
       );
       this.turnId = Math.max(0, ...snapshot.turns.map((turn) => Number(turn.id) || 0));
     });
@@ -478,6 +503,7 @@ export class MemoryLocalStore implements LocalStore {
       this.steps.clear();
       this.outcomes.clear();
       this.scoreSnapshots.clear();
+      this.signals.clear();
       this.evidence.clear();
       this.observations.clear();
       this.conversations.clear();
