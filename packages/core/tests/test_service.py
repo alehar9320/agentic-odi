@@ -681,6 +681,21 @@ def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: 
     assert [s.title for s in service.list_solutions(status="accepted")] == ["Both jobs"]
 
 
+def test_list_solutions_rejects_negative_limit_and_offset(service: ODIService) -> None:
+    _add_solution(service, "Guided setup", [])
+
+    with pytest.raises(ValueError, match="limit must be >= 0"):
+        service.list_solutions(limit=-1)
+    with pytest.raises(ValueError, match="offset must be >= 0"):
+        service.list_solutions(offset=-1)
+
+
+def test_list_solutions_zero_limit_is_empty(service: ODIService) -> None:
+    _add_solution(service, "Guided setup", [])
+
+    assert service.list_solutions(limit=0) == []
+
+
 def test_update_solution_persists_the_transition_and_refuses_bad_input(service: ODIService) -> None:
     job = service.add_job("Onboard a customer")
     outcome = service.add_outcome(job.id, "Minimize the time it takes to onboard when signing up")
