@@ -41,6 +41,37 @@ export function isSampleId(kind: SampleRecordKind, id: string): boolean {
   return SAMPLE_IDS[kind].has(id);
 }
 
+/**
+ * Whether deleting the sample job/step would cascade onto foreign records.
+ * Job deletion removes every step/outcome under the job (and, through the
+ * sample step, outcomes linked to it); step deletion removes outcomes
+ * under the step. A parent with any non-sample child in the canvas must
+ * therefore be left standing — its sample leaf records are still removed.
+ */
+function blockedParents(canvas: CanvasData): { job: boolean; step: boolean } {
+  const foreignStep =
+    (canvas.steps ?? []).some(
+      (step) => step.job_id === SAMPLE_JOB_ID && step.id !== SAMPLE_STEP_ID,
+    ) ||
+    (canvas.outcomes ?? []).some(
+      (outcome) =>
+        !SAMPLE_IDS.outcome.has(outcome.id) &&
+        (outcome.job_id === SAMPLE_JOB_ID || outcome.step_id === SAMPLE_STEP_ID),
+    ) ||
+    (canvas.evidence ?? []).some(
+      (evidence) =>
+        !SAMPLE_IDS.evidence.has(evidence.id) &&
+        (evidence.job_id === SAMPLE_JOB_ID || evidence.step_id === SAMPLE_STEP_ID),
+    );
+  const stepBlocked = (canvas.outcomes ?? []).some(
+    (outcome) => outcome.step_id === SAMPLE_STEP_ID && !SAMPLE_IDS.outcome.has(outcome.id),
+  ) || (canvas.evidence ?? []).some(
+    (evidence) =>
+      evidence.step_id === SAMPLE_STEP_ID && !SAMPLE_IDS.evidence.has(evidence.id),
+  );
+  return { job: foreignStep, step: stepBlocked };
+}
+
 /** The sample records a canvas holds. Anything else is left alone. */
 export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
   if (!canvas) {
@@ -59,9 +90,13 @@ export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRe
   };
   collect("evidence", canvas.evidence);
   collect("outcome", canvas.outcomes);
+  const blocked = blockedParents(canvas);
   collect("step", canvas.steps);
   collect("job", canvas.jobs);
-  return records;
+  return records.filter(
+    (record) =>
+      (record.kind !== "step" || !blocked.step) && (record.kind !== "job" || !blocked.job),
+  );
 }
 
 /** Merge record lists into a de-duplicated, child-first removal plan. */
@@ -84,6 +119,29 @@ export function planSampleRemoval(...lists: SampleRecord[][]): SampleRecord[] {
     }
   }
   return planned;
+}
+
+/**
+ * Plan a removal against the live canvas: same merge as
+ * {@link planSampleRemoval}, but a sample job/step holding any non-sample
+ * child in the canvas is dropped from the plan, so its cascade deletion
+ * can never reach records a person made. This is the planner the wizard
+ * must use — the unconditional tour list alone would re-add a blocked
+ * parent even when `sampleRecordsIn` correctly withheld it.
+ */
+export function planSampleRemovalForCanvas(
+  canvas: CanvasData | null | undefined,
+  ...lists: SampleRecord[][]
+): SampleRecord[] {
+  const planned = planSampleRemoval(...lists);
+  if (!canvas) {
+    return planned;
+  }
+  const blocked = blockedParents(canvas);
+  return planned.filter(
+    (record) =>
+      (record.kind !== "step" || !blocked.step) && (record.kind !== "job" || !blocked.job),
+  );
 }
 
 /**
