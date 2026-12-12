@@ -1107,7 +1107,12 @@ export interface paths {
         };
         /**
          * Get Outcome Delta
-         * @description The signed change for an outcome, per metric. Missing is null, never 0.
+         * @description Return the signed change across an outcome's snapshots (B6.1).
+         *
+         *     ``since`` chooses the baseline (the last snapshot at or before it; the
+         *     earliest when omitted). ``direction`` is the product's sign rule, so a
+         *     consumer never invents an "improvement" from a bare number. An outcome
+         *     with no recorded history has no delta: ``null``, never a fabricated zero.
          */
         get: operations["get_outcome_delta_api_outcomes__outcome_id__delta_get"];
         put?: never;
@@ -1168,7 +1173,11 @@ export interface paths {
         };
         /**
          * Get Outcome History
-         * @description Every recorded score snapshot for an outcome, oldest first.
+         * @description Return an outcome's accepted score snapshots, oldest first.
+         *
+         *     Snapshots carry the score and its sample/method companions. The signed delta
+         *     is served separately at ``/outcomes/{id}/delta`` so this list shape stays
+         *     identical across the local and MCP backends.
          */
         get: operations["get_outcome_history_api_outcomes__outcome_id__history_get"];
         put?: never;
@@ -6243,6 +6252,7 @@ export interface operations {
         parameters: {
             query?: {
                 since?: string | null;
+                mcp_url?: string | null;
             };
             header?: never;
             path: {
@@ -6344,7 +6354,9 @@ export interface operations {
     };
     get_outcome_history_api_outcomes__outcome_id__history_get: {
         parameters: {
-            query?: never;
+            query?: {
+                mcp_url?: string | null;
+            };
             header?: never;
             path: {
                 outcome_id: string;
@@ -6361,7 +6373,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
-                    }[];
+                    };
                 };
             };
             /** @description Validation Error */

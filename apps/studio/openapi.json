@@ -7662,7 +7662,7 @@
     },
     "/api/outcomes/{outcome_id}/delta": {
       "get": {
-        "description": "The signed change for an outcome, per metric. Missing is null, never 0.",
+        "description": "Return the signed change across an outcome's snapshots (B6.1).\n\n``since`` chooses the baseline (the last snapshot at or before it; the\nearliest when omitted). ``direction`` is the product's sign rule, so a\nconsumer never invents an \"improvement\" from a bare number. An outcome\nwith no recorded history has no delta: ``null``, never a fabricated zero.",
         "operationId": "get_outcome_delta_api_outcomes__outcome_id__delta_get",
         "parameters": [
           {
@@ -7688,6 +7688,22 @@
                 }
               ],
               "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
             }
           }
         ],
@@ -7840,7 +7856,7 @@
     },
     "/api/outcomes/{outcome_id}/history": {
       "get": {
-        "description": "Every recorded score snapshot for an outcome, oldest first.",
+        "description": "Return an outcome's accepted score snapshots, oldest first.\n\nSnapshots carry the score and its sample/method companions. The signed delta\nis served separately at ``/outcomes/{id}/delta`` so this list shape stays\nidentical across the local and MCP backends.",
         "operationId": "get_outcome_history_api_outcomes__outcome_id__history_get",
         "parameters": [
           {
@@ -7851,6 +7867,22 @@
               "title": "Outcome Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
           }
         ],
         "responses": {
@@ -7858,12 +7890,9 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
+                  "additionalProperties": true,
                   "title": "Response Get Outcome History Api Outcomes  Outcome Id  History Get",
-                  "type": "array"
+                  "type": "object"
                 }
               }
             },
