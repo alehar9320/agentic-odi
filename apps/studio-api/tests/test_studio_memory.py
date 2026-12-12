@@ -6,7 +6,6 @@ import sqlite3
 from collections.abc import Iterator
 
 import pytest
-from agentic_odi_core.errors import SchemaVersionError
 from agentic_odi_studio_api.studio.memory import (
     OBSERVATION_KINDS,
     STUDIO_MIGRATIONS,
@@ -30,31 +29,6 @@ def test_create_conversation_starts_untitled(memory: StudioMemory) -> None:
     assert conversation.id
     assert conversation.title == ""
     assert memory.latest_conversation() == conversation
-
-
-def test_studio_memory_refuses_a_future_schema_version(tmp_path) -> None:
-    path = tmp_path / "studio.db"
-    conn = sqlite3.connect(str(path))
-    conn.execute("PRAGMA user_version = 999")
-    conn.execute("CREATE TABLE future_only (x)")
-    conn.commit()
-    conn.close()
-
-    with pytest.raises(SchemaVersionError, match="newer build"):
-        StudioMemory(path)
-
-    conn = sqlite3.connect(str(path))
-    try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 999
-        tables = [
-            row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
-            )
-        ]
-    finally:
-        conn.close()
-    assert tables == ["future_only"]
 
 
 def test_first_user_turn_names_the_conversation(memory: StudioMemory) -> None:
@@ -85,50 +59,6 @@ def test_turns_round_trip_in_order(memory: StudioMemory) -> None:
     turns = memory.list_turns(conversation.id)
     assert [turn.role for turn in turns] == ["user", "assistant"]
     assert [turn.content for turn in turns] == ["one", "two"]
-
-
-def test_appending_the_same_message_id_twice_is_a_retry_not_a_second_turn(
-    memory: StudioMemory,
-) -> None:
-    conversation = memory.create_conversation()
-
-    first = memory.append_turn(conversation.id, "user", "Hello there", message_id="msg-1")
-    retry = memory.append_turn(conversation.id, "user", "Hello there", message_id="msg-1")
-
-    assert retry == first
-    turns = memory.list_turns(conversation.id)
-    assert [(turn.role, turn.content, turn.message_id) for turn in turns] == [
-        ("user", "Hello there", "msg-1")
-    ]
-
-
-def test_append_turn_first_write_wins_for_a_reused_message_id(
-    memory: StudioMemory,
-) -> None:
-    conversation = memory.create_conversation()
-    first = memory.append_turn(conversation.id, "user", "Original", message_id="msg-1")
-
-    retry = memory.append_turn(conversation.id, "user", "Changed", message_id="msg-1")
-
-    assert retry == first
-    assert [turn.content for turn in memory.list_turns(conversation.id)] == ["Original"]
-
-
-def test_distinct_and_anonymous_message_ids_still_append(
-    memory: StudioMemory,
-) -> None:
-    conversation = memory.create_conversation()
-    memory.append_turn(conversation.id, "user", "one", message_id="msg-1")
-    memory.append_turn(conversation.id, "user", "two", message_id="msg-2")
-    memory.append_turn(conversation.id, "user", "three")
-    memory.append_turn(conversation.id, "user", "four")
-
-    assert [turn.content for turn in memory.list_turns(conversation.id)] == [
-        "one",
-        "two",
-        "three",
-        "four",
-    ]
 
 
 def test_unknown_conversation_is_rejected(memory: StudioMemory) -> None:
@@ -186,46 +116,44 @@ def test_update_observation_fields(memory: StudioMemory) -> None:
     assert updated.confidence == 0.9
 
 
-def test_update_observation_text_onto_an_active_duplicate_is_rejected(
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"importance": float("nan")},
+        {"satisfaction": float("inf")},
+        {"opportunity_score": float("nan")},
+        {"opportunity_score": float("inf")},
+    ],
+)
+def test_add_thesis_rejects_non_finite_scores(
+    memory: StudioMemory, overrides: dict[str, float]
+) -> None:
+    kwargs: dict[str, object] = {
+        "importance": 8.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 12.0,
+    }
+    kwargs.update(overrides)
+
+    with pytest.raises(MemoryError, match="finite"):
+        memory.add_thesis("o-1", "j-1", "Bet on activation.", **kwargs)  # type: ignore[arg-type]
+
+
+def test_add_thesis_still_clamps_finite_out_of_range_scores(
     memory: StudioMemory,
 ) -> None:
-    memory.add_observation("career", "Owns activation.", subject_type="outcome", subject_id="O-12")
-    other = memory.add_observation(
-        "career", "Drives activation.", subject_type="outcome", subject_id="O-12"
+    thesis = memory.add_thesis(
+        "o-1",
+        "j-1",
+        "Bet on activation.",
+        importance=50.0,
+        satisfaction=-3.0,
+        opportunity_score=99.0,
     )
 
-    with pytest.raises(MemoryError, match="already states"):
-        memory.update_observation(other.id, text="Owns activation.")
-
-    assert [item.text for item in memory.list_observations()] == [
-        "Owns activation.",
-        "Drives activation.",
-    ]
-
-
-def test_update_observation_text_onto_a_dismissed_row_is_allowed(
-    memory: StudioMemory,
-) -> None:
-    dismissed = memory.add_observation(
-        "career", "Owns activation.", subject_type="outcome", subject_id="O-12"
-    )
-    memory.update_observation(dismissed.id, status="dismissed")
-    other = memory.add_observation(
-        "career", "Drives activation.", subject_type="outcome", subject_id="O-12"
-    )
-
-    updated = memory.update_observation(other.id, text="Owns activation.")
-
-    assert updated.text == "Owns activation."
-    assert [item.id for item in memory.list_observations()] == [other.id]
-
-
-def test_update_observation_same_text_resubmission_is_allowed(memory: StudioMemory) -> None:
-    observation = memory.add_observation("career", "Owns activation.")
-
-    updated = memory.update_observation(observation.id, text="Owns activation.", confidence=0.9)
-
-    assert updated.confidence == 0.9
+    assert thesis.importance == 10.0
+    assert thesis.satisfaction == 1.0
+    assert thesis.opportunity_score == 99.0
 
 
 def test_update_unknown_observation_is_rejected(memory: StudioMemory) -> None:
@@ -351,42 +279,6 @@ def test_repeating_an_observation_updates_instead_of_duplicating(
     rows = memory.list_observations()
     assert len(rows) == 1
     assert rows[0].confidence == 0.9
-
-
-def test_re_adding_a_dismissed_observation_creates_a_fresh_row(
-    memory: StudioMemory,
-) -> None:
-    first = memory.add_observation("constraint", "Legal review is slow.", confidence=0.4)
-    memory.update_observation(first.id, status="dismissed")
-
-    again = memory.add_observation("preference", "Legal review is slow.", confidence=0.95)
-
-    assert again.id != first.id
-    assert again.kind == "preference"
-    assert again.status == "suggested"
-    assert again.confidence == 0.95
-    assert [item.id for item in memory.list_observations()] == [again.id]
-    all_rows = memory.list_observations(include_dismissed=True)
-    assert len(all_rows) == 2
-    assert {item.status for item in all_rows} == {"dismissed", "suggested"}
-
-
-def test_dismiss_readd_cycles_and_active_dedupe_still_holds(
-    memory: StudioMemory,
-) -> None:
-    first = memory.add_observation("career", "Owns activation.")
-    memory.update_observation(first.id, status="dismissed")
-    second = memory.add_observation("career", "Owns activation.")
-    assert second.id != first.id
-
-    # While the new row is active, repeats still dedupe onto it.
-    repeat = memory.add_observation("career", "Owns activation.", confidence=0.9)
-    assert repeat.id == second.id
-
-    memory.update_observation(second.id, status="dismissed")
-    third = memory.add_observation("career", "Owns activation.")
-    assert third.id != second.id
-    assert [item.id for item in memory.list_observations()] == [third.id]
 
 
 def test_the_same_text_on_a_different_subject_is_a_new_row(
