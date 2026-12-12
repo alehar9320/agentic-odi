@@ -180,6 +180,46 @@ def test_add_thesis_still_clamps_finite_out_of_range_scores(
     assert thesis.importance == 10.0
     assert thesis.satisfaction == 1.0
     assert thesis.opportunity_score == 99.0
+def test_update_observation_text_onto_an_active_duplicate_is_rejected(
+    memory: StudioMemory,
+) -> None:
+    memory.add_observation("career", "Owns activation.", subject_type="outcome", subject_id="O-12")
+    other = memory.add_observation(
+        "career", "Drives activation.", subject_type="outcome", subject_id="O-12"
+    )
+
+    with pytest.raises(MemoryError, match="already states"):
+        memory.update_observation(other.id, text="Owns activation.")
+
+    assert [item.text for item in memory.list_observations()] == [
+        "Owns activation.",
+        "Drives activation.",
+    ]
+
+
+def test_update_observation_text_onto_a_dismissed_row_is_allowed(
+    memory: StudioMemory,
+) -> None:
+    dismissed = memory.add_observation(
+        "career", "Owns activation.", subject_type="outcome", subject_id="O-12"
+    )
+    memory.update_observation(dismissed.id, status="dismissed")
+    other = memory.add_observation(
+        "career", "Drives activation.", subject_type="outcome", subject_id="O-12"
+    )
+
+    updated = memory.update_observation(other.id, text="Owns activation.")
+
+    assert updated.text == "Owns activation."
+    assert [item.id for item in memory.list_observations()] == [other.id]
+
+
+def test_update_observation_same_text_resubmission_is_allowed(memory: StudioMemory) -> None:
+    observation = memory.add_observation("career", "Owns activation.")
+
+    updated = memory.update_observation(observation.id, text="Owns activation.", confidence=0.9)
+
+    assert updated.confidence == 0.9
 
 
 def test_update_unknown_observation_is_rejected(memory: StudioMemory) -> None:
