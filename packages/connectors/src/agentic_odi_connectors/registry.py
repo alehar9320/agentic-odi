@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from agentic_odi_connectors.models import ConnectorConfig
 
@@ -42,11 +46,12 @@ class ConnectorRegistry:
     def add(self, config: ConnectorConfig) -> None:
         if config.kind not in _known_kinds():
             raise UnknownConnectorKindError(config.kind)
-        connectors = self._load()
-        if any(existing.name == config.name for existing in connectors):
-            raise DuplicateConnectorError(config.name)
-        connectors.append(config)
-        self._save(connectors)
+        with self._locked():
+            connectors = self._load()
+            if any(existing.name == config.name for existing in connectors):
+                raise DuplicateConnectorError(config.name)
+            connectors.append(config)
+            self._save(connectors)
 
     def list_all(self) -> list[ConnectorConfig]:
         return self._load()
@@ -58,12 +63,13 @@ class ConnectorRegistry:
         raise ConnectorNotFoundError(name)
 
     def delete(self, name: str) -> bool:
-        connectors = self._load()
-        kept = [config for config in connectors if config.name != name]
-        if len(kept) == len(connectors):
-            raise ConnectorNotFoundError(name)
-        self._save(kept)
-        return True
+        with self._locked():
+            connectors = self._load()
+            kept = [config for config in connectors if config.name != name]
+            if len(kept) == len(connectors):
+                raise ConnectorNotFoundError(name)
+            self._save(kept)
+            return True
 
     def _load(self) -> list[ConnectorConfig]:
         if not self.path.exists():
@@ -73,9 +79,63 @@ class ConnectorRegistry:
         raw_connectors = payload.get("connectors", [])
         return [ConnectorConfig.model_validate(item) for item in raw_connectors]
 
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """Serialize read-modify-write cycles across CLI/sidecar processes.
+
+        The lock file itself is deliberately never unlinked: deleting it
+        while held would let the next opener create a fresh inode and lock
+        that instead, breaking mutual exclusion. Reads stay lock-free —
+        saves are atomic replaces, so readers see a complete old or new file.
+        """
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = self.path.parent / (self.path.name + ".lock")
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                # msvcrt has no stubs on POSIX, so mypy cannot see these attrs.
+                lock_api = cast(Any, msvcrt)
+                lock_api.locking(fd, lock_api.LK_LOCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    lock_api = cast(Any, msvcrt)
+                    lock_api.locking(fd, lock_api.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
+
     def _save(self, connectors: list[ConnectorConfig]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"connectors": [item.model_dump(mode="json") for item in connectors]}
-        with self.path.open("w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
-            handle.write("\n")
+        # Unique temp sibling + atomic replace (the secret store's pattern):
+        # a crash mid-write leaves the previous complete file intact instead
+        # of a truncated one no reader can parse.
+        fd, tmp_name = tempfile.mkstemp(
+            dir=self.path.parent, prefix=self.path.name + ".", suffix=".tmp"
+        )
+        installed = False
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, indent=2)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, self.path)
+            installed = True
+        finally:
+            if not installed:
+                with suppress(OSError):
+                    os.unlink(tmp_name)
