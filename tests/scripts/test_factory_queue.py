@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from factory_queue import SCHEMA_VERSION, build_factory_queue
+from factory_queue import SCHEMA_VERSION, build_factory_queue, compute_velocity
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 
@@ -128,6 +128,49 @@ def test_velocity_reports_none_when_cost_unreported() -> None:
     assert v7["prs_merged"] == 1
     assert v7["median_hours_to_merge"] == 3.0
     assert v7["reported_cost_usd"] is None
+
+
+def _merged_at(number: int, *, created: datetime, merged: datetime) -> dict:
+    return {
+        "number": number,
+        "createdAt": created.isoformat(),
+        "mergedAt": merged.isoformat(),
+        "headRefName": "feat/x",
+        "author": {"login": "somehuman", "type": "User"},
+        "body": "",
+    }
+
+
+def test_velocity_excludes_a_future_dated_merge_from_both_windows() -> None:
+    past = _merged_at(1, created=NOW - timedelta(hours=13), merged=NOW - timedelta(hours=1))
+    future = _merged_at(2, created=NOW - timedelta(days=1), merged=NOW + timedelta(days=2))
+
+    result = compute_velocity([past, future], NOW)
+
+    for window in ("7d", "30d"):
+        assert result[window]["prs_merged"] == 1
+        assert result[window]["median_hours_to_merge"] == 12.0
+        assert sum(result[window]["by_vendor"].values()) == 1
+
+
+def test_velocity_includes_a_merge_exactly_at_now() -> None:
+    at_now = _merged_at(1, created=NOW - timedelta(hours=2), merged=NOW)
+
+    result = compute_velocity([at_now], NOW)
+
+    assert result["7d"]["prs_merged"] == 1
+    assert result["7d"]["median_hours_to_merge"] == 2.0
+
+
+def test_velocity_with_only_future_merges_reports_empty_windows() -> None:
+    future = _merged_at(1, created=NOW - timedelta(days=3), merged=NOW + timedelta(hours=6))
+
+    result = compute_velocity([future], NOW)
+
+    for window in ("7d", "30d"):
+        assert result[window]["prs_merged"] == 0
+        assert result[window]["median_hours_to_merge"] is None
+        assert result[window]["by_vendor"] == {}
 
 
 def test_fetch_live_open_prs_two_stage_enrichment(monkeypatch) -> None:
