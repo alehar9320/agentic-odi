@@ -557,6 +557,95 @@ describe("LeftDrawer", () => {
     const list = screen.getByLabelText("Recent conversations");
     expect(within(list).getByRole("button", { name: /^new conversation/i })).toBeInTheDocument();
   });
+
+  it("filters conversations by title and shows No matching conversations when none match", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        conversationId: "c-1",
+        conversations: [
+          {
+            id: "c-1",
+            title: "Where does onboarding leak?",
+            created_at: "2026-10-22T09:00:00Z",
+            updated_at: "2026-10-22T09:00:00Z",
+            head_id: null,
+            turn_count: 4,
+          },
+          {
+            id: "c-2",
+            title: "Price the churn spike",
+            created_at: "2026-10-21T09:00:00Z",
+            updated_at: "2026-10-21T09:00:00Z",
+            head_id: null,
+            turn_count: 2,
+          },
+        ],
+      }) as never,
+    );
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    const searchInput = screen.getByRole("searchbox", { name: "Filter conversations" });
+    expect(searchInput).toBeInTheDocument();
+    expect(screen.getByText("Where does onboarding leak?")).toBeInTheDocument();
+    expect(screen.getByText("Price the churn spike")).toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: "onboarding" } });
+
+    expect(screen.getByText("Where does onboarding leak?")).toBeInTheDocument();
+    expect(screen.queryByText("Price the churn spike")).toBeNull();
+
+    fireEvent.change(searchInput, { target: { value: "nonexistent" } });
+    expect(screen.getByText("No matching conversations.")).toBeInTheDocument();
+  });
+
+  it("pressing Escape inside the filter input clears the filter", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        conversationId: "c-1",
+        conversations: [
+          {
+            id: "c-1",
+            title: "Where does onboarding leak?",
+            created_at: "2026-10-22T09:00:00Z",
+            updated_at: "2026-10-22T09:00:00Z",
+            head_id: null,
+            turn_count: 4,
+          },
+          {
+            id: "c-2",
+            title: "Price the churn spike",
+            created_at: "2026-10-21T09:00:00Z",
+            updated_at: "2026-10-21T09:00:00Z",
+            head_id: null,
+            turn_count: 2,
+          },
+        ],
+      }) as never,
+    );
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    const searchInput = screen.getByRole("searchbox", { name: "Filter conversations" });
+    fireEvent.change(searchInput, { target: { value: "onboarding" } });
+    expect(screen.queryByText("Price the churn spike")).toBeNull();
+
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+    expect(searchInput).toHaveValue("");
+    expect(screen.getByText("Price the churn spike")).toBeInTheDocument();
+  });
+
+  it("clicking Keyboard shortcuts in the Studio menu calls onShortcuts", async () => {
+    const onShortcuts = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    render(
+      <StudioRuntimeProvider>
+        <LeftDrawer open isMobile={false} onClose={() => {}} onHome={() => {}} onNew={() => {}} onChangelog={() => {}} onShortcuts={onShortcuts} />
+      </StudioRuntimeProvider>,
+    );
+
+    const menu = await openStudioMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /keyboard shortcuts/i }));
+    expect(onShortcuts).toHaveBeenCalledOnce();
+  });
 });
 
 describe("LeftDrawer new thread control (#319)", () => {

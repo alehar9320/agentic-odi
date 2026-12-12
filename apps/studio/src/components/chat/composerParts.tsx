@@ -18,6 +18,7 @@ import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import { LocalIntelligenceStatus } from "./LocalIntelligenceStatus";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
+import { shortcutHint } from "../../lib/shortcuts";
 import { BoltIcon, CaptureIcon, SparkIcon } from "../icons";
 
 const PILL_ICONS: ReactNode[] = [
@@ -286,7 +287,7 @@ export function ComposerHint({
   return (
     <div className="composer__hint">
       <span>
-        <kbd>{keys.focus}</kbd> to focus · <kbd>{keys.send}</kbd> to send · <kbd>/</kbd> for
+        <kbd>{keys.focus}</kbd> to focus · <kbd>{keys.send}</kbd> to send · <kbd>{shortcutHint("palette")}</kbd> for
         commands
         {brief ? ` · ${brief.product_name || "your job"}` : ""}
       </span>

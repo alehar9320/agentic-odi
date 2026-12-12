@@ -27,7 +27,8 @@ import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
-import { registerCommandRunner } from "../../lib/composerFocus";
+import { dialogOpen, registerCommandRunner } from "../../lib/composerFocus";
+import { shortcutHint } from "../../lib/shortcuts";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
@@ -118,6 +119,28 @@ export function ChatStage({
   const provenance = canvasStatus(canvas);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (empty || setupOpen) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        if (dialogOpen()) {
+          return;
+        }
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [empty, setupOpen]);
 
   function runCommand(command: StudioCommand) {
     if (VIEW_COMMANDS.has(command.id)) {
@@ -299,6 +322,7 @@ export function ChatStage({
                 type="button"
                 className="quiet-action mainstage__find"
                 aria-label="Find in conversation"
+                title={`Find in conversation (${shortcutHint("find")})`}
                 aria-expanded={searchOpen}
                 onClick={() => setSearchOpen((open) => !open)}
               >

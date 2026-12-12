@@ -669,4 +669,72 @@ describe("ChatStage", () => {
       expect(container.querySelector(".chat__dock")).not.toBeNull();
     });
   });
+
+  describe("find shortcut and button", () => {
+    it("includes the shortcut hint in the Find button title", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+      const findButton = screen.getByRole("button", { name: /find/i });
+      expect(findButton).toHaveAttribute("title", expect.stringContaining("F"));
+    });
+
+    it("opens ConversationSearchBar on Ctrl+F / Meta+F when messages exist", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(screen.queryByPlaceholderText(/find in conversation/i)).toBeNull();
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      expect(screen.getByPlaceholderText(/find in conversation/i)).toBeInTheDocument();
+    });
+
+    it("does NOT open ConversationSearchBar on Ctrl+F when empty", () => {
+      harness.state.messages = [];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      expect(screen.queryByPlaceholderText(/find in conversation/i)).toBeNull();
+    });
+
+    it("does NOT open ConversationSearchBar on Ctrl+F when a dialog is open", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", "true");
+      document.body.appendChild(dialog);
+
+      try {
+        fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+        expect(screen.queryByPlaceholderText(/find in conversation/i)).toBeNull();
+      } finally {
+        dialog.remove();
+      }
+    });
+  });
 });
