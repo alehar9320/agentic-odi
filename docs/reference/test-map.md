@@ -113,6 +113,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_approvals.py` | The write-approval gate: it resolves once, expires, and never leaks. |
 | `apps/studio-api/tests/test_studio_auth.py` | Authentication requirements for the Living Studio sidecar API (``/api/*``). |
 | `apps/studio-api/tests/test_studio_brief.py` | The user's onboarding context must reach the model and the offline fallback. |
+| `apps/studio-api/tests/test_studio_candidate_review.py` | Router tests for candidate review decisions (A5.1a) and merges (A5.1b). |
 | `apps/studio-api/tests/test_studio_capabilities.py` | Tests for the sidecar capabilities manifest. |
 | `apps/studio-api/tests/test_studio_chat_branches.py` | Branch tests for the streaming tool loop in ``studio.chat``. |
 | `apps/studio-api/tests/test_studio_chat_prompt.py` | What the Studio's system prompt tells the agent to do before it scores. |
