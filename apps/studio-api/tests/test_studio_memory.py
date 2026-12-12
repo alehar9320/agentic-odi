@@ -61,6 +61,50 @@ def test_turns_round_trip_in_order(memory: StudioMemory) -> None:
     assert [turn.content for turn in turns] == ["one", "two"]
 
 
+def test_appending_the_same_message_id_twice_is_a_retry_not_a_second_turn(
+    memory: StudioMemory,
+) -> None:
+    conversation = memory.create_conversation()
+
+    first = memory.append_turn(conversation.id, "user", "Hello there", message_id="msg-1")
+    retry = memory.append_turn(conversation.id, "user", "Hello there", message_id="msg-1")
+
+    assert retry == first
+    turns = memory.list_turns(conversation.id)
+    assert [(turn.role, turn.content, turn.message_id) for turn in turns] == [
+        ("user", "Hello there", "msg-1")
+    ]
+
+
+def test_append_turn_first_write_wins_for_a_reused_message_id(
+    memory: StudioMemory,
+) -> None:
+    conversation = memory.create_conversation()
+    first = memory.append_turn(conversation.id, "user", "Original", message_id="msg-1")
+
+    retry = memory.append_turn(conversation.id, "user", "Changed", message_id="msg-1")
+
+    assert retry == first
+    assert [turn.content for turn in memory.list_turns(conversation.id)] == ["Original"]
+
+
+def test_distinct_and_anonymous_message_ids_still_append(
+    memory: StudioMemory,
+) -> None:
+    conversation = memory.create_conversation()
+    memory.append_turn(conversation.id, "user", "one", message_id="msg-1")
+    memory.append_turn(conversation.id, "user", "two", message_id="msg-2")
+    memory.append_turn(conversation.id, "user", "three")
+    memory.append_turn(conversation.id, "user", "four")
+
+    assert [turn.content for turn in memory.list_turns(conversation.id)] == [
+        "one",
+        "two",
+        "three",
+        "four",
+    ]
+
+
 def test_unknown_conversation_is_rejected(memory: StudioMemory) -> None:
     with pytest.raises(ConversationNotFoundError):
         memory.append_turn("missing", "user", "hello")
