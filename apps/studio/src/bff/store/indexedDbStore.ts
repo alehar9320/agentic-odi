@@ -12,6 +12,7 @@ import {
   type StudioDb,
 } from "./migrations";
 import {
+  MAX_CONVERSATION_TITLE,
   byCreated,
   bySeq,
   type DrainLease,
@@ -391,9 +392,13 @@ export class IndexedDbLocalStore implements LocalStore {
       if (!conversation) {
         throw new Error(`Conversation ${id} not found`);
       }
+      const cleaned = title.trim();
+      if (!cleaned) {
+        throw new Error("A conversation needs a name.");
+      }
       const next: StoredConversation = {
         ...conversation,
-        title,
+        title: cleaned.slice(0, MAX_CONVERSATION_TITLE),
         updated_at: nowIso(),
       };
       await this.db.put("conversations", next);

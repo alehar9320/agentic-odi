@@ -2,6 +2,7 @@ import type { Observation, ScoreSnapshot } from "../../types";
 import { nowIso } from "../id";
 import { StorageWriteGuard } from "./storageFull";
 import {
+  MAX_CONVERSATION_TITLE,
   byCreated,
   bySeq,
   type DrainLease,
@@ -309,9 +310,13 @@ export class MemoryLocalStore implements LocalStore {
       if (!conversation) {
         throw new Error(`Conversation ${id} not found`);
       }
+      const cleaned = title.trim();
+      if (!cleaned) {
+        throw new Error("A conversation needs a name.");
+      }
       const next: StoredConversation = {
         ...conversation,
-        title,
+        title: cleaned.slice(0, MAX_CONVERSATION_TITLE),
         updated_at: nowIso(),
       };
       this.conversations.set(id, next);

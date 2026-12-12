@@ -10,6 +10,12 @@ import type {
 } from "../../types";
 
 /**
+ * The sidecar's cap on a conversation title (`UpdateConversationRequest`). The
+ * client applies the same number so a name is never silently cut in transit.
+ */
+export const MAX_CONVERSATION_TITLE = 200;
+
+/**
  * Identity stamped on every local record so an account can adopt the data later
  * without a migration (#1294). `created_by`/`updated_by` are actor ids from the
  * `AuthSession`; today both are the profile's `local` actor.
