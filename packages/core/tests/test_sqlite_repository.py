@@ -6,7 +6,9 @@ import logging
 import sqlite3
 
 import pytest
-from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ConflictError, ValidationError
+from agentic_odi_core.repository import InMemoryRepository
+from agentic_odi_core.services import CustomerOutcomeNotFoundError, ODIService
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -136,13 +138,79 @@ def test_snapshot_skips_invalid_update_events(tmp_path) -> None:
     assert reloaded_outcome.customer_value.importance == 8.0
 
 
-def test_update_customer_outcome_returns_none_for_missing_or_invalid(tmp_path) -> None:
+def test_update_customer_outcome_returns_none_for_missing_id(tmp_path) -> None:
     repo = SQLiteRepository(str(tmp_path / "odi.db"))
 
     assert repo.update_customer_outcome("missing", {}) is None
 
-    repo.add_customer_outcome(_customer_outcome("job-1"))
-    assert repo.update_customer_outcome("co-1", {"customer_value": {"importance": 99.0}}) is None
+
+def test_invalid_customer_outcome_update_raises_validation_error_both_backends(
+    tmp_path,
+) -> None:
+    repos = (InMemoryRepository(), SQLiteRepository(str(tmp_path / "odi.db")))
+    for repo in repos:
+        repo.add_customer_outcome(_customer_outcome("job-1"))
+        valid_cv = _customer_outcome("job-1").customer_value.model_dump()
+        invalid_cv = {**valid_cv, "importance": 999.0}
+        with pytest.raises(ValidationError, match="importance") as exc_info:
+            repo.update_customer_outcome("co-1", {"customer_value": invalid_cv})
+        assert "999" not in str(exc_info.value)
+        stored = repo.get_customer_outcome("co-1")
+        assert stored is not None
+        assert stored.customer_value.importance == 8.0
+
+
+def test_invalid_customer_outcome_update_is_validation_error_not_not_found(tmp_path) -> None:
+    repos = (InMemoryRepository(), SQLiteRepository(str(tmp_path / "odi.db")))
+    for repo in repos:
+        svc = ODIService(repo)
+        repo.add_customer_outcome(_customer_outcome("job-1"))
+        valid_cv = _customer_outcome("job-1").customer_value.model_dump()
+        invalid_cv = {**valid_cv, "importance": 999.0}
+        with pytest.raises(ValidationError, match="importance"):
+            svc.update_customer_outcome("co-1", {"customer_value": invalid_cv})
+        assert svc.get_customer_outcome("co-1").customer_value.importance == 8.0
+        with pytest.raises(CustomerOutcomeNotFoundError):
+            svc.update_customer_outcome("missing", {"customer_value": valid_cv})
+
+
+def test_invalid_evidence_and_segment_updates_raise_validation_error_both_backends(
+    tmp_path,
+) -> None:
+    repos = (InMemoryRepository(), SQLiteRepository(str(tmp_path / "odi.db")))
+    for repo in repos:
+        repo.add_evidence(
+            Evidence(
+                id="ev-1",
+                source_name="source",
+                source_kind="manual",
+                name="label",
+                content="body",
+            )
+        )
+        with pytest.raises(ValidationError, match="impact") as exc_info:
+            repo.update_evidence("ev-1", {"impact": "bogus999"})
+        assert "bogus999" not in str(exc_info.value)
+        stored_evidence = repo.get_evidence("ev-1")
+        assert stored_evidence is not None
+        assert stored_evidence.impact == "medium"
+
+        repo.add_segment(
+            Segment(
+                id="seg-1",
+                name="seg",
+                people="platform engineers",
+                job_statement="rotate secrets",
+                rationale="because outcomes",
+                confidence=0.5,
+            )
+        )
+        with pytest.raises(ValidationError, match="confidence") as exc_info:
+            repo.update_segment("seg-1", {"confidence": 999.0})
+        assert "999" not in str(exc_info.value)
+        stored_segment = repo.get_segment("seg-1")
+        assert stored_segment is not None
+        assert stored_segment.confidence == 0.5
 
 
 def test_delete_customer_outcome_reports_missing_id(tmp_path) -> None:

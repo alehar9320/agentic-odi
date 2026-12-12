@@ -51,6 +51,7 @@ from agentic_odi_core.models import (
 from agentic_odi_core.paths import default_odi_db_path
 from agentic_odi_core.repository import (
     V2MOM_ID,
+    _validate_update,
     Repository,
     compute_evidence_fingerprint,
     link_identity,
@@ -758,10 +759,7 @@ class SQLiteRepository(Repository):
                 return None
             current = co.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_co = co.model_validate(current)
-            except ValidationError:
-                return None
+            new_co = _validate_update(current, CustomerOutcome, "customer outcome")
             self.store.append(
                 "CUSTOMER_OUTCOME_UPDATED",
                 {"id": outcome_id, "updates": updates},
@@ -857,10 +855,7 @@ class SQLiteRepository(Repository):
                 return None
             current = evidence.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_evidence = evidence.model_validate(current)
-            except ValidationError:
-                return None
+            new_evidence = _validate_update(current, Evidence, "evidence")
             self.store.append(
                 "EVIDENCE_UPDATED",
                 {"id": evidence_id, "updates": updates},
@@ -1264,10 +1259,7 @@ class SQLiteRepository(Repository):
                 return None
             current = work.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_work = work.model_validate(current)
-            except ValidationError:
-                return None
+            new_work = _validate_update(current, ScheduledWork, "scheduled work")
             self.store.append(
                 "SCHEDULED_WORK_UPDATED",
                 {"id": work_id, "updates": updates},
@@ -1323,10 +1315,7 @@ class SQLiteRepository(Repository):
                 return None
             current = segment.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_segment = segment.model_validate(current)
-            except ValidationError:
-                return None
+            new_segment = _validate_update(current, Segment, "segment")
             self.store.append(
                 "SEGMENT_UPDATED",
                 {"id": segment_id, "updates": updates},
@@ -1371,10 +1360,7 @@ class SQLiteRepository(Repository):
                 return None
             current = conversation.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                Conversation.model_validate(current)
-            except ValidationError:
-                return None
+            _validate_update(current, Conversation, "conversation")
             self.store.append(
                 "CONVERSATION_UPDATED",
                 {"id": conversation_id, "updates": updates},
@@ -1486,10 +1472,7 @@ class SQLiteRepository(Repository):
                 return None
             current = observation.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                Observation.model_validate(current)
-            except ValidationError:
-                return None
+            _validate_update(current, Observation, "observation")
             self.store.append(
                 "OBSERVATION_UPDATED",
                 {"id": observation_id, "updates": updates},
@@ -1545,10 +1528,7 @@ class SQLiteRepository(Repository):
                 return None
             current = study.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_study = study.model_validate(current)
-            except ValidationError:
-                return None
+            new_study = _validate_update(current, Study, "study")
             self.store.append(
                 "STUDY_UPDATED",
                 {"id": study_id, "updates": updates},
@@ -1655,10 +1635,7 @@ class SQLiteRepository(Repository):
                 return None
             current = strategy.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_strategy = strategy.model_validate(current)
-            except ValidationError:
-                return None
+            new_strategy = _validate_update(current, Strategy, "strategy")
             self.store.append(
                 "STRATEGY_UPDATED",
                 {"id": strategy_id, "updates": updates},
@@ -1791,10 +1768,7 @@ class SQLiteRepository(Repository):
                 return None
             current = candidate.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_candidate = candidate.model_validate(current)
-            except ValidationError:
-                return None
+            new_candidate = _validate_update(current, CandidateSolution, "candidate")
             self.store.append(
                 "CANDIDATE_UPDATED",
                 {"id": candidate_id, "updates": updates},
