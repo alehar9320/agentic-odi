@@ -47,7 +47,10 @@ three callers (backup verify `:265`, snapshot verify `:307`, restore gate
 `:322` and post-copy verify `:355`) already share:
 
 - Replace the `is_file()` guard with a `stat()` size check:
-  `st_size == 0` (or any `OSError` stat-ing, including missing) → `False`.
+  `st_size == 0` (or any `OSError` stat-ing, including missing) → `False`;
+  an integrity-passing file holding no table is likewise not a database for
+  this gate (the backup API materializes a 4096-byte, table-less file from
+  an empty source, which the size check alone would bless).
 - Everything else is unchanged: the `integrity_check` `ok` row is still
   required, garbage files still fail via `DatabaseError`, and every real
   database file (any initialized SQLite DB is at least one page) passes

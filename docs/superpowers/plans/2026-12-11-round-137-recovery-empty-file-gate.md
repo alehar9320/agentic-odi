@@ -18,7 +18,8 @@ the shared `_integrity_ok` seam. No caller changes, no new dependency.
      leaves no destination file.
    Run the new pins; confirm the empty file passes the gate first.
 3. GREEN in `recovery.py` `_integrity_ok`: replace the `is_file()` guard
-   with a `stat()` size check (`st_size == 0` or stat `OSError` → `False`);
+   with a `stat()` size check (`st_size == 0` or stat `OSError` → `False`)
+   and require at least one table in `sqlite_master`;
    update the docstring to name the empty-file case. Integrity-row check
    unchanged.
 4. QA: recovery + integrity suites; `ruff check` + `ruff format --check`;
