@@ -7,6 +7,7 @@ import re
 from types import SimpleNamespace
 from typing import Any
 
+from agentic_odi_cli import chat as chat_module
 from agentic_odi_cli.chat import (
     ChatConfig,
     ChatSession,
@@ -237,6 +238,77 @@ def test_session_streams_the_answer_and_executes_tool_calls() -> None:
         message.get("role") == "tool" and message.get("content") == '{"id": "job-1"}'
         for message in session.messages
     )
+
+
+class _AlwaysToolCompletions:
+    """A model that always answers with one tool call (self-stopping fake)."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def create(self, **kwargs: Any) -> _FakeStream:
+        self.calls.append(kwargs)
+        if len(self.calls) > 10:
+            raise RuntimeError("fake model self-stop")
+        tool_call = SimpleNamespace(
+            index=0,
+            id=f"call-{len(self.calls)}",
+            function=SimpleNamespace(name="add_job", arguments='{"name": "x"}'),
+        )
+        return _FakeStream([_chunk(tool_calls=[tool_call])])
+
+
+class _RaisingMCP(_FakeMCP):
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        self.calls.append((name, arguments))
+        raise RuntimeError("mcp unavailable")
+
+
+def _add_job_tools() -> list[Any]:
+    return [
+        SimpleNamespace(
+            name="add_job",
+            description="Add a job",
+            input_schema={"type": "object", "properties": {"name": {"type": "string"}}},
+        )
+    ]
+
+
+def _session_with_always_tool(mcp: _FakeMCP) -> tuple[ChatSession, _AlwaysToolCompletions]:
+    completions = _AlwaysToolCompletions()
+    openai_client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    session = ChatSession(
+        _config(), openai_client, mcp, connection_state=ConnectionState(llm_ok=True)
+    )
+    return session, completions
+
+
+def test_session_stops_after_max_tool_rounds() -> None:
+    mcp = _FakeMCP(_add_job_tools(), {"add_job": '{"id": "job-1"}'})
+    session, completions = _session_with_always_tool(mcp)
+    asyncio.run(session.initialize())
+
+    reply = asyncio.run(session.ask("add jobs"))
+
+    cap = getattr(chat_module, "MAX_TOOL_ROUNDS", 3)
+    assert len(mcp.calls) == cap
+    assert len(completions.calls) == cap
+    assert "tool rounds" in reply
+    assert session.messages[-1]["role"] == "assistant"
+    assert "tool rounds" in session.messages[-1]["content"]
+
+
+def test_session_stops_after_max_tool_rounds_when_tools_error() -> None:
+    mcp = _RaisingMCP(_add_job_tools(), {})
+    session, completions = _session_with_always_tool(mcp)
+    asyncio.run(session.initialize())
+
+    reply = asyncio.run(session.ask("add jobs"))
+
+    cap = getattr(chat_module, "MAX_TOOL_ROUNDS", 3)
+    assert len(mcp.calls) == cap
+    assert len(completions.calls) == cap
+    assert "tool rounds" in reply
 
 
 def test_session_rolls_back_failed_turn() -> None:
