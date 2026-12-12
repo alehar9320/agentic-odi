@@ -121,11 +121,21 @@ def test_extract_facts_defaults_to_human_and_empty():
     }
 
 
-def test_extract_facts_picks_highest_risk_tier_only():
-    # A PR should only carry one tier, but if it somehow carried several, the
-    # first in low/medium/high order wins.
+def test_extract_facts_picks_the_highest_risk_tier_present():
+    # Fail-safe: when stale labels conflict, highest risk wins.
     labels = {"safe to merge", "danger zone"}
-    assert extract_facts(labels)["risk_tier"] == "safe to merge"
+    assert extract_facts(labels)["risk_tier"] == "danger zone"
+
+
+def test_extract_facts_picks_the_largest_size_present():
+    assert extract_facts({"size/XS", "size/XL"})["size_label"] == "size/XL"
+
+
+def test_a_danger_zone_xl_agent_pr_is_not_vetted():
+    facts = extract_facts({"🤖 agent", "safe to merge", "danger zone", "size/XS", "size/XL"})
+    decision = triage(**facts)
+    assert decision["gate"] is False
+    assert decision["review_label"] == DEEP_DIVE_LABEL
 
 
 def test_all_size_labels_are_recognized():
