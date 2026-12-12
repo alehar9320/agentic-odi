@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -74,6 +75,17 @@ class BackendError(Exception):
     @property
     def message(self) -> str:
         return self.args[0] if self.args else ""
+
+
+class StoreUnavailableError(BackendError):
+    """The local store could not be reached (locked or unopenable).
+
+    Distinct from a plain ``BackendError`` so ``AutoBackend`` can tell "the
+    local store answered with a domain refusal" (surface it; never silently
+    use another store) from "the local store is unavailable" (the one case
+    falling back to MCP is correct). Subclasses ``BackendError`` so every
+    existing handler keeps working.
+    """
 
 
 def mcp_timeout() -> float:
@@ -149,7 +161,7 @@ class LocalBackend(Backend):
         return self._service
 
     def call(self, tool_name: str, args: dict[str, Any]) -> Any:
-        from agentic_odi_core import OdiError
+        from agentic_odi_core import OdiError, StoreCorrupt, StoreError
         from pydantic import ValidationError
 
         handler = _LOCAL_HANDLERS.get(tool_name)
@@ -157,8 +169,17 @@ class LocalBackend(Backend):
             raise NotImplementedError(f"Unknown tool: {tool_name}")
         try:
             return handler(self, args)
+        except StoreCorrupt as exc:
+            # A damaged file is a verdict about this store, not an
+            # availability problem: surface it plainly, never fall back.
+            raise BackendError(str(exc)) from exc
+        except (sqlite3.OperationalError, OSError) as exc:
+            raise StoreUnavailableError(str(exc) or "local store unavailable") from exc
         except ValidationError as exc:
             raise BackendError(_validation_summary(exc)) from exc
+        except StoreError as exc:
+            # IntentStore's unopenable/locked-store refusal.
+            raise StoreUnavailableError(str(exc)) from exc
         except OdiError as exc:
             raise BackendError(str(exc)) from exc
 
@@ -1813,7 +1834,7 @@ class AutoBackend(Backend):
     def call(self, tool_name: str, args: dict[str, Any]) -> Any:
         try:
             return self._local.call(tool_name, args)
-        except (BackendError, NotImplementedError) as local_error:
+        except (StoreUnavailableError, NotImplementedError) as local_error:
             try:
                 result = self._mcp.call(tool_name, args)
             except BackendError as mcp_error:
