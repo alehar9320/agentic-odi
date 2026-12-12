@@ -31,6 +31,16 @@ describe("CopyableCode", () => {
     expect(control).not.toHaveAttribute("tabindex", "-1");
   });
 
+  it("says the copy failed rather than claiming one", async () => {
+    writeText.mockRejectedValue(new Error("denied"));
+    render(<CopyableCode code="echo hi" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+
+    expect(await screen.findByRole("button", { name: "Copy failed" })).toBeInTheDocument();
+    expect(screen.queryByText("Copied")).toBeNull();
+  });
+
   it("uses the caller's block class for the transcript's own code", () => {
     const { container } = render(<CopyableCode className="claim-text__code" code="x" />);
     expect(container.querySelector("pre.claim-text__code")).not.toBeNull();

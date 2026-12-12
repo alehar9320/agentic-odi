@@ -118,7 +118,7 @@ export const mdRemarkPlugins = [remarkGfm];
  * selecting it by hand. The tick holds for the shared confirmation window.
  */
 export function CopyableCode({ code, className = "md-pre" }: { code: string; className?: string }) {
-  const { copied, copy } = useCopyConfirmation();
+  const { copied, failed, copy } = useCopyConfirmation();
   return (
     <div className="code-block">
       <pre className={className}>
@@ -127,11 +127,11 @@ export function CopyableCode({ code, className = "md-pre" }: { code: string; cla
       <button
         type="button"
         className="code-block__copy quiet-action"
-        aria-label={copied ? "Code copied" : "Copy code"}
+        aria-label={copied ? "Code copied" : failed ? "Copy failed" : "Copy code"}
         onClick={() => void copy(code)}
       >
         {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-        {copied ? "Copied" : "Copy"}
+        {copied ? "Copied" : failed ? "Copy failed" : "Copy"}
       </button>
     </div>
   );

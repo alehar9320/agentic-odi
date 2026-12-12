@@ -67,4 +67,21 @@ describe("useCopyConfirmation", () => {
     expect(ok).toBe(false);
     expect(result.current.copied).toBe(false);
   });
+
+  it("says a refused copy failed for the same window, then clears", async () => {
+    writeText.mockRejectedValue(new Error("denied"));
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useCopyConfirmation());
+
+    await act(async () => {
+      await result.current.copy("nope");
+    });
+    expect(result.current.failed).toBe(true);
+    expect(result.current.copied).toBe(false);
+
+    act(() => {
+      vi.advanceTimersByTime(COPY_CONFIRMATION_MS);
+    });
+    expect(result.current.failed).toBe(false);
+  });
 });

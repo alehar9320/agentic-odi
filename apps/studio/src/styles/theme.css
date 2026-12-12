@@ -10100,6 +10100,12 @@ textarea,
   position: relative;
 }
 
+/* The control sits over the block, so the first line keeps clear of it instead
+   of running underneath the button while it is shown. */
+.code-block pre {
+  padding-right: 76px;
+}
+
 .code-block__copy {
   position: absolute;
   top: 8px;
