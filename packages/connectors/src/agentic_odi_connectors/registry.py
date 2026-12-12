@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from agentic_odi_connectors.models import ConnectorConfig
 
@@ -44,11 +46,12 @@ class ConnectorRegistry:
     def add(self, config: ConnectorConfig) -> None:
         if config.kind not in _known_kinds():
             raise UnknownConnectorKindError(config.kind)
-        connectors = self._load()
-        if any(existing.name == config.name for existing in connectors):
-            raise DuplicateConnectorError(config.name)
-        connectors.append(config)
-        self._save(connectors)
+        with self._locked():
+            connectors = self._load()
+            if any(existing.name == config.name for existing in connectors):
+                raise DuplicateConnectorError(config.name)
+            connectors.append(config)
+            self._save(connectors)
 
     def list_all(self) -> list[ConnectorConfig]:
         return self._load()
@@ -60,12 +63,13 @@ class ConnectorRegistry:
         raise ConnectorNotFoundError(name)
 
     def delete(self, name: str) -> bool:
-        connectors = self._load()
-        kept = [config for config in connectors if config.name != name]
-        if len(kept) == len(connectors):
-            raise ConnectorNotFoundError(name)
-        self._save(kept)
-        return True
+        with self._locked():
+            connectors = self._load()
+            kept = [config for config in connectors if config.name != name]
+            if len(kept) == len(connectors):
+                raise ConnectorNotFoundError(name)
+            self._save(kept)
+            return True
 
     def _load(self) -> list[ConnectorConfig]:
         if not self.path.exists():
@@ -74,6 +78,44 @@ class ConnectorRegistry:
             payload: dict[str, Any] = json.load(handle)
         raw_connectors = payload.get("connectors", [])
         return [ConnectorConfig.model_validate(item) for item in raw_connectors]
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """Serialize read-modify-write cycles across CLI/sidecar processes.
+
+        The lock file itself is deliberately never unlinked: deleting it
+        while held would let the next opener create a fresh inode and lock
+        that instead, breaking mutual exclusion. Reads stay lock-free —
+        saves are atomic replaces, so readers see a complete old or new file.
+        """
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = self.path.parent / (self.path.name + ".lock")
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                # msvcrt has no stubs on POSIX, so mypy cannot see these attrs.
+                lock_api = cast(Any, msvcrt)
+                lock_api.locking(fd, lock_api.LK_LOCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    lock_api = cast(Any, msvcrt)
+                    lock_api.locking(fd, lock_api.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
 
     def _save(self, connectors: list[ConnectorConfig]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
