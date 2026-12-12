@@ -70,6 +70,7 @@ function StudioShell() {
     stopStreaming,
     bootError,
     recheckBoot,
+    navigateTo,
     conversationId,
     conversations,
     messages,
@@ -194,6 +195,7 @@ function StudioShell() {
     closeRightDrawer();
     closeSetup();
     closeCustomize();
+    navigateTo({ name: "home" }, true);
   }
 
   function newThread(options?: { stop?: boolean }) {
@@ -201,6 +203,7 @@ function StudioShell() {
     closeRightDrawer();
     closeSetup();
     closeCustomize();
+    navigateTo({ name: "home" }, true);
   }
 
   // One listener for the keys the whole room shares. The composer registers

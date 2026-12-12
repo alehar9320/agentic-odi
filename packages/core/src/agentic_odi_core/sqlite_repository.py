@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
@@ -59,6 +60,8 @@ from agentic_odi_core.repository import (
     sort_outcomes,
     unread_signals,
 )
+
+log = logging.getLogger(__name__)
 
 #: Writes that are derived from the store rather than inputs to it. Their own
 #: revision must not make a later derivation look stale. Signals are facts
@@ -137,6 +140,7 @@ class SQLiteRepository(Repository):
         self._last_input_event_id = 0
         self._legacy_method_ids = set()
         self._method_backfilled_ids = set()
+        self._warned_merge_drops: set[tuple[str, str, str]] = set()
         for ev in self.store.get_stream(workspace_id=self._workspace_id, replay_order=True):
             self._apply_event(ev)
 
@@ -361,6 +365,17 @@ class SQLiteRepository(Repository):
                 ]
             for candidate_id in candidate_cascade:
                 self.outcome_candidates.pop(candidate_id, None)
+            # Evidence is kept; only its quote pointer is nulled, so a decision
+            # made from the evidence survives the transcript being deleted.
+            evidence_cascade = p.get("cascaded_evidence_ids")
+            if evidence_cascade is None:
+                evidence_cascade = [
+                    k for k, v in self.evidence.items() if v.raw.get("interview_id") == interview_id
+                ]
+            for evidence_id in evidence_cascade:
+                evidence = self.evidence.get(evidence_id)
+                if evidence is not None:
+                    evidence.raw["quote_id"] = None
         elif et == "CANDIDATE_DELETED":
             self.candidates.pop(p["id"], None)
         elif et == "OUTCOME_CANDIDATE_DELETED":
@@ -459,17 +474,27 @@ class SQLiteRepository(Repository):
         ]:
             del self.alternative_links[key]
 
-    @staticmethod
-    def _merge_updates(entities: dict[str, Any], p: dict, model: type[BaseModel]) -> None:
+    def _warn_merge_drop(self, model: type[BaseModel], entity_id: Any, reason: str) -> None:
+        key = (model.__name__, str(entity_id), reason)
+        if key in self._warned_merge_drops:
+            return
+        self._warned_merge_drops.add(key)
+        log.warning("dropping replayed %s update for %s: %s", model.__name__, entity_id, reason)
+
+    def _merge_updates(self, entities: dict[str, Any], p: dict, model: type[BaseModel]) -> None:
         entity = entities.get(p["id"])
         if entity is None:
+            self._warn_merge_drop(model, p["id"], "missing entity")
             return
         current = entity.model_dump(mode="json", exclude_unset=True)
         current.update(p.get("updates", {}))
         try:
             entities[p["id"]] = model.model_validate(current)
         except ValidationError:
-            pass
+            # Replay must converge, not crash on one bad historical event --
+            # but the drop must be visible: log and snapshot disagreeing is
+            # exactly what an operator needs to see.
+            self._warn_merge_drop(model, p["id"], "failed validation")
 
     def last_event_id(self) -> int:
         """Rowid of the event most recently applied, 0 before any write."""
@@ -967,6 +992,7 @@ class SQLiteRepository(Repository):
         status: CandidateStatus | None = None,
         limit: int | None = None,
         offset: int = 0,
+        interview_id: str | None = None,
     ) -> list[ExtractedCandidate]:
         with self._lock:
             self._sync()
@@ -975,6 +1001,8 @@ class SQLiteRepository(Repository):
                 items = [c for c in items if c.quote_id == quote_id]
             if job_id is not None:
                 items = [c for c in items if c.job_id == job_id]
+            if interview_id is not None:
+                items = [c for c in items if c.interview_id == interview_id]
             if status is not None:
                 items = [c for c in items if c.status is status]
             return page(items, limit, offset)
@@ -1423,6 +1451,8 @@ class SQLiteRepository(Repository):
     def list_messages(
         self, conversation_id: str, limit: int | None = None, before: str | None = None
     ) -> list[Message]:
+        if limit is not None and limit < 0:
+            raise ValueError("limit must be >= 0")
         with self._lock:
             self._sync()
             items = [
@@ -1432,10 +1462,11 @@ class SQLiteRepository(Repository):
             ]
             if before is not None:
                 ids = [message.id for message in items]
-                if before in ids:
-                    items = items[: ids.index(before)]
+                if before not in ids:
+                    raise ValueError(f"unknown message: {before}")
+                items = items[: ids.index(before)]
             if limit is not None:
-                items = items[-limit:]
+                items = items[-limit:] if limit else []
             return items
 
     def save_brief(self, brief: Brief) -> Brief:
@@ -1732,12 +1763,18 @@ class SQLiteRepository(Repository):
             cascaded_candidates = [
                 c for c, v in self.outcome_candidates.items() if v.interview_id == interview_id
             ]
+            # Evidence survives, but its quote pointer is nulled: record which
+            # rows changed so replay reproduces the nulling, not just the delete.
+            cascaded_evidence = [
+                k for k, v in self.evidence.items() if v.raw.get("interview_id") == interview_id
+            ]
             self.store.append(
                 "INTERVIEW_DELETED",
                 {
                     "id": interview_id,
                     "cascaded_quote_ids": cascaded,
                     "cascaded_candidate_ids": cascaded_candidates,
+                    "cascaded_evidence_ids": cascaded_evidence,
                 },
                 workspace_id=self._workspace_id,
                 device_id=self._device_id,
