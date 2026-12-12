@@ -1070,7 +1070,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | `apps/studio/src/components/setup/IntroConversation.tsx` |
 | `apps/studio/src/components/status/StatusDot.test.tsx` | `apps/studio/src/components/status/StatusDot.tsx` |
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | `apps/studio/src/components/icons.tsx`<br>`apps/studio/src/components/status/StatusDot.tsx` |
-| `apps/studio/src/components/studies/StudyComparison.test.tsx` | `apps/studio/src/components/studies/StudyComparison.ts`<br>`apps/studio/src/components/studies/StudyComparison.tsx`<br>`apps/studio/src/components/studies/studyComparison.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/components/studies/StudyComparison.test.tsx` | `apps/studio/src/components/studies/StudyComparison.tsx`<br>`apps/studio/src/components/studies/studyComparison.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/studies/StudyInspector.test.tsx` | `apps/studio/src/components/studies/StudyInspector.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | `apps/studio/src/components/workspace/WorkbenchRail.tsx`<br>`apps/studio/src/components/workspace/panels.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | `apps/studio/src/components/workspace/WorkbenchRail.tsx` |

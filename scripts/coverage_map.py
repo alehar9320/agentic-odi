@@ -93,11 +93,17 @@ def _python_imports(test: Path) -> set[str]:
     return modules
 
 
+def _is_file_exact(path: Path) -> bool:
+    # is_file alone is case-insensitive on some filesystems, which would map
+    # a test onto a differently-cased sibling that Linux CI does not see.
+    return path.is_file() and path.name in {entry.name for entry in path.parent.iterdir()}
+
+
 def _resolve_python(root: Path, module: str) -> str | None:
     parts = module.split(".")
     for source_root in _source_roots(root):
         candidate = source_root.joinpath(*parts).with_suffix(".py")
-        if candidate.is_file() and candidate.name != "__init__.py":
+        if _is_file_exact(candidate) and candidate.name != "__init__.py":
             return candidate.relative_to(root).as_posix()
     return None
 
@@ -109,7 +115,7 @@ def _ts_relative(root: Path, test: Path) -> set[str]:
         base = (test.parent / spec).resolve()
         for suffix in ("", *TS_SUFFIXES):
             candidate = base.with_name(base.name + suffix) if suffix else base
-            if candidate.is_file() and ".test." not in candidate.name:
+            if _is_file_exact(candidate) and ".test." not in candidate.name:
                 try:
                     found.add(candidate.relative_to(root).as_posix())
                 except ValueError:
@@ -151,7 +157,7 @@ def source_pairs(root: Path, test: Path, index: dict[str, list[str]] | None = No
         component = test.name.split(".test.")[0].split(".spec.")[0]
         for suffix in TS_SUFFIXES:
             same_dir = test.with_name(component + suffix)
-            if same_dir.is_file():
+            if _is_file_exact(same_dir):
                 found.add(same_dir.relative_to(root).as_posix())
     try:
         found.discard(test.relative_to(root).as_posix())
