@@ -1857,7 +1857,12 @@ class ODIService:
                 raw={"interview_id": interview.id, "quote_id": quote.id},
                 outcome_id=outcome.id,
             )
-        except Exception:
+        except Exception as exc:
+            log.warning(
+                "quote evidence could not be written; rolling back outcome %s (%s)",
+                outcome.id,
+                type(exc).__name__,
+            )
             self.repo.delete_outcome(outcome.id)
             raise
         accepted = self.repo.update_outcome_candidate(

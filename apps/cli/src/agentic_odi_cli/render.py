@@ -1060,14 +1060,4 @@ def render_candidate_acceptance(result: Any, *, as_json: bool) -> str:
     if as_json:
         return _json(result)
     outcome = result.get("outcome", {})
-    evidence = result.get("evidence", {})
-    return _block(
-        [
-            ("outcome_id", outcome.get("id", "")),
-            ("statement", outcome.get("statement", "")),
-            ("opportunity_score", outcome.get("opportunity_score", "")),
-            ("evidence_id", evidence.get("id", "")),
-            ("evidence_source", evidence.get("source_name", "")),
-            ("quote", evidence.get("content", "")),
-        ]
-    )
+    return f"Outcome created: {outcome.get('id', '')}"

@@ -1221,7 +1221,30 @@ class LocalBackend(Backend):
                 step_id=args.get("step_id"),
             )
         except CandidateNotFoundError:
-            raise BackendError(candidate_not_found(args["candidate_id"])) from None
+            # The spine extractor stores extracted candidates, a second
+            # candidate system; accept through the review functions instead
+            # of reporting a candidate the store plainly holds.
+            from agentic_odi_core.review import accept_candidate as _review_accept
+
+            try:
+                outcome = _review_accept(
+                    self.service,
+                    self.service.repo,
+                    args["candidate_id"],
+                    statement=args.get("statement"),
+                    importance=float(args["importance"]),
+                    satisfaction=float(args["satisfaction"]),
+                    step_id=args.get("step_id"),
+                )
+            except CandidateNotFoundError:
+                raise BackendError(candidate_not_found(args["candidate_id"])) from None
+            extracted = self.service.repo.get_extracted_candidate(args["candidate_id"])
+            evidence_list = self.service.list_evidence(outcome_id=outcome.id)
+            return {
+                "candidate": extracted.model_dump(mode="json") if extracted else None,
+                "outcome": outcome.model_dump(mode="json"),
+                "evidence": evidence_list[0].model_dump(mode="json") if evidence_list else {},
+            }
         return {
             "candidate": candidate.model_dump(mode="json"),
             "outcome": outcome.model_dump(mode="json"),
@@ -1234,7 +1257,15 @@ class LocalBackend(Backend):
         try:
             candidate = self.service.reject_candidate(args["candidate_id"], reason=args["reason"])
         except CandidateNotFoundError:
-            raise BackendError(candidate_not_found(args["candidate_id"])) from None
+            from agentic_odi_core.review import reject_candidate as _review_reject
+
+            try:
+                extracted = _review_reject(
+                    self.service.repo, args["candidate_id"], reason=args["reason"]
+                )
+            except CandidateNotFoundError:
+                raise BackendError(candidate_not_found(args["candidate_id"])) from None
+            return extracted.model_dump(mode="json")
         return candidate.model_dump(mode="json")
 
     def _merge_candidate(self, args: dict[str, Any]) -> dict[str, Any]:

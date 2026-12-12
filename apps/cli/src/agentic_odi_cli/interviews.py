@@ -317,29 +317,6 @@ def reject_candidate(
     )
 
 
-@candidates_app.command("duplicates")
-def duplicates(
-    interview_id: str | None = typer.Option(None, help="Only candidates for this interview"),
-    threshold: float | None = typer.Option(
-        None, help="Similarity threshold, 0 to 1 (default: 0.82)"
-    ),
-    json_output: bool = JSON_OPTION,
-) -> None:
-    """Suggest groups of candidates that look like the same need. Read-only.
-
-    Nothing is written and nothing is merged: a person chooses which candidate
-    becomes the outcome target, then merges the rest into it.
-    """
-    args: dict[str, Any] = {}
-    if interview_id is not None:
-        args["interview_id"] = interview_id
-    if threshold is not None:
-        args["threshold"] = threshold
-    typer.echo(
-        render_duplicate_groups(run_tool("suggest_duplicate_candidates", args), as_json=json_output)
-    )
-
-
 @candidates_app.command("merge")
 def merge_candidates(
     target_id: str = typer.Argument(..., help="Outcome ID to merge evidence into"),
@@ -360,6 +337,8 @@ def merge_candidates(
             as_json=json_output,
         )
     )
+
+
 @candidates_app.command("duplicates")
 def duplicates(
     interview_id: str | None = typer.Option(None, help="Only candidates for this interview"),

@@ -22,11 +22,10 @@ from agentic_odi_connectors.registry import (
     ConnectorNotFoundError,
     DuplicateConnectorError,
 )
-from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
 from agentic_odi_core import (
+    V2MOM,
     CandidateNotFoundError,
     CandidateStatus,
-    V2MOM,
     EvidenceNotFoundError,
     InvalidOutcomeStatementError,
     JobNotFoundError,
@@ -53,6 +52,7 @@ from agentic_odi_core.models import V2MOM as CoreV2MOM
 from agentic_odi_core.recovery import snapshot_database
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
+from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
@@ -1851,6 +1851,7 @@ async def patch_candidate(
             updates["statement"] = body.statement
         candidate = service.update_candidate(candidate_id, updates)
     except Exception as exc:  # noqa: BLE001
+        logging.exception("candidate decision failed for %s", candidate_id)
         raise _as_http_error(exc) from exc
     return {"ok": True, "result": candidate.model_dump(mode="json")}
 
