@@ -197,6 +197,51 @@ def test_modified_protected_file_is_not_deleted():
     assert compute_ai_merge_label(facts, PROTECTED) == set()
 
 
+def test_paginated_files_payload_does_not_bypass_size_sensitive_or_protected_gates():
+    """The workflow feeds ``gh --paginate --slurp`` output: nested pages.
+
+    Page 1 alone trips size, sensitive-prefix, and dependency gates; the
+    protected deletion sits on page 2. Flattened or not, no label may result.
+    """
+    facts = base_facts(
+        files=[
+            [
+                {
+                    "filename": ".github/workflows/ci.yml",
+                    "status": "modified",
+                    "additions": 9000,
+                    "deletions": 0,
+                },
+                {
+                    "filename": "pyproject.toml",
+                    "status": "modified",
+                    "additions": 5,
+                    "deletions": 5,
+                },
+            ],
+            [
+                {
+                    "filename": ".github/workflows/pages.yml",
+                    "status": "removed",
+                    "additions": 0,
+                    "deletions": 10,
+                }
+            ],
+        ],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+def test_paginated_clean_small_files_still_earn_the_label():
+    """Flattening must not over-refuse: a clean nested payload still passes."""
+    facts = base_facts(
+        files=[[{"filename": "README.md", "status": "modified", "additions": 3, "deletions": 1}]],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == {LABEL}
+
+
 # ---------------------------------------------------------------------------
 # Gate 6 — hygiene
 # ---------------------------------------------------------------------------

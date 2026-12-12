@@ -28,7 +28,7 @@ import json
 import sys
 from pathlib import Path
 
-from pr_labels import is_dependency_change, size_label
+from pr_labels import _pages, is_dependency_change, size_label
 
 LABEL = "ai-merge-safe"
 
@@ -127,7 +127,11 @@ def compute_ai_merge_label(facts: dict, protected_files_text: str | None = None)
     if protected_files_text is None:
         protected_files_text = _load_protected_files()
 
-    files = facts.get("files") or []
+    # The workflow feeds `gh --paginate --slurp` output: nested pages
+    # ([[...], [...]]), possibly a single flat page. Flatten exactly as
+    # pr-risk does via pr_labels._pages, or every entry is filtered out as
+    # a non-dict and the size/sensitive/protected gates pass vacuously.
+    files = _pages(facts.get("files") or [])
     filenames = [e.get("filename", "") for e in files if isinstance(e, dict)]
     labels = set(facts.get("labels") or [])
 
