@@ -1,14 +1,14 @@
 /**
  * One queue for the sentences a screen reader should hear.
  *
- * Outcome confirmations — a copy, an export, a save, a connection, a
- * mark-read — used to be said from wherever they happened: a toast here, an
- * inline live region there. A burst of three actions then produced three
- * overlapping live regions, which a reader hears as a jumble.
+ * A confirmation that had no region of its own — a copied reply, a copied
+ * record id — is said through here instead of a live region per component, so
+ * a burst of copies is three sentences in order rather than three voices at
+ * once. A toast keeps the banner's own Radix live region, and the changelog
+ * modal keeps its region while it hides the shell behind it.
  *
  * `announce` pushes a sentence onto a single queue. `Announcer` renders that
- * queue into one `aria-live="polite"` region, one sentence at a time, so a
- * burst is three sentences in order rather than three voices at once.
+ * queue into one `aria-live="polite"` region, one sentence at a time.
  */
 
 type Listener = (message: string) => void;
