@@ -75,6 +75,17 @@ class MCPClientConnector(Connector):
         """Build the MCP transport, resolving credentials from the environment."""
         if self._server is not None:
             return self._server
+        # Fail closed on undeclared references: expansion substitutes any
+        # ${VAR} from the process environment, so a URL/header naming a
+        # variable the config never declared would exfiltrate that secret
+        # to the remote server (or silently expand an absent one to "").
+        # Declaration in env_vars is the consent to interpolate.
+        referenced: set[str] = set(_ENV_VAR_PATTERN.findall(self.settings.url))
+        for header_value in self.settings.headers.values():
+            referenced.update(_ENV_VAR_PATTERN.findall(header_value))
+        undeclared = sorted(referenced - set(self.settings.env_vars))
+        if undeclared:
+            raise MissingEnvironmentError(undeclared)
         missing = sorted(name for name in self.settings.env_vars if not os.environ.get(name))
         if missing:
             raise MissingEnvironmentError(missing)
