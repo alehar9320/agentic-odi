@@ -9,7 +9,7 @@ const studioDir = path.resolve(__dirname, '..');
 const packages = [
   '@playwright/test@1.65.1',
   'playwright@1.64.1',
-  '@vitest/browser-playwright@^5.1.1',
+  '@vitest/browser-playwright@5.1.1',
   'vitest-browser-react@^2.3.0',
   'chromatic@^18.15.0',
   '@chromatic-com/vitest@^1.0.4',
