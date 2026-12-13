@@ -4484,6 +4484,22 @@
               ],
               "title": "Decision Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
           }
         ],
         "responses": {
@@ -5013,6 +5029,22 @@
               "default": "",
               "title": "Outcome Ids",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
             }
           }
         ],
@@ -5784,6 +5816,22 @@
             "schema": {
               "title": "Job Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
             }
           }
         ],
@@ -8311,6 +8359,22 @@
               ],
               "title": "Today"
             }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
           }
         ],
         "responses": {
@@ -8733,6 +8797,22 @@
               "title": "Segment Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
           }
         ],
         "responses": {
@@ -8771,6 +8851,22 @@
             "schema": {
               "title": "Segment Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
             }
           }
         ],
@@ -8813,6 +8909,22 @@
             "schema": {
               "title": "Segment Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
             }
           }
         ],
@@ -9651,6 +9763,22 @@
                 }
               ],
               "title": "Segment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
             }
           }
         ],

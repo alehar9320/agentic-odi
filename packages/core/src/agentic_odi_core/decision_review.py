@@ -158,17 +158,19 @@ def review_decision(
         # later cannot be the "then" side of "then vs now". With no snapshot at
         # or before the decision there is nothing to compare against, which is
         # no evidence, not zero movement.
-        at_or_before = [
-            s
-            for s in snapshots
-            if s.outcome_id == outcome_id and parse_at(s.at) <= parse_at(decided_at)
+        # Only snapshots up to the review date count: a later measurement
+        # cannot change what an earlier review would have said.
+        upto_today = [
+            s for s in snapshots if s.outcome_id == outcome_id and parse_at(s.at).date() <= today
         ]
-        if not at_or_before:
+        at_or_before = [s for s in upto_today if parse_at(s.at) <= parse_at(decided_at)]
+        after_decision = [s for s in upto_today if parse_at(s.at) > parse_at(decided_at)]
+        if not at_or_before or not after_decision:
             reviews.append(
                 OutcomeReview(outcome_id=outcome_id, statement=statement, state=NO_EVIDENCE)
             )
             continue
-        delta = _outcome_delta(snapshots, outcome_id, since=decided_at)
+        delta = _outcome_delta(upto_today, outcome_id, since=decided_at)
         if delta is None or delta.satisfaction is None:
             reviews.append(
                 OutcomeReview(outcome_id=outcome_id, statement=statement, state=NO_EVIDENCE)

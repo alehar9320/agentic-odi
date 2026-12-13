@@ -549,6 +549,10 @@ agentic-odi segments run --job <job-id> --people "Finance leads"
 agentic-odi segments list
 agentic-odi segments list --job <job-id> --json
 agentic-odi segments show <segment-id>
+agentic-odi segments accept --job <job-id> --fingerprint <fingerprint>
+agentic-odi segments profile <segment-id>
+agentic-odi segments strategy <segment-id> --kind differentiated --rationale "..." --expected-effect "..." --rejected disruptive=why --rejected new_market=why
+agentic-odi segments strategies --segment <segment-id>
 ```
 
 A segment's verdict is always shown with the confidence behind it — `underserved`

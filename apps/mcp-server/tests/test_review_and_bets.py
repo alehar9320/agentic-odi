@@ -104,7 +104,11 @@ async def test_review_reports_a_satisfaction_rise() -> None:
         outcomes = json.loads(_text(await client.call_tool("get_outcomes", {"job_id": job_id})))
         await client.call_tool(
             "update_outcome",
-            {"outcome_id": outcomes[0]["id"], "satisfaction": 5.1},
+            {
+                "outcome_id": outcomes[0]["id"],
+                "satisfaction": 5.1,
+                "at": "2026-03-01T00:00:00Z",
+            },
         )
 
         review = _payload(

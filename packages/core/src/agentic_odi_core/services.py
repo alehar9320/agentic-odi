@@ -2550,7 +2550,11 @@ class ODIService:
                     satisfaction=outcome.satisfaction,
                     stage=step.name if step else None,
                     evidence_count=len(evidence),
-                    sample_size=None,
+                    sample_size=(
+                        outcome.satisfaction_n
+                        if outcome.satisfaction_n is not None
+                        else outcome.importance_n
+                    ),
                     effort=None,
                 )
             )
@@ -2611,6 +2615,13 @@ class ODIService:
             raise JobNotFoundError(job_id)
         if not chosen_outcome_ids:
             raise ValidationError("A decision must choose at least one outcome.")
+        if len(set(chosen_outcome_ids)) != len(chosen_outcome_ids):
+            raise ValidationError("Chosen outcomes must be distinct.")
+        _rejected_ids = [r.outcome_id for r in rejected or []]
+        if len(_rejected_ids) != len(set(_rejected_ids)):
+            raise ValidationError("Rejected outcomes must be distinct.")
+        if set(chosen_outcome_ids) & set(_rejected_ids):
+            raise ValidationError("An outcome cannot be both chosen and rejected.")
         rationale = rationale.strip()
         if not rationale:
             raise ValidationError("A decision needs a rationale.")
@@ -2647,6 +2658,8 @@ class ODIService:
                 raise DecisionNotFoundError(supersedes)
             if predecessor.job_id != job_id:
                 raise ValidationError("A decision can only supersede one from the same job.")
+            if predecessor.superseded_by is not None:
+                raise ValidationError("That decision has already been superseded.")
 
         decision = Decision(
             job_id=job_id,
@@ -3261,6 +3274,19 @@ class ODIService:
         missing = [oid for oid in segment.outcome_ids if self.repo.get_outcome(oid) is None]
         if missing:
             raise ValidationError(f"Segment cites outcomes that do not exist: {', '.join(missing)}")
+        if len(set(segment.outcome_ids)) != len(segment.outcome_ids):
+            raise ValidationError("Segment outcomes must be distinct.")
+        if segment.job_id is not None:
+            foreign = [
+                oid
+                for oid in segment.outcome_ids
+                if (member := self.repo.get_outcome(oid)) is not None
+                and member.job_id != segment.job_id
+            ]
+            if foreign:
+                raise ValidationError(
+                    "Segment outcomes must belong to the segment's job: " + ", ".join(foreign)
+                )
         if len(segment.outcome_ids) < MIN_OUTCOMES_PER_SEGMENT:
             raise ValidationError(
                 f"A segment needs at least {MIN_OUTCOMES_PER_SEGMENT} outcomes; "
@@ -3484,8 +3510,26 @@ class ODIService:
         ``rationale`` is main's ``thesis``; the PR's ``expected_effect`` has no
         home on main's Strategy and is not invented into one.
         """
+        kind_value = StrategyKind(kind)
+        segment = self.repo.get_segment(segment_id)
+        if kind_value is StrategyKind.NEW_MARKET and not rejected:
+            raise ValidationError(
+                "A new-market strategy needs its alternatives evidence: "
+                "name the rejected paths it was chosen over."
+            )
+        if segment is not None and kind_value is StrategyKind.DIFFERENTIATED:
+            bands = {
+                classify_opportunity(member.opportunity_score)
+                for oid in segment.outcome_ids
+                if (member := self.repo.get_outcome(oid)) is not None
+            } - {"unscored"}
+            if bands and "underserved" not in bands:
+                raise ValidationError(
+                    "A differentiated strategy needs an underserved member; "
+                    "this segment's measured outcomes are not underserved."
+                )
         fields = Strategy.model_fields
-        kwargs: dict[str, Any] = {"segment_id": segment_id, "kind": StrategyKind(kind)}
+        kwargs: dict[str, Any] = {"segment_id": segment_id, "kind": kind_value}
         if "thesis" in fields:
             kwargs["thesis"] = rationale or (expected_effect or "")
         if "rejected" in fields and rejected is not None:

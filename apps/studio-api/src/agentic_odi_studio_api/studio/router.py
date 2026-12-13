@@ -880,6 +880,7 @@ async def get_outcomes(
 async def get_compare(
     request: Request,
     outcome_ids: str = Query(""),
+    mcp_url: str | None = Query(None),
 ) -> dict:
     """Align two or three outcomes on shared axes, one row per metric.
 
@@ -888,6 +889,13 @@ async def get_compare(
     literal ``not measured``; a real recorded ``0`` stays ``0``.
     """
     ids = [item.strip() for item in outcome_ids.split(",") if item.strip()]
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.COMPARE_OUTCOMES.value,
+            {"outcome_ids": ids},
+        )
+        return _json_or_raw(result)
     try:
         comparison = _service(request).compare_outcomes(ids)
     except Exception as exc:  # noqa: BLE001
@@ -947,8 +955,15 @@ async def post_decision(body: RecordDecisionRequest, request: Request) -> dict:
 
 
 @router.get("/decisions")
-async def get_decisions(request: Request, job_id: str = Query(...)) -> list[dict]:
+async def get_decisions(
+    request: Request, job_id: str = Query(...), mcp_url: str | None = Query(None)
+) -> list[dict]:
     """The decision history for a job, oldest first, superseded entries kept."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.LIST_DECISIONS.value, {"job_id": job_id}
+        )
+        return _json_or_raw(result)
     try:
         decisions = _service(request).list_decisions(job_id)
     except Exception as exc:  # noqa: BLE001
@@ -963,6 +978,7 @@ async def get_roadmap(
     job_id: str = Query(...),
     horizon: int = Query(4),
     today: str | None = Query(None),
+    mcp_url: str | None = Query(None),
 ) -> dict:
     """The derived outcome roadmap for a job, from its recorded decisions.
 
@@ -983,6 +999,14 @@ async def get_roadmap(
                     "message": "today must be an ISO-8601 date",
                 },
             ) from exc
+    if _uses_mcp(request):
+        arguments: dict[str, Any] = {"job_id": job_id, "horizon": horizon}
+        if today:
+            arguments["today"] = today
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url), ToolName.GET_ROADMAP.value, arguments
+        )
+        return _json_or_raw(result)
     try:
         roadmap = _service(request).build_roadmap(job_id, horizon=horizon, today=pinned)
     except Exception as exc:  # noqa: BLE001
@@ -1187,7 +1211,18 @@ async def get_bets(
     request: Request,
     job_id: str | None = Query(None),
     decision_id: str | None = Query(None),
+    mcp_url: str | None = Query(None),
 ) -> list[dict]:
+    if _uses_mcp(request):
+        arguments: dict[str, Any] = {}
+        if job_id:
+            arguments["job_id"] = job_id
+        if decision_id:
+            arguments["decision_id"] = decision_id
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.LIST_BETS.value, arguments
+        )
+        return _json_or_raw(result)
     try:
         bets = _service(request).list_bets(job_id=job_id, decision_id=decision_id)
     except Exception as exc:  # noqa: BLE001
@@ -1247,7 +1282,12 @@ async def post_segment(body: AddSegmentRequest, request: Request) -> dict:
 
 
 @router.get("/segments/{segment_id}")
-async def get_segment(segment_id: str, request: Request) -> dict:
+async def get_segment(segment_id: str, request: Request, mcp_url: str | None = Query(None)) -> dict:
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.GET_SEGMENT.value, {"segment_id": segment_id}
+        )
+        return _json_or_raw(result)
     try:
         segment = _service(request).get_segment(segment_id)
     except Exception as exc:  # noqa: BLE001
@@ -1259,8 +1299,17 @@ async def get_segment(segment_id: str, request: Request) -> dict:
 
 
 @router.delete("/segments/{segment_id}")
-async def delete_segment(segment_id: str, request: Request) -> dict:
+async def delete_segment(
+    segment_id: str, request: Request, mcp_url: str | None = Query(None)
+) -> dict:
     """Delete a segment. Outcomes are never touched."""
+    if _uses_mcp(request):
+        await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.DELETE_SEGMENT.value,
+            {"segment_id": segment_id},
+        )
+        return {"deleted": segment_id}
     try:
         _service(request).delete_segment(segment_id)
     except Exception as exc:  # noqa: BLE001
@@ -1270,8 +1319,17 @@ async def delete_segment(segment_id: str, request: Request) -> dict:
 
 
 @router.get("/segments/{segment_id}/profile")
-async def get_segment_profile(segment_id: str, request: Request) -> dict:
+async def get_segment_profile(
+    segment_id: str, request: Request, mcp_url: str | None = Query(None)
+) -> dict:
     """Read a segment's servability: underserved vs overserved, kept separate."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.GET_SEGMENT_PROFILE.value,
+            {"segment_id": segment_id},
+        )
+        return _json_or_raw(result)
     try:
         profile = _service(request).segment_profile(segment_id)
     except Exception as exc:  # noqa: BLE001
@@ -1395,7 +1453,19 @@ async def post_strategy(segment_id: str, body: ChooseStrategyRequest, request: R
 
 
 @router.get("/strategies")
-async def get_strategies(request: Request, segment_id: str | None = Query(None)) -> list[dict]:
+async def get_strategies(
+    request: Request,
+    segment_id: str | None = Query(None),
+    mcp_url: str | None = Query(None),
+) -> list[dict]:
+    if _uses_mcp(request):
+        arguments: dict[str, Any] = {}
+        if segment_id:
+            arguments["segment_id"] = segment_id
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.LIST_STRATEGIES.value, arguments
+        )
+        return _json_or_raw(result)
     try:
         strategies = _service(request).list_strategies(segment_id)
     except Exception as exc:  # noqa: BLE001

@@ -209,7 +209,7 @@ def build_roadmap(
             rows.append(
                 (
                     index,
-                    decision.id,
+                    f"{moment.isoformat()}|{decision.id}",
                     outcome_id,
                     RoadmapEntry(
                         period=period,

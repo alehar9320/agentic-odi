@@ -1964,6 +1964,7 @@ async def record_decision(
 
 @mcp.tool
 def get_decision(decision_id: str) -> str:
+    """Read one recorded decision by ID: what was chosen, what was rejected, and why."""
     decision = get_service().get_decision(decision_id)
     if decision is None:
         return _decision_not_found(decision_id)
@@ -1972,6 +1973,7 @@ def get_decision(decision_id: str) -> str:
 
 @mcp.tool
 def list_decisions(job_id: str, limit: int | None = None, offset: int = 0) -> str:
+    """List a job's decisions, oldest first; superseded entries stay visible."""
     if get_service().get_job(job_id) is None:
         return job_not_found(job_id)
     decisions = get_service().list_decisions(job_id, limit=limit, offset=offset)
@@ -2022,6 +2024,7 @@ def record_bet(
     measure_by: str,
     baseline: float | None = None,
 ) -> str:
+    """Record a bet under a decision: hypothesis, target, and how it will be measured. The baseline is captured at creation; a bet never edits its decision."""
     try:
         bet = get_service().record_bet(
             decision_id,
@@ -2042,6 +2045,7 @@ def record_bet(
 
 @mcp.tool
 def get_bet(bet_id: str) -> str:
+    """Read one bet by ID, including its captured baseline and current status."""
     bet = get_service().get_bet(bet_id)
     if bet is None:
         return _bet_not_found(bet_id)
@@ -2055,12 +2059,14 @@ def list_bets(
     limit: int | None = None,
     offset: int = 0,
 ) -> str:
+    """List bets, optionally narrowed to one job or one decision."""
     bets = get_service().list_bets(job_id, decision_id, limit=limit, offset=offset)
     return json.dumps([b.model_dump(mode="json") for b in bets])
 
 
 @mcp.tool
 def advance_bet(bet_id: str, status: str, at: str | None = None) -> str:
+    """Move a bet to a new status (for example won, lost, or measuring) at a supplied time."""
     try:
         bet = get_service().advance_bet(bet_id, status, at=at)
     except BetNotFoundError:
@@ -2079,6 +2085,7 @@ def add_segment(
     notes: str | None = None,
     origin: str = "manual",
 ) -> str:
+    """Store a manual segment: a name, its member outcome IDs, and the criterion that groups them. Members must exist, be distinct, and belong to the segment's job."""
     try:
         segment = get_service().add_segment(
             job_id=job_id,
@@ -2099,6 +2106,7 @@ def add_segment(
 
 @mcp.tool
 def get_segment(segment_id: str) -> str:
+    """Read one stored segment by ID."""
     segment = get_service().get_segment(segment_id)
     if segment is None:
         return _segment_not_found(segment_id)
@@ -2111,12 +2119,14 @@ def list_segments(
     limit: int | None = None,
     offset: int = 0,
 ) -> str:
+    """List stored segments, optionally narrowed to one job."""
     segments = get_service().list_segments(job_id, limit=limit, offset=offset)
     return json.dumps([s.model_dump(mode="json") for s in segments])
 
 
 @mcp.tool
 def delete_segment(segment_id: str) -> str:
+    """Delete a segment without touching its outcomes."""
     from agentic_odi_core import SegmentNotFoundError
 
     try:
@@ -2128,6 +2138,7 @@ def delete_segment(segment_id: str) -> str:
 
 @mcp.tool
 def suggest_segments(job_id: str) -> str:
+    """Suggest candidate segments for a job from its scored outcomes; nothing is stored until a candidate is accepted."""
     try:
         result = get_service().suggest_segments(job_id)
     except JobNotFoundError:
@@ -2199,6 +2210,7 @@ def accept_segment_candidate(
     name: str | None = None,
     criterion: str | None = None,
 ) -> str:
+    """Accept a suggested segment candidate by job and fingerprint, storing it as a segment."""
     try:
         segment = get_service().accept_segment_candidate(
             job_id=job_id,
@@ -2215,6 +2227,7 @@ def accept_segment_candidate(
 
 @mcp.tool
 def get_segment_profile(segment_id: str) -> str:
+    """Read a segment's servability profile: underserved, appropriate, and overserved members kept separate, with gaps named."""
     from agentic_odi_core import SegmentNotFoundError
 
     try:
@@ -2265,6 +2278,7 @@ def choose_strategy(
     chosen_at: str | None = None,
     rejected: list[dict[str, Any]] | None = None,
 ) -> str:
+    """Record a strategy for a segment: kind, rationale, expected effect, and the rejected paths it was chosen over. A differentiated strategy needs an underserved member."""
     from agentic_odi_core import SegmentNotFoundError
 
     try:
@@ -2289,6 +2303,7 @@ def list_strategies(
     limit: int | None = None,
     offset: int = 0,
 ) -> str:
+    """List recorded strategies, optionally narrowed to one segment."""
     strategies = get_service().list_strategies(segment_id, limit=limit, offset=offset)
     return json.dumps([s.model_dump(mode="json") for s in strategies])
 

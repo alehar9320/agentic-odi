@@ -142,7 +142,8 @@ def test_review_show_json_emits_the_projection(tmp_path) -> None:
     payload = json.loads(result.output)
     assert payload["decision_id"] == decision_id
     assert payload["days_elapsed"] == 76
-    assert payload["outcomes"][0]["state"] == "no change"
+    # No snapshot since the decision: no evidence, never a standstill.
+    assert payload["outcomes"][0]["state"] == "no_evidence"
 
 
 def test_review_show_refuses_a_malformed_today(tmp_path) -> None:

@@ -127,16 +127,18 @@ def build_segment_profile(
         appropriate_count=len(appropriate),
         overserved_count=len(overserved),
         top_underserved=tuple(_top(underserved)),
-        top_overserved=tuple(_top(overserved)),
+        top_overserved=tuple(_top(overserved, ascending=True)),
         measured_ratio=measured_ratio,
         gaps=tuple(gaps),
     )
 
 
-def _top(entries: list[ProfileEntry]) -> list[ProfileEntry]:
+def _top(entries: list[ProfileEntry], *, ascending: bool = False) -> list[ProfileEntry]:
     """The top :data:`TOP_LIMIT` entries, highest score first, id as the tie-break.
 
-    The tie-break is the id, so two outcomes with the same score order the same
-    way on every machine.
+    Overserved entries pass ``ascending=True``: lower scores are more
+    overserved, so their top three are the smallest, not the largest.
     """
+    if ascending:
+        return sorted(entries, key=lambda entry: (entry.score, entry.outcome_id))[:TOP_LIMIT]
     return sorted(entries, key=lambda entry: (-entry.score, entry.outcome_id))[:TOP_LIMIT]

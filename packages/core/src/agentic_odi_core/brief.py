@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from agentic_odi_core.evaluation import classify_opportunity, classify_value
+from agentic_odi_core.history import parse_at
 
 #: A section with nothing to show is omitted and explained in one line. It is
 #: never filled with placeholder prose and never rendered as a zero.
@@ -113,8 +114,8 @@ def select_brief_strategy(
     latest_by_segment: dict[str, BriefStrategyRecord] = {}
     for record in strategies:
         current = latest_by_segment.get(record.segment_id)
-        if current is None or (record.chosen_at, record.strategy_id) > (
-            current.chosen_at,
+        if current is None or (parse_at(record.chosen_at), record.strategy_id) > (
+            parse_at(current.chosen_at),
             current.strategy_id,
         ):
             latest_by_segment[record.segment_id] = record
@@ -126,8 +127,8 @@ def select_brief_strategy(
         candidate = latest_by_segment.get(segment.segment_id)
         if candidate is None:
             continue
-        if best is None or (candidate.chosen_at, candidate.strategy_id) > (
-            best.chosen_at,
+        if best is None or (parse_at(candidate.chosen_at), candidate.strategy_id) > (
+            parse_at(best.chosen_at),
             best.strategy_id,
         ):
             best = candidate

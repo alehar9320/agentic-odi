@@ -87,10 +87,11 @@ def _escaped_banner(source: str) -> str:
 def brief_to_html(markdown: str, *, source: str) -> str:
     """Wrap the brief markdown in a standalone, printable HTML document.
 
-    The markdown is escaped and rendered as pre-wrapped text, so a quote that
-    contains markup stays text instead of executing.
+    The markdown comes from ``render_brief``, which already escapes user text,
+    so it is inserted as-is: escaping it again would show ``&lt;`` literally.
+    The banner source is escaped here.
     """
-    body = html.escape(markdown)
+    body = markdown
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
@@ -138,8 +139,10 @@ def assemble_brief_inputs(
                 "outcome_id": outcome_id,
                 "statement": outcome.get("statement", ""),
                 "score": outcome.get("opportunity_score"),
-                "n": None,
-                "method": None,
+                "n": outcome.get("satisfaction_n")
+                if outcome.get("satisfaction_n") is not None
+                else outcome.get("importance_n"),
+                "method": outcome.get("score_method") or outcome.get("method"),
                 "quote": None,
                 "sources": sources.get(outcome_id, []) if isinstance(outcome_id, str) else [],
                 "value_estimate": outcome.get("value_estimate"),
@@ -194,9 +197,9 @@ def _select_strategy(brief_inputs: dict[str, Any]) -> Any:
         BriefStrategyRecord(
             strategy_id=strategy["id"],
             segment_id=strategy.get("segment_id", ""),
-            chosen_at=strategy.get("chosen_at", ""),
+            chosen_at=strategy.get("chosen_at") or strategy.get("created_at", ""),
             kind=strategy.get("kind", ""),
-            rationale=strategy.get("rationale", ""),
+            rationale=strategy.get("rationale") or strategy.get("thesis", ""),
             expected_effect=strategy.get("expected_effect", ""),
         )
         for strategy in brief_inputs.get("strategies", [])

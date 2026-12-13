@@ -3950,6 +3950,7 @@ export interface operations {
             query?: {
                 job_id?: string | null;
                 decision_id?: string | null;
+                mcp_url?: string | null;
             };
             header?: never;
             path?: never;
@@ -4323,6 +4324,7 @@ export interface operations {
         parameters: {
             query?: {
                 outcome_ids?: string;
+                mcp_url?: string | null;
             };
             header?: never;
             path?: never;
@@ -4939,6 +4941,7 @@ export interface operations {
         parameters: {
             query: {
                 job_id: string;
+                mcp_url?: string | null;
             };
             header?: never;
             path?: never;
@@ -6642,6 +6645,7 @@ export interface operations {
                 job_id: string;
                 horizon?: number;
                 today?: string | null;
+                mcp_url?: string | null;
             };
             header?: never;
             path?: never;
@@ -6917,7 +6921,9 @@ export interface operations {
     };
     get_segment_api_segments__segment_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                mcp_url?: string | null;
+            };
             header?: never;
             path: {
                 segment_id: string;
@@ -6950,7 +6956,9 @@ export interface operations {
     };
     delete_segment_api_segments__segment_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                mcp_url?: string | null;
+            };
             header?: never;
             path: {
                 segment_id: string;
@@ -6983,7 +6991,9 @@ export interface operations {
     };
     get_segment_profile_api_segments__segment_id__profile_get: {
         parameters: {
-            query?: never;
+            query?: {
+                mcp_url?: string | null;
+            };
             header?: never;
             path: {
                 segment_id: string;
@@ -7611,6 +7621,7 @@ export interface operations {
         parameters: {
             query?: {
                 segment_id?: string | null;
+                mcp_url?: string | null;
             };
             header?: never;
             path?: never;

@@ -540,7 +540,7 @@ function briefBand(band: string, score: number | null): string {
   if (score == null) {
     return NOT_MEASURED;
   }
-  const label = band || (isUnderserved(score) ? "underserved" : "overserved");
+  const label = band || (isUnderserved(score) ? "underserved" : score === 10 ? "appropriate" : "overserved");
   return `${label} · ${formatOpportunityScore(score)}`;
 }
 

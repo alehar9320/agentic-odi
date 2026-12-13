@@ -175,6 +175,29 @@ def test_missing_measurement_is_no_evidence_never_no_change(service) -> None:
     assert only.state == NO_EVIDENCE
 
 
+def test_no_snapshot_since_the_decision_is_no_evidence_never_no_change(service) -> None:
+    """A baseline snapshot alone proves nothing about movement since."""
+    job = service.add_job("Publish a plugin")
+    outcome = _scored(
+        service,
+        job.id,
+        "Minimize the time it takes to publish a plugin when a release is ready",
+        9.0,
+        3.0,
+    )
+    decision = service.record_decision(
+        job.id,
+        [outcome.id],
+        rationale="Blocks every release.",
+        decided_by="alex",
+        decided_at="2026-01-15T00:00:00Z",
+    )
+
+    review = service.review_decision(decision.id, today=date(2026, 4, 1))
+    (only,) = review.outcomes
+    assert only.state == NO_EVIDENCE
+
+
 def test_the_baseline_is_never_after_decided_at(service) -> None:
     """A snapshot taken after the decision is not the "then" side of then-vs-now."""
     job = service.add_job("Publish a plugin")

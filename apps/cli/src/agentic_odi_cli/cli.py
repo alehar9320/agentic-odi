@@ -281,9 +281,20 @@ def _export_payload(job_id: str | None) -> dict[str, Any]:
         jobs = [run_tool("get_job", {"job_id": job_id})]
     steps: list[Any] = []
     outcomes: list[Any] = []
+    decisions: list[Any] = []
+    bets: list[Any] = []
     for job in jobs:
         steps.extend(run_tool("get_job_map", {"job_id": job["id"]}))
         outcomes.extend(run_tool("get_outcomes", {"job_id": job["id"]}))
+        decisions.extend(run_tool("list_decisions", {"job_id": job["id"]}))
+        bets.extend(run_tool("list_bets", {"job_id": job["id"]}))
+    score_histories = [
+        {
+            "outcome_id": outcome["id"],
+            "history": run_tool("get_outcome_history", {"outcome_id": outcome["id"]}),
+        }
+        for outcome in outcomes
+    ]
     scope: dict[str, Any] = {"job_id": job_id} if job_id is not None else {}
     return {
         "format": "agentic-odi-export",
@@ -295,6 +306,9 @@ def _export_payload(job_id: str | None) -> dict[str, Any]:
         "outcomes": outcomes,
         "customer_outcomes": run_tool("list_customer_outcomes", scope),
         "evidence": run_tool("list_evidence", scope),
+        "decisions": decisions,
+        "bets": bets,
+        "score_histories": score_histories,
     }
 
 

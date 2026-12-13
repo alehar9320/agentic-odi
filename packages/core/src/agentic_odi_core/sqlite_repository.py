@@ -49,6 +49,7 @@ from agentic_odi_core.models import (
     Strategy,
     Study,
     SurveyInputSet,
+    parse_iso_timestamp,
 )
 from agentic_odi_core.paths import default_odi_db_path
 from agentic_odi_core.repository import (
@@ -1018,7 +1019,7 @@ class SQLiteRepository(Repository):
         with self._lock:
             self._sync()
             items = [d for d in self.decisions.values() if d.job_id == job_id]
-            items.sort(key=lambda d: (d.decided_at, d.id))
+            items.sort(key=lambda d: (parse_iso_timestamp(d.decided_at), d.id))
             return page(items, limit, offset)
 
     def update_decision(self, decision_id: str, updates: dict) -> Decision | None:

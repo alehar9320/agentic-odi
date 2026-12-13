@@ -98,13 +98,15 @@ def test_brief_to_html_escapes_hostile_markdown() -> None:
     from agentic_odi_cli.brief import brief_to_html
 
     document = brief_to_html(
-        '# Brief: <script>alert(1)</script>\n\n- Quote: "<img src=x onerror=alert(1)>"',
+        "# Brief: &lt;script&gt;alert(1)&lt;/script&gt;\n\n"
+        '- Quote: "&lt;img src=x onerror=alert(1)&gt;"',
         source="job <b>1</b>",
     )
 
     assert "<script>alert" not in document
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in document
     assert "&lt;img src=x onerror=alert(1)&gt;" in document
+    assert "&amp;lt;" not in document
     assert "<b>1</b>" not in document
     assert "job &lt;b&gt;1&lt;/b&gt;" in document
 

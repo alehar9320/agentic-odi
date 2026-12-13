@@ -43,6 +43,7 @@ from agentic_odi_core.models import (
     Strategy,
     Study,
     SurveyInputSet,
+    parse_iso_timestamp,
 )
 
 _Item = TypeVar("_Item")
@@ -655,13 +656,6 @@ class InMemoryRepository:
         ]:
             del self.bets[key]
         self.score_snapshots = [s for s in self.score_snapshots if s.outcome_id in self.outcomes]
-        for key in [
-            k
-            for k, v in self.evidence.items()
-            if v.step_id == step_id
-            or (v.outcome_id is not None and v.outcome_id not in self.outcomes)
-        ]:
-            del self.evidence[key]
         self._drop_orphan_alternative_links()
         #: Unlink evidence instead of destroying it.
         for key, ev in list(self.evidence.items()):
@@ -906,7 +900,7 @@ class InMemoryRepository:
     ) -> list[Decision]:
         items = [d for d in self.decisions.values() if d.job_id == job_id]
         # Ordered by decision time, then insertion id, so history is stable.
-        items.sort(key=lambda d: (d.decided_at, d.id))
+        items.sort(key=lambda d: (parse_iso_timestamp(d.decided_at), d.id))
         return page(items, limit, offset)
 
     def update_decision(self, decision_id: str, updates: dict) -> Decision | None:

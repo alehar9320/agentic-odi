@@ -24,6 +24,27 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _require_iso_timestamp(value: str) -> str:
+    """Reject a timestamp later reads cannot parse; keep the supplied text."""
+    text = value.strip()
+    candidate = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        datetime.fromisoformat(candidate)
+    except ValueError as exc:
+        raise ValueError(f"timestamp must be ISO-8601: {value!r}") from exc
+    return value
+
+
+def parse_iso_timestamp(value: str) -> datetime:
+    """Parse an ISO-8601 timestamp, treating a missing offset as UTC."""
+    text = value.strip()
+    candidate = text[:-1] + "+00:00" if text.endswith("Z") else text
+    parsed = datetime.fromisoformat(candidate)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -784,6 +805,13 @@ class Decision(BaseModel):
         None, description="The ID of the decision that replaced this one"
     )
 
+    @field_validator("decided_at", "superseded_at")
+    @classmethod
+    def _check_decided_at(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _require_iso_timestamp(value)
+
 
 MAX_SNAPSHOT_NOTE = 500
 #: Main renamed this constant; both names must resolve while both callers live.
@@ -815,6 +843,11 @@ class ScoreSnapshot(BaseModel):
         max_length=MAX_SNAPSHOT_NOTE,
         description="Optional reason for the change, at most 500 characters",
     )
+
+    @field_validator("at")
+    @classmethod
+    def _check_at(cls, value: str) -> str:
+        return _require_iso_timestamp(value)
 
     @field_validator("importance_n", "satisfaction_n")
     @classmethod

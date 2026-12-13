@@ -72,7 +72,10 @@ def test_review_defaults_today_to_the_current_utc_date() -> None:
 
 def test_review_reports_no_change() -> None:
     client, repo = _client()
-    _, _, _, _, decision = _seed(repo)
+    service, _, chosen, _, decision = _seed(repo)
+    # A post-decision snapshot at the same satisfaction is a real standstill;
+    # without one the verdict is no evidence, never no change.
+    service.update_outcome(chosen.id, {"satisfaction": 3.0}, at="2026-03-01T00:00:00Z")
     body = client.post(
         "/api/decisions/review", json={"decision_id": decision.id, "today": "2026-04-01"}
     ).json()

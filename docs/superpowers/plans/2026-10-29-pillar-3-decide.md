@@ -18,6 +18,14 @@ touches the factual default.
 **Tech Stack:** Python 3.10+, pydantic, `fastmcp`, FastAPI sidecar, Typer CLI, React + TypeScript +
 Vite Studio, pytest + pytest-asyncio (strict), ruff, mypy.
 
+**Reuses:** the existing event-sourced store, `ODIService` writers, score snapshots and
+`history.outcome_delta`, the `Segment`/`Strategy` stage-5/6 models, and the MCP/CLI/Studio
+adapter pattern — Pillar 3 adds decision, bet, brief, roadmap, and profile derivations on
+that spine rather than a second store. Alternatives that did not fit: a parallel decision
+store beside `DecisionRecord` (would split the roadmap's history), a new segmentation
+engine (stage 5 already clusters by job and step), and rendering numbers in each adapter
+(would let surfaces disagree; renderers stay pure in core).
+
 **Spec:** Linear epic [ALH-8](https://linear.app/alhase-personal/issue/ALH-8/pillar-3-decide-this-not-that-and-here-is-why)
 and its 33 active child increments. Each increment's own description is the authoritative spec for
 that increment; this plan sequences them and pins the shared contracts.
