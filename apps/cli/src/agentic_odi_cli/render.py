@@ -1051,3 +1051,98 @@ def render_solution_list(items: Any, *, as_json: bool) -> str:
         ],
         empty="No solutions found.",
     )
+
+
+def render_candidate_acceptance(result: Any, *, as_json: bool) -> str:
+    """Render an acceptance: the new outcome, its score, and the evidence quote."""
+    if not isinstance(result, dict):
+        return _json(result) if as_json else str(result)
+    if as_json:
+        return _json(result)
+    outcome = result.get("outcome", {})
+    return f"Outcome created: {outcome.get('id', '')}"
+
+
+def render_review_prompt(
+    position: int,
+    total: int,
+    candidate: dict[str, Any],
+    quote: dict[str, Any] | None,
+) -> str:
+    """One review step: the progress line, the statement, and its source quote.
+
+    The candidate statement and the verbatim quote stay paired so a person
+    decides with the evidence in view.
+    """
+    lines = [f"[{position}/{total}] {candidate.get('id', '')}"]
+    statement = str(candidate.get("statement", "")).strip()
+    lines.append(f"  statement  {statement}")
+    if quote is not None:
+        speaker = quote.get("speaker")
+        prefix = f"{speaker}: " if speaker else ""
+        lines.append(f"  quote      {prefix}{quote.get('text', '')}")
+    else:
+        lines.append("  quote      (the source quote is missing)")
+    if candidate.get("confidence") is not None:
+        lines.append(f"  confidence {_num(candidate.get('confidence'))}")
+    return "\n".join(lines)
+
+
+def render_review_summary(result: dict[str, Any]) -> str:
+    """The end-of-pass tally: what was accepted, merged, rejected, or skipped."""
+    parts = [
+        f"accepted {result.get('accepted', 0)}",
+        f"merged {result.get('merged', 0)}",
+        f"rejected {result.get('rejected', 0)}",
+        f"skipped {result.get('skipped', 0)}",
+    ]
+    failed = result.get("failed", 0)
+    if failed:
+        parts.append(f"failed {failed}")
+    return "Review complete: " + ", ".join(parts) + "."
+
+
+def render_score_prompt(
+    position: int,
+    total: int,
+    outcome: dict[str, Any],
+    sentence: str | None,
+) -> str:
+    """One scoring step: the progress line, the current score, and the sentence.
+
+    The customer's sentence stays beside the number so a person scores with the
+    evidence in view. When no sentence was captured the prompt says so rather
+    than inventing one.
+    """
+    lines = [f"[{position}/{total}] {outcome.get('id', '')}"]
+    statement = str(outcome.get("statement", "")).strip()
+    lines.append(f"  statement    {statement}")
+    importance = outcome.get("importance")
+    satisfaction = outcome.get("satisfaction")
+    if importance is None or satisfaction is None:
+        lines.append("  current      unscored")
+    else:
+        lines.append(
+            f"  current      importance {_num(importance)}  satisfaction {_num(satisfaction)}"
+        )
+    lines.append(
+        f"  customer     {sentence}"
+        if sentence
+        else "  customer     (no customer sentence captured)"
+    )
+    return "\n".join(lines)
+
+
+def render_score_summary(result: dict[str, Any]) -> str:
+    """The end-of-pass tally: what was scored, skipped, failed, or undone."""
+    parts = [
+        f"scored {result.get('scored', 0)}",
+        f"skipped {result.get('skipped', 0)}",
+    ]
+    undone = result.get("undone", 0)
+    if undone:
+        parts.append(f"undone {undone}")
+    failed = result.get("failed", 0)
+    if failed:
+        parts.append(f"failed {failed}")
+    return "Scoring complete: " + ", ".join(parts) + "."
