@@ -57,3 +57,14 @@ def test_calls_tested_python_entrypoint_with_summary():
     assert "python3 scripts/pr_ship.py" in text
     assert "--summary-file" in text
     assert "python3 -c" not in text
+
+
+def test_disables_branch_updates_when_app_token_unavailable():
+    data = _parsed()
+    steps = data["jobs"]["ship"]["steps"]
+    run_steps = [s for s in steps if s.get("name") == "Run PR Ship train"]
+    assert len(run_steps) == 1
+    step = run_steps[0]
+    assert step["env"]["HAS_APP_TOKEN"] == "${{ steps.app-token.outputs.token != '' }}"
+    assert "--max-updates 0" in step["run"]
+    assert 'HAS_APP_TOKEN" != "true"' in step["run"]

@@ -242,6 +242,9 @@ def evaluate_pr(
     auto_merge_armed = bool(facts.get("auto_merge_armed"))
     labels = {str(lbl) for lbl in (facts.get("labels") or []) if lbl}
     has_high_risk_label = HIGH_RISK_LABEL in labels
+    recent_comment_bodies = [
+        str(b) for b in (facts.get("recent_comment_bodies") or []) if b is not None
+    ]
 
     raw_files = [e for e in (facts.get("files") or []) if isinstance(e, dict)]
     total_lines = sum(
@@ -270,6 +273,7 @@ def evaluate_pr(
             "should_disarm": should_disarm,
             "auto_merge_armed": auto_merge_armed,
             "has_high_risk_label": has_high_risk_label,
+            "recent_comment_bodies": recent_comment_bodies,
             "ci_state": ci_state,
             "ci_active_pending": ci_active_pending,
             "total_lines": total_lines,
@@ -321,6 +325,8 @@ def evaluate_pr(
         review_reasons.append("changes requested by reviewer")
     if unresolved_threads > 0:
         review_reasons.append(f"{unresolved_threads} unresolved review thread(s)")
+    if bool(facts.get("review_threads_incomplete")):
+        review_reasons.append("review threads could not be fully fetched")
     if review_reasons:
         return _result(
             action="hold_review",
@@ -450,6 +456,13 @@ def plan_train(
         for d in decisions
         if d.get("action") == "hold_high_risk" and not d.get("has_high_risk_label")
     ]
+    comment_high_risk = [
+        d
+        for d in decisions
+        if d.get("action") == "hold_high_risk"
+        and render_high_risk_comment(d).strip()
+        not in {str(b).strip() for b in (d.get("recent_comment_bodies") or [])}
+    ]
     unlabel_high_risk = [
         d for d in decisions if d.get("risk") == "standard" and d.get("has_high_risk_label")
     ]
@@ -498,6 +511,7 @@ def plan_train(
         "in_flight": in_flight,
         "disarm": disarm,
         "label_high_risk": label_high_risk,
+        "comment_high_risk": comment_high_risk,
         "unlabel_high_risk": unlabel_high_risk,
         "counts": counts,
         "decisions": decisions,
@@ -589,14 +603,31 @@ query($owner: String!, $name: String!, $cursor: String) {
         mergeStateStatus
         reviewDecision
         autoMergeRequest { enabledAt }
-        labels(first: 50) { nodes { name } }
+        labels(first: 50) {
+          pageInfo { hasNextPage }
+          nodes { name }
+        }
         reviewThreads(first: 50) {
+          pageInfo { hasNextPage endCursor }
           nodes { isResolved isOutdated }
         }
         files(first: 100) {
           pageInfo { hasNextPage }
           nodes { path additions deletions changeType }
         }
+      }
+    }
+  }
+}
+"""
+
+_REVIEW_THREADS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { isResolved isOutdated }
       }
     }
   }
@@ -623,6 +654,16 @@ def _gh_run(args: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _needs_rest_files(files_conn: dict[str, Any]) -> bool:
+    """Return True if GraphQL files are truncated or include a rename lacking previous_filename."""
+    if (files_conn.get("pageInfo") or {}).get("hasNextPage"):
+        return True
+    for node in files_conn.get("nodes") or []:
+        if isinstance(node, dict) and str(node.get("changeType") or "").upper() == "RENAMED":
+            return True
+    return False
+
+
 def _fetch_pr_files_rest(repo: str, number: int) -> list[dict[str, Any]]:
     pages = _gh_json(
         ["api", f"repos/{repo}/pulls/{number}/files?per_page=100", "--paginate", "--slurp"]
@@ -635,6 +676,70 @@ def _fetch_pr_files_rest(repo: str, number: int) -> list[dict[str, Any]]:
             elif isinstance(page, dict):
                 files.append(page)
     return files
+
+
+def _fetch_pr_labels_rest(repo: str, number: int) -> list[str]:
+    pages = _gh_json(
+        ["api", f"repos/{repo}/issues/{number}/labels?per_page=100", "--paginate", "--slurp"]
+    )
+    labels: list[str] = []
+    if isinstance(pages, list):
+        for page in pages:
+            if isinstance(page, list):
+                for item in page:
+                    if isinstance(item, dict) and item.get("name"):
+                        labels.append(str(item["name"]))
+            elif isinstance(page, dict) and page.get("name"):
+                labels.append(str(page["name"]))
+    return labels
+
+
+def _fetch_remaining_review_threads(
+    owner: str, name: str, number: int, cursor: str
+) -> tuple[list[dict[str, Any]], bool]:
+    threads: list[dict[str, Any]] = []
+    next_cursor = cursor
+    while next_cursor:
+        try:
+            data = _gh_json(
+                [
+                    "api",
+                    "graphql",
+                    "-F",
+                    f"owner={owner}",
+                    "-F",
+                    f"name={name}",
+                    "-F",
+                    f"number={number}",
+                    "-f",
+                    f"cursor={next_cursor}",
+                    "-f",
+                    f"query={_REVIEW_THREADS_QUERY}",
+                ]
+            )
+        except (subprocess.CalledProcessError, json.JSONDecodeError, OSError) as exc:
+            log.warning(
+                "fetch_remaining_review_threads failed for PR #%s: %s",
+                number,
+                type(exc).__name__,
+            )
+            return threads, False
+
+        conn = (data.get("data") or {}).get("repository", {}).get("pullRequest", {}).get(
+            "reviewThreads"
+        ) or {}
+        nodes = conn.get("nodes")
+        if not isinstance(nodes, list):
+            return threads, False
+        threads.extend(t for t in nodes if isinstance(t, dict))
+        page_info = conn.get("pageInfo") or {}
+        if not page_info.get("hasNextPage"):
+            return threads, True
+        end_cursor = page_info.get("endCursor")
+        if not end_cursor:
+            return threads, False
+        next_cursor = str(end_cursor)
+    return threads, True
 
 
 def _fetch_open_prs(repo: str, *, pr_number: int | None = None) -> list[dict[str, Any]]:
@@ -664,22 +769,46 @@ def _fetch_open_prs(repo: str, *, pr_number: int | None = None) -> list[dict[str
             if pr_number is not None and num != pr_number:
                 continue
             files_conn = node.get("files") or {}
-            if (files_conn.get("pageInfo") or {}).get("hasNextPage"):
+            if _needs_rest_files(files_conn):
                 files = _fetch_pr_files_rest(repo, num)
             else:
                 files = list(files_conn.get("nodes") or [])
 
-            threads = (node.get("reviewThreads") or {}).get("nodes") or []
+            threads_conn = node.get("reviewThreads") or {}
+            threads = list(threads_conn.get("nodes") or [])
+            threads_page = threads_conn.get("pageInfo") or {}
+            threads_incomplete = False
+            if threads_page.get("hasNextPage"):
+                end_cursor = threads_page.get("endCursor")
+                if end_cursor:
+                    extra_threads, complete = _fetch_remaining_review_threads(
+                        owner, name, num, str(end_cursor)
+                    )
+                    threads.extend(extra_threads)
+                    threads_incomplete = not complete
+                else:
+                    threads_incomplete = True
+
             unresolved = sum(
                 1
                 for t in threads
                 if isinstance(t, dict) and not t.get("isResolved") and not t.get("isOutdated")
             )
+
+            labels_conn = node.get("labels") or {}
             labels = [
                 str(lbl.get("name"))
-                for lbl in ((node.get("labels") or {}).get("nodes") or [])
+                for lbl in (labels_conn.get("nodes") or [])
                 if isinstance(lbl, dict) and lbl.get("name")
             ]
+            if (labels_conn.get("pageInfo") or {}).get("hasNextPage"):
+                try:
+                    labels = _fetch_pr_labels_rest(repo, num)
+                except (subprocess.CalledProcessError, json.JSONDecodeError, OSError) as exc:
+                    log.warning("fetch_pr_labels failed for PR #%s: %s", num, type(exc).__name__)
+                    if "do-not-merge" not in labels:
+                        labels.append("do-not-merge")
+
             prs.append(
                 {
                     "number": num,
@@ -694,8 +823,10 @@ def _fetch_open_prs(repo: str, *, pr_number: int | None = None) -> list[dict[str
                     "merge_state": str(node.get("mergeStateStatus") or ""),
                     "review_decision": str(node.get("reviewDecision") or ""),
                     "unresolved_review_threads": unresolved,
+                    "review_threads_incomplete": threads_incomplete,
                     "auto_merge_armed": node.get("autoMergeRequest") is not None,
                     "labels": labels,
+                    "recent_comment_bodies": [],
                     "files": files,
                     "checks": [],
                 }
@@ -773,6 +904,8 @@ def _needs_checks_fetch(facts: dict[str, Any], protected_text: str) -> bool:
         return False
     if int(facts.get("unresolved_review_threads") or 0) > 0:
         return False
+    if facts.get("review_threads_incomplete"):
+        return False
     if str(facts.get("review_decision") or "").upper() == "CHANGES_REQUESTED":
         return False
     if classify_risk(facts, protected_files_text=protected_text)["risk"] == "high":
@@ -820,6 +953,18 @@ def run_live(
 
     executed: list[dict[str, Any]] = []
     if apply:
+        if plan["merge"] or plan["update_branch"]:
+            refreshed_runs, refreshed_err = _fetch_check_runs(repo, "main", check_name="CI green")
+            refreshed_health = check_main_health(refreshed_runs, main_checks_error=refreshed_err)
+            if not refreshed_health.get("healthy"):
+                plan = plan_train(
+                    decisions,
+                    main_health=refreshed_health,
+                    max_merges=max_merges,
+                    max_updates=max_updates,
+                    max_in_flight=max_in_flight,
+                )
+
         _gh_run(
             [
                 "label",
@@ -838,8 +983,20 @@ def run_live(
         for item in plan["label_high_risk"]:
             num = int(item["number"])
             _gh_run(["pr", "edit", str(num), "--repo", repo, "--add-label", HIGH_RISK_LABEL])
-            _upsert_ship_comment(repo, num, render_high_risk_comment(item))
             executed.append({"number": num, "action": "labeled_high_risk"})
+
+        if plan["comment_high_risk"]:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(
+                    pool.map(
+                        lambda item: _upsert_ship_comment(
+                            repo, int(item["number"]), render_high_risk_comment(item)
+                        ),
+                        plan["comment_high_risk"],
+                    )
+                )
+            for item in plan["comment_high_risk"]:
+                executed.append({"number": int(item["number"]), "action": "commented_high_risk"})
 
         for item in plan["unlabel_high_risk"]:
             num = int(item["number"])
@@ -866,7 +1023,6 @@ def run_live(
                         "--repo",
                         repo,
                         "--squash",
-                        "--delete-branch",
                         "--match-head-commit",
                         sha,
                     ]

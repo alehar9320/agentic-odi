@@ -507,7 +507,7 @@ idempotent `## AI merge act` comment that names the head commit it judged.
 
 ### PR Ship (auto-merge train for non-high-risk PRs)
 
-The [PR Ship workflow](.github/workflows/pr-ship.yml) and
+The [PR Ship workflow](../.github/workflows/pr-ship.yml) and
 `scripts/pr_ship.py` run a straightforward serial merge train so every
 **non-high-risk** PR targeting `main` automatically advances onto `main` and
 squash-merges once CI is green, without human involvement.
@@ -529,7 +529,9 @@ green `main` branch is handled serially:
 
 1. If `CLEAN` and its head commit passes `compute_ci_state()` (`CI green` +
    `PR guardrails` green, no non-advisory Actions failures), PR Ship
-   squash-merges it with `--match-head-commit` and deletes the branch.
+   squash-merges it with `--match-head-commit` (leaving branch deletion to the
+   repository's `delete_branch_on_merge` setting so merge-queue submissions are
+   never rejected).
 2. Otherwise, when no up-to-date eligible PR is currently running CI, PR Ship
    advances the single best `BEHIND` mergeable PR onto `main` via GitHub's
    `update-branch` API (using the repository's GitHub App token so CI runs

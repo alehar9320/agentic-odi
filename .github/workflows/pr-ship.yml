@@ -95,6 +95,7 @@ jobs:
       - name: Run PR Ship train
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          HAS_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
           REPO: ${{ github.repository }}
           AGENTIC_ODI_E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
           DRY_RUN: ${{ inputs.dry_run || false }}
@@ -109,6 +110,9 @@ jobs:
           )
           if [ "$DRY_RUN" != "true" ]; then
             args+=(--apply)
+          fi
+          if [ "$HAS_APP_TOKEN" != "true" ]; then
+            args+=(--max-updates 0)
           fi
           if [ -n "$PR_NUMBER" ]; then
             args+=(--pr "$PR_NUMBER")

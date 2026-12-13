@@ -10,9 +10,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+import pr_ship
+import pytest
 from pr_ship import (
     HIGH_RISK_LABEL,
+    _fetch_open_prs,
+    _needs_rest_files,
     check_main_health,
     classify_risk,
     evaluate_pr,
@@ -20,6 +25,7 @@ from pr_ship import (
     plan_train,
     render_high_risk_comment,
     render_summary,
+    run_live,
 )
 
 PROTECTED_TEXT = """\
@@ -340,23 +346,19 @@ def test_blocked_with_green_ci_holds_without_looping():
     assert decision["should_disarm"] is True
 
 
-def test_draft_fork_non_main_and_release_please_are_skipped():
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"draft": True},
+        {"is_fork": True},
+        {"base": "feature/x"},
+        {"head_ref": "release-please--branches--main"},
+    ],
+    ids=["draft", "fork", "non-main-base", "release-please"],
+)
+def test_draft_fork_non_main_and_release_please_are_skipped(overrides: dict):
     assert (
-        evaluate_pr(base_facts(draft=True), protected_files_text=PROTECTED_TEXT)["action"] == "skip"
-    )
-    assert (
-        evaluate_pr(base_facts(is_fork=True), protected_files_text=PROTECTED_TEXT)["action"]
-        == "skip"
-    )
-    assert (
-        evaluate_pr(base_facts(base="feature/x"), protected_files_text=PROTECTED_TEXT)["action"]
-        == "skip"
-    )
-    assert (
-        evaluate_pr(
-            base_facts(head_ref="release-please--branches--main"),
-            protected_files_text=PROTECTED_TEXT,
-        )["action"]
+        evaluate_pr(base_facts(**overrides), protected_files_text=PROTECTED_TEXT)["action"]
         == "skip"
     )
 
@@ -511,7 +513,7 @@ def test_plan_tracks_high_risk_label_sync():
 # ---------------------------------------------------------------------------
 
 
-def test_render_high_risk_comment_and_summary():
+def test_render_high_risk_comment():
     high_pr = evaluate_pr(
         base_facts(
             number=60,
@@ -524,6 +526,15 @@ def test_render_high_risk_comment_and_summary():
     assert "human review" in comment.lower()
     assert ".github/workflows/ci.yml" in comment
 
+
+def test_render_summary():
+    high_pr = evaluate_pr(
+        base_facts(
+            number=60,
+            files=[{"filename": ".github/workflows/ci.yml", "status": "modified", "additions": 2}],
+        ),
+        protected_files_text=PROTECTED_TEXT,
+    )
     plan = plan_train([high_pr], main_health=green_main())
     summary = render_summary(plan)
     assert "## PR Ship" in summary
@@ -543,3 +554,278 @@ def test_cli_facts_mode(tmp_path: Path, capsys):
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
     assert [p["number"] for p in out["merge"]] == [70]
+
+
+# ---------------------------------------------------------------------------
+# Review fixes (pagination, renames, comment sync, live safety)
+# ---------------------------------------------------------------------------
+
+
+def test_needs_rest_files_detects_renames_without_next_page():
+    files_conn = {
+        "pageInfo": {"hasNextPage": False},
+        "nodes": [
+            {"path": "docs/moved.yml", "changeType": "RENAMED"},
+        ],
+    }
+    assert _needs_rest_files(files_conn) is True
+
+
+def test_needs_rest_files_false_without_renames_or_next_page():
+    files_conn = {
+        "pageInfo": {"hasNextPage": False},
+        "nodes": [
+            {"path": "packages/core/services.py", "changeType": "MODIFIED"},
+        ],
+    }
+    assert _needs_rest_files(files_conn) is False
+
+
+def test_incomplete_review_threads_hold_and_disarm():
+    decision = evaluate_pr(
+        base_facts(unresolved_review_threads=0, review_threads_incomplete=True),
+        protected_files_text=PROTECTED_TEXT,
+    )
+    assert decision["action"] == "hold_review"
+    assert decision["should_disarm"] is True
+    assert any("review threads" in r for r in decision["reasons"])
+
+
+def test_plan_train_syncs_missing_high_risk_comment_even_when_labeled():
+    high_pr = evaluate_pr(
+        base_facts(
+            number=80,
+            files=[{"filename": "CONSTITUTION.md", "status": "modified", "additions": 1}],
+            labels=[HIGH_RISK_LABEL],
+            recent_comment_bodies=[],
+        ),
+        protected_files_text=PROTECTED_TEXT,
+    )
+    plan = plan_train([high_pr], main_health=green_main())
+    assert plan["label_high_risk"] == []
+    assert [p["number"] for p in plan["comment_high_risk"]] == [80]
+
+
+def test_plan_train_skips_comment_when_recent_comment_matches():
+    facts = base_facts(
+        number=81,
+        files=[{"filename": "CONSTITUTION.md", "status": "modified", "additions": 1}],
+        labels=[HIGH_RISK_LABEL],
+    )
+    expected_comment = render_high_risk_comment(
+        evaluate_pr(facts, protected_files_text=PROTECTED_TEXT)
+    )
+    high_pr = evaluate_pr(
+        base_facts(
+            number=81,
+            files=[{"filename": "CONSTITUTION.md", "status": "modified", "additions": 1}],
+            labels=[HIGH_RISK_LABEL],
+            recent_comment_bodies=[expected_comment],
+        ),
+        protected_files_text=PROTECTED_TEXT,
+    )
+    plan = plan_train([high_pr], main_health=green_main())
+    assert plan["label_high_risk"] == []
+    assert plan["comment_high_risk"] == []
+
+
+def test_fetch_open_prs_paginates_labels_and_fails_closed(monkeypatch):
+    def fake_gh_json(args: list[str]):
+        if args[:2] == ["api", "graphql"]:
+            return {
+                "data": {
+                    "repository": {
+                        "pullRequests": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [
+                                {
+                                    "number": 90,
+                                    "title": "test",
+                                    "state": "OPEN",
+                                    "isDraft": False,
+                                    "isCrossRepository": False,
+                                    "baseRefName": "main",
+                                    "headRefName": "feat/x",
+                                    "headRefOid": "deadbeef",
+                                    "mergeable": "MERGEABLE",
+                                    "mergeStateStatus": "CLEAN",
+                                    "reviewDecision": "",
+                                    "autoMergeRequest": None,
+                                    "labels": {
+                                        "pageInfo": {"hasNextPage": True},
+                                        "nodes": [{"name": "area/core"}],
+                                    },
+                                    "reviewThreads": {
+                                        "pageInfo": {"hasNextPage": False, "endCursor": None},
+                                        "nodes": [],
+                                    },
+                                    "comments": {"nodes": []},
+                                    "files": {
+                                        "pageInfo": {"hasNextPage": False},
+                                        "nodes": [],
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                }
+            }
+        raise pr_ship.subprocess.CalledProcessError(1, ["gh", *args])
+
+    monkeypatch.setattr(pr_ship, "_gh_json", fake_gh_json)
+    prs = _fetch_open_prs("alehar9320/agentic-odi")
+    assert len(prs) == 1
+    assert "do-not-merge" in prs[0]["labels"]
+
+
+def test_fetch_open_prs_marks_review_threads_incomplete_on_error(monkeypatch):
+    def fake_gh_json(args: list[str]):
+        if args[:2] == ["api", "graphql"] and "pullRequests(" in str(args):
+            return {
+                "data": {
+                    "repository": {
+                        "pullRequests": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [
+                                {
+                                    "number": 91,
+                                    "title": "test",
+                                    "state": "OPEN",
+                                    "isDraft": False,
+                                    "isCrossRepository": False,
+                                    "baseRefName": "main",
+                                    "headRefName": "feat/y",
+                                    "headRefOid": "deadbeef",
+                                    "mergeable": "MERGEABLE",
+                                    "mergeStateStatus": "CLEAN",
+                                    "reviewDecision": "",
+                                    "autoMergeRequest": None,
+                                    "labels": {
+                                        "pageInfo": {"hasNextPage": False},
+                                        "nodes": [],
+                                    },
+                                    "reviewThreads": {
+                                        "pageInfo": {"hasNextPage": True, "endCursor": "CUR1"},
+                                        "nodes": [{"isResolved": True, "isOutdated": False}],
+                                    },
+                                    "comments": {"nodes": []},
+                                    "files": {
+                                        "pageInfo": {"hasNextPage": False},
+                                        "nodes": [],
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                }
+            }
+        raise pr_ship.subprocess.CalledProcessError(1, ["gh", *args])
+
+    monkeypatch.setattr(pr_ship, "_gh_json", fake_gh_json)
+    prs = _fetch_open_prs("alehar9320/agentic-odi")
+    assert len(prs) == 1
+    assert prs[0]["review_threads_incomplete"] is True
+
+
+def test_run_live_refreshes_main_health_and_aborts_merge_when_red(monkeypatch):
+    main_calls = 0
+    gh_cmds: list[list[str]] = []
+
+    def fake_fetch_check_runs(repo: str, ref: str, *, check_name: str | None = None):
+        nonlocal main_calls
+        if ref == "main":
+            main_calls += 1
+            if main_calls == 1:
+                return [check("CI green", conclusion="success")], False
+            return [check("CI green", conclusion="failure")], False
+        return green_checks(), False
+
+    def fake_fetch_open_prs(repo: str, *, pr_number: int | None = None):
+        return [base_facts(number=101, merge_state="CLEAN", auto_merge_armed=True)]
+
+    def fake_gh_run(args: list[str]):
+        gh_cmds.append(args)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(pr_ship, "_load_protected_files", lambda: PROTECTED_TEXT)
+    monkeypatch.setattr(pr_ship, "_fetch_check_runs", fake_fetch_check_runs)
+    monkeypatch.setattr(pr_ship, "_fetch_open_prs", fake_fetch_open_prs)
+    monkeypatch.setattr(pr_ship, "_gh_run", fake_gh_run)
+
+    plan = run_live("alehar9320/agentic-odi", apply=True)
+    assert main_calls == 2
+    assert plan["merge"] == []
+    assert plan["update_branch"] == []
+    assert [p["number"] for p in plan["disarm"]] == [101]
+    assert not any(cmd[:2] == ["pr", "merge"] and "--squash" in cmd for cmd in gh_cmds)
+    assert any(cmd[:3] == ["pr", "merge", "--disable-auto"] for cmd in gh_cmds)
+
+
+def test_run_live_merge_omits_delete_branch(monkeypatch):
+    gh_cmds: list[list[str]] = []
+
+    def fake_fetch_check_runs(repo: str, ref: str, *, check_name: str | None = None):
+        if ref == "main":
+            return [check("CI green", conclusion="success")], False
+        return green_checks(), False
+
+    def fake_fetch_open_prs(repo: str, *, pr_number: int | None = None):
+        return [base_facts(number=102, merge_state="CLEAN")]
+
+    def fake_gh_run(args: list[str]):
+        gh_cmds.append(args)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(pr_ship, "_load_protected_files", lambda: PROTECTED_TEXT)
+    monkeypatch.setattr(pr_ship, "_fetch_check_runs", fake_fetch_check_runs)
+    monkeypatch.setattr(pr_ship, "_fetch_open_prs", fake_fetch_open_prs)
+    monkeypatch.setattr(pr_ship, "_gh_run", fake_gh_run)
+
+    plan = run_live("alehar9320/agentic-odi", apply=True)
+    assert [p["number"] for p in plan["merge"]] == [102]
+    merge_cmds = [cmd for cmd in gh_cmds if cmd[:2] == ["pr", "merge"] and "--squash" in cmd]
+    assert len(merge_cmds) == 1
+    assert "--delete-branch" not in merge_cmds[0]
+    assert "--match-head-commit" in merge_cmds[0]
+
+
+def test_open_prs_query_excludes_comments_connection():
+    assert "comments(" not in pr_ship._OPEN_PRS_QUERY
+
+
+def test_run_live_syncs_high_risk_comments_concurrently(monkeypatch):
+    upserted: list[int] = []
+
+    def fake_fetch_check_runs(repo: str, ref: str, *, check_name: str | None = None):
+        return [check("CI green", conclusion="success")], False
+
+    def fake_fetch_open_prs(repo: str, *, pr_number: int | None = None):
+        return [
+            base_facts(
+                number=103,
+                files=[{"filename": "CONSTITUTION.md", "status": "modified", "additions": 1}],
+                labels=[HIGH_RISK_LABEL],
+            ),
+            base_facts(
+                number=104,
+                files=[{"filename": "VISION.md", "status": "modified", "additions": 1}],
+                labels=[],
+            ),
+        ]
+
+    def fake_gh_run(args: list[str]):
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def fake_upsert(repo: str, number: int, body: str):
+        upserted.append(number)
+
+    monkeypatch.setattr(pr_ship, "_load_protected_files", lambda: PROTECTED_TEXT)
+    monkeypatch.setattr(pr_ship, "_fetch_check_runs", fake_fetch_check_runs)
+    monkeypatch.setattr(pr_ship, "_fetch_open_prs", fake_fetch_open_prs)
+    monkeypatch.setattr(pr_ship, "_gh_run", fake_gh_run)
+    monkeypatch.setattr(pr_ship, "_upsert_ship_comment", fake_upsert)
+
+    plan = run_live("alehar9320/agentic-odi", apply=True)
+    assert sorted(upserted) == [103, 104]
+    commented = [e["number"] for e in plan["executed"] if e["action"] == "commented_high_risk"]
+    assert sorted(commented) == [103, 104]
