@@ -133,6 +133,17 @@ export async function dismissConnectorSuggestion(page: Page): Promise<void> {
   if (!offered) {
     return;
   }
+  // The guided tour auto-starts shortly after first paint when no dialog is
+  // present yet, so an offer that renders later opens underneath the tour
+  // overlay, whose stage intercepts the click on "Not now" until the test
+  // times out. The tour allows closing (`allowClose`), so dismiss it the
+  // way a person would — Escape — before answering the offer. Specs that
+  // go through `openStudio` have the tour switched off and never see it.
+  const overlay = page.locator(".driver-overlay").first();
+  if (await overlay.isVisible()) {
+    await page.keyboard.press("Escape");
+    await expect(overlay).toBeHidden({ timeout: 5_000 });
+  }
   await suggestion.getByRole("button", { name: "Not now" }).click();
   await expect(suggestion).toBeHidden();
 }

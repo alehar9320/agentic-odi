@@ -292,6 +292,21 @@ _TITLE_CLAIM_RE = re.compile(
 _NAMED_FILE_RE = re.compile(
     r"(?<![\w/.-])([\w./-]*[\w-]+\.(?:py|tsx?|jsx?|json|md|css|ya?ml|toml|rs|html|sh|txt))(?![\w])"
 )
+_ECOSYSTEM_JS_LIBS = frozenset(
+    {
+        "chart.js",
+        "d3.js",
+        "driver.js",
+        "next.js",
+        "node.js",
+        "nuxt.js",
+        "pdf.js",
+        "react.js",
+        "three.js",
+        "vue.js",
+    }
+)
+_URL_RE = re.compile(r"(?:https?:)?//[^\s)\]>`]+")
 _NUMBERED_ROW_RE = re.compile(r"(?m)^\s*\d+[.)]\s+\S")
 _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 
@@ -320,6 +335,7 @@ def check_json_block(
     tests_added: int,
     net_lines: int,
     tolerance: float,
+    base_ref: str = "origin/main",
 ) -> list[str]:
     """The machine-readable summary is deterministic, so a mismatch fails."""
     actuals = {
@@ -331,7 +347,7 @@ def check_json_block(
     for key, actual in actuals.items():
         if key not in block:
             continue
-        claimed = int(block[key])  # type: ignore[arg-type]
+        claimed = int(block[key])  # type: ignore[call-overload]
         if key == "net_lines":
             slack = max(10, int(abs(actual) * tolerance))
             matches = abs(claimed - actual) <= slack
@@ -340,7 +356,7 @@ def check_json_block(
         if not matches:
             errors.append(
                 f"The JSON diff summary claims {key}={claimed}, but the diff has {actual}. "
-                "Run `uv run python scripts/pr_guards.py diff-summary --base-ref origin/main` "
+                f"Run `uv run python scripts/pr_guards.py diff-summary --base-ref {base_ref}` "
                 "and paste the output into the fenced json block."
             )
     return errors
@@ -425,7 +441,10 @@ def _body_truth_warnings(
             )
 
     known = list(changed_paths) + list(base_paths)
-    for named in {match for match in _NAMED_FILE_RE.findall(body)}:
+    body_without_urls = _URL_RE.sub("", body)
+    for named in {match for match in _NAMED_FILE_RE.findall(body_without_urls)}:
+        if named.startswith("/tmp/") or named.lower() in _ECOSYSTEM_JS_LIBS:
+            continue
         if not _named_file_exists(named, known):
             warnings.append(
                 f"The pull request body names {named!r}, which is neither in the diff "
@@ -498,7 +517,15 @@ def _is_prose_path(path: str) -> bool:
 def _is_test_path(path: str) -> bool:
     parts = path.replace("\\", "/").split("/")
     name = parts[-1]
-    return "tests" in parts or name.startswith("test_") or name.endswith("_test.py")
+    return (
+        "tests" in parts
+        or "__tests__" in parts
+        or name.startswith("test_")
+        or name.endswith("_test.py")
+        # Colocated JS/TS tests: ``Foo.test.tsx`` / ``foo.spec.ts``.
+        or ".test." in name
+        or ".spec." in name
+    )
 
 
 def check_fabrication(added_lines: Sequence[tuple[str, int, str]]) -> list[str]:
