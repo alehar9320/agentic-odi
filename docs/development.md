@@ -505,44 +505,9 @@ checks, a human adds `do-not-merge` or `needs human review`, or the suite goes
 red — the workflow calls `gh pr merge --disable-auto` and says why in an
 idempotent `## AI merge act` comment that names the head commit it judged.
 
-### PR Ship (auto-merge train for non-high-risk PRs)
+### PR Ship (auto-merge train)
 
-The [PR Ship workflow](../.github/workflows/pr-ship.yml) and
-`scripts/pr_ship.py` run a straightforward serial merge train so every
-**non-high-risk** PR targeting `main` automatically advances onto `main` and
-squash-merges once CI is green, without human involvement.
-
-**High-risk criteria (held for human review, labeled `ship:high-risk`, never auto-merged):**
-
-| Signal | Trigger |
-|--------|---------|
-| Critical path touched | `.github/workflows/`, `.github/actions/`, `.ci/`, `infra/`, `auth/`, `migrations/`, `billing/`, `CONSTITUTION.md`, `VISION.md`, `wrangler.jsonc` |
-| Protected file deleted/renamed | Any entry in `.ci/protected-files.txt` |
-| Supply-chain / dependency change | Any manifest or lockfile (`pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json`, `Cargo.toml`, `Cargo.lock`, etc.) |
-| XL diff | `size/XL` (≥ 2000 lines changed) |
-| Explicit hold or high-risk label | `do-not-merge`, `needs human review`, `Needs Human`, `deep dive`, `danger zone`, `breaking change`, `needs deep dive`, `telemetry invalid` |
-
-Risk is computed directly from the PR diff and metadata rather than trusting
-advisory labels that external bots may strip. Every non-high-risk PR with zero
-unresolved review threads, no `CHANGES_REQUESTED`, no merge conflicts, and a
-green `main` branch is handled serially:
-
-1. If `CLEAN` and its head commit passes `compute_ci_state()` (`CI green` +
-   `PR guardrails` green, no non-advisory Actions failures), PR Ship
-   squash-merges it with `--match-head-commit` (leaving branch deletion to the
-   repository's `delete_branch_on_merge` setting so merge-queue submissions are
-   never rejected).
-2. Otherwise, when no up-to-date eligible PR is currently running CI, PR Ship
-   advances the single best `BEHIND` mergeable PR onto `main` via GitHub's
-   `update-branch` API (using the repository's GitHub App token so CI runs
-   automatically).
-3. If `main` is red, the circuit breaker pauses merges and branch updates and
-   disarms any armed auto-merge requests until `main` is green again.
-
-```bash
-python3 scripts/pr_ship.py --live --format markdown        # dry-run against open PRs
-python3 scripts/pr_ship.py --plan queue.json               # offline train planning
-```
+See [PR Ship](pr-ship.md) for the deterministic diff-first high-risk policy, serial merge-train workflow (`../.github/workflows/pr-ship.yml`), and CLI (`scripts/pr_ship.py`).
 
 ### Branch protection (enforced on `main`)
 
@@ -725,86 +690,9 @@ A flaky spec is fixed or parked, never left to retry: `e2e/quarantine.ts` +
 `src/test/e2eQuarantine.test.ts` failing the entry after thirty days. See
 [Testing](architecture/testing.md#a-flaky-spec-is-fixed-or-parked-never-retried-indefinitely).
 
-## Cold-open budget
+## Performance & render budgets
 
-A study at scale must reach an interactive screen in under a second, or a PM
-batches their work instead of checking something. The reference study is 1,500
-outcomes over 30 jobs, each with a complete eight-step job map and one customer
-quote per outcome (3,270 events). It is generated deterministically by
-`agentic_odi_core.corpus.build_corpus`, so the number is comparable between runs
-and machines:
-
-```bash
-uv run python scripts/gen_corpus.py --out /tmp/corpus.db
-```
-
-The number is measured per segment, because the fix differs per segment, and the
-regression tests live with the segment they cover:
-
-```bash
-uv run pytest packages/core -k perf --no-header -q
-npm --prefix apps/studio test -- --run src/components/canvas/opportunityLandscape.perf.test.tsx
-```
-
-**Reference environment:** AMD EPYC 9B14, 4 vCPU, 15 GiB RAM, Linux, Python
-3.13.15, `uv` 0.13.5, median of seven cold-open runs.
-
-| Segment | Before | After | Fix |
-|---|---|---|---|
-| Store open (`_load_snapshot` replay) | 32 ms | 27 ms | Unchanged; replay itself was never the bottleneck. |
-| Canvas assembly (`fetch_local_canvas`) | 1,146 ms | 23 ms | `_sync` now reads only events appended since the last apply (`get_stream(after_id=…)`) instead of re-parsing the whole log on every read. One assembly read 206,010 rows; it now reads 3,270. |
-| First interactive render (SPA matrix) | 590 ms | 162 ms | The landscape plots the 200 highest-opportunity outcomes above the fold and offers "Plot all"; 8,957 DOM nodes became 1,709. |
-
-Cold open, end to end, is store open plus assembly plus first render: **32 + 1,146
-+ 590 ≈ 1,768 ms before, 27 + 23 + 162 ≈ 212 ms after.**
-
-The Python bounds in `packages/core/tests/test_perf_cold_open.py` are deliberately
-loose (2 s per segment — roughly an order of magnitude over the reference number).
-A tight wall-clock bound on a shared runner fails on a busy box and gets deleted
-within a month. The deterministic guard is
-`test_perf_canvas_assembly_does_not_rescan_the_whole_log`: it counts rows read
-rather than seconds, and a return to the full rescan (206,010 rows) fails it on
-any machine.
-
-## Render budget
-
-The cold-open number above is one screen appearing. The second cost is a screen
-that re-renders while you use it, and that is what the Studio's state splits
-(#503, #504, #505) are for. Their precondition is a number, so
-`apps/studio/src/test/renderCounts.tsx` counts renders and
-`src/state/StudioContext.test.tsx` pins them.
-
-Four surfaces are instrumented — the composer, the opportunity landscape, the
-workbench rail, and the banner area — mounted inside the real provider stack.
-A counter rendered *beside* a context consumer cannot see that consumer re-render
-(React bails out below a provider whose children element is stable), so each
-surface is wrapped in a `Profiler` and the number is commits that included it.
-
-| Scenario | composer | landscape | rail | banners |
-|---|---|---|---|---|
-| Forty streamed deltas | 5 | 2 | 2 | 2 |
-| Twenty keystrokes in the composer | 40 | 0 | 0 | 0 |
-| One health poll turning unhealthy | 1 | 1 | 1 | 5 |
-
-Baseline recorded on 2026-11-05 at commit `c403ba17`.
-
-```bash
-npm --prefix apps/studio test -- --run src/state/StudioContext.test.tsx   # the budget
-npm --prefix apps/studio test -- --run src/test/renderCounts.test.tsx     # the harness
-```
-
-Two things make these numbers usable. They are **exact, not ceilings**: the split
-issues may only lower a row, and a rise — or a drop — fails with the surface
-named, so it has to be argued with and re-recorded in the same pull request. And
-the scenario starts only once the boot has gone quiet: the harness waits for the
-fetches the boot left in flight, because a health answer landing mid-typing
-otherwise measures the race instead of the interaction.
-
-The harness is imported by tests alone, and the shipped bundle is byte-identical
-to the baseline it was taken against (`index-BLu6eXb1.js`, 1,321.24 kB / 392.52 kB
-gzip; `index-BXj2fr1g.css`, 106.89 kB / 20.56 kB gzip). A wall-clock render
-budget is deliberately not asserted: it would fail on a busy runner for reasons
-unrelated to the code under review.
+See [Testing](architecture/testing.md#cold-open-budget) for the cold-open study budget (`test_perf_cold_open.py`) and Studio render budget (`StudioContext.test.tsx`).
 
 ## Test Coverage
 
