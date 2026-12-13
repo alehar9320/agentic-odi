@@ -56,6 +56,8 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_link_outcome_errors.py` | Linking an outcome to an objective that does not exist is a backend error. |
 | `apps/cli/tests/test_links_cli.py` | Tests for the links CLI group. |
 | `apps/cli/tests/test_mascot.py` | The Odi banner: shape, colour, and when it is allowed to appear. |
+| `apps/cli/tests/test_memo_cli.py` | Tests for `odi decide memo` (M3-11/ALH-97). |
+| `apps/cli/tests/test_narrator.py` | Tests for the CLI narrator adapter (M3-04 / ALH-169). |
 | `apps/cli/tests/test_onboard.py` | Tests for first-run onboarding signal extraction and gating. |
 | `apps/cli/tests/test_outcome_value_cli.py` | Tests for `odi desired-outcomes value` (W1/ALH-64). |
 | `apps/cli/tests/test_paths.py` | — |
@@ -115,6 +117,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_app_spa.py` | Tests for the static SPA fallback and the local server entrypoint. |
 | `apps/studio-api/tests/test_boot_integrity.py` | Boot integrity and clean-shutdown tests for the Studio sidecar (issue #598). |
 | `apps/studio-api/tests/test_capability_routes.py` | The MCP health route and the capability probe must agree on one method. |
+| `apps/studio-api/tests/test_interview_import.py` | Router tests for importing a transcript from the thread (A2.2 / ALH-152). |
 | `apps/studio-api/tests/test_openapi_contract.py` | The committed Studio contract is generated, and its holes only close. |
 | `apps/studio-api/tests/test_probe_cache.py` | Tests for the LLM probe TTL cache and the ``/api/health/llm`` response. |
 | `apps/studio-api/tests/test_score_batch.py` | Router tests for the batch scoring endpoint (A9 / ALH-22). |
@@ -163,6 +166,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_roadmap.py` | C7 / C7.2 (ALH-38, ALH-160): the roadmap derivation endpoint. |
 | `apps/studio-api/tests/test_studio_router.py` | Tests for successful passthrough responses from the Studio router. |
 | `apps/studio-api/tests/test_studio_schedule_retry.py` | The schedule route tells the truth about a failed run, not just its status. |
+| `apps/studio-api/tests/test_studio_search.py` | ``GET /api/search``: grouped, bounded search over every stored artifact (#538). |
 | `apps/studio-api/tests/test_studio_secrets.py` | The model key leaves the browser for the sidecar's write-only store. |
 | `apps/studio-api/tests/test_studio_segments.py` | Stages 5 and 6 through the sidecar: the same records under both backends. |
 | `apps/studio-api/tests/test_studio_settings.py` | The settings surface owns no secret; the write-only store does. |
@@ -447,10 +451,12 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_interview.py` | A1 — Interview records and quotes, persisted (ALH-14). |
 | `packages/core/tests/test_job_validation.py` | — |
 | `packages/core/tests/test_logging.py` | The shared logging configuration is idempotent and level-aware. |
+| `packages/core/tests/test_memo.py` | Pin the decision memo assembler (M3-11/ALH-97). |
 | `packages/core/tests/test_messages.py` | Tests for shared assistant messages and error helpers. |
 | `packages/core/tests/test_migrations.py` | The migration ledger: numbered, recorded, and gapless. |
 | `packages/core/tests/test_models.py` | Tests for core domain models. |
 | `packages/core/tests/test_n_advisory.py` | The minimum-n advisory warns about a thin sample without overclaiming (M2-14). |
+| `packages/core/tests/test_narrative.py` | Pin the drafted brief argument and its mechanical no-fabrication check. |
 | `packages/core/tests/test_observations.py` | What the agent believes is a proposal until the person says otherwise. |
 | `packages/core/tests/test_opportunity_ranking.py` | Pin the opportunity leaderboard and its served/underserved buckets. |
 | `packages/core/tests/test_opportunity_score.py` | Regression tests for the ODI opportunity score. |
@@ -480,6 +486,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_schema.py` | — |
 | `packages/core/tests/test_schema_version.py` | ALH-53 / F1 — a schema version you can migrate. |
 | `packages/core/tests/test_score_history.py` | A score keeps its history, so "did it move?" is a subtraction. |
+| `packages/core/tests/test_search.py` | Cross-artifact search over the ODI store (#538, epic #325). |
 | `packages/core/tests/test_segmentation.py` | Tests for Stage 5: outcome-based segmentation. |
 | `packages/core/tests/test_segments_service.py` | Tests for the Stage 5 and Stage 6 service surface. |
 | `packages/core/tests/test_segments_staleness.py` | Tests for the staleness rule on derived artifacts. |

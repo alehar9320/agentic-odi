@@ -1557,6 +1557,189 @@
         "title": "HealthStatus",
         "type": "object"
       },
+      "ImportInterviewRequest": {
+        "description": "One transcript handed to the shared importer from the thread.\n\nThe composer already holds the attachment's text, so the route takes text\nplus metadata rather than a multipart upload — a second upload path would\ndouble the refusal surface. ``filename`` and ``format`` are the metadata the\nshared importer already accepts: the filename drives extension detection and\nnames the refusal, and ``format`` overrides detection for an extensionless\nfile. ``participant`` and ``role`` map onto the importer's\n``participant_label`` and ``participant_role``.",
+        "properties": {
+          "conducted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conducted At"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "participant": {
+            "default": "Participant",
+            "minLength": 1,
+            "title": "Participant",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "title"
+        ],
+        "title": "ImportInterviewRequest",
+        "type": "object"
+      },
+      "ImportInterviewResponse": {
+        "description": "The interview the shared importer created, and its quote count.",
+        "properties": {
+          "interview": {
+            "$ref": "#/components/schemas/Interview"
+          },
+          "quote_count": {
+            "title": "Quote Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interview",
+          "quote_count"
+        ],
+        "title": "ImportInterviewResponse",
+        "type": "object"
+      },
+      "Interview": {
+        "description": "A research conversation: who took part, when, and the job it informs.\n\n``participant_label`` is a free-text label, never a real name, email, or\ncompany. The quote rows are the unit of work; there is no raw-transcript\nfield, because a filesystem/BLOB store would be a second record of truth.",
+        "properties": {
+          "conducted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO-8601 date/time the interview was conducted",
+            "title": "Conducted At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Job this interview informs",
+            "title": "Job Id"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Researcher notes about the interview",
+            "title": "Notes"
+          },
+          "participant_label": {
+            "description": "Free-text label such as 'Ana' or 'Participant 3', never a real name",
+            "title": "Participant Label",
+            "type": "string"
+          },
+          "participant_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The participant's role, if known",
+            "title": "Participant Role"
+          },
+          "source_kind": {
+            "default": "manual",
+            "description": "Where the transcript came from, e.g. manual",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "title": {
+            "description": "Short human-readable title for the interview",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "participant_label"
+        ],
+        "title": "Interview",
+        "type": "object"
+      },
       "JobStage": {
         "description": "Ulwick's Universal Job Map stages, in canonical order.",
         "enum": [
@@ -2679,6 +2862,46 @@
         "title": "RejectedOptionRequest",
         "type": "object"
       },
+      "RenderMemoRequest": {
+        "description": "Assemble the decision memo from what is already recorded.",
+        "properties": {
+          "decision_id": {
+            "minLength": 1,
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "format": {
+            "default": "md",
+            "enum": [
+              "md",
+              "html"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id"
+        ],
+        "title": "RenderMemoRequest",
+        "type": "object"
+      },
       "ReviewDecisionRequest": {
         "description": "Re-examine a past decision against today's numbers.",
         "properties": {
@@ -2833,6 +3056,94 @@
           "outcome_id"
         ],
         "title": "ScoreItem",
+        "type": "object"
+      },
+      "SearchGroupOut": {
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHitOut"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "SearchGroupOut",
+        "type": "object"
+      },
+      "SearchHitOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "snippet",
+          "score"
+        ],
+        "title": "SearchHitOut",
+        "type": "object"
+      },
+      "SearchResponseOut": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SearchGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchResponseOut",
         "type": "object"
       },
       "SegmentOrigin": {
@@ -5951,6 +6262,47 @@
         "summary": "Post Decision"
       }
     },
+    "/api/decisions/memo": {
+      "post": {
+        "description": "Assemble the decision memo from what is already recorded.\n\nA read-only projection: it writes nothing and invokes no provider. Every\nsection is a projection of rows that already exist; a missing one is omitted\nwith a one-line reason, never placeholder prose and never a zero.\n\n``format=html`` returns the same facts as a standalone, printable document\nthat carries the supplied timestamp and the store's schema version, so the\nStudio's download action and the CLI export share one projection.",
+        "operationId": "post_decision_memo_api_decisions_memo_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderMemoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Decision Memo Api Decisions Memo Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Decision Memo"
+      }
+    },
     "/api/decisions/review": {
       "post": {
         "description": "Re-examine a past decision against today's numbers.\n\nA read-only projection: it writes nothing, not even a review record. Each\nchosen outcome is improved, degraded, no change, no evidence, or orphaned.\n``today`` is supplied so the elapsed-days figure is reproducible.",
@@ -5990,6 +6342,84 @@
           }
         },
         "summary": "Post Decision Review"
+      }
+    },
+    "/api/decisions/{decision_id}/message": {
+      "get": {
+        "description": "Cut the decision's memo to a short, pasteable stakeholder message.\n\nA read-only projection: it writes nothing and sends nothing. The largest\nunknown is never dropped for length; a budget that cannot fit it is a 422,\nnot a silently caveat-free message.",
+        "operationId": "get_decision_message_api_decisions__decision_id__message_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "title": "Decision Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "slack",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "link",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Link"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Mcp Url",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Decision Message Api Decisions  Decision Id  Message Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Decision Message"
       }
     },
     "/api/diagnostics": {
@@ -6401,6 +6831,45 @@
           }
         },
         "summary": "Post Mcp Health"
+      }
+    },
+    "/api/interviews/import": {
+      "post": {
+        "description": "Import a transcript the thread handed over as one interview.\n\nThis is the same shared importer ``odi interviews import`` calls — the\nbrowser never re-sniffs the format. A refusal names the file and the reason\nthe parser gave, and because the parse runs before any write, a refusal\nleaves no partial interview. The route returns the created interview and its\nquote count so the thread can show what landed.",
+        "operationId": "import_interview_api_interviews_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportInterviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportInterviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Interview"
       }
     },
     "/api/jobs": {
@@ -8744,6 +9213,47 @@
           }
         },
         "summary": "Post Trigger Scheduled Work"
+      }
+    },
+    "/api/search": {
+      "get": {
+        "operationId": "search_artifacts_api_search_get",
+        "parameters": [
+          {
+            "description": "Case-insensitive substring to match against every stored artifact.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "Case-insensitive substring to match against every stored artifact.",
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Artifacts"
       }
     },
     "/api/segment-candidates/accept": {

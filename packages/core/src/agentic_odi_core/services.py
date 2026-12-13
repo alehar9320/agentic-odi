@@ -7,7 +7,7 @@ import logging
 import math
 import os
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal, TypeVar
@@ -50,6 +50,13 @@ from agentic_odi_core.mapping import (
     OutcomeProposal,
     ProposalStatus,
     ProposalStrategy,
+)
+from agentic_odi_core.memo import (
+    Memo,
+    MemoDecisionNotFoundError,
+    StakeholderMessage,
+    build_memo,
+    render_stakeholder_message,
 )
 from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
@@ -282,6 +289,69 @@ class NoStrategyEvidenceError(ValidationError):
 DEFAULT_SIGNAL_DAILY_CAP = 20
 
 _SEVERITY_RANK: dict[str, int] = {"info": 0, "notice": 1, "urgent": 2}
+
+#: Cross-artifact search bounds (#538). A group never returns more than
+#: ``SEARCH_PER_GROUP_LIMIT`` hits, the scan examines at most
+#: ``SEARCH_SCAN_LIMIT`` records (both reported honestly via ``truncated``),
+#: and a snippet is at most ``SEARCH_SNIPPET_LIMIT`` characters of context
+#: around the match — never a whole transcript.
+SEARCH_PER_GROUP_LIMIT = 20
+SEARCH_SCAN_LIMIT = 1000
+SEARCH_SNIPPET_LIMIT = 160
+
+_SEARCH_KIND_ORDER = (
+    "outcome",
+    "evidence",
+    "observation",
+    "job",
+    "step",
+    "segment",
+    "strategy",
+)
+
+_SEARCH_GROUP_LABELS = {
+    "outcome": "Desired outcomes",
+    "evidence": "Evidence",
+    "observation": "What I've learned",
+    "job": "Jobs",
+    "step": "Steps",
+    "segment": "Segments",
+    "strategy": "Strategies",
+}
+
+
+def _search_score(
+    record_id: str, label: str, body: str, extras: Iterable[str], needle: str
+) -> int | None:
+    """Match class for one record, or ``None`` when the query does not land.
+
+    ``needle`` is the stripped, lowercased query. Matching is substring only:
+    an exact id or label scores 100, a label match 50, a body (or extra
+    searchable text) match 25, and an id-only match 10.
+    """
+    if record_id.lower() == needle or label.lower() == needle:
+        return 100
+    if needle in label.lower():
+        return 50
+    if needle in body.lower() or any(needle in extra.lower() for extra in extras):
+        return 25
+    if needle in record_id.lower():
+        return 10
+    return None
+
+
+def _search_snippet(label: str, body: str, needle: str) -> str:
+    """Bounded context around the first match in ``label — body``."""
+    text = f"{label} — {body}" if body else label
+    if len(text) <= SEARCH_SNIPPET_LIMIT:
+        return text
+    index = text.lower().find(needle)
+    if index == -1:
+        return text[:SEARCH_SNIPPET_LIMIT] + "…"
+    start = max(0, index - 60)
+    end = min(len(text), start + SEARCH_SNIPPET_LIMIT)
+    snippet = text[start:end].strip()
+    return ("…" if start > 0 else "") + snippet + ("…" if end < len(text) else "")
 
 
 @dataclass
@@ -685,6 +755,109 @@ class ODIService:
 
     def get_outcome(self, outcome_id: str) -> Outcome | None:
         return self.repo.get_outcome(outcome_id)
+
+    def search(
+        self,
+        query: str,
+        *,
+        per_group_limit: int = SEARCH_PER_GROUP_LIMIT,
+        scan_limit: int = SEARCH_SCAN_LIMIT,
+    ) -> dict[str, Any]:
+        """Search every stored artifact by text, grouped and bounded (#538).
+
+        One remembered phrase finds the record wherever it was stored. The
+        answer mirrors the Studio search contract: ``query`` (stripped),
+        ``groups`` in a fixed kind order with only non-empty groups present,
+        ``total`` (matches among the records examined, before the per-group
+        cap), and ``truncated`` — true when a cap cut results short, so the
+        caller can say a group was cut rather than pretend it showed
+        everything. Records are examined in group order, at most
+        ``scan_limit`` of them; matching is case-insensitive substring over
+        each record's own words and id. Evidence ``raw`` payloads are never
+        searched and never returned. An empty query is refused rather than
+        returning everything.
+        """
+        needle = query.strip().lower()
+        if not needle:
+            raise ValidationError("search query must not be empty")
+        if per_group_limit < 1 or scan_limit < 1:
+            raise ValidationError("search limits must be positive integers >= 1")
+
+        jobs = self.repo.list_jobs()
+
+        def candidates() -> Iterator[tuple[str, str, str, str, tuple[str, ...]]]:
+            for job in jobs:
+                for outcome in self.repo.get_outcomes(job.id):
+                    yield "outcome", outcome.id, outcome.statement, "", ()
+            for evidence in self.repo.list_evidence():
+                yield (
+                    "evidence",
+                    evidence.id,
+                    evidence.name,
+                    evidence.content,
+                    (evidence.source_name,),
+                )
+            for observation in self.repo.list_observations():
+                yield "observation", observation.id, observation.text, "", ()
+            for job in jobs:
+                yield "job", job.id, job.name, job.description or "", ()
+            for step in self.repo.list_steps():
+                yield (
+                    "step",
+                    step.id,
+                    step.name,
+                    step.stage.value if step.stage is not None else "",
+                    (),
+                )
+            for segment in self.repo.list_segments():
+                body = " ".join(
+                    part
+                    for part in (segment.people, segment.job_statement, segment.rationale)
+                    if part
+                )
+                yield "segment", segment.id, segment.name, body, ()
+            for strategy in self.repo.list_strategies():
+                yield "strategy", strategy.id, strategy.kind.value, strategy.thesis, ()
+
+        hits_by_kind: dict[str, list[dict[str, Any]]] = {kind: [] for kind in _SEARCH_KIND_ORDER}
+        totals: dict[str, int] = {kind: 0 for kind in _SEARCH_KIND_ORDER}
+        scanned = 0
+        truncated = False
+        for kind, record_id, label, body, extras in candidates():
+            if scanned >= scan_limit:
+                truncated = True
+                break
+            scanned += 1
+            score = _search_score(record_id, label, body, extras, needle)
+            if score is None:
+                continue
+            totals[kind] += 1
+            hits_by_kind[kind].append(
+                {
+                    "kind": kind,
+                    "id": record_id,
+                    "label": label or record_id,
+                    "snippet": _search_snippet(label or record_id, body, needle),
+                    "score": score,
+                }
+            )
+
+        groups: list[dict[str, Any]] = []
+        for kind in _SEARCH_KIND_ORDER:
+            hits = sorted(hits_by_kind[kind], key=lambda hit: (-hit["score"], hit["id"]))[
+                :per_group_limit
+            ]
+            if totals[kind] > len(hits):
+                truncated = True
+            if hits:
+                groups.append({"kind": kind, "label": _SEARCH_GROUP_LABELS[kind], "hits": hits})
+
+        return {
+            "query": query.strip(),
+            "groups": groups,
+            "total": sum(totals.values()),
+            "truncated": truncated,
+        }
 
     def update_job(self, job_id: str, updates: dict[str, Any]) -> Job:
         res = self.repo.update_job(job_id, updates)
@@ -2893,6 +3066,39 @@ class ODIService:
             evidence_count=len(self.repo.list_evidence(job_id=job_id)),
             strategy=self._brief_strategy(job_id, decision),
         )
+
+    def build_memo(self, decision_id: str) -> Memo:
+        """Assemble the decision memo from what is actually recorded (M3-11/ALH-97).
+
+        Deterministic and read-only: it reads the decision, its job's outcomes,
+        evidence and bets, and never writes a row or invokes a provider. The memo
+        is generated on read and never stored — a stale stored memo would be
+        worse than none. An unknown decision raises, so "no such decision" is
+        never confused with an empty memo.
+        """
+        decision = self.repo.get_decision(decision_id)
+        if decision is None:
+            raise MemoDecisionNotFoundError(decision_id)
+        outcomes = self.repo.get_outcomes(decision.job_id, limit=None)
+        evidence = self.repo.list_evidence(job_id=decision.job_id, limit=None)
+        bets = self.repo.list_bets(decision_id=decision.id, limit=None)
+        return build_memo(decision, outcomes=outcomes, evidence=evidence, bets=bets)
+
+    def build_stakeholder_message(
+        self,
+        decision_id: str,
+        *,
+        channel: str = "slack",
+        link: str | None = None,
+    ) -> StakeholderMessage:
+        """Cut the decision's memo to a pasteable stakeholder message (M3-12/ALH-98).
+
+        Reads only: the memo is assembled from the records, then reduced to the
+        channel's word budget. Nothing is written and nothing is sent — this
+        produces the text; delivery is a later connector increment.
+        """
+        memo = self.build_memo(decision_id)
+        return render_stakeholder_message(memo, channel=channel, link=link)
 
     def _brief_strategy(self, job_id: str, decision: Decision | None) -> BriefStrategy | None:
         """The recorded strategy to show in the brief, or ``None``.

@@ -361,6 +361,18 @@
 </article>
 {% endmacro %}
 
+{% macro decision_memo(data) %}
+<article class="surface" data-surface="decision-memo">
+  <div class="surface__head">
+    <span class="surface__id">Decision memo</span>
+    {% if data.schema_version %}<span class="pill pill--accent">Schema v{{ data.schema_version }}</span>{% endif %}
+  </div>
+  <p class="surface__statement">{{ data.title }}</p>
+  {% if data.source %}<p class="evidence__meta">Source: {{ data.source }}</p>{% endif %}
+  <p class="evidence__meta">A missing measurement is omitted with its reason, never rendered as zero.</p>
+</article>
+{% endmacro %}
+
 {% macro render_card(card) %}
   {% if card.type == "outcome-card" %}{{ outcome_card(card.data) }}
   {% elif card.type == "opportunity-board" %}{{ opportunity_board(card.data) }}
@@ -380,5 +392,6 @@
   {% elif card.type == "candidate-queue" %}{{ candidate_queue(card.data) }}
   {% elif card.type == "finding-card" %}{{ finding_card(card.data) }}
   {% elif card.type == "batch-scoring" %}{{ batch_scoring(card.data) }}
+  {% elif card.type == "decision-memo" %}{{ decision_memo(card.data) }}
   {% endif %}
 {% endmacro %}
