@@ -19,7 +19,14 @@ export const PALETTE_COMMAND_IDS = new Set([
  */
 export type PaletteGroup = string;
 
-export const GROUP_ORDER: PaletteGroup[] = ["Recents", "Start", "Explore", "Act", "Studio"];
+export const GROUP_ORDER: PaletteGroup[] = [
+  "Recents",
+  "Threads",
+  "Start",
+  "Explore",
+  "Act",
+  "Studio",
+];
 
 const groupRank = (group: PaletteGroup) => {
   const rank = GROUP_ORDER.indexOf(group);
@@ -43,7 +50,45 @@ export interface PaletteItem {
   /** Where selecting the item sends the user. */
   destination:
     | { kind: "command"; name: string }
-    | { kind: "panel"; panel: WorkspacePanelId };
+    | { kind: "panel"; panel: WorkspacePanelId }
+    | { kind: "thread"; conversationId: string };
+}
+
+/**
+ * The recent threads the palette lists above its commands (#736).
+ *
+ * A thread row opens the conversation itself, so the palette is one place for
+ * "where was I" as well as "what can I open". Titles are what a person looks
+ * for, so the query matches them and not the id; a thread with no title yet is
+ * named the way the drawer names it.
+ */
+export function threadPaletteItems(
+  query: string,
+  threads: ReadonlyArray<{ id: string; title: string }>,
+  currentId: string | null = null,
+  limit = 6,
+): PaletteItem[] {
+  const term = query.trim().toLowerCase().replace(/^\//, "");
+  const items: PaletteItem[] = [];
+  for (const thread of threads) {
+    const title = thread.title.trim() || "New conversation";
+    if (term && !title.toLowerCase().includes(term)) {
+      continue;
+    }
+    const current = thread.id === currentId;
+    items.push({
+      id: `thread-${thread.id}`,
+      group: "Threads" as PaletteGroup,
+      title,
+      keywords: current ? ["current", "this thread"] : [],
+      enabled: true,
+      destination: { kind: "thread", conversationId: thread.id } as const,
+    });
+    if (items.length >= limit) {
+      break;
+    }
+  }
+  return items;
 }
 
 /**

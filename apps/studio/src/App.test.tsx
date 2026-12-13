@@ -8,6 +8,7 @@ import {
   fetchLatestConversation,
   fetchUnreadSignalCount,
   healthLlm,
+  listConversations,
   saveModelKey,
 } from "./api/studioApi";
 import { PROBE_BASE_MS, PROBE_JITTER } from "./state/scheduleProbe";
@@ -161,6 +162,8 @@ beforeEach(() => {
     healthy: true,
     message: "LLM backend is reachable.",
   });
+  vi.mocked(listConversations).mockReset();
+  vi.mocked(listConversations).mockResolvedValue([]);
 });
 
 describe("studio shell", () => {
@@ -911,6 +914,29 @@ describe("global command palette (#1181)", () => {
     fireEvent.change(input, { target: { value: "new conversation" } });
 
     expect(screen.getByRole("option", { name: /new conversation/i })).toBeDisabled();
+  });
+
+  it("lists the recent threads and opens the one chosen (#736)", async () => {
+    vi.mocked(listConversations).mockResolvedValue([
+      {
+        id: "c-1",
+        title: "Propagate secrets",
+        turn_count: 2,
+        created_at: "2026-10-22T10:00:00+00:00",
+        updated_at: "2026-10-22T10:00:00+00:00",
+      },
+    ]);
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: /message the studio/i });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+
+    const option = await screen.findByRole("option", { name: /propagate secrets/i });
+    await act(async () => {
+      fireEvent.click(option);
+    });
+
+    await waitFor(() => expect(fetchConversationTree).toHaveBeenCalledWith("c-1"));
   });
 });
 

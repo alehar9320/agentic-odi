@@ -13,6 +13,7 @@ import {
   PALETTE_COMMAND_IDS,
   buildPaletteItems,
   paletteOptionId,
+  threadPaletteItems,
   type PaletteItem,
 } from "../../lib/palette";
 import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
@@ -55,7 +56,15 @@ export function GlobalCommandPalette({
  * resets the query, the highlight, and the recents for the next open.
  */
 function PaletteBody({ onClose }: { onClose: () => void }) {
-  const { openPanel, closeCustomize } = useStudio();
+  const {
+    openPanel,
+    closeCustomize,
+    conversations,
+    conversationId,
+    openConversation,
+    refreshConversations,
+    pushToast,
+  } = useStudio();
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [recents, setRecents] = useState(() => readPaletteRecents());
@@ -69,6 +78,12 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
+  // The thread rows are read when the palette opens, so a thread started since
+  // the last reload is offered here too.
+  useEffect(() => {
+    void refreshConversations();
+  }, [refreshConversations]);
+
   const commandsAvailable = hasCommandRunner();
   const disabled = useMemo(() => {
     const set = new Set<string>();
@@ -80,8 +95,11 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     return set;
   }, [commandsAvailable]);
   const items = useMemo(
-    () => buildPaletteItems(query, recents, disabled),
-    [query, recents, disabled],
+    () => [
+      ...threadPaletteItems(query, conversations, conversationId),
+      ...buildPaletteItems(query, recents, disabled),
+    ],
+    [query, conversations, conversationId, recents, disabled],
   );
   // Filtering can shrink the list under the highlight; clamp at read instead of
   // writing state from an effect.
@@ -91,6 +109,18 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
 
   function choose(item: PaletteItem) {
     if (!item.enabled) {
+      return;
+    }
+    if (item.destination.kind === "thread") {
+      closeCustomize();
+      // Choosing the thread already on the mainstage means "stay here":
+      // reopening it would stop its reply and reload the saved turns.
+      if (item.destination.conversationId !== conversationId) {
+        void openConversation(item.destination.conversationId).catch(() =>
+          pushToast("error", "I couldn't open that conversation."),
+        );
+      }
+      onClose();
       return;
     }
     if (item.destination.kind === "panel") {
