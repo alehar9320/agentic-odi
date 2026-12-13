@@ -56,6 +56,29 @@ def test_validate_schedule_expression_rejects_invalid():
         validate_schedule_expression("25 25 * * *")
 
 
+def test_a_past_iso_timestamp_names_the_real_problem():
+    now = _utc(2026, 1, 1, 0)
+
+    with pytest.raises(ValueError, match="in the past"):
+        compute_next_run("2020-01-01T00:00:00+00:00", now=now)
+
+
+def test_an_invalid_iso_timestamp_is_not_misreported_as_cron():
+    now = _utc(2026, 1, 1, 0)
+
+    with pytest.raises(ValueError, match="ISO-8601"):
+        compute_next_run("2026-13-45T99:99:99", now=now)
+    with pytest.raises(ValueError, match="ISO-8601"):
+        compute_next_run("2026-13-45", now=now)
+
+
+def test_future_iso_timestamps_still_return_the_instant():
+    now = _utc(2026, 1, 1, 0)
+
+    assert compute_next_run("2026-06-01T10:00:00Z", now=now) == _utc(2026, 6, 1, 10)
+    assert compute_next_run("2026-06-01", now=now) == _utc(2026, 6, 1, 0)
+
+
 def test_is_due_when_next_run_has_passed():
     now = _utc(2026, 11, 13, 10, 0)
     assert is_due("@daily", last_run=_utc(2026, 11, 12, 0, 0), now=now)

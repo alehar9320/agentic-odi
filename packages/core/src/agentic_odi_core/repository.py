@@ -157,15 +157,10 @@ def compute_evidence_fingerprint(
     ``url`` and ``raw`` describe the same customer quote / observation, so a
     repeat import or promotion must not create a duplicate evidence row.
     """
-    payload = "|".join(
-        [
-            source_kind,
-            source_name,
-            name,
-            content,
-            url or "",
-            json.dumps(raw or {}, sort_keys=True),
-        ]
+    payload = json.dumps(
+        [source_kind, source_name, name, content, url or "", raw or {}],
+        sort_keys=True,
+        separators=(",", ":"),
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -309,6 +304,7 @@ class Repository(Protocol):
         status: CandidateStatus | None = None,
         limit: int | None = None,
         offset: int = 0,
+        interview_id: str | None = None,
     ) -> list[ExtractedCandidate]: ...
     def update_extracted_candidate(
         self, candidate_id: str, updates: dict
@@ -852,12 +848,15 @@ class InMemoryRepository:
         status: CandidateStatus | None = None,
         limit: int | None = None,
         offset: int = 0,
+        interview_id: str | None = None,
     ) -> list[ExtractedCandidate]:
         items = list(self.extracted_candidates.values())
         if quote_id is not None:
             items = [c for c in items if c.quote_id == quote_id]
         if job_id is not None:
             items = [c for c in items if c.job_id == job_id]
+        if interview_id is not None:
+            items = [c for c in items if c.interview_id == interview_id]
         if status is not None:
             items = [c for c in items if c.status is status]
         return page(items, limit, offset)
@@ -1130,6 +1129,8 @@ class InMemoryRepository:
     def list_messages(
         self, conversation_id: str, limit: int | None = None, before: str | None = None
     ) -> list[Message]:
+        if limit is not None and limit < 0:
+            raise ValueError("limit must be >= 0")
         items = [
             message
             for message in self.messages.values()
@@ -1137,10 +1138,11 @@ class InMemoryRepository:
         ]
         if before is not None:
             ids = [message.id for message in items]
-            if before in ids:
-                items = items[: ids.index(before)]
+            if before not in ids:
+                raise ValueError(f"unknown message: {before}")
+            items = items[: ids.index(before)]
         if limit is not None:
-            items = items[-limit:]
+            items = items[-limit:] if limit else []
         return items
 
     def save_brief(self, brief: Brief) -> Brief:
@@ -1309,7 +1311,13 @@ class InMemoryRepository:
         return new_interview
 
     def delete_interview(self, interview_id: str) -> list[str]:
-        """Delete an interview and cascade its quotes; return the removed quote ids."""
+        """Delete an interview and cascade its quotes; return the removed quote ids.
+
+        Evidence written from a quote **survives** the interview: the verbatim
+        content and the interview title stay readable, and only the
+        ``raw['quote_id']`` pointer is nulled, because the quote it named is
+        gone. A decision made from that evidence must outlive the file.
+        """
         if interview_id not in self.interviews:
             return []
         self._append_event()
@@ -1321,6 +1329,10 @@ class InMemoryRepository:
             c for c, v in self.outcome_candidates.items() if v.interview_id == interview_id
         ]:
             del self.outcome_candidates[candidate_id]
+
+        for evidence in self.evidence.values():
+            if evidence.raw.get("interview_id") == interview_id:
+                evidence.raw["quote_id"] = None
         return removed
 
     def add_quote(self, quote: InterviewQuote) -> InterviewQuote:
