@@ -6,6 +6,8 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
@@ -2056,7 +2058,30 @@ class SQLiteRepository(Repository):
 
     def reload(self) -> None:
         """Re‑load the local snapshot from the event store."""
-        self._load_snapshot()
+        with self._lock:
+            self._load_snapshot()
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Run a multi-event write as one atomic unit.
+
+        The SQLite transaction is opened before the first append, so a failure
+        anywhere in the block rolls back every event it wrote. The in-memory
+        projection is re-read from the surviving log on failure, so a caller
+        never sees rows the database no longer has. ``self._lock`` is re-entrant,
+        so the repository methods called inside the block keep working.
+        """
+        with self._lock:
+            try:
+                with self.store.write_transaction():
+                    yield
+            except BaseException as exc:
+                log.warning(
+                    "sqlite transaction rolled back (%s)",
+                    type(exc).__name__,
+                )
+                self._load_snapshot()
+                raise
 
     def commit(self) -> None:
         """Flush any open transaction in the event store to disk."""
