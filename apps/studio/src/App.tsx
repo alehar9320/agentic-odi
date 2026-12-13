@@ -398,7 +398,11 @@ function StudioShell() {
           </main>
         </div>
       </div>
-      {peek && !isMobile ? <PeekDrawer target={peek} onClose={() => setPeek(null)} /> : null}
+      {/* The drawer belongs to a lens, so it renders only while one is open: a
+          peek left over from a closed lens must not sit over the thread. */}
+      {peek && activePanel && !isMobile ? (
+        <PeekDrawer target={peek} onClose={() => setPeek(null)} />
+      ) : null}
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <ConnectorSuggestionModal />
