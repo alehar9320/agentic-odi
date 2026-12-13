@@ -36,7 +36,11 @@ LABEL = "ai-merge-safe"
 SENSITIVE_AREAS = frozenset({"area/ci", "area/infra", "area/release"})
 
 # File prefixes that are always off-limits for AI merge, regardless of area.
-SENSITIVE_PREFIXES = (".github/workflows/", ".ci/")
+# Grounded in pr_labels' area roots: ".github/" is area/ci, "infra/" is
+# area/infra. scripts/ and packaging/ (area/release) stay label-gated:
+# scripts/ is the primary contribution tree, so path-blocking it would
+# nullify this label's purpose.
+SENSITIVE_PREFIXES = (".github/", ".ci/", "infra/")
 
 # Telemetry labels that disqualify a PR from AI merge.
 DISQUALIFYING_TELEMETRY = frozenset({"breaking change", "needs deep dive", "telemetry invalid"})
@@ -53,13 +57,34 @@ MERGE_SAFE_SIZES = frozenset({"size/XS", "size/S"})
 MANAGED_LABELS: frozenset[str] = frozenset({LABEL})
 
 
+def _normalize_path(path) -> str:
+    """Canonical repo-relative form: forward slashes, no leading ``./`` or ``/``.
+
+    A leading ``./`` must not dodge prefix gates (``./.github/...``), and
+    Windows separators must not dodge them either.
+    """
+    normalized = (path or "").replace("\\", "/").lstrip("/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized
+
+
 def _paths(filenames):
-    return [f.replace("\\", "/") for f in filenames or []]
+    return [_normalize_path(f) for f in filenames or []]
 
 
 def _is_removed(entry) -> bool:
     """A file the pull request deletes (GitHub files API reports ``removed``)."""
     return (entry.get("status") or "").lower() == "removed"
+
+
+def _removes_or_renames(entry) -> bool:
+    """True for deletions and renames -- both removal shapes.
+
+    A rename away from a protected path deletes it just as surely as a
+    removal, and a rename onto a protected path displaces it.
+    """
+    return (entry.get("status") or "").lower() in {"removed", "renamed"}
 
 
 def _load_protected_files() -> str:
@@ -75,18 +100,22 @@ def _load_protected_files() -> str:
 
 
 def _deleted_protected_file(files, protected_text) -> bool:
-    """True when a protected file is deleted by this pull request."""
+    """True when a protected file is removed or renamed by this pull request.
+
+    Both ends of a rename count: renaming a protected file away deletes it,
+    and renaming another file onto its path displaces it.
+    """
     protected = {
-        line.strip()
+        _normalize_path(line.strip())
         for line in protected_text.splitlines()
         if line.strip() and not line.startswith("#")
     }
     for entry in files or []:
-        if not isinstance(entry, dict) or not _is_removed(entry):
+        if not isinstance(entry, dict) or not _removes_or_renames(entry):
             continue
-        path = entry.get("filename", "").replace("\\", "/")
-        if path in protected:
-            return True
+        for key in ("filename", "previous_filename"):
+            if _normalize_path(entry.get(key, "")) in protected:
+                return True
     return False
 
 
@@ -129,6 +158,11 @@ def compute_ai_merge_label(facts: dict, protected_files_text: str | None = None)
 
     files = facts.get("files") or []
     filenames = [e.get("filename", "") for e in files if isinstance(e, dict)]
+    # Previous (rename-source) paths participate in path-based gates:
+    # renaming pyproject.toml or a workflow away must not dodge them by
+    # changing the current filename.
+    previous_filenames = [e.get("previous_filename", "") for e in files if isinstance(e, dict)]
+    all_filenames = filenames + previous_filenames
     labels = set(facts.get("labels") or [])
 
     # Gate 6: hygiene — open, targets main, not a draft.
@@ -155,9 +189,9 @@ def compute_ai_merge_label(facts: dict, protected_files_text: str | None = None)
     if labels & DISQUALIFYING_TELEMETRY:
         return set()
     # Gate 5: non-sensitive areas.
-    if is_dependency_change(filenames):
+    if is_dependency_change(all_filenames):
         return set()
-    if _touches_sensitive_area(filenames, labels):
+    if _touches_sensitive_area(all_filenames, labels):
         return set()
     if _deleted_protected_file(files, protected_files_text):
         return set()

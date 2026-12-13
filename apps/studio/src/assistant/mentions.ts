@@ -2,9 +2,11 @@
  * Canvas record mentions for the composer `@` popover (#426).
  *
  * Pure adapter over the active canvas snapshot: builds mention candidates for
- * jobs, steps, outcomes, and evidence, ranks matches by exact id, prefix, then
- * recency, caps at 50 items, and serializes/parses `@<id>` tokens without ever
- * inventing records on the client.
+ * jobs, steps, outcomes, and evidence, ranks matches by exact id, then prefix,
+ * then the order the canvas lists them (newest first within each kind — the
+ * records carry no shared timestamp, so kinds keep a fixed order between them),
+ * caps at 50 items, and serializes/parses `@<id>` tokens without ever inventing
+ * records on the client.
  */
 
 import { useMemo } from "react";
@@ -138,7 +140,7 @@ function matchRank(item: MentionCandidate, lowerQuery: string): number {
   return 2;
 }
 
-/** Filters, ranks (exact id, starts-with, recency), and caps canvas mentions at 50. */
+/** Filters, ranks (exact id, starts-with, canvas order), and caps mentions at 50. */
 export function toMentionItems(
   canvas: CanvasData | null | undefined,
   query = "",

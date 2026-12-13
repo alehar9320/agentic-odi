@@ -35,7 +35,7 @@
       "licence": "MIT",
       "upstreamIssue": "assistant-ui, registry item elements-directive-text",
       "integrity": "sha256-d519c538ca5319749fad7af84831dcd5f5b00c4640ae3a8d848888ae88086b14",
-      "localEdits": "inlined directive-text component export alongside createDirectiveText factory and adapted chip Tailwind classes to .aui-directive-chip"
+      "localEdits": "inlined directive-text component export alongside createDirectiveText factory, adapted chip Tailwind classes to .aui-directive-chip, and added renderText/isMention options so the message keeps its markdown around a chip and an unknown id stays plain text"
     },
     "components/assistant/draft-restore.tsx": {
       "source": "https://r.assistant-ui.com/elements-draft-restore.json",

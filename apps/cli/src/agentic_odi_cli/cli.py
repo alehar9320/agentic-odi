@@ -16,9 +16,12 @@ import typer
 from agentic_odi_cli import context, paths, update, version
 from agentic_odi_cli.alternatives import alternatives_app
 from agentic_odi_cli.backend import run_tool
+from agentic_odi_cli.bets import bets_app
+from agentic_odi_cli.brief import brief_app
 from agentic_odi_cli.connectors import connectors_app
 from agentic_odi_cli.customer_outcomes import customer_outcomes_app, score
 from agentic_odi_cli.data import data_app
+from agentic_odi_cli.decide import decide_app
 from agentic_odi_cli.demo import demo_app
 from agentic_odi_cli.desired_outcomes import desired_outcomes_app
 from agentic_odi_cli.evidence import evidence_app
@@ -29,7 +32,10 @@ from agentic_odi_cli.onboard import maybe_run_first_launch
 from agentic_odi_cli.profile import app as profile_app
 from agentic_odi_cli.profile import setup_wizard
 from agentic_odi_cli.render import render_funnel_summary, render_job_summary
+from agentic_odi_cli.review import review_app
+from agentic_odi_cli.roadmap import roadmap_app
 from agentic_odi_cli.schedule import schedule_app
+from agentic_odi_cli.score_pass import score_pass
 from agentic_odi_cli.segments import segments_app
 from agentic_odi_cli.settings import settings_app
 from agentic_odi_cli.signals import signals_app
@@ -55,6 +61,12 @@ app.add_typer(steps_app, name="steps", help="Manage Job-map Steps.")
 app.add_typer(desired_outcomes_app, name="desired-outcomes", help="Manage desired Outcomes.")
 app.add_typer(survey_app, name="survey", help="Import survey responses as measured scores.")
 app.add_typer(evidence_app, name="evidence", help="Manage evidence captured from connectors.")
+app.add_typer(brief_app, name="brief", help="Render the factual case for a job.")
+app.add_typer(decide_app, name="decide", help="Record a decision with its rejected options.")
+app.add_typer(roadmap_app, name="roadmap", help="Render a job's outcome roadmap.")
+app.add_typer(review_app, name="review", help="Re-examine a past decision against today.")
+app.add_typer(bets_app, name="bets", help="Record, list and advance bets.")
+app.add_typer(customer_outcomes_app, name="customer-outcomes", help="Manage Customer Outcomes")
 app.add_typer(
     interviews_app,
     name="interviews",
@@ -70,7 +82,6 @@ app.add_typer(
     name="solutions",
     help="Propose and review solutions for underserved outcomes.",
 )
-app.add_typer(customer_outcomes_app, name="customer-outcomes", help="Manage Customer Outcomes")
 app.add_typer(alternatives_app, name="alternatives", help="Record what customers use today.")
 app.add_typer(demo_app, name="demo", help="Load a labelled sample workspace on purpose.")
 app.add_typer(
@@ -105,7 +116,38 @@ app.add_typer(
     help="Alias for customer-outcomes.",
     hidden=True,
 )
-app.command(name="score")(score)
+
+
+@app.command(name="score")
+def score_command(
+    importance: float | None = typer.Argument(
+        None, min=1.0, max=10.0, help="Importance (with satisfaction) to compute a score"
+    ),
+    satisfaction: float | None = typer.Argument(
+        None, min=1.0, max=10.0, help="Satisfaction (with importance) to compute a score"
+    ),
+    job: str | None = typer.Option(None, "--job", help="Only outcomes of this Job"),
+    unscored: bool = typer.Option(False, "--unscored", help="Only outcomes with no score yet"),
+    limit: int | None = typer.Option(None, "--limit", help="Score at most this many outcomes"),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
+) -> None:
+    """Compute an ODI Opportunity Score, or walk many outcomes at the keyboard.
+
+    With two numbers, ``score 8 2`` prints the ODI opportunity score. With no
+    numbers, ``score`` opens the scoring pass: one outcome at a time, ``1-10``
+    for importance then satisfaction, ``s`` skip, ``u`` undo, ``q`` quit.
+    """
+    if (importance is None) != (satisfaction is None):
+        typer.secho(
+            "Error: pass both importance and satisfaction, or neither to open the pass.",
+            fg="red",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    if importance is not None and satisfaction is not None:
+        score(importance, satisfaction, json_output)
+        return
+    score_pass(job=job, unscored=unscored, limit=limit, json_output=json_output)
 
 
 @app.command(name="doctor")
@@ -271,9 +313,20 @@ def _export_payload(job_id: str | None) -> dict[str, Any]:
         jobs = [run_tool("get_job", {"job_id": job_id})]
     steps: list[Any] = []
     outcomes: list[Any] = []
+    decisions: list[Any] = []
+    bets: list[Any] = []
     for job in jobs:
         steps.extend(run_tool("get_job_map", {"job_id": job["id"]}))
         outcomes.extend(run_tool("get_outcomes", {"job_id": job["id"]}))
+        decisions.extend(run_tool("list_decisions", {"job_id": job["id"]}))
+        bets.extend(run_tool("list_bets", {"job_id": job["id"]}))
+    score_histories = [
+        {
+            "outcome_id": outcome["id"],
+            "history": run_tool("get_outcome_history", {"outcome_id": outcome["id"]}),
+        }
+        for outcome in outcomes
+    ]
     scope: dict[str, Any] = {"job_id": job_id} if job_id is not None else {}
     return {
         "format": "agentic-odi-export",
@@ -285,6 +338,9 @@ def _export_payload(job_id: str | None) -> dict[str, Any]:
         "outcomes": outcomes,
         "customer_outcomes": run_tool("list_customer_outcomes", scope),
         "evidence": run_tool("list_evidence", scope),
+        "decisions": decisions,
+        "bets": bets,
+        "score_histories": score_histories,
     }
 
 
@@ -410,35 +466,6 @@ def spine_cmd(
         typer.echo(rendered)
 
 
-@app.command(name="brief")
-def brief_cmd(
-    subject_id: str = typer.Argument(..., help="Outcome ID to render the brief for."),
-    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
-) -> None:
-    """Render the decision brief for one outcome, with each figure's basis.
-
-    Every numeral in the brief is interpolated from the stored outcome; the
-    ``basis`` line says where it came from, so a figure with no data reads
-    "0 decisions recorded" rather than a placeholder.
-    """
-    brief = run_tool("get_brief", {"subject_id": subject_id})
-    if json_output:
-        typer.echo(json.dumps(brief, indent=2))
-        return
-    if not isinstance(brief, dict):
-        typer.echo(str(brief))
-        return
-    typer.echo(brief.get("headline", ""))
-    typer.echo("")
-    rows = [(figure["name"], figure.get("value")) for figure in brief.get("figures", [])]
-    width = max((len(name) for name, _ in rows), default=0)
-    for figure in brief.get("figures", []):
-        value = figure.get("value")
-        shown = f"{value:.2f}" if isinstance(value, (int, float)) else "—"
-        typer.echo(f"{figure['name'].ljust(width)}  {shown}")
-        typer.echo(f"{' '.ljust(width)}  {figure.get('basis', '')}")
-
-
 @app.command(name="store")
 def store_cmd(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
@@ -486,7 +513,7 @@ app.command(name="setup", help="Configure product baseline interactively.")(setu
 @app.command(name="summary")
 def summary(
     job_id: str = typer.Argument(..., help="Job ID"),
-    top: int = typer.Option(5, "--top", help="How many underserved outcomes to show."),
+    top: int = typer.Option(5, "--top", min=0, help="How many underserved outcomes to show."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
 ) -> None:
     """Summarize a Job's map coverage and its biggest opportunities."""
@@ -779,3 +806,44 @@ def update_cmd(
 
 if __name__ == "__main__":
     app()
+
+
+@app.command("backup")
+def backup_cmd(
+    db_path: str | None = typer.Option(  # noqa: B008
+        None, "--db", help="Database to snapshot (default: the local store)."
+    ),
+) -> None:
+    """Write a verified snapshot of the local database."""
+    from agentic_odi_core.recovery import backup_database
+
+    path = db_path or context.config().db_path or _default_db_path()
+    try:
+        out = backup_database(path)
+    except (OSError, RuntimeError) as exc:
+        typer.echo(f"Backup failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Backup written: {out}")
+
+
+@app.command("restore")
+def restore_cmd(
+    backup_file: str = typer.Argument(..., help="Snapshot to restore from."),
+    db_path: str | None = typer.Option(  # noqa: B008
+        None, "--db", help="Database to replace (default: the local store)."
+    ),
+) -> None:
+    """Restore a verified backup, keeping the current file as .pre-restore."""
+    from agentic_odi_core.recovery import restore_database
+
+    path = db_path or context.config().db_path or _default_db_path()
+    try:
+        safety = restore_database(backup_file, path)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Restore failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Restored. Previous file kept as {safety}")
+
+
+def _default_db_path() -> str:
+    return os.path.expanduser("~/.agentic-odi/odi.db")

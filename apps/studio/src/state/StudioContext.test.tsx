@@ -5,6 +5,7 @@ import "fake-indexeddb/auto";
 
 import { SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/session";
 import { queuedUserMessage } from "../assistant/queue";
+import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { getStudioBff } from "../bff/index";
 import {
   CountedStudio,
@@ -126,6 +127,7 @@ let catalogFetches = 0;
 let featuredFetches = 0;
 let capabilityProbes = 0;
 let approvalCalls: Record<string, unknown>[] = [];
+let scoreCalls: unknown[] = [];
 let headPatches: Record<string, unknown>[] = [];
 /** When true, a memory write never reaches the sidecar and falls to the BFF. */
 let memoryWriteFails = false;
@@ -306,6 +308,22 @@ function route(
       });
     }
     return json({ jobs: [], steps: [], outcomes: [], source: "local", ...canvasRecords });
+  }
+  if (url.startsWith("/api/outcomes/score-batch")) {
+    scoreCalls.push(JSON.parse(String(init?.body ?? "[]")));
+    const [item] = JSON.parse(String(init?.body ?? "[]")) as Record<string, unknown>[];
+    return json({
+      ok: true,
+      results: [
+        {
+          outcome_id: item.outcome_id,
+          importance: item.importance,
+          satisfaction: item.satisfaction,
+          ok: true,
+          outcome: { id: item.outcome_id },
+        },
+      ],
+    });
   }
   if (writeFails && isCanvasWrite(url, init?.method)) {
     return new Response(JSON.stringify({ detail: "Sidecar unreachable" }), {
@@ -513,6 +531,53 @@ describe("StudioContext memory and resume", () => {
     );
 
     expect(result.current.focusedSubject).toEqual({ kind: "outcome", id: "O-9" });
+  });
+
+  it("opens the subject a shared address names, not only its lens", () => {
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({
+        schema_version: SESSION_SCHEMA_VERSION,
+        job_id: null,
+        step_id: null,
+        outcome_id: "O-9",
+      }),
+    );
+    window.history.replaceState({}, "", "/t/c-1/landscape/outcome/O-12");
+
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+
+    // The address wins over the stored session: the link names O-12.
+    expect(result.current.focusedSubject).toEqual({ kind: "outcome", id: "O-12" });
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}")).toMatchObject({
+      outcome_id: "O-12",
+    });
+  });
+
+  it("restores an evidence subject on back/forward", () => {
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+
+    act(() => {
+      window.history.replaceState({}, "", "/t/c-1/evidence/evidence/ev-7");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    expect(result.current.focusedSubject).toEqual({ kind: "evidence", id: "ev-7" });
+    expect(result.current.focusedEvidenceId).toBe("ev-7");
   });
 
   it("remembers the subject the user navigates to", () => {
@@ -865,6 +930,79 @@ describe("StudioContext failures", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("keeps the last known capabilities when a later probe fails (#516)", async () => {
+    const known: Capability[] = [
+      {
+        id: "local-data",
+        label: "Local canvas data",
+        description: "Jobs, steps, and outcomes stored in your browser.",
+        status: "available",
+      },
+      {
+        id: "sidecar-mcp",
+        label: "Sidecar MCP",
+        description: "Runs MCP servers through the sidecar.",
+        status: "available",
+      },
+    ];
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(known);
+    try {
+      const { result } = renderHook(
+        () => {
+          const studio = useStudio();
+          const toasts = useToasts();
+          return { ...studio, toasts };
+        },
+        { wrapper: StudioProvider },
+      );
+
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(result.current.capabilities).toEqual(known);
+      const checkedAt = result.current.deviceStatus.checkedAt;
+      expect(checkedAt).not.toBeNull();
+
+      statuses.mockRejectedValue(new Error("probe exploded"));
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+
+      expect(result.current.capabilities).toEqual(known);
+      expect(result.current.deviceStatus.checkedAt).toBe(checkedAt);
+    } finally {
+      statuses.mockRestore();
+    }
+  });
+
+  it("reads unknown, not absent, when the first capability probe fails (#516)", async () => {
+    const statuses = vi
+      .spyOn(capabilityRegistry, "statuses")
+      .mockRejectedValue(new Error("probe exploded"));
+    try {
+      const { result } = renderHook(
+        () => {
+          const studio = useStudio();
+          const toasts = useToasts();
+          return { ...studio, toasts };
+        },
+        { wrapper: StudioProvider },
+      );
+
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+
+      expect(result.current.capabilities).toEqual([]);
+      expect(result.current.deviceStatus.checkedAt).toBeNull();
+      expect(result.current.deviceStatus.local).toBe("unknown");
+      expect(result.current.deviceStatus.model).toBe("unknown");
+      expect(result.current.deviceStatus.sidecar).toBe("unknown");
+    } finally {
+      statuses.mockRestore();
+    }
   });
 
   it("keeps the question and the failed turn when the stream reports an error", async () => {
@@ -3101,10 +3239,11 @@ describe("Studio render budget (#502)", () => {
   // twice; one health flip reaches every surface, and turns a single boolean
   // into five renders of the banner area.
   const STREAM_BUDGET = { banners: 2, composer: 5, landscape: 2, rail: 2 };
-  // 41, not 40: the composer hosts the lazily loaded `@` mention popover (#426),
-  // whose chunk arrives once during the twenty keystrokes and commits the
-  // boundary it suspends. Steady state is still two renders per keystroke.
-  const TYPING_BUDGET = { banners: 0, composer: 41, landscape: 0, rail: 0 };
+  // 43, not 40: the composer hosts the lazily loaded `@` mention popover (#426).
+  // The test imports its chunk first, so the popover's one-time mount and the
+  // commit that resolves the boundary it suspends are a fixed three on top of
+  // the steady two renders per keystroke — the same number in every run.
+  const TYPING_BUDGET = { banners: 0, composer: 43, landscape: 0, rail: 0 };
   const HEALTH_BUDGET = { banners: 5, composer: 1, landscape: 1, rail: 1 };
 
   it("streams forty deltas within its budget", async () => {
@@ -3244,6 +3383,9 @@ describe("Studio render budget (#502)", () => {
   });
 
   it("takes twenty keystrokes within its budget", async () => {
+    // Load the `@` popover's chunk before the count starts: its one commit is
+    // then a fixed cost of the run instead of a race with the import.
+    await import("../components/chat/MentionPopover");
     await countedStudio();
     const input = screen.getByRole("textbox", { name: "Message the studio" });
 
@@ -3575,5 +3717,67 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+  });
+});
+
+describe("StudioContext scoring", () => {
+  beforeEach(() => {
+    bootCorrupt = false;
+    localStorage.clear();
+    chatBody = null;
+    chatStream = null;
+    chatFailure = null;
+    chatAttempts = 0;
+    chatAborts = false;
+    canvasFails = false;
+    connectorFetches = 0;
+    llmTransportFails = false;
+    llmHealthFetches = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)),
+    );
+    scoreCalls = [];
+    approvalCalls = [];
+    headPatches = [];
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("scores one outcome through the shared batch endpoint", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    let item: Awaited<ReturnType<typeof result.current.scoreOutcome>> | undefined;
+    await act(async () => {
+      item = await result.current.scoreOutcome({
+        outcome_id: "O-101",
+        importance: 9,
+        satisfaction: 3,
+      });
+    });
+
+    expect(item?.ok).toBe(true);
+    // One item per call: the same endpoint the CLI's `odi score` writes through.
+    expect(scoreCalls).toEqual([
+      [{ outcome_id: "O-101", importance: 9, satisfaction: 3 }],
+    ]);
+  });
+
+  it("carries a null pair so an unscored outcome can be restored", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    await act(async () => {
+      await result.current.scoreOutcome({
+        outcome_id: "O-101",
+        importance: null,
+        satisfaction: null,
+      });
+    });
+
+    expect(scoreCalls).toEqual([[{ outcome_id: "O-101", importance: null, satisfaction: null }]]);
   });
 });

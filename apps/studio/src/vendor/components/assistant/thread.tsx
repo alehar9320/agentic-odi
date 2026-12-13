@@ -27,6 +27,8 @@ import { cn } from "@/lib/utils";
 export type ThreadElementProps = {
   /** The empty thread: the Element centers the welcome slot above the footer. */
   empty?: boolean;
+  /** Rendered inside the root, behind the viewport (e.g. ambient light-field). */
+  backdrop?: ReactNode;
   /** Rendered inside the root, above the scroll frame (the bar and toolbar). */
   header?: ReactNode;
   /** The empty-thread slot, centered while `empty`. */
@@ -46,6 +48,7 @@ export type ThreadElementProps = {
 
 export const ThreadElement: FC<ThreadElementProps> = ({
   empty = false,
+  backdrop,
   header,
   welcome,
   messages,
@@ -58,6 +61,7 @@ export const ThreadElement: FC<ThreadElementProps> = ({
     className={cn("aui-root aui-thread-root chat", className)}
     aria-label={ariaLabel}
   >
+    {backdrop}
     {header}
     <ThreadPrimitive.Viewport
       data-slot="aui_thread-viewport"
