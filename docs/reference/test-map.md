@@ -523,6 +523,7 @@ isolation, and coverage rules stay in
 | `tests/e2e/__init__.py` | — |
 | `tests/e2e/test_spine.py` | End-to-end proof: one quote travels the whole spine and survives a reopen. |
 | `tests/scripts/conftest.py` | Make the standalone scripts in scripts/ importable under pytest. |
+| `tests/scripts/test_addressing_ai_review_comments_skill.py` | Contract and unit tests for the addressing-ai-review-comments skill. |
 | `tests/scripts/test_artifact_a11y.py` | The shared structural audit for artifact HTML (issue ALH-238). |
 | `tests/scripts/test_artifact_inventory.py` | The renderer inventory and the gate that keeps it true. |
 | `tests/scripts/test_assistant_ui_ledger.py` | Tests for the per-capability assistant-ui ledger in scripts/assistant_ui_ledger.py. |

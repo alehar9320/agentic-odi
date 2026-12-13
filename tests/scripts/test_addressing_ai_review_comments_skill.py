@@ -107,3 +107,15 @@ def test_fetcher_cli_reads_input_json(tmp_path: Path, capsys) -> None:
     assert len(out) == 1
     assert out[0]["id"] == 99
     assert out[0]["line"] == 96
+
+
+def test_clean_comment_body_strips_details_with_attributes() -> None:
+    fetcher = _load_fetcher()
+    raw = "<details open><summary>Prompt</summary>\nDo X.\n</details>\nReal finding."
+    assert fetcher.clean_comment_body(raw) == "Real finding."
+
+
+def test_flatten_pages_handles_slurped_and_flat_payloads() -> None:
+    fetcher = _load_fetcher()
+    assert fetcher._flatten_pages([[{"id": 1}], [{"id": 2}]]) == [{"id": 1}, {"id": 2}]
+    assert fetcher._flatten_pages([{"id": 1}]) == [{"id": 1}]

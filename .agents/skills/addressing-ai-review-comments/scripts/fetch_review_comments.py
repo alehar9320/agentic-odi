@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-_DETAILS_BLOCK_RE = re.compile(r"<details>.*?</details>", re.DOTALL | re.IGNORECASE)
-_PICTURE_BLOCK_RE = re.compile(r"<picture>.*?</picture>", re.DOTALL | re.IGNORECASE)
+_DETAILS_BLOCK_RE = re.compile(r"<details\b[^>]*>.*?</details>", re.DOTALL | re.IGNORECASE)
+_PICTURE_BLOCK_RE = re.compile(r"<picture\b[^>]*>.*?</picture>", re.DOTALL | re.IGNORECASE)
 _IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 
@@ -71,6 +71,15 @@ def compact_comments(
     return compacted
 
 
+def _flatten_pages(payload: object) -> list[dict[str, Any]]:
+    """Flatten ``gh api --paginate --slurp`` page arrays into one list."""
+    if not isinstance(payload, list):
+        return []
+    if payload and all(isinstance(page, list) for page in payload):
+        return [item for page in payload for item in page]
+    return payload
+
+
 def _detect_repo() -> str:
     proc = subprocess.run(
         ["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
@@ -83,12 +92,12 @@ def _detect_repo() -> str:
 
 def _fetch_from_github(repo: str, pr: int) -> list[dict[str, Any]]:
     proc = subprocess.run(
-        ["gh", "api", "--paginate", f"repos/{repo}/pulls/{pr}/comments"],
+        ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/pulls/{pr}/comments"],
         capture_output=True,
         text=True,
         check=True,
     )
-    return json.loads(proc.stdout)
+    return _flatten_pages(json.loads(proc.stdout))
 
 
 def main(argv: list[str] | None = None) -> int:
