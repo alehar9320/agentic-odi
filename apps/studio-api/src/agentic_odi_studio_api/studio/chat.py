@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
@@ -52,6 +53,7 @@ from agentic_odi_studio_api.studio.memory import OBSERVATION_KINDS, StudioMemory
 from agentic_odi_studio_api.studio.observability import log_turn
 from agentic_odi_studio_api.studio.probes import check_llm_health, is_endpoint_reachable
 from agentic_odi_studio_api.studio.schemas import (
+    MAX_ATTACHMENTS,
     AttachmentRef,
     ChatMessage,
     ChatRequest,
@@ -70,8 +72,8 @@ MAX_TOOL_ROUNDS = 3
 #: and suggesting a memory observation retain their existing conversation flow.
 _LOCAL_UNGATED_TOOLS = frozenset({"remember", RENDER_UI_TOOL})
 
-#: Attachments are context, not a corpus: five files, and a bounded slice of each.
-MAX_ATTACHMENTS = 5
+#: Attachments are context, not a corpus: five files (MAX_ATTACHMENTS,
+#: single-sourced in schemas where the parse bound lives), bounded slices.
 MAX_ATTACHMENT_TEXT = 20_000
 
 #: A single tool result is summarized for the source chip, never quoted whole.
@@ -217,11 +219,22 @@ def _attachment_block(attachments: list[AttachmentRef]) -> str:
     return "\n\n".join(blocks)
 
 
+#: Only genuine base64 image data URLs may be forwarded to the backend:
+#: the embedded media type must match the declared content_type, so a
+#: client-supplied label alone can never smuggle a remote URL or a
+#: non-image payload through as an image part.
+_IMAGE_DATA_URL = re.compile(r"^data:(image/[a-z0-9.+-]+);base64,", re.IGNORECASE)
+
+
 def _image_parts(attachments: list[AttachmentRef]) -> list[dict[str, Any]]:
     parts: list[dict[str, Any]] = []
     for attachment in attachments[:MAX_ATTACHMENTS]:
-        if attachment.data_url and attachment.content_type.startswith("image/"):
-            parts.append({"type": "image_url", "image_url": {"url": attachment.data_url}})
+        if not attachment.data_url or not attachment.content_type.startswith("image/"):
+            continue
+        match = _IMAGE_DATA_URL.match(attachment.data_url)
+        if not match or match.group(1).lower() != attachment.content_type.lower():
+            continue
+        parts.append({"type": "image_url", "image_url": {"url": attachment.data_url}})
     return parts
 
 

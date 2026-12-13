@@ -111,6 +111,11 @@ PRIMARY_USER_KEYWORDS = {
 CONFIDENCE_THRESHOLD = 3
 
 
+def _keyword_count(lowered: str, keyword: str) -> int:
+    """Whole-word occurrences of ``keyword`` (optional plural) in ``lowered``."""
+    return len(re.findall(rf"\b{re.escape(keyword)}s?\b", lowered))
+
+
 def _infer_from_text(text: str, keyword_map: dict[str, str]) -> tuple[str | None, float]:
     """Derive a value from text using keyword matching.
 
@@ -120,7 +125,7 @@ def _infer_from_text(text: str, keyword_map: dict[str, str]) -> tuple[str | None
     best_match: str | None = None
     best_score = 0
     for keyword, value in keyword_map.items():
-        count = lowered.count(keyword)
+        count = _keyword_count(lowered, keyword)
         if count:
             score = count
             if score > best_score:
@@ -141,7 +146,7 @@ def infer_baseline(signals: PageSignals) -> tuple[profile.Baseline, dict[str, in
     scores: dict[str, int] = {}
     text = (signals.title or "") + " " + (signals.meta_description or "")
     for keyword, weight in DOMAIN_KEYWORDS.items():
-        count = text.lower().count(keyword)
+        count = _keyword_count(text.lower(), keyword)
         if count:
             scores[keyword] = count * weight
 

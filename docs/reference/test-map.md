@@ -29,6 +29,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_backend.py` | Backend seam: local SQLite backend and remote MCP backend. |
 | `apps/cli/tests/test_backend_edges.py` | Edge-case tests for backend validation, parsing, and MCP failures. |
 | `apps/cli/tests/test_backend_selection.py` | — |
+| `apps/cli/tests/test_brief_cli.py` | Tests for `odi brief export` (C4, ALH-35). |
 | `apps/cli/tests/test_build_info.py` | — |
 | `apps/cli/tests/test_candidates_cli.py` | Tests for the candidates CLI group and the interviews extract command (A4). |
 | `apps/cli/tests/test_chat_autocomplete.py` | Tests for the CLI chat autocomplete adapter. |
@@ -50,17 +51,24 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_evidence_cli.py` | Tests for the evidence CLI group. |
 | `apps/cli/tests/test_insight_commands.py` | The insight commands work on the local backend, without an MCP server. |
 | `apps/cli/tests/test_interviews_cli.py` | Tests for the interviews CLI group (A1). |
+| `apps/cli/tests/test_interviews_review.py` | Tests for the keyboard review pass (A5.2 · ALH-153). |
 | `apps/cli/tests/test_jobs_cli.py` | Tests for the Jobs CLI command group. |
 | `apps/cli/tests/test_link_outcome_errors.py` | Linking an outcome to an objective that does not exist is a backend error. |
 | `apps/cli/tests/test_links_cli.py` | Tests for the links CLI group. |
 | `apps/cli/tests/test_mascot.py` | The Odi banner: shape, colour, and when it is allowed to appear. |
+| `apps/cli/tests/test_memo_cli.py` | Tests for `odi decide memo` (M3-11/ALH-97). |
+| `apps/cli/tests/test_narrator.py` | Tests for the CLI narrator adapter (M3-04 / ALH-169). |
 | `apps/cli/tests/test_onboard.py` | Tests for first-run onboarding signal extraction and gating. |
+| `apps/cli/tests/test_outcome_value_cli.py` | Tests for `odi desired-outcomes value` (W1/ALH-64). |
 | `apps/cli/tests/test_paths.py` | — |
 | `apps/cli/tests/test_persistence.py` | Acceptance test: every ODI entity survives a fresh repository. |
 | `apps/cli/tests/test_profile.py` | — |
 | `apps/cli/tests/test_profile_cli.py` | Tests for profile management and setup wizard CLI commands. |
 | `apps/cli/tests/test_render.py` | Rendering: tables, blocks, JSON, truncation, and unicode safety. |
+| `apps/cli/tests/test_review_and_bets_cli.py` | Tests for `odi review show` and `odi bets` (C8/E1.2, ALH-39/ALH-159). |
+| `apps/cli/tests/test_roadmap_cli.py` | Tests for `odi roadmap show` (C7.2, ALH-160). |
 | `apps/cli/tests/test_schedule_cli.py` | — |
+| `apps/cli/tests/test_score_pass.py` | Tests for the keyboard scoring pass (A9 · ALH-22). |
 | `apps/cli/tests/test_segments_cli.py` | Tests for the segments and strategy CLI groups (Stages 5 and 6). |
 | `apps/cli/tests/test_settings_cli.py` | Tests for settings and feature flags CLI commands. |
 | `apps/cli/tests/test_signals_cli.py` | Tests for the signals CLI group. |
@@ -87,13 +95,17 @@ isolation, and coverage rules stay in
 | `apps/mcp-server/tests/test_import_side_effects.py` | Importing the MCP server must not build a store or touch the filesystem. |
 | `apps/mcp-server/tests/test_interviews.py` | MCP coverage for transcript import and the interview quote tools (A2). |
 | `apps/mcp-server/tests/test_odi.py` | — |
+| `apps/mcp-server/tests/test_outcome_value_mcp.py` | W1/ALH-64: record what an opportunity is worth through MCP. |
 | `apps/mcp-server/tests/test_parity.py` | — |
+| `apps/mcp-server/tests/test_pillar3_tools.py` | Pillar 3 through the MCP registry: a strategy must name the paths it beat. |
 | `apps/mcp-server/tests/test_port_config.py` | The MCP server port must be overridable for dev and multi-instance runs. |
 | `apps/mcp-server/tests/test_resources.py` | The read-only ``odi://`` surface: parity, paging, errors, and honesty. |
+| `apps/mcp-server/tests/test_review_and_bets.py` | C8/E1 (ALH-39, ALH-46): review a decision and track a bet through MCP. |
 | `apps/mcp-server/tests/test_segments.py` | Stage 5 and Stage 6 round-trip through the live MCP registry. |
 | `apps/mcp-server/tests/test_server_tools.py` | — |
 | `apps/mcp-server/tests/test_signals.py` | The three signal tools round-trip through the live MCP registry. |
 | `apps/mcp-server/tests/test_spine_tools.py` | The spine and candidate tools over the MCP boundary. |
+| `apps/mcp-server/tests/test_studio_token.py` | Tests for the MCP server's sidecar-token issuance and its file mode. |
 | `apps/mcp-server/tests/test_tool_branches.py` | Branch coverage for MCP tool prompts, errors, and full updates. |
 | `apps/mcp-server/tests/test_tool_progress.py` | Long tools report progress so the Studio can stop looking hung. |
 | `apps/mcp-server/tests/test_tool_spec_validation.py` | Startup validation refuses a contract that the server cannot serve. |
@@ -105,25 +117,30 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_app_spa.py` | Tests for the static SPA fallback and the local server entrypoint. |
 | `apps/studio-api/tests/test_boot_integrity.py` | Boot integrity and clean-shutdown tests for the Studio sidecar (issue #598). |
 | `apps/studio-api/tests/test_capability_routes.py` | The MCP health route and the capability probe must agree on one method. |
+| `apps/studio-api/tests/test_interview_import.py` | Router tests for importing a transcript from the thread (A2.2 / ALH-152). |
 | `apps/studio-api/tests/test_openapi_contract.py` | The committed Studio contract is generated, and its holes only close. |
 | `apps/studio-api/tests/test_probe_cache.py` | Tests for the LLM probe TTL cache and the ``/api/health/llm`` response. |
+| `apps/studio-api/tests/test_score_batch.py` | Router tests for the batch scoring endpoint (A9 / ALH-22). |
 | `apps/studio-api/tests/test_studio_alternatives.py` | Alternatives CRUD and the three-state solution query through the Studio API (M2-07). |
 | `apps/studio-api/tests/test_studio_api.py` | Tests for the Living Studio sidecar API (``/api/*``). |
 | `apps/studio-api/tests/test_studio_approvals.py` | The write-approval gate: it resolves once, expires, and never leaks. |
 | `apps/studio-api/tests/test_studio_auth.py` | Authentication requirements for the Living Studio sidecar API (``/api/*``). |
 | `apps/studio-api/tests/test_studio_brief.py` | The user's onboarding context must reach the model and the offline fallback. |
+| `apps/studio-api/tests/test_studio_candidate_review.py` | Router tests for candidate review decisions (A5.1a) and merges (A5.1b). |
 | `apps/studio-api/tests/test_studio_capabilities.py` | Tests for the sidecar capabilities manifest. |
 | `apps/studio-api/tests/test_studio_chat_branches.py` | Branch tests for the streaming tool loop in ``studio.chat``. |
 | `apps/studio-api/tests/test_studio_chat_prompt.py` | What the Studio's system prompt tells the agent to do before it scores. |
 | `apps/studio-api/tests/test_studio_chat_stream.py` | The turn's new parts: thinking, provenance, write approval, and attachments. |
 | `apps/studio-api/tests/test_studio_chat_ui.py` | Tests for the ``render_ui`` local tool in the streaming tool loop. |
 | `apps/studio-api/tests/test_studio_claims.py` | The claim contract: a sentence carries a record or says it does not. |
+| `apps/studio-api/tests/test_studio_compare.py` | C3 (ALH-34): the side-by-side comparison endpoint. |
 | `apps/studio-api/tests/test_studio_connectors.py` | — |
 | `apps/studio-api/tests/test_studio_connectors_router.py` | — |
 | `apps/studio-api/tests/test_studio_conversations.py` | Conversations keep a branch tree, and old rows still open. |
 | `apps/studio-api/tests/test_studio_csp.py` | Content-Security-Policy headers on sidecar responses. |
 | `apps/studio-api/tests/test_studio_data_export.py` | `GET /api/data/export` returns a downloadable SQLite snapshot (#1184). |
 | `apps/studio-api/tests/test_studio_data_status.py` | Metadata-only status for the sidecar's two SQLite stores. |
+| `apps/studio-api/tests/test_studio_decisions.py` | C6.2 (ALH-158): recording a decision from the API and the CLI. |
 | `apps/studio-api/tests/test_studio_diagnostics.py` | Tests for the Studio's metadata-only diagnostics endpoint. |
 | `apps/studio-api/tests/test_studio_error_status_map.py` | Status-to-error-code mapping and retryability for sidecar HTTP errors. |
 | `apps/studio-api/tests/test_studio_errors.py` | HTTP error shape, status mapping, and request-id correlation. |
@@ -139,11 +156,17 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_models.py` | Tests for listing the configured backend's model ids. |
 | `apps/studio-api/tests/test_studio_observability.py` | Tests for the per-turn structured log line and its redaction. |
 | `apps/studio-api/tests/test_studio_outcome_evidence_crud.py` | Customer-outcome and evidence CRUD through the Studio API. |
+| `apps/studio-api/tests/test_studio_outcome_value.py` | W1/ALH-64: PUT /api/outcomes/{id}/value records what an opportunity is worth. |
 | `apps/studio-api/tests/test_studio_paths.py` | Tests for the per-install sidecar token file and its mode. |
+| `apps/studio-api/tests/test_studio_pillar3_routes.py` | Pillar 3 through the sidecar: segments, strategies, bets and outcome history. |
 | `apps/studio-api/tests/test_studio_probes.py` | Tests for endpoint probing and LLM health classification. |
 | `apps/studio-api/tests/test_studio_proposals.py` | The proposal routes: mine evidence, review it, approve or reject it. |
+| `apps/studio-api/tests/test_studio_provenance.py` | Router tests for provenance (A10 / ALH-23). |
+| `apps/studio-api/tests/test_studio_review_and_bets.py` | C8/E1 (ALH-39, ALH-46) at the Studio API surface. |
+| `apps/studio-api/tests/test_studio_roadmap.py` | C7 / C7.2 (ALH-38, ALH-160): the roadmap derivation endpoint. |
 | `apps/studio-api/tests/test_studio_router.py` | Tests for successful passthrough responses from the Studio router. |
 | `apps/studio-api/tests/test_studio_schedule_retry.py` | The schedule route tells the truth about a failed run, not just its status. |
+| `apps/studio-api/tests/test_studio_search.py` | ``GET /api/search``: grouped, bounded search over every stored artifact (#538). |
 | `apps/studio-api/tests/test_studio_secrets.py` | The model key leaves the browser for the sidecar's write-only store. |
 | `apps/studio-api/tests/test_studio_segments.py` | Stages 5 and 6 through the sidecar: the same records under both backends. |
 | `apps/studio-api/tests/test_studio_settings.py` | The settings surface owns no secret; the write-only store does. |
@@ -152,6 +175,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_studies.py` | Studies through the sidecar: the same records under both backends. |
 | `apps/studio-api/tests/test_studio_traceability.py` | The traceability route and the alignment routes. |
 | `apps/studio-api/tests/test_studio_ui_spec.py` | Tests for the catalog-driven UI validator. |
+| `apps/studio-api/tests/test_studio_vision.py` | Vision and the bets saved against it survive the browser (#312). |
 | `apps/studio/src/App.test.tsx` | The probe breaker (#536) asks this to tell a flaky network from a refusal. |
 | `apps/studio/src/api/sse.test.ts` | — |
 | `apps/studio/src/api/studioApi.local.test.ts` | A static host that answered an `/api` call with the SPA shell, not JSON. */ |
@@ -196,6 +220,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/index.test.ts` | The records are the caller's to show now. |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
 | `apps/studio/src/bff/outbox.test.ts` | A LockManager that grants `ifAvailable` requests and refuses otherwise. */ |
+| `apps/studio/src/bff/pending.test.ts` | — |
 | `apps/studio/src/bff/storageFacts.test.ts` | — |
 | `apps/studio/src/bff/store/identityMigration.test.ts` | The identity backfill (#1294) must finish after an open that died partway |
 | `apps/studio/src/bff/store/indexedDbStore.test.ts` | Every store and index the v2 schema declares, read from a live connection. */ |
@@ -297,7 +322,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/diagnostics/bundle.test.ts` | #800: About and diagnostics must report the same runtime facts, and those |
 | `apps/studio/src/diagnostics/redact.test.ts` | — |
 | `apps/studio/src/features/flags.test.ts` | — |
-| `apps/studio/src/install.test.ts` | `isInstalled()` answers one question — is the page running as its own |
+| `apps/studio/src/install.test.ts` | A storage double that only needs the two methods the controller uses. */ |
 | `apps/studio/src/lib/autocomplete.test.ts` | — |
 | `apps/studio/src/lib/blockedReason.test.ts` | Every id the capability registry models, spelled out so a new one fails here. */ |
 | `apps/studio/src/lib/boot.test.ts` | — |
@@ -324,6 +349,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/profile.test.ts` | — |
 | `apps/studio/src/lib/records.test.ts` | The shape the person opening the file in a spreadsheet sees: one header, then each |
 | `apps/studio/src/lib/relativeTime.test.ts` | — |
+| `apps/studio/src/lib/routes.test.ts` | — |
 | `apps/studio/src/lib/sampleLoop.test.ts` | Bundled sample data, never the person's live canvas. |
 | `apps/studio/src/lib/scoreVocabulary.test.ts` | — |
 | `apps/studio/src/lib/session.test.ts` | — |
@@ -365,7 +391,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/test/keyboard.test.tsx` | The shell's document-title effect reads where you are (#695 D18). |
 | `apps/studio/src/test/renderCounts.test.tsx` | The case the budget depends on: a surface that re-renders because it reads |
 | `apps/studio/src/test/standaloneBrowserLlm.test.tsx` | — |
-| `apps/studio/src/ui/UiRenderer.test.tsx` | A verdict never appears without the confidence behind it. |
+| `apps/studio/src/ui/UiRenderer.test.tsx` | An undeclared prop is stripped, not fatal; the brief still renders. |
 | `apps/studio/src/ui/protocol.test.ts` | A recommendation without its alternatives is a conclusion. The catalog |
 | `apps/studio/src/updater/UpdateSettings.test.tsx` | The updater's detail (the running version, the last check, the release |
 | `apps/studio/src/updater/machine.test.ts` | — |
@@ -397,14 +423,19 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_alternatives.py` | What a customer uses today, recorded and asked about honestly (M2-07). |
 | `packages/core/tests/test_alternatives_presentation.py` | Presenting the alternatives inventory to a reader (M2-07.2, ALH-166). |
 | `packages/core/tests/test_autocomplete.py` | Tests for the pure local journey-aware autocomplete engine. |
+| `packages/core/tests/test_bets.py` | Pin the bet contract (E1/ALH-46). |
+| `packages/core/tests/test_brief.py` | Pin the factual brief renderer (C1) and its deterministic argument (C1.2). |
+| `packages/core/tests/test_brief_strategy_selection.py` | The brief shows the one strategy the decision is about, and says nothing otherwise. |
 | `packages/core/tests/test_candidate_decision.py` | Accepting a candidate keeps the sentence that produced it — ALH-191. |
 | `packages/core/tests/test_candidate_merge.py` | Duplicate candidates are suggested, then absorbed into one accepted outcome. |
 | `packages/core/tests/test_capability_manifest.py` | Drift tests for the generated capability manifest. |
 | `packages/core/tests/test_claim_check.py` | A score carries the questions that produced it. |
 | `packages/core/tests/test_claim_interview.py` | Ask first: an interview transcript is judged before its score is believed. |
+| `packages/core/tests/test_compare.py` | Pin the aligned comparison (C3, ALH-34) and its missing-measurement rule. |
 | `packages/core/tests/test_connection.py` | MCP connection settings, read and validated in one place (issue #1084). |
 | `packages/core/tests/test_consent_pause.py` | The agent must not act on the workspace before the PM agrees. |
 | `packages/core/tests/test_conversations.py` | A thread outlives the browser, the process, and the branch it was left on. |
+| `packages/core/tests/test_decisions.py` | Pin the recorded decision (C6, ALH-37) and its supersession contract. |
 | `packages/core/tests/test_default_db_path.py` | Tests for the canonical ODI database path resolution. |
 | `packages/core/tests/test_demo.py` | The demo workspace loads on purpose, and never masquerades as real data. |
 | `packages/core/tests/test_errors.py` | Tests for the ODI error hierarchy. |
@@ -415,14 +446,17 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_extraction.py` | Tests for extracting outcome candidates from a quote (A4). |
 | `packages/core/tests/test_funnel.py` | Onboarding is measurable on this machine (ALH-147): five local counters. |
 | `packages/core/tests/test_funnel_service.py` | The funnel is counted by the paths a person actually walks. |
+| `packages/core/tests/test_history.py` | Pin the score history and delta contract (B6/ALH-29 reads, ALH-203). |
 | `packages/core/tests/test_intent_store.py` | Tests for the append-only Intent Store. |
 | `packages/core/tests/test_interview.py` | A1 — Interview records and quotes, persisted (ALH-14). |
 | `packages/core/tests/test_job_validation.py` | — |
 | `packages/core/tests/test_logging.py` | The shared logging configuration is idempotent and level-aware. |
+| `packages/core/tests/test_memo.py` | Pin the decision memo assembler (M3-11/ALH-97). |
 | `packages/core/tests/test_messages.py` | Tests for shared assistant messages and error helpers. |
 | `packages/core/tests/test_migrations.py` | The migration ledger: numbered, recorded, and gapless. |
 | `packages/core/tests/test_models.py` | Tests for core domain models. |
 | `packages/core/tests/test_n_advisory.py` | The minimum-n advisory warns about a thin sample without overclaiming (M2-14). |
+| `packages/core/tests/test_narrative.py` | Pin the drafted brief argument and its mechanical no-fabrication check. |
 | `packages/core/tests/test_observations.py` | What the agent believes is a proposal until the person says otherwise. |
 | `packages/core/tests/test_opportunity_ranking.py` | Pin the opportunity leaderboard and its served/underserved buckets. |
 | `packages/core/tests/test_opportunity_score.py` | Regression tests for the ODI opportunity score. |
@@ -430,23 +464,29 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_outcome_method.py` | Sample size and method travel with an outcome score. |
 | `packages/core/tests/test_outcome_trace_write.py` | Writing an outcome's V2MOM links at creation and update time (#590). |
 | `packages/core/tests/test_outcome_validation.py` | The outcome statement guard is enforced when an outcome is captured. |
+| `packages/core/tests/test_outcome_value.py` | Pin what an opportunity is worth (W1/ALH-64). |
 | `packages/core/tests/test_pagination.py` | Pagination on the list methods of both repositories and the service layer. |
 | `packages/core/tests/test_perf_cold_open.py` | Cold-open budget for a 1,500-outcome study. |
 | `packages/core/tests/test_persistence_parity.py` | A field added on one persistence link must exist on all of them. |
+| `packages/core/tests/test_pillar_three_end_to_end.py` | Pillar 3 end-to-end: the five deliverables from one recorded fixture. |
 | `packages/core/tests/test_promotion_identity.py` | One customer quote must not become three opportunities. |
 | `packages/core/tests/test_proposals.py` | Tests for proposal lifecycle (issue #80). |
+| `packages/core/tests/test_provenance.py` | Provenance travels with the number (A10 / ALH-23). |
 | `packages/core/tests/test_recovery.py` | Tests for backup and restore (issue #1133). |
 | `packages/core/tests/test_remote.py` | Tests for the shared MCP tool-result error parser. |
 | `packages/core/tests/test_repository.py` | Tests for the in-memory Repository implementation. |
 | `packages/core/tests/test_repository_factory.py` | — |
 | `packages/core/tests/test_repository_health.py` | Repository health reflects whether the store can be queried. |
-| `packages/core/tests/test_review.py` | Tests for A5 — accepting, rejecting and merging a proposed outcome. |
+| `packages/core/tests/test_review.py` | Pin the decision review contract (C8/ALH-39). |
+| `packages/core/tests/test_review_summary.py` | The review summary names every state it saw, and the render keeps them apart. |
+| `packages/core/tests/test_roadmap.py` | Pin the roadmap derivation (C7, ALH-38) and its markdown render (C7.2). |
 | `packages/core/tests/test_router.py` | — |
 | `packages/core/tests/test_schedule.py` | — |
 | `packages/core/tests/test_scheduled_work.py` | — |
 | `packages/core/tests/test_schema.py` | — |
 | `packages/core/tests/test_schema_version.py` | ALH-53 / F1 — a schema version you can migrate. |
 | `packages/core/tests/test_score_history.py` | A score keeps its history, so "did it move?" is a subtraction. |
+| `packages/core/tests/test_search.py` | Cross-artifact search over the ODI store (#538, epic #325). |
 | `packages/core/tests/test_segmentation.py` | Tests for Stage 5: outcome-based segmentation. |
 | `packages/core/tests/test_segments_service.py` | Tests for the Stage 5 and Stage 6 service surface. |
 | `packages/core/tests/test_segments_staleness.py` | Tests for the staleness rule on derived artifacts. |
@@ -483,6 +523,7 @@ isolation, and coverage rules stay in
 | `tests/e2e/__init__.py` | — |
 | `tests/e2e/test_spine.py` | End-to-end proof: one quote travels the whole spine and survives a reopen. |
 | `tests/scripts/conftest.py` | Make the standalone scripts in scripts/ importable under pytest. |
+| `tests/scripts/test_addressing_ai_review_comments_skill.py` | Contract and unit tests for the addressing-ai-review-comments skill. |
 | `tests/scripts/test_artifact_a11y.py` | The shared structural audit for artifact HTML (issue ALH-238). |
 | `tests/scripts/test_artifact_inventory.py` | The renderer inventory and the gate that keeps it true. |
 | `tests/scripts/test_assistant_ui_ledger.py` | Tests for the per-capability assistant-ui ledger in scripts/assistant_ui_ledger.py. |
@@ -492,6 +533,8 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_ci_label.py` | The CI Label workflow: `ci-pending` while CI runs, and only that label. |
 | `tests/scripts/test_ci_release.py` | — |
 | `tests/scripts/test_cli_docs.py` | Assert that docs/cli.md stays synchronized with registered Typer CLI commands. |
+| `tests/scripts/test_coverage_floor.py` | Unit tests for scripts/coverage_floor.py (issue #88). |
+| `tests/scripts/test_coverage_map.py` | Unit tests for scripts/coverage_map.py (issue #88). |
 | `tests/scripts/test_dev.py` | — |
 | `tests/scripts/test_dev_main.py` | Tests for the launcher lifecycle: start, poll, and shut down both services. |
 | `tests/scripts/test_doc_check.py` | Unit tests for scripts/doc_check.py (issue #97). |
@@ -516,6 +559,8 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_pr_labeler_workflow.py` | The labeler workflows, pinned so the silent failures cannot come back. |
 | `tests/scripts/test_pr_labels.py` | — |
 | `tests/scripts/test_pr_provenance.py` | — |
+| `tests/scripts/test_pr_ship.py` | Tests for the PR Ship auto-merge engine (``scripts/pr_ship.py``). |
+| `tests/scripts/test_pr_ship_workflow.py` | Contract tests for the PR Ship workflow (``.github/workflows/pr-ship.yml``). |
 | `tests/scripts/test_pr_sweep.py` | ``scripts/pr_sweep.py``, the read-only view of the open pull request queue. |
 | `tests/scripts/test_pr_sweep_workflow.py` | The PR sweep weekly workflow, pinned so the schedule and permissions cannot regress. |
 | `tests/scripts/test_pr_triage.py` | — |

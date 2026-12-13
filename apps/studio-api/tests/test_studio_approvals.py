@@ -76,6 +76,57 @@ def test_resolve_answers_the_waiting_turn() -> None:
     assert registry.pending == 0
 
 
+def test_resolve_from_another_thread_wakes_the_waiting_turn() -> None:
+    import threading
+    import time
+
+    registry = ApprovalRegistry()
+
+    async def _run() -> tuple[object, float]:
+        request, future = registry.open(
+            tool_call_id="call-1", name="add_job", arguments={}, prompt="?"
+        )
+        started = time.monotonic()
+
+        def resolve_later() -> None:
+            time.sleep(0.2)
+            registry.resolve(request.id, ApprovalDecision(approved=True))
+
+        threading.Thread(target=resolve_later).start()
+        decision = await wait_for_decision(registry, request, future, timeout=6)
+        return decision, time.monotonic() - started
+
+    decision, elapsed = asyncio.run(_run())
+
+    assert decision is not None
+    assert decision.approved is True  # type: ignore[attr-defined]
+    assert elapsed < 2.0
+    assert registry.pending == 0
+
+
+def test_resolve_from_another_thread_still_answers_once() -> None:
+    import threading
+
+    registry = ApprovalRegistry()
+
+    async def _run() -> None:
+        request, future = registry.open(
+            tool_call_id="call-1", name="add_job", arguments={}, prompt="?"
+        )
+
+        def resolve_twice() -> None:
+            registry.resolve(request.id, ApprovalDecision(approved=True))
+            with pytest.raises(ApprovalNotFoundError):
+                registry.resolve(request.id, ApprovalDecision(approved=False))
+
+        threading.Thread(target=resolve_twice).start()
+        decision = await wait_for_decision(registry, request, future, timeout=6)
+        assert decision is not None
+        assert decision.approved is True
+
+    asyncio.run(_run())
+
+
 def test_an_expired_gate_returns_none_and_is_forgotten() -> None:
     registry = ApprovalRegistry()
 
