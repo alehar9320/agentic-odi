@@ -16,6 +16,7 @@ const DOMAIN_CARDS = [
   "job-map",
   "opportunity-thesis",
   "decision-record",
+  "decision-memo",
   "decision-review",
   "bet",
   "segment-profile",
