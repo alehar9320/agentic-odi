@@ -14,10 +14,13 @@ path. Verified first-hand:
   gates `True` — empty/garbage author fast-paths as human before risk is
   examined.
 
-Reachable in production: the workflow extracts provenance with a `jq`
-filter that yields empty when the labeler job has not applied a label yet
-(job race), so an unlabelled, possibly agent-authored PR at any risk tier
-is granted the gate. Every other unknown in this module fails closed
+Defensive handling of missing provenance: although `.github/workflows/pr-risk.yml`
+orders `triage` after `needs: [labels, pr-risk]` (so the `labels` job
+normally applies provenance before `triage` runs), `pr_triage.py` is a pure
+CLI/module contract and the workflow's `jq` filter can still yield empty if
+a provenance label was manually removed or omitted in a direct invocation.
+When that happens, an unlabelled, possibly agent-authored PR at any risk tier
+was granted the gate. Every other unknown in this module fails closed
 (unknown risk tier → no gate); unknown author must too.
 
 ## Root cause
