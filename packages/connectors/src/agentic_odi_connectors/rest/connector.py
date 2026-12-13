@@ -15,6 +15,7 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from agentic_odi_connectors.http import MAX_RESPONSE_BYTES
 from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
@@ -86,9 +87,8 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
-# Bound the default urllib transport like the canonical client: an endpoint
-# streaming unbounded bytes must not exhaust memory.
-MAX_RESPONSE_BYTES = 10_000_000
+# The response cap is MAX_RESPONSE_BYTES from agentic_odi_connectors.http: one
+# bound for every fetcher that reads a body whole.
 
 
 def _default_fetch(
