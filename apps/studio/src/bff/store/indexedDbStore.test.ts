@@ -409,8 +409,8 @@ describe("IndexedDbLocalStore", () => {
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
     });
-    // A function survives the shape validator but `put` throws synchronously on
-    // it, which does not abort the transaction by itself.
+    // A function survives the shape validator, but IndexedDB cannot clone it,
+    // so the restore must refuse the snapshot before any clear runs.
     const unclonable = {
       ...(await store.snapshot()),
       jobs: [{ id: "new-1", name: "New", description: "", seq: 2, fn: () => 1 }],
