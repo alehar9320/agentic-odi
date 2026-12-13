@@ -1146,5 +1146,3 @@ def render_score_summary(result: dict[str, Any]) -> str:
     if failed:
         parts.append(f"failed {failed}")
     return "Scoring complete: " + ", ".join(parts) + "."
-
-

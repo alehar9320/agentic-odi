@@ -9,7 +9,6 @@ store or a remote MCP server without a second code path.
 from __future__ import annotations
 
 import json
-import sys
 from typing import Any
 
 import typer

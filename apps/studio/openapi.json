@@ -2788,6 +2788,53 @@
         "title": "ScheduleWorkRequest",
         "type": "object"
       },
+      "ScoreItem": {
+        "description": "One outcome's scores in a batch pass.\n\n``importance`` and ``satisfaction`` are optional so a truly unscored\noutcome — one whose pair is absent, not zero — can be restored to that\nstate. ``None`` means \"no score\", never a hidden default. ``why`` is the\noptional note the scorer leaves with the number; it is not stored on the\noutcome, but the endpoint echoes it back on the item result so a caller can\ncorrelate a decision with the row that produced it.",
+        "properties": {
+          "importance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "outcome_id": {
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "satisfaction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "outcome_id"
+        ],
+        "title": "ScoreItem",
+        "type": "object"
+      },
       "SegmentOrigin": {
         "description": "Where a segment came from: typed by hand, or accepted from a suggestion.",
         "enum": [
@@ -7300,6 +7347,69 @@
           }
         },
         "summary": "Post Outcome"
+      }
+    },
+    "/api/outcomes/score-batch": {
+      "post": {
+        "description": "Score many outcomes in one request, one result per item.\n\nEach item is applied on its own, through the same\n:meth:`ODIService.update_outcome` the single-outcome route uses, so the\n1–10 bounds and the opportunity recompute cannot be bypassed. A bad row\nfails only itself: the rest of the batch still lands, and every item comes\nback with ``ok`` and either the updated ``outcome`` or the ``error`` that\nrefused it. This is the pass behind ``odi score`` and the Studio's\n``batch-scoring`` card, so one keypress and one click reach the same store.",
+        "operationId": "score_batch_api_outcomes_score_batch_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/ScoreItem"
+                },
+                "title": "Body",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Score Batch Api Outcomes Score Batch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Score Batch"
       }
     },
     "/api/outcomes/{outcome_id}": {
