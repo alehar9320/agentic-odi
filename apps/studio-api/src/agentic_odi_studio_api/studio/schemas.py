@@ -549,6 +549,27 @@ class MarketplaceSearchResponse(BaseModel):
     types: list[dict[str, object]] = Field(default_factory=list)
 
 
+class SearchHitOut(BaseModel):
+    kind: str
+    id: str
+    label: str
+    snippet: str
+    score: int
+
+
+class SearchGroupOut(BaseModel):
+    kind: str
+    label: str
+    hits: list[SearchHitOut] = Field(default_factory=list)
+
+
+class SearchResponseOut(BaseModel):
+    query: str
+    groups: list[SearchGroupOut] = Field(default_factory=list)
+    total: int = 0
+    truncated: bool = False
+
+
 class ConnectorOperationResponse(BaseModel):
     ok: bool
     name: str

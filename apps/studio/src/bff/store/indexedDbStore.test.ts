@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import "fake-indexeddb/auto";
 import { openDB } from "idb";
@@ -615,3 +615,77 @@ function expectedSchema() {
     },
   ];
 }
+
+describe("IndexedDbLocalStore persistence ask (#519)", () => {
+  const job: StoredJob = {
+    id: "j-1",
+    name: "Job",
+    description: "",
+    seq: 1,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+
+  function stubStorage(value: unknown): () => void {
+    const original = Object.getOwnPropertyDescriptor(navigator, "storage");
+    Object.defineProperty(navigator, "storage", { configurable: true, value });
+    return () => {
+      if (original) {
+        Object.defineProperty(navigator, "storage", original);
+      } else {
+        Object.defineProperty(navigator, "storage", {
+          configurable: true,
+          writable: true,
+          value: undefined,
+        });
+      }
+    };
+  }
+
+  it("asks the browser to keep its data once, after the first successful write", async () => {
+    const persist = vi.fn(async () => true);
+    const restore = stubStorage({ persist, persisted: async () => true });
+    try {
+      const store = await makeStore();
+      await store.putJob(job);
+      await store.putJob({ ...job, id: "j-2" });
+      store.close();
+
+      expect(persist).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it("still writes when asking for persistence is refused", async () => {
+    const persist = vi.fn(async () => {
+      throw new Error("denied");
+    });
+    const restore = stubStorage({ persist, persisted: async () => false });
+    try {
+      const store = await makeStore();
+      await store.putJob(job);
+      const jobs = await store.listJobs();
+      store.close();
+
+      expect(jobs).toHaveLength(1);
+      expect(persist).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it("writes normally when the browser has no storage manager to ask", async () => {
+    const restore = stubStorage(undefined);
+    try {
+      const store = await makeStore();
+      await store.putJob(job);
+      const jobs = await store.listJobs();
+      store.close();
+
+      expect(jobs).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+});

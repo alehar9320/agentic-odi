@@ -1510,6 +1510,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Artifacts */
+        get: operations["search_artifacts_api_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/segment-candidates/accept": {
         parameters: {
             query?: never;
@@ -3403,6 +3420,45 @@ export interface components {
             satisfaction?: number | null;
             /** Why */
             why?: string | null;
+        };
+        /** SearchGroupOut */
+        SearchGroupOut: {
+            /** Hits */
+            hits?: components["schemas"]["SearchHitOut"][];
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+        };
+        /** SearchHitOut */
+        SearchHitOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Score */
+            score: number;
+            /** Snippet */
+            snippet: string;
+        };
+        /** SearchResponseOut */
+        SearchResponseOut: {
+            /** Groups */
+            groups?: components["schemas"]["SearchGroupOut"][];
+            /** Query */
+            query: string;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
         };
         /**
          * SegmentOrigin
@@ -7187,6 +7243,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_artifacts_api_search_get: {
+        parameters: {
+            query: {
+                /** @description Case-insensitive substring to match against every stored artifact. */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponseOut"];
                 };
             };
             /** @description Validation Error */
