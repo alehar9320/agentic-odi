@@ -165,13 +165,16 @@ def extract_facts(labels: set[str]) -> dict[str, str]:
         author_label = AI_LABEL
 
     risk_tier = ""
-    for tier in (LOW_TIER, MEDIUM_TIER, HIGH_TIER):
+    # Fail-safe: highest risk present wins, so a stale permissive label
+    # cannot launder a fresh restrictive one (mirrors factory_queue._pick_risk).
+    for tier in (HIGH_TIER, MEDIUM_TIER, LOW_TIER):
         if tier in labels:
             risk_tier = tier
             break
 
     size_label = ""
-    for size_candidate in SIZE_LABELS:
+    # Fail-safe: largest size present wins (reversed SIZE_LABELS).
+    for size_candidate in reversed(SIZE_LABELS):
         if size_candidate in labels:
             size_label = size_candidate
             break

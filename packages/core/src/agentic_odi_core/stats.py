@@ -59,6 +59,8 @@ def percentile(sorted_values: Sequence[float], fraction: float) -> float:
     Public because the B2 aggregate reports p10/p90 with the same convention the
     band uses, so a spread and a band cannot drift apart.
     """
+    if not (0.0 <= fraction <= 1.0):
+        raise ValidationError(f"percentile fraction must be between 0 and 1, got {fraction!r}")
     if not sorted_values:
         raise ValidationError("cannot take a percentile of an empty sequence")
     if len(sorted_values) == 1:
