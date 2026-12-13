@@ -161,8 +161,11 @@ def unignored_npm_advisories(json_text: str, entries: list[Entry]) -> list[str]:
     """
     ignored = {entry.id for entry in entries}
     data = json.loads(json_text)
+    vulnerabilities = data.get("vulnerabilities") if isinstance(data, dict) else None
+    if not isinstance(vulnerabilities, dict):
+        raise ValueError("npm audit report has no 'vulnerabilities' object")
     remaining: list[str] = []
-    for name, report in sorted(data.get("vulnerabilities", {}).items()):
+    for name, report in sorted(vulnerabilities.items()):
         if not isinstance(report, dict):
             continue
         if report.get("severity") not in NPM_BLOCKING_SEVERITIES:
@@ -228,7 +231,11 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             _print_issues([f"cannot read {args.npm_json}: {exc}"])
             return 1
-        remaining = unignored_npm_advisories(report, entries)
+        try:
+            remaining = unignored_npm_advisories(report, entries)
+        except ValueError as exc:
+            _print_issues([f"unusable npm audit report {args.npm_json}: {exc}"])
+            return 1
         if remaining:
             _print_issues([f"npm advisory not in the ledger: {item}" for item in remaining])
             return 1
