@@ -1178,7 +1178,7 @@ class LocalBackend(Backend):
             for item in args.get("rejected") or []
         ]
         try:
-            decision = self.service.record_decision(
+            recorded = self.service.record_decision(
                 job_id=args["job_id"],
                 chosen_outcome_ids=args["chosen_outcome_ids"],
                 rationale=args["rationale"],
@@ -1196,7 +1196,7 @@ class LocalBackend(Backend):
             raise BackendError(f"decision not found: {args.get('supersedes')}") from None
         except ValueError as exc:
             raise BackendError(str(exc)) from None
-        return decision.model_dump(mode="json")
+        return recorded.model_dump(mode="json")
 
     def _get_decision(self, args: dict[str, Any]) -> dict[str, Any]:
         decision = self.service.get_decision(args["decision_id"])

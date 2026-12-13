@@ -1940,7 +1940,7 @@ async def record_decision(
             Rejection(outcome_id=str(item["outcome_id"]), reason=str(item.get("reason", "")))
         )
     try:
-        decision = get_service().record_decision(
+        recorded = get_service().record_decision(
             job_id=job_id or "",
             chosen_outcome_ids=chosen_outcome_ids or [],
             rationale=rationale,
@@ -1959,7 +1959,7 @@ async def record_decision(
     except (OdiError, ValueError) as exc:
         return _fail(exc)
     await ctx.report_progress(2, 2, "Decision recorded")
-    return f"Decision recorded successfully: {decision.model_dump_json()}"
+    return f"Decision recorded successfully: {recorded.model_dump_json()}"
 
 
 @mcp.tool

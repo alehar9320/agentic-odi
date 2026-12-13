@@ -215,7 +215,6 @@ class Repository(Protocol):
     measurements: dict[str, MeasurementRecord]
     signals: dict[str, Signal]
     scheduled_work: dict[str, ScheduledWork]
-    score_snapshots: list[ScoreSnapshot]
     survey_input_sets: dict[str, SurveyInputSet]
     segments: dict[str, Segment]
     strategies: dict[str, Strategy]
@@ -483,7 +482,6 @@ class InMemoryRepository:
         self.measurements: dict[str, MeasurementRecord] = {}
         self.signals: dict[str, Signal] = {}
         self.scheduled_work: dict[str, ScheduledWork] = {}
-        self.score_snapshots: list[ScoreSnapshot] = []
         self.survey_input_sets: dict[str, SurveyInputSet] = {}
         self.segments: dict[str, Segment] = {}
         self.strategies: dict[str, Strategy] = {}
