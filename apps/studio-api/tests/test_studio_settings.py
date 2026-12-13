@@ -6,6 +6,7 @@ import json
 
 import pytest
 from agentic_odi_core import InMemoryRepository
+from agentic_odi_core.errors import ConfigurationError
 from agentic_odi_studio_api.app import create_app
 from agentic_odi_studio_api.studio.secrets import load_model_key, secrets_path
 from agentic_odi_studio_api.studio.settings import StudioSettings, default_settings_path
@@ -58,7 +59,7 @@ def test_settings_survive_a_restart(tmp_path) -> None:
 
 def test_an_empty_file_is_not_a_crash(tmp_path) -> None:
     path = tmp_path / "studio.json"
-    path.write_text("{ not json", encoding="utf-8")
+    path.write_text("", encoding="utf-8")
 
     assert StudioSettings(path).redacted() == {
         "base_url": "",
@@ -67,6 +68,41 @@ def test_an_empty_file_is_not_a_crash(tmp_path) -> None:
         "has_api_key": False,
         "masked": "",
     }
+
+
+def test_a_corrupt_settings_file_fails_closed(tmp_path) -> None:
+    path = tmp_path / "studio.json"
+    original = (
+        '{"base_url": "https://api.example.com/v1", "model": "m1", '
+        '"mcp_url": "http://localhost:8000/mcp", BROKEN'
+    )
+    path.write_text(original, encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="studio.json"):
+        StudioSettings(path)
+
+    assert path.read_text(encoding="utf-8") == original
+
+
+def test_a_non_object_settings_file_fails_closed(tmp_path) -> None:
+    path = tmp_path / "studio.json"
+    path.write_text('["not", "a", "dict"]', encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="studio.json"):
+        StudioSettings(path)
+
+
+def test_update_refuses_to_overwrite_a_file_corrupted_after_construction(tmp_path) -> None:
+    path = tmp_path / "studio.json"
+    settings = StudioSettings(path)
+    settings.update({"base_url": "https://api.example.com/v1", "model": "m1"})
+    corrupted = '{"base_url": "https://api.example.com/v1", BROKEN'
+    path.write_text(corrupted, encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="studio.json"):
+        settings.update({"model": "m2"})
+
+    assert path.read_text(encoding="utf-8") == corrupted
 
 
 def test_a_settings_edit_does_not_touch_the_key(tmp_path) -> None:

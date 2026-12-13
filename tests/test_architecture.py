@@ -241,6 +241,13 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "demo",
         "survey",
         "trust",
+        "brief",
+        "memo",
+        "compare",
+        "decision_review",
+        "history",
+        "roadmap",
+        "segment_profile",
     ),
     "contract": (
         "contract",

@@ -129,10 +129,13 @@ def select_artifact(key: str, names: list[str], suffixes: tuple[str, ...]) -> st
             continue
         if arch_tokens:
             arch_hits = [name for name in hits if any(token in name for token in arch_tokens)]
-            chosen = arch_hits[0] if arch_hits else hits[0]
-        else:
-            chosen = hits[0]
-        return chosen
+            if arch_hits:
+                return arch_hits[0]
+            # No candidate for this suffix carries the platform's arch:
+            # never guess with another arch's bundle - try the next suffix,
+            # and ultimately return None so the release fails loud.
+            continue
+        return hits[0]
     return None
 
 
@@ -233,6 +236,9 @@ def _entries_from_discovery(asset_dir: Path, repo: str, tag: str) -> list[dict[s
     entries: list[dict[str, str]] = []
     for key in PLATFORM_KEYS:
         name = select_artifact(key, names, PLATFORM_SUFFIXES[key])
+        if name is not None:
+            # One artifact backs exactly one platform entry.
+            names.remove(name)
         if name is None:
             raise SystemExit(
                 f"error: no installer found for {key} in {asset_dir} "
