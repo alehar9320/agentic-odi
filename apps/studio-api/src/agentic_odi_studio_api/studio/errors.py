@@ -120,7 +120,9 @@ def _error_response(
     headers: dict[str, str] = dict(extra_headers or {})
     if request_id:
         headers[REQUEST_ID_HEADER] = request_id
-    return JSONResponse(_error_body(request, error), status_code=status_code, headers=headers or None)
+    return JSONResponse(
+        _error_body(request, error), status_code=status_code, headers=headers or None
+    )
 
 
 def studio_error_handler(request: Request, exc: StudioHTTPError) -> JSONResponse:

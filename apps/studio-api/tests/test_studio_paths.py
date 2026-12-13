@@ -7,9 +7,8 @@ import stat
 from pathlib import Path
 
 import pytest
+from agentic_odi_core.paths import TOKEN_DIR_MODE, TOKEN_FILE_MODE
 from agentic_odi_studio_api.studio.paths import (
-    TOKEN_DIR_MODE,
-    TOKEN_FILE_MODE,
     issue_token,
     load_token,
     token_path,

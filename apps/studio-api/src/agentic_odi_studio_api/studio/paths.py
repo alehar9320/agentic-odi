@@ -15,9 +15,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from agentic_odi_core.paths import (
-    TOKEN_DIR_MODE,
-    TOKEN_FILE_MODE,
-    TOKEN_PATH_ENV,
     issue_studio_token,
     load_studio_token,
     studio_token_path,
