@@ -160,9 +160,9 @@ def test_the_whole_chain_runs_and_persists_on_real_code_paths(tmp_path) -> None:
     repo.close()
 
     reopened = build_repository(path)
-    reloaded_decision = reopened.get_decision(decision.id)
+    reloaded_decision = reopened.get_decision_record(decision.id)
     assert reloaded_decision is not None and reloaded_decision.choice == "build"
-    assert reopened.list_bets(decision_id=decision.id)[0].metric == "activation"
+    assert reopened.list_bet_records(decision_id=decision.id)[0].metric == "activation"
     assert reopened.list_measurements(bet_id=bet.id) == []
     reopened.close()
 
