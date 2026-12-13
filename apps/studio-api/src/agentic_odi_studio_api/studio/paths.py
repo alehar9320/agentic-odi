@@ -24,6 +24,16 @@ from agentic_odi_core.paths import (
 )
 from agentic_odi_core.settings import config_dir
 
+__all__ = [
+    "TOKEN_DIR_MODE",
+    "TOKEN_FILE_MODE",
+    "TOKEN_PATH_ENV",
+    "issue_token",
+    "load_token",
+    "profile_path",
+    "token_path",
+]
+
 
 def token_path() -> Path:
     """Return the path to the per-install sidecar token file."""
