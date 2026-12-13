@@ -92,16 +92,15 @@ describe("first-run wizard flag", () => {
   });
 });
 
-describe("studio drawer flag", () => {
-  it("is on by default", () => {
-    expect(resolveFlag("studioDrawer", {}).enabled).toBe(true);
-  });
-
-  it("is switched off by its query value, so the pre-drawer shell is QA-able", () => {
-    expect(resolveFlag("studioDrawer", { query: "off" })).toEqual({
-      enabled: false,
-      source: "query",
-      raw: "off",
+describe("guidedTour flag", () => {
+  it("is on by default and respects overrides", () => {
+    expect(resolveFlag("guidedTour", {})).toEqual({
+      enabled: true,
+      source: "default",
+      raw: null,
     });
+    expect(resolveFlag("guidedTour", { env: "off" }).enabled).toBe(false);
+    expect(resolveFlag("guidedTour", { stored: "off" }).enabled).toBe(false);
+    expect(resolveFlag("guidedTour", { query: "off" }).enabled).toBe(false);
   });
 });

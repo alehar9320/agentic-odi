@@ -12,7 +12,7 @@
  * can never silently change behaviour.
  */
 
-export type FeatureFlagName = "firstRunWizard" | "firstRunIntro" | "studioDrawer";
+export type FeatureFlagName = "firstRunWizard" | "firstRunIntro" | "guidedTour";
 
 export interface FeatureFlagDefinition {
   name: FeatureFlagName;
@@ -35,11 +35,10 @@ export const FEATURE_FLAGS: Record<FeatureFlagName, FeatureFlagDefinition> = {
     envVar: "VITE_STUDIO_FIRST_RUN_INTRO",
     defaultEnabled: true,
   },
-  studioDrawer: {
-    name: "studioDrawer",
-    description:
-      "The left drawer: recent threads, the job map, and who is using the Studio.",
-    envVar: "VITE_STUDIO_DRAWER",
+  guidedTour: {
+    name: "guidedTour",
+    description: "Subtle first-time spotlight guide over key Studio controls.",
+    envVar: "VITE_STUDIO_GUIDED_TOUR",
     defaultEnabled: true,
   },
 };

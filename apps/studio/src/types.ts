@@ -49,6 +49,8 @@ export interface Outcome {
   id?: string;
   job_id?: string;
   statement?: string;
+  /** The study wave this outcome was measured in, or null for a row predating studies. */
+  study_id?: string | null;
   importance?: number | null;
   satisfaction?: number | null;
   opportunity_score?: number | null;
@@ -174,11 +176,12 @@ export interface Thesis {
   outcome_id: string;
   job_id?: string;
   statement: string;
+  rationale: string;
   importance: number | null;
   satisfaction: number | null;
   opportunity_score: number | null;
-  rationale: string;
   created_at: string;
+  updated_at?: string;
 }
 
 export type SegmentVerdict = "underserved" | "overserved" | "appropriately_served";
@@ -348,30 +351,6 @@ export interface ShareLink {
   url: string;
   expires_at: string;
   shareable: boolean;
-}
-
-/**
- * A stored relationship between two records. `relationship_type` names how the
- * source relates to the target; entity types are kept as strings (not `any`)
- * so a newly recorded relationship never breaks the client. `external_system`
- * and `external_id` name the foreign system when the target lives outside ODI,
- * and `preview` carries a best-effort cached title/url for the badge — the
- * studio never fetches it.
- */
-export interface Link {
-  id: string;
-  source_type: string;
-  source_id: string;
-  target_type: string;
-  target_id: string;
-  relationship_type: string;
-  /** The foreign system that holds the target, when it is outside ODI. */
-  external_system?: string;
-  /** The target's id within the foreign system. */
-  external_id?: string;
-  /** Best-effort cached title/url for the target, never fetched by the studio. */
-  preview?: { title?: string; url?: string } | null;
-  created_at: string;
 }
 
 export type StudioTheme = "light" | "dark";
@@ -545,6 +524,16 @@ export interface StudioBrief {
 }
 
 /**
+ * The stored form: one brief per workspace, with a stable id, so the CLI, the
+ * MCP server, and the Studio all read the same context instead of each keeping
+ * a copy. `localStorage` is only this object's cache.
+ */
+export interface StoredBrief extends StudioBrief {
+  id: string;
+  updated_at: string;
+}
+
+/**
  * Lenses reachable from the rail and the bar. Chat is always the primary
  * stage; a lens makes room for itself and never replaces the thread.
  */
@@ -560,6 +549,7 @@ export type WorkspacePanelId =
   | "catchup"
   | "schedule"
   | "dashboard"
+  | "studies"
   | "settings";
 
 /**
@@ -649,6 +639,11 @@ export interface TurnNode {
   role: string;
   content: string;
   created_at: string;
+  /**
+   * The ordered parts the agent produced. Stored raw: a reloaded thread
+   * re-validates each `ui` spec so an older card degrades instead of crashing.
+   */
+  parts?: ChatPart[];
   /** What each sentence stands behind, restored from the turn's citations. */
   claims?: Claim[];
 }
@@ -659,16 +654,29 @@ export interface ConversationTree {
   head_id: string | null;
 }
 
-export type ObservationKind =
+/** What an observation can be about. Mirrors `agentic_odi_core` categories. */
+export type ObservationCategory =
   | "career"
   | "opportunity"
   | "business"
-  | "stakeholder"
+  | "customer"
   | "constraint"
+  | "decision"
+  | "stakeholder"
   | "evidence"
-  | "preference";
+  | "preference"
+  | "other";
 
-export type ObservationStatus = "suggested" | "confirmed" | "dismissed";
+/**
+ * A proposed fact is not true yet: only a person can move it to `confirmed`,
+ * and a dismissed one never reaches a prompt again.
+ */
+export type ObservationKind = ObservationCategory;
+export type ObservationStatus =
+  | "suggested"
+  | "proposed"
+  | "confirmed"
+  | "dismissed";
 
 /** What an observation may be about. A note may also be unattached. */
 export type ObservationSubjectType = "job" | "step" | "outcome" | "evidence";
@@ -676,11 +684,21 @@ export type ObservationSubjectType = "job" | "step" | "outcome" | "evidence";
 /** One thing the agent believes about the PM, shown for correction. */
 export interface Observation {
   id: string;
+  /** The store's word for what a note is about; `category` is the screen's. */
   kind: ObservationKind;
+  category: ObservationCategory;
+  /** Owner stamped by the local write path (#1294); absent on sidecar responses. */
+  workspace_id?: string;
+  created_by?: string;
+  updated_by?: string;
   text: string;
-  data: Record<string, unknown>;
   status: ObservationStatus;
+  data: Record<string, unknown>;
   confidence: number;
+  /** The thread that produced the fact, so a panel can say where it came from. */
+  conversation_id?: string | null;
+  /** The turn the person said it in. */
+  source_message_id?: string | null;
   source_turn: number | null;
   /** The record this note is about, when it is attached to one. */
   subject_type?: ObservationSubjectType | null;
@@ -691,11 +709,23 @@ export interface Observation {
 
 export interface Conversation {
   id: string;
+  /** Derived from the first user turn, so an empty thread has no name yet. */
   title: string;
+  /** Owner stamped by the local write path (#1294); absent on sidecar responses. */
+  workspace_id?: string;
+  created_by?: string;
+  updated_by?: string;
   created_at: string;
   updated_at: string;
   /** The visible branch head turn, when the conversation has branches. */
   head_id?: string | null;
+  /** An archived thread is still readable; only a delete loses it. */
+  archived?: boolean;
+}
+
+/** A conversation as the history list shows it: enough to name it and size it. */
+export interface ConversationSummary extends Conversation {
+  turn_count: number;
 }
 
 /** A conversation as the history list shows it: enough to name it and size it. */
@@ -704,15 +734,16 @@ export interface ConversationSummary extends Conversation {
 }
 
 export interface ConversationTurn {
-  id: number;
+  id: string;
   conversation_id: string;
   role: "user" | "assistant" | "system" | "tool";
   content: string;
   created_at: string;
-  /** Stable client message id, when the turn was authored with one. */
+  /** The client's message id, so a restored branch matches the wire. */
   message_id?: string | null;
   /** The id of the turn this one answers, when it is a branch or edit. */
   parent_id?: string | null;
+  parts?: ChatPart[];
   /** Persisted claim citations, reattached to the stored prose on restore. */
   claims?: Claim[];
 }
@@ -720,6 +751,16 @@ export interface ConversationTurn {
 export interface LatestConversation {
   conversation: Conversation | null;
   turns: ConversationTurn[];
+}
+
+/** What the sidecar will tell the browser about the stored provider key. */
+export interface SettingsSummary {
+  base_url: string;
+  model: string;
+  mcp_url: string;
+  has_api_key: boolean;
+  /** A form safe to render: enough to recognise the key, none of the key. */
+  masked: string;
 }
 
 export interface CreateJobPayload {
@@ -756,7 +797,7 @@ export interface ScoreSnapshot {
   opportunity_score?: number | null;
   importance_n?: number | null;
   satisfaction_n?: number | null;
-  method?: "estimate" | "survey" | "import";
+  score_method: "estimate" | "survey" | "import";
   note?: string | null;
 }
 
@@ -872,6 +913,63 @@ export interface ChangelogData {
   releases: ChangelogRelease[];
 }
 
+/**
+ * The kinds of ODI entity a link can point at. Closed on purpose: an open
+ * string lets one writer say ``serves`` and another ``implements`` for the same
+ * meaning, and the graph stops being queryable. Mirrors the server's
+ * ``EntityType`` enum as a string union so the Studio can stay dependency-free.
+ */
+export type EntityType =
+  | "job"
+  | "step"
+  | "outcome"
+  | "evidence"
+  | "segment"
+  | "strategy";
+
+/**
+ * The closed vocabulary of typed edges between two ODI entities. Five values,
+ * no more. An external target (a Jira ticket, a Linear issue) is ``relates_to``
+ * plus ``external_system`` and ``external_id``, not a relationship value of its
+ * own. Mirrors the server's ``RelationshipType`` enum.
+ */
+export type RelationshipType =
+  | "evidence_for"
+  | "outcome_of"
+  | "blocked_by"
+  | "duplicates"
+  | "relates_to";
+
+/** A system outside Agentic ODI that a link can point at. */
+export type ExternalSystem =
+  | "jira"
+  | "linear"
+  | "jpd"
+  | "github"
+  | "notion";
+
+/**
+ * A first-class typed edge between two ODI entities.
+ *
+ * A link says "this evidence supports that outcome" or "this outcome is a
+ * step of that job" as structured data a query can answer, instead of prose a
+ * reader has to interpret. The Studio mirrors the server model here so a
+ * component can be props-only; the source of truth lives in
+ * ``packages/core/src/agentic_odi_core/models.py``.
+ */
+export interface Link {
+  id: string;
+  source_type: EntityType;
+  source_id: string;
+  target_type: EntityType;
+  target_id: string;
+  relationship_type: RelationshipType;
+  external_system?: ExternalSystem | null;
+  external_id?: string | null;
+  preview?: { title?: string; url?: string } | null;
+  created_at: string;
+}
+
 export interface ScheduledWork {
   id: string;
   name: string;
@@ -888,4 +986,132 @@ export interface ScheduledWork {
   last_status?: "ok" | "failed" | "skipped" | null;
   attempts?: number;
   last_error?: string | null;
+}
+
+export interface V2MOM {
+  vision: string;
+  values: string[];
+  methods: string[];
+  obstacles: string[];
+  measures: string[];
+}
+
+
+export interface DecisionRejection {
+  outcome_id: string;
+  reason: string;
+}
+
+/** A recorded choice: what was chosen, what was rejected, and why. */
+
+
+export interface Decision {
+  id: string;
+  job_id: string;
+  chosen_outcome_ids: string[];
+  rejected: DecisionRejection[];
+  rationale: string;
+  decided_by: string;
+  decided_at: string;
+  confidence: "low" | "medium" | "high";
+  superseded_at?: string | null;
+  superseded_by?: string | null;
+}
+
+
+export type ScoreMethod = "estimate" | "survey" | "import";
+
+/** One accepted score state, captured on every score-mutating path (B6). */
+
+
+export interface OutcomeDelta {
+  importance: number | null;
+  satisfaction: number | null;
+  opportunity: number | null;
+  direction: "improved" | "degraded" | "no_evidence";
+}
+
+
+export type OutcomeReviewState =
+  | "improved"
+  | "degraded"
+  | "no change"
+  | "no_evidence"
+  | "orphaned";
+
+
+export interface OutcomeReview {
+  outcome_id: string;
+  statement: string | null;
+  state: OutcomeReviewState;
+  satisfaction_change: number | null;
+  importance_change: number | null;
+  opportunity_change: number | null;
+}
+
+/** A past decision re-examined against today's numbers (C8). */
+
+
+export interface DecisionReview {
+  decision_id: string;
+  job_id: string;
+  decided_at: string;
+  days_elapsed: number;
+  stale: boolean;
+  summary: string;
+  outcomes: OutcomeReview[];
+}
+
+
+export type BetStatus = "planned" | "running" | "measured" | "abandoned";
+
+/** A recorded expectation, with its baseline captured at creation (E1). */
+
+
+export interface Bet {
+  id: string;
+  decision_id: string;
+  outcome_id: string;
+  hypothesis: string;
+  baseline: number;
+  target: number;
+  measure_by: string;
+  status: BetStatus;
+  measured_at?: string | null;
+}
+
+
+export type OpportunityBand = "underserved" | "appropriate" | "overserved" | "unscored";
+
+/** One member of a segment profile, carrying its own measured band. */
+
+
+export interface SegmentOutcome {
+  outcome_id: string;
+  statement: string;
+  score: number | null;
+  band: OpportunityBand;
+}
+
+/**
+ * A segment's servability. ``measured_ratio`` is ``null`` when nothing is
+ * measured — never ``0`` — so "we did not look" cannot read as "we looked and
+ * found none". ``gaps`` names what is missing rather than hiding it.
+ */
+
+
+export interface SegmentProfile {
+  segment_id: string;
+  segment_name: string;
+  total_members: number;
+  measured_count: number;
+  unscored_count: number;
+  missing_count: number;
+  underserved_count: number;
+  appropriate_count: number;
+  overserved_count: number;
+  top_underserved: SegmentOutcome[];
+  top_overserved: SegmentOutcome[];
+  measured_ratio: number | null;
+  gaps: string[];
 }

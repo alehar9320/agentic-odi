@@ -43,15 +43,18 @@ const READY_TIMEOUT_MS = 15_000;
 const SUGGESTION_SETTLE_MS = 2_000;
 
 /**
- * Open the Studio with the first-run wizard and the setup conversation out of
- * the way.
+ * Open the Studio with the first-run wizard, guided tour, and setup
+ * conversation out of the way, and the desktop navigation drawer open.
  *
- * The wizard is a full-screen modal that auto-opens on a fresh browser, and
- * the setup conversation replaces the chat until the Studio has a context.
- * Neither is what these tests are about, and both would hide the surfaces
- * under test, so they are switched off the way a QA engineer would: the
- * wizard through its documented query flag, the setup conversation through the
- * same `localStorage` key `closeSetup()` writes.
+ * The wizard is a full-screen modal that auto-opens on a fresh browser, the
+ * guided tour auto-starts after 450ms when uncompleted, the setup conversation
+ * replaces the chat until the Studio has a context, and the desktop drawer
+ * defaults to collapsed on a fresh browser. None of those are what general
+ * workspace/a11y tests are about, and they would hide or block the surfaces
+ * under test, so they are switched off or seeded the way a QA engineer would:
+ * the tours through their documented query flags and storage key, the setup
+ * conversation through `studio.setupDismissed`, and the drawer through
+ * `studio.layout.leftDrawerOpen`.
  *
  * A fresh studio with no connectors also offers one in a modal. That is real
  * product behavior, so it is dismissed the way a user would.
@@ -59,8 +62,10 @@ const SUGGESTION_SETTLE_MS = 2_000;
 export async function openStudio(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.localStorage.setItem("studio.setupDismissed", "1");
+    window.localStorage.setItem("studio.layout.leftDrawerOpen", "true");
+    window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
   });
-  await page.goto("/?flags=firstRunWizard:off");
+  await page.goto("/?flags=firstRunWizard:off,guidedTour:off");
   await waitForStudioReady(page);
 }
 
@@ -111,41 +116,45 @@ export function connectorSuggestion(page: Page) {
 }
 
 /**
- * Dismiss the connector suggestion modal when it opens.
- *
- * The modal is real product behavior on a Studio with no connectors, so a test
- * that opens or reloads the page has to put it away the way a user would before
- * it can reach the surface behind it.
+ * Dismiss the connector suggestion if a fresh studio is offering one. That is
+ * real product behavior, so it is dismissed the way a person would.
  */
 export async function dismissConnectorSuggestion(page: Page): Promise<void> {
-  const suggestion = page.getByRole("dialog", { name: "Connector suggestion" });
-  await suggestion.waitFor({ state: "visible", timeout: 2_000 }).catch(() => {});
-  if (await suggestion.isVisible()) {
-    await suggestion.getByRole("button", { name: "Not now" }).click();
-    await expect(suggestion).toBeHidden();
+  const suggestion = connectorSuggestion(page);
+  // One bounded wait, then one decision. `isVisible()` alone reads the DOM at
+  // whatever instant it is called and turns a slow boot into a dialog that
+  // opens over the next click.
+  const offered = await suggestion
+    .waitFor({ state: "visible", timeout: SUGGESTION_SETTLE_MS })
+    .then(
+      () => true,
+      () => false,
+    );
+  if (!offered) {
+    return;
   }
-  await suggestion.getByRole("button", { name: "Not now" }).click();
-  await expect(suggestion).toBeHidden();
-}  }
+  // The guided tour auto-starts shortly after first paint when no dialog is
+  // present yet, so an offer that renders later opens underneath the tour
+  // overlay, whose stage intercepts the click on "Not now" until the test
+  // times out. The tour allows closing (`allowClose`), so dismiss it the
+  // way a person would — Escape — before answering the offer. Specs that
+  // go through `openStudio` have the tour switched off and never see it.
+  const overlay = page.locator(".driver-overlay").first();
+  if (await overlay.isVisible()) {
+    await page.keyboard.press("Escape");
+    await expect(overlay).toBeHidden({ timeout: 5_000 });
+  }
   await suggestion.getByRole("button", { name: "Not now" }).click();
   await expect(suggestion).toBeHidden();
 }
 
-/**
- * The left drawer — what you are working on. It deliberately keeps the
- * accessible name the old workbench rail used, so this helper survived the
- * region moving (#736).
- */
+/** The workbench rail — the list of views the user can open. */
 export function rail(page: Page) {
   return page.getByRole("navigation", { name: "Your work" });
 }
 
-/** The artifacts the thread has made, above the mainstage. */
-export function workbench(page: Page) {
-  return page.getByRole("navigation", { name: "What this thread made" });
-}
-
-/** The docked view (the "lens") that a rail item opens, by its accessible name.
+/**
+ * The docked view (the "lens") that a rail item opens, by its accessible name.
  *
  * The docked lens is labelled with `aria-labelledby` and the mobile sheet with
  * `aria-label`; both resolve to the panel's title, so a role query is the one
@@ -255,7 +264,6 @@ export async function resetRepository(
 }
 
 /**
-/**
  * Forget the conversation the Studio restores on boot.
  *
  * The app opens the most recent thread, so a spec that leaves one behind
@@ -322,22 +330,7 @@ export async function resetStudioState(
   await resetSignals(request, toolUrl);
 }
 
-/**
- * Remove every conversation so a screen that lists recent threads starts
- * empty. The visual harness captures the drawer, whose contents otherwise
- * depend on whichever specs ran before it.
- */
-export async function resetConversations(request: APIRequestContext): Promise<void> {
-  const response = await request.get("/api/conversations");
-  expect(response.ok()).toBeTruthy();
-  const body = (await response.json()) as { conversations: { id: string }[] };
-  for (const conversation of body.conversations) {
-    const deleted = await request.delete(
-      `/api/conversations/${encodeURIComponent(conversation.id)}`,
-    );
-    expect(deleted.ok()).toBeTruthy();
-  }
-}export interface SeededOutcome {
+export interface SeededOutcome {
   statement: string;
   importance: number;
   satisfaction: number;

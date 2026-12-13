@@ -1,13 +1,8 @@
-import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import {
-  COMPOSER,
-  lens,
-  openStudio,
-  resetRepository,
-  seedOutcomes,
-  workbench,
-} from "./helpers";
+import { expect, test } from "./fixtures";
+
+import { COMPOSER, CONVERSATION, lens, openStudio, seedOutcomes } from "./helpers";
 
 /**
  * The decision brief is the document the studio writes for a review, and it is
@@ -31,7 +26,7 @@ test.describe("the decision brief", () => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
+    await railLandscape(page).click();
     await page.getByRole("button", { name: "Export brief" }).click();
 
     // The docked lens names itself with `aria-labelledby` and the mobile sheet
@@ -116,3 +111,9 @@ test.describe("the decision brief", () => {
   });
 });
 
+/** The landscape chip in the workbench rail. */
+function railLandscape(page: Page) {
+  return page
+    .getByRole("navigation", { name: "Your work" })
+    .getByRole("button", { name: /^Where to focus,/ });
+}

@@ -1,0 +1,8 @@
+{
+  "capability": "Prebuilt `ExternalThread`, `SingleThreadList`, `InMemoryThreadList`, `RemoteThreadList`",
+  "group": "runtime-store-and-adapters",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "A prebuilt thread cannot carry the ODI part renderers; adopting it would can the three-file part bridge."
+}

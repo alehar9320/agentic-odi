@@ -1,24 +1,44 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { useThreadViewport } from "@assistant-ui/react";
+import { ThreadPrimitive, useThreadViewport } from "@assistant-ui/react";
 
 import { isFeatureEnabled } from "../../features/flags";
 import { canvasStatus } from "../../lib/canvasProvenance";
 import { arrivalAnnouncement, arrivalLabel, arrivedSince } from "./arrivalCount";
-import { STUDIO_COMMANDS, isSlashCommand } from "../../lib/commands";
+import {
+  HELP_TEXT,
+  IMPACT_PROMPT,
+  STUDIO_COMMANDS,
+  isSlashCommand,
+  type StudioCommand,
+} from "../../lib/commands";
 import { useReducedMotion } from "../../lib/useReducedMotion";
-import { useStudioCommands } from "../../lib/useStudioCommands";
 import { useStudio } from "../../state/StudioContext";
+import type { WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
 import { BlockedReasonNote } from "../BlockedReasonNote";
+import { SearchIcon } from "../icons";
 import { ThreadElement } from "../../vendor/components/assistant/thread";
 import { Conversation } from "./Conversation";
+import { ConversationSearchBar } from "./ConversationSearchBar";
 import { GuidanceHint } from "./GuidanceHint";
 import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
+import { addPaletteRecent } from "../../lib/paletteRecents";
+import { registerCommandRunner } from "../../lib/composerFocus";
 
+const VIEW_COMMANDS = new Set<string>([
+  "records",
+  "landscape",
+  "brief",
+  "jobmap",
+  "segments",
+  "evidence",
+  "dashboard",
+  "settings",
+]);
 
 /**
  * The one scroll control.
@@ -35,7 +55,6 @@ import { ThreadComposer } from "./ThreadComposer";
  */
 function LatestMessageButton({ messageCount }: { messageCount: number }) {
   const isAtBottom = useThreadViewport((state) => state.isAtBottom);
-  const scrollToBottom = useThreadViewport((state) => state.scrollToBottom);
   // A reader who asked for less motion should land on the newest reply, not
   // watch the transcript animate past everything in between.
   const reducedMotion = useReducedMotion();
@@ -53,13 +72,12 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   return (
     <>
       {!isAtBottom && (
-        <button
-          type="button"
+        <ThreadPrimitive.ScrollToBottom
           className="chat__latest"
-          onClick={() => scrollToBottom({ behavior: reducedMotion ? "auto" : "smooth" })}
+          behavior={reducedMotion ? "auto" : "smooth"}
         >
           {arrivalLabel(arrived)}
-        </button>
+        </ThreadPrimitive.ScrollToBottom>
       )}
       {/* Always mounted, and updated only when the count changes, so a screen
           reader hears it once per arrival and never once per streamed token. */}
@@ -70,9 +88,15 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   );
 }
 
-export function ChatStage() {
+export function ChatStage({
+  onClearWorkspace,
+}: {
+  onClearWorkspace?: () => void;
+} = {}) {
   const {
     messages,
+    threadRestoring,
+    restoreFailed,
     sendMessage,
     pushNotice,
     openPanel,
@@ -87,12 +111,92 @@ export function ChatStage() {
     llmHealth,
     hostPolicyReason,
   } = useStudio();
-  const runCommand = useStudioCommands();
 
   const empty = messages.length === 0;
   // The provenance chip the rail already shows, reused here so the inquiry's
   // own bar says whether the board it describes is real or a sample (#737).
   const provenance = canvasStatus(canvas);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  function runCommand(command: StudioCommand) {
+    if (VIEW_COMMANDS.has(command.id)) {
+      openPanel(command.id as WorkspacePanelId);
+      addPaletteRecent(command.id as WorkspacePanelId);
+      return;
+    }
+    switch (command.id) {
+      case "help":
+        pushNotice(HELP_TEXT);
+        return;
+      case "new":
+      case "home":
+        clearChat();
+        closePanel();
+        onClearWorkspace?.();
+        return;
+      case "start":
+        openSetup();
+        return;
+      case "jobs": {
+        const jobs = canvas?.jobs ?? [];
+        const lines = jobs.length
+          ? jobs.map((job) => `- **${job.id}** — ${job.name ?? "Untitled job"}`)
+          : ["- Nothing captured yet. Use `/start` to name the job."];
+        pushNotice(
+          [
+            `**${jobs.length} job${jobs.length === 1 ? "" : "s"} on the canvas**`,
+            ...lines,
+            "",
+            brief?.job_statement ? `Working job: ${brief.job_statement}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        );
+        openPanel("jobmap");
+        return;
+      }
+      case "impact":
+        void sendMessage(IMPACT_PROMPT);
+        return;
+      case "capture":
+        // With a model, capture is a sentence. Without one, the offline form
+        // is the only honest path that still writes to the repository.
+        if (llmHealth.healthy === false) {
+          openPanel("capture");
+          return;
+        }
+        void sendMessage(
+          "I want to capture an outcome I heard from a customer. Ask me what they said.",
+        );
+        return;
+      case "status":
+        pushNotice(
+          [
+            "**Studio status**",
+            `- Model: ${settings.model_name} at ${settings.base_url} — ${
+              llmHealth.healthy === null
+                ? "checking"
+                : llmHealth.healthy
+                  ? "reachable"
+                  : "offline"
+            }`,
+            `- MCP: ${mcpReachable ? "connected" : "offline"} (${settings.mcp_url})`,
+            `- Context: ${
+              brief ? `${brief.product_name || "named job"} — ${brief.job_statement}` : "not set"
+            }`,
+            `- Canvas: ${canvas?.jobs.length ?? 0} jobs, ${canvas?.outcomes.length ?? 0} outcomes`,
+          ].join("\n"),
+        );
+        return;
+      default:
+        return;
+    }
+  }
+
+  // The global palette reaches this stage's command dispatcher from any view;
+  // it re-registers each render so the closure never sees stale canvas data.
+  useEffect(() => registerCommandRunner(runCommand));
 
   function submitCommand(text: string) {
     if (!isSlashCommand(text)) {
@@ -127,6 +231,14 @@ export function ChatStage() {
     <BlockedReasonNote capability="endpoint-model" />
   ) : null;
 
+  const auraBackdrop = (
+    <div className="chat__aura" aria-hidden="true">
+      <div className="chat__aura-orb chat__aura-orb--indigo" />
+      <div className="chat__aura-orb chat__aura-orb--sky" />
+      <div className="chat__aura-orb chat__aura-orb--violet" />
+    </div>
+  );
+
   // One assistant-ui thread frame for both states: the Element owns the root,
   // the viewport, and the footer the composer docks into, so an empty stage and
   // a running thread share the same layout instead of two hand-built ones.
@@ -136,9 +248,21 @@ export function ChatStage() {
         empty
         className="chat--empty"
         aria-label="Studio conversation"
+        backdrop={auraBackdrop}
         welcome={
           <>
-            <Hero />
+            {/* Hold the hero until boot has looked for a stored thread, so a
+                reload with one never paints home first (#695 D17). */}
+            {threadRestoring ? null : (
+              <>
+                <Hero />
+                {restoreFailed ? (
+                  <p className="chat__restore-note">
+                    Your last thread could not be reopened. Starting fresh here.
+                  </p>
+                ) : null}
+              </>
+            )}
             {hostPolicyNote}
             {composer(true)}
           </>
@@ -151,6 +275,7 @@ export function ChatStage() {
   return (
     <ThreadElement
       aria-label="Studio conversation"
+      backdrop={auraBackdrop}
       header={
         <>
           {/* Outside the viewport, so the toolbar is never clipped by the scroll
@@ -160,15 +285,36 @@ export function ChatStage() {
             <h2 className="mainstage__title">
               {brief?.product_name || brief?.job_statement || "This conversation"}
             </h2>
-            {provenance ? (
-              <span
-                className={`mainstage__provenance${provenance.label === "OFFLINE" ? " is-offline" : ""}`}
-                title={provenance.detail}
+            <div className="mainstage__bar-actions">
+              {provenance ? (
+                <span
+                  className={`mainstage__provenance${provenance.label === "OFFLINE" ? " is-offline" : ""}`}
+                  title={provenance.detail}
+                >
+                  {provenance.label}
+                </span>
+              ) : null}
+              <button
+                ref={searchTriggerRef}
+                type="button"
+                className="quiet-action mainstage__find"
+                aria-label="Find in conversation"
+                aria-expanded={searchOpen}
+                onClick={() => setSearchOpen((open) => !open)}
               >
-                {provenance.label}
-              </span>
-            ) : null}
+                <SearchIcon size={13} />
+                <span>Find</span>
+              </button>
+            </div>
           </header>
+          {searchOpen ? (
+            <ConversationSearchBar
+              onClose={() => {
+                setSearchOpen(false);
+                searchTriggerRef.current?.focus();
+              }}
+            />
+          ) : null}
         </>
       }
       messages={<Conversation />}

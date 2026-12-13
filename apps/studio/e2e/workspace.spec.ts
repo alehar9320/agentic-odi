@@ -1,13 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import {
-  lens,
-  offlineNotice,
-  openStudio,
-  resetRepository,
-  seedOutcomes,
-  workbench,
-} from "./helpers";
+import { lens, offlineNotice, openStudio, rail, seedOutcomes } from "./helpers";
 
 /**
  * The Studio is a single surface with views that open beside the
@@ -21,16 +14,12 @@ const OUTCOME = {
 };
 
 test.describe("the workspace", () => {
-  test.beforeEach(async ({ request }) => {
-    await resetRepository(request);
-  });
-
-  test("opens a view from the artifacts strip", async ({ page, request }) => {
+  test("opens a view from the workbench rail", { tag: "@smoke" }, async ({ page, request }) => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    // The strip only appears once there is something to look at.
-    const landscape = workbench(page).getByRole("button", { name: /^Landscape,/ });
+    // The rail only appears once there is something to look at.
+    const landscape = rail(page).getByRole("button", { name: /^Where to focus,/ });
     await expect(landscape).toBeVisible();
 
     await landscape.click();
@@ -41,7 +30,7 @@ test.describe("the workspace", () => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    const landscape = workbench(page).getByRole("button", { name: /^Landscape,/ });
+    const landscape = rail(page).getByRole("button", { name: /^Where to focus,/ });
     await expect(landscape).not.toHaveAttribute("aria-current", "page");
 
     await landscape.click();
@@ -52,8 +41,8 @@ test.describe("the workspace", () => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
-    await expect(lens(page)).toBeVisible();
+    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
+    await expect(lens(page, "Where to focus")).toBeVisible();
 
     await page.getByRole("button", { name: "Close workspace view" }).click();
     await expect(lens(page, "Where to focus")).toBeHidden();
@@ -63,11 +52,46 @@ test.describe("the workspace", () => {
     await seedOutcomes(request, [OUTCOME]);
     await openStudio(page);
 
-    await workbench(page).getByRole("button", { name: /^Landscape,/ }).click();
-    await expect(lens(page)).toBeVisible();
+    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
+    await expect(lens(page, "Where to focus")).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(lens(page, "Where to focus")).toBeHidden();
+  });
+
+  test("says which conversation and which artifact the lens shows", async ({ page, request }) => {
+    await seedOutcomes(request, [OUTCOME]);
+    await openStudio(page);
+
+    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
+
+    const opened = lens(page, "Where to focus");
+    const crumb = opened.getByRole("navigation", { name: "Where you are" });
+    await expect(crumb).toBeVisible();
+    await expect(crumb.getByText("Where to focus", { exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  test("switches to a sibling view from the lens header", async ({ page, request }) => {
+    await seedOutcomes(request, [OUTCOME]);
+    await openStudio(page);
+
+    await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
+
+    const switcher = lens(page, "Where to focus").getByRole("navigation", {
+      name: "Workspace views",
+    });
+    await switcher.getByRole("button", { name: /^Records,/ }).click();
+
+    const opened = lens(page, "Records");
+    await expect(opened).toBeVisible();
+    await expect(
+      opened.getByRole("navigation", { name: "Workspace views" }).getByRole("button", {
+        name: /^Records,/,
+      }),
+    ).toHaveAttribute("aria-current", "page");
   });
 
   test("offers a way into the settings", async ({ page }) => {
@@ -90,7 +114,7 @@ test.describe("the workspace", () => {
     await openStudio(page);
 
     // No model is reachable during the test run, so the bar says so.
-    await expect(page.getByRole("button", { name: "Local mode" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Model status: Local mode/i })).toBeVisible();
     await expect(offlineNotice(page)).toBeVisible();
   });
 });

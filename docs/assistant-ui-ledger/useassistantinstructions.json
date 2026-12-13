@@ -1,0 +1,8 @@
+{
+  "capability": "`useAssistantInstructions`",
+  "group": "model-context",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "The sidecar assembles the ODI system prompt. A client-side instruction layer would be a second authority and would drift from the methodology guardrails."
+}

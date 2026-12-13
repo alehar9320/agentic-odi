@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 # Releases are meant to complete without a human in the loop:
 #   1. release-please opens/updates the release PR
@@ -38,6 +39,7 @@ jobs:
       - name: Create GitHub App token
         id: app-token
         if: steps.app-check.outputs.configured == 'true'
+        continue-on-error: true
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.RELEASE_PLEASE_APP_CLIENT_ID }}
@@ -45,6 +47,17 @@ jobs:
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write
+
+      - name: Warn when GitHub App token creation fails
+        if: steps.app-check.outputs.configured == 'true' && steps.app-token.outcome != 'success'
+        run: |
+          echo "::warning title=GitHub App token failed — falling back to GITHUB_TOKEN::actions/create-github-app-token failed (HTTP 404 usually means the GitHub App for RELEASE_PLEASE_APP_CLIENT_ID is not installed on $GITHUB_REPOSITORY or lacks Metadata: Read-only permission). Falling back to GITHUB_TOKEN so release-please can still run; install the App on this repository to restore autonomous PR CI triggers and auto-merge. See 'Release automation' in docs/installation.md."
+          {
+            echo "## Release automation degraded"
+            echo ""
+            echo "\`actions/create-github-app-token\` failed for \`$GITHUB_REPOSITORY\`, so this run fell back to \`GITHUB_TOKEN\`."
+            echo "Verify that the GitHub App matching \`RELEASE_PLEASE_APP_CLIENT_ID\` is **installed on this repository** with repository permissions: Metadata \`Read-only\`, Contents \`Read and write\`, Issues \`Read and write\`, Pull requests \`Read and write\`."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Release Please
         id: release

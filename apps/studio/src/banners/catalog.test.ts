@@ -11,6 +11,7 @@ const ALL_KINDS: BannerKind[] = [
   "update-available",
   "update-ready",
   "write-rejected",
+  "storage-full",
   "model-key-unsaved",
   "info",
   "success",
@@ -74,17 +75,27 @@ describe("BANNER_CATALOG", () => {
     }
   });
 
-  it("offers a reload, never a forced one, when a new build is staged", () => {
+  it("offers a transient corner refresh, never a forced one, when a new web build is staged", () => {
     const entry = BANNER_CATALOG["app-update-ready"];
     expect(entry.severity).toBe("info");
-    expect(entry.life).toBe("persistent");
-    expect(entry.dock).toBe("top");
-    // The copy names the version and the action is an explicit reload, so the
-    // update never swaps code on its own.
-    expect(`${entry.title} ${entry.body}`).toMatch(/new version/i);
+    expect(entry.life).toBe("transient");
+    expect(entry.dock).toBe("corner");
+    expect(entry.durationMs).toBe(8000);
     expect(entry.actions?.[0]).toMatchObject({
-      label: "Reload for the new version",
+      label: "Refresh",
       action: "reload-app",
+    });
+  });
+
+  it("offers a transient corner restart when a desktop update is ready", () => {
+    const entry = BANNER_CATALOG["update-ready"];
+    expect(entry.severity).toBe("info");
+    expect(entry.life).toBe("transient");
+    expect(entry.dock).toBe("corner");
+    expect(entry.durationMs).toBe(8000);
+    expect(entry.actions?.[0]).toMatchObject({
+      label: "Restart",
+      action: "restart",
     });
   });
 });

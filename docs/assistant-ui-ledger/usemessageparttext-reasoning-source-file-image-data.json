@@ -1,0 +1,8 @@
+{
+  "capability": "`useMessagePartText/Reasoning/Source/File/Image/Data`",
+  "group": "message-and-parts",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "The `components` map already receives exactly these props."
+}

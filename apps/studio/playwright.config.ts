@@ -91,6 +91,15 @@ export default defineConfig({
       testIgnore: [/mcp-backend\.spec\.ts/, /pr-screenshots\.spec\.ts/, /visual\.spec\.ts/],
     },
     {
+      // The same Studio against its MCP passthrough backend, which talks to
+      // the FastMCP server over HTTP instead of reading the local
+      // repository. This is the path where the tool results have to be
+      // parsed rather than taken at face value.
+      name: "mcp-backend",
+      use: { ...devices["Desktop Chrome"], baseURL: MCP_BACKED_ORIGIN },
+      testMatch: /mcp-backend\.spec\.ts/,
+    },
+    {
       // The visual harness: deterministic screens at two sizes, in both themes,
       // with animation disabled. It is a screenshot contract, so it compares
       // every test and keeps the images under version control.
@@ -140,7 +149,12 @@ export default defineConfig({
       stdout: "ignore",
       stderr: "pipe",
       timeout: 60_000,
-      env: { AGENTIC_ODI_STUDIO_TOKEN: E2E_TOKEN_FILE },
+      env: {
+        AGENTIC_ODI_STUDIO_TOKEN: E2E_TOKEN_FILE,
+        // Lift the daily signal cap across e2e runs and retries so catch-up
+        // inbox assertions stay deterministic.
+        AGENTIC_ODI_SIGNAL_BUDGET: "100000",
+      },
     },
     {
       command: "uv run python -m agentic_odi_studio_api.main",
@@ -159,6 +173,7 @@ export default defineConfig({
         // the package-relative path.
         AGENTIC_ODI_STUDIO_DIST: "apps/studio/dist",
         AGENTIC_ODI_STUDIO_TOKEN: E2E_TOKEN_FILE,
+        AGENTIC_ODI_SIGNAL_BUDGET: "100000",
       },
     },
     {
@@ -178,6 +193,7 @@ export default defineConfig({
         AGENTIC_ODI_STUDIO_DB: join(E2E_STATE, "studio-mcp.db"),
         AGENTIC_ODI_STUDIO_DIST: "apps/studio/dist",
         AGENTIC_ODI_STUDIO_TOKEN: E2E_TOKEN_FILE,
+        AGENTIC_ODI_SIGNAL_BUDGET: "100000",
       },
     },
   ],

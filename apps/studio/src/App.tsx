@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { LogicalSize } from "@tauri-apps/api/dpi";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { LogicalSize } from "@tauri-apps/api/dpi";
 import { BannerBridge, useBannerActionDispatcher } from "./banners/BannerBridge";
 import { BannerProvider, useBanner } from "./banners/BannerProvider";
 import { BannerStack } from "./banners/BannerStack";
@@ -11,94 +11,198 @@ import { BootFailurePage } from "./components/BootFailurePage";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ChatStage } from "./components/chat/ChatStage";
 import { ConnectorSuggestionModal } from "./components/customize/ConnectorSuggestionModal";
-import { CustomizePage } from "./components/customize/CustomizePage";
+const CustomizePage = lazy(() =>
+  import("./components/customize/CustomizePage").then((m) => ({ default: m.CustomizePage })),
+);
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { NavigationDrawer } from "./components/layout/NavigationDrawer";
-import { QuickJump } from "./components/layout/QuickJump";
+import { LeftDrawer } from "./components/layout/LeftDrawer";
+import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
-import { StudioBar } from "./components/layout/StudioBar";
-import { WorkbenchRail } from "./components/workspace/WorkbenchRail";
+import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
+import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
 import { isEditableTarget } from "./lib/commands";
-import { MOBILE_QUERY, useMediaQuery } from "./lib/useMediaQuery";
-import { useStudioCommands } from "./lib/useStudioCommands";
-import { isFeatureEnabled } from "./features/flags";
 import { sharedTokenFromPath } from "./lib/share";
+import { useMediaQuery } from "./lib/useMediaQuery";
 import { isTauri } from "./bridge/desktopBridge";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { LogicalSize } from "@tauri-apps/api/dpi";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
+import { useOnboarding } from "./onboarding/context";
+import { GuidedTourProvider } from "./onboarding/guidedTour";
 import { StudioRuntimeProvider } from "./assistant/StudioRuntime";
 import { StudioProvider, useStudio } from "./state/StudioContext";
-import { UpdateBanner, UpdateProvider } from "./updater";
+import type { WorkspacePanelId } from "./types";
+import { UpdateProvider } from "./updater";
 import { initInstall } from "./install";
 
+const LEFT_DRAWER_STORAGE_KEY = "studio.layout.leftDrawerOpen";
+const MOBILE_DRAWER_QUERY = "(max-width: 1023px)";
+
+function readDesktopLeftDrawerPref(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(LEFT_DRAWER_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 /**
- * One room, one intelligence.
+ * Three-pane Studio shell.
  *
- * The drawer holds what you are working on, the conversation owns the
- * mainstage at every moment, and a detail docks on the right instead of
- * replacing the thread. The artifacts strip above the thread still names what
- * the inquiry has produced. Nothing is a prerequisite for anything else.
+ * The Left Drawer houses primary navigation, workspace lenses, and thread
+ * history; the fluid center canvas holds the conversation or Customize stage;
+ * the Right Drawer docks contextual detail lenses beside the conversation.
  */
 function StudioShell() {
   const {
     activePanel,
+    openPanel,
     closePanel,
     closeSetup,
     customizeOpen,
     closeCustomize,
-    drawerOpen,
     startNewThread,
     streaming,
     stopStreaming,
-    toggleDrawer,
     bootError,
     recheckBoot,
+    navigateTo,
+    conversationId,
+    conversations,
+    messages,
+    unreadSignalCount,
     migrationError,
     retryLegacyMigration,
   } = useStudio();
   const { view, raise, resolve } = useBanner();
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
   const [showChangelog, setShowChangelog] = useState(false);
-  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
-  const drawerEnabled = isFeatureEnabled("studioDrawer");
-  const isMobile = useMediaQuery(MOBILE_QUERY);
-  const runCommand = useStudioCommands();
-  // New inquiry closes the sheet; the caret moves on the commit after that,
-  // so the focus trap's own restore cannot take it back.
-  const focusAfterJump = useRef(false);
-  const focusAfterDrawerClose = useRef(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
-  function goHome() {
-    // Home closes what is open; `newThread` starts the new one, so the bar
-    // calls both and this half stays the surface-closing half.
-    closePanel();
-    closeSetup();
-    closeCustomize();
+  const isMobile = useMediaQuery(MOBILE_DRAWER_QUERY);
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState(() => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia(MOBILE_DRAWER_QUERY).matches
+    ) {
+      return false;
+    }
+    return readDesktopLeftDrawerPref();
+  });
+  const [prevMobile, setPrevMobile] = useState(isMobile);
+  const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const [prevPanel, setPrevPanel] = useState<WorkspacePanelId | null>(activePanel);
+  const [lastPanel, setLastPanel] = useState<WorkspacePanelId | null>(activePanel);
+  const leftToggleRef = useRef<HTMLButtonElement>(null);
+  const focusLeftToggleOnCloseRef = useRef(false);
+  const prevMobileRef = useRef(isMobile);
+
+  if (isMobile !== prevMobile) {
+    setPrevMobile(isMobile);
+    setLeftDrawerOpen(isMobile ? false : readDesktopLeftDrawerPref());
   }
 
-  // The drawer and Quick jump share the name New inquiry, so they share one
-  // meaning: put the caret in the composer without discarding the thread.
-  // Discarding stays behind the bar's New thread, which asks before it does.
-  // On a sheet the drawer closes first, and its focus trap restores the toggle
-  // on that commit; the effect below takes the caret back afterwards.
-  function newInquiry() {
-    if (drawerEnabled && drawerOpen && isMobile) {
-      focusAfterDrawerClose.current = true;
-      toggleDrawer();
-    } else {
-      focusComposer();
+  if (activePanel !== prevPanel) {
+    setPrevPanel(activePanel);
+    if (activePanel) {
+      setLastPanel(activePanel);
+      setRightDrawerOpen(false);
+      if (isMobile) {
+        setLeftDrawerOpen(false);
+      }
     }
+  }
+
+  const isRightDrawerOpen = activePanel !== null || rightDrawerOpen;
+
+  // The tab says where you are: the thread's own name when a thread is open, the
+  // product at home, and a `(3) ` when signals are waiting. The name is what the
+  // store already derived; nothing here invents one.
+  useEffect(() => {
+    const open = conversations.find((conversation) => conversation.id === conversationId);
+    const base =
+      messages.length > 0 ? threadTitle(open?.title) : homeTitle();
+    document.title = `${unreadPrefix(unreadSignalCount)}${base}`;
+  }, [conversationId, conversations, messages.length, unreadSignalCount]);
+
+  useEffect(() => {
+    if (isMobile || typeof window === "undefined") {
+      return;
+    }
+    try {
+      window.localStorage.setItem(LEFT_DRAWER_STORAGE_KEY, String(leftDrawerOpen));
+    } catch {
+      // Ignore storage quota / private-mode failures.
+    }
+  }, [leftDrawerOpen, isMobile]);
+
+  useEffect(() => {
+    if (isMobile !== prevMobileRef.current) {
+      prevMobileRef.current = isMobile;
+      focusLeftToggleOnCloseRef.current = false;
+      return;
+    }
+    if (!leftDrawerOpen && !isMobile && focusLeftToggleOnCloseRef.current) {
+      focusLeftToggleOnCloseRef.current = false;
+      leftToggleRef.current?.focus();
+    }
+  }, [leftDrawerOpen, isMobile]);
+
+  const closeRightDrawer = useCallback(() => {
+    closePanel();
+    setRightDrawerOpen(false);
+  }, [closePanel]);
+
+  function toggleLeftDrawer() {
+    const next = !leftDrawerOpen;
+    if (next && isMobile) {
+      closeRightDrawer();
+    }
+    focusLeftToggleOnCloseRef.current = false;
+    setLeftDrawerOpen(next);
+  }
+
+  function closeLeftDrawerFromDrawer() {
+    if (!isMobile) {
+      focusLeftToggleOnCloseRef.current = true;
+    }
+    setLeftDrawerOpen(false);
+  }
+
+  function toggleRightDrawer() {
+    if (isRightDrawerOpen) {
+      closeRightDrawer();
+      return;
+    }
+    if (isMobile) {
+      setLeftDrawerOpen(false);
+    }
+    if (lastPanel) {
+      openPanel(lastPanel);
+    } else {
+      setRightDrawerOpen(true);
+    }
+  }
+
+  function goHome() {
+    // Home closes what is open; `newThread` starts the new one, so the brand
+    // action calls both and this half stays the surface-closing half.
+    closeRightDrawer();
+    closeSetup();
+    closeCustomize();
+    navigateTo({ name: "home" }, true);
   }
 
   function newThread(options?: { stop?: boolean }) {
     startNewThread(options);
-    closePanel();
+    closeRightDrawer();
     closeSetup();
     closeCustomize();
-    newInquiry();
+    navigateTo({ name: "home" }, true);
   }
 
   // One listener for the keys the whole room shares. The composer registers
@@ -108,20 +212,15 @@ function StudioShell() {
     function onKeyDown(event: KeyboardEvent) {
       const modifier = event.metaKey || event.ctrlKey;
 
+      // ⌘/Ctrl+K opens the one palette from every view (#1181). A dialog
+      // already on screen keeps the keyboard; the palette itself is a dialog,
+      // so a second press while it is open is a no-op.
       if (modifier && !event.altKey && event.key.toLowerCase() === "k") {
         if (dialogOpen()) {
           return;
         }
-        // One key, one meaning: the sheet, whose first row is New inquiry
-        // (#736). With the drawer flag off the old composer binding returns.
-        if (drawerEnabled) {
-          event.preventDefault();
-          setQuickJumpOpen(true);
-          return;
-        }
-        if (focusComposer()) {
-          event.preventDefault();
-        }
+        event.preventDefault();
+        setPaletteOpen(true);
         return;
       }
 
@@ -143,18 +242,12 @@ function StudioShell() {
         if (dialogOpen()) {
           return;
         }
-        // Backing out goes right to left: the detail first, then the drawer,
-        // and only then the reply still streaming on the mainstage (#735/#736).
-        if (activePanel) {
-          closePanel();
-          return;
-        }
-        if (drawerEnabled && drawerOpen) {
-          toggleDrawer();
-          return;
-        }
         if (streaming) {
           stopStreaming();
+          return;
+        }
+        if (activePanel || rightDrawerOpen) {
+          closeRightDrawer();
           return;
         }
         // Nothing is open, so Escape does the one thing it can: it takes you
@@ -164,33 +257,7 @@ function StudioShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    activePanel,
-    closePanel,
-    drawerEnabled,
-    drawerOpen,
-    streaming,
-    stopStreaming,
-    toggleDrawer,
-  ]);
-
-  // The sheet's first row hands the caret back only after the dialog has
-  // unmounted, so its focus trap cannot restore the opener over the composer.
-  useEffect(() => {
-    if (!quickJumpOpen && focusAfterJump.current) {
-      focusAfterJump.current = false;
-      focusComposer();
-    }
-  }, [quickJumpOpen]);
-
-  // Closing the drawer on a phone happens in its own commit; take the caret
-  // back once the sheet's focus trap has finished restoring the toggle.
-  useEffect(() => {
-    if (!drawerOpen && focusAfterDrawerClose.current) {
-      focusAfterDrawerClose.current = false;
-      focusComposer();
-    }
-  }, [drawerOpen]);
+  }, [activePanel, rightDrawerOpen, closeRightDrawer, streaming, stopStreaming]);
 
   // Capture the install prompt as early as possible so the browser's
   // beforeinstallprompt event is not missed before Settings is opened.
@@ -280,52 +347,70 @@ function StudioShell() {
         onAction={onAction}
         onIntent={onIntent}
       />
-      <StudioBar
-        onHome={goHome}
-        onNew={newThread}
-        onChangelog={() => setShowChangelog(true)}
-        drawerEnabled={drawerEnabled}
-        drawerOpen={drawerOpen}
-        onToggleDrawer={toggleDrawer}
-      />
-      <UpdateBanner />
-      <main id="studio-stage" className="stage" tabIndex={-1}>
-        {customizeOpen ? (
-          <CustomizePage />
-        ) : (
-          <div className="stage__split">
-            {drawerEnabled && <NavigationDrawer onHome={goHome} onNew={newInquiry} />}
-            <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
-              <ResizablePanel className="stage__thread" minSize="40%">
-                <WorkbenchRail
-                  label={drawerEnabled ? "What this thread made" : undefined}
-                  jobMapInDrawer={drawerEnabled}
-                />
-                <ChatStage />
-              </ResizablePanel>
-              <WorkspacePanel />
-            </ResizablePanelGroup>
-          </div>
-        )}
-      </main>
-      <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
-      {quickJumpOpen && (
-        <QuickJump
-          open
-          onClose={() => setQuickJumpOpen(false)}
-          onNewInquiry={() => {
-            focusAfterJump.current = true;
-            setQuickJumpOpen(false);
-          }}
-          onCommand={runCommand}
+      <div className="shell">
+        <LeftDrawer
+          open={leftDrawerOpen}
+          isMobile={isMobile}
+          onClose={closeLeftDrawerFromDrawer}
+          onHome={goHome}
+          onNew={newThread}
+          onThreadSwitch={() => setRightDrawerOpen(false)}
+          onChangelog={() => setShowChangelog(true)}
         />
-      )}
+        <div className="shell__center">
+          <ShellBar
+            leftDrawerOpen={leftDrawerOpen}
+            rightDrawerOpen={isRightDrawerOpen}
+            isMobile={isMobile}
+            leftToggleRef={leftToggleRef}
+            onHome={goHome}
+            onToggleLeftDrawer={toggleLeftDrawer}
+            onToggleRightDrawer={toggleRightDrawer}
+          />
+          <main id="studio-stage" className="stage" tabIndex={-1}>
+            <div className="stage__split">
+              <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
+                <ResizablePanel className="stage__thread" minSize="40%">
+                  {customizeOpen ? (
+                    <Suspense fallback={null}>
+                      <CustomizePage />
+                    </Suspense>
+                  ) : (
+                    <ChatStage onClearWorkspace={closeRightDrawer} />
+                  )}
+                </ResizablePanel>
+                <WorkspacePanel
+                  open={rightDrawerOpen}
+                  onClose={() => setRightDrawerOpen(false)}
+                  fallbackFocusRef={leftToggleRef}
+                />
+              </ResizablePanelGroup>
+            </div>
+          </main>
+        </div>
+      </div>
+      <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <ConnectorSuggestionModal />
     </div>
   );
 }
 
 export { StudioShell };
+
+function StudioWithTours() {
+  const { messages, setupOpen, customizeOpen, bootError, threadRestoring } = useStudio();
+  const { open: wizardOpen } = useOnboarding();
+  const autoStart = messages.length === 0 && !threadRestoring && !bootError;
+  const blocked = wizardOpen || setupOpen || customizeOpen;
+
+  return (
+    <GuidedTourProvider autoStart={autoStart} blocked={blocked}>
+      <StudioShell />
+      <FirstRunWizard />
+    </GuidedTourProvider>
+  );
+}
 
 export default function App() {
   // A shared link opens one artifact and nothing else. It must render without
@@ -349,8 +434,7 @@ export default function App() {
           <BannerProvider>
             <StudioRuntimeProvider>
               <OnboardingProvider>
-                <StudioShell />
-                <FirstRunWizard />
+                <StudioWithTours />
               </OnboardingProvider>
             </StudioRuntimeProvider>
           </BannerProvider>

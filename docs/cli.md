@@ -37,8 +37,15 @@ A console script is also installed, so `agentic-odi --version` and
 | Option | Environment variable | Default | Meaning |
 |---|---|---|---|
 | `--backend auto\|local\|mcp` | `AGENTIC_ODI_BACKEND` | `local` | Run in-process against SQLite, call a remote MCP server, or (`auto`) try local first and fall back to MCP. |
-| `--db PATH` | `AGENTIC_ODI_DB` | `~/.agentic-odi/odi.db` | Store path for the `local` backend. |
+| `--db PATH` | `AGENTIC_ODI_DB` | `~/.agentic-odi/odi.db` | Store path for the `local` backend. The Studio's conversations and the agent's observations are appended to this same log, so a thread written in the browser is readable here. |
 | `--mcp-url URL` | `AGENTIC_ODI_MCP_URL` | `http://localhost:8000/mcp` | Server URL for the `mcp` backend. |
+
+Two more variables shape *what* is written rather than where.
+`AGENTIC_ODI_WORKSPACE` (default `local`) is stamped on every conversation,
+turn, observation, and brief, and `AGENTIC_ODI_DEVICE_ID` overrides the id
+created once at `~/.agentic-odi/device_id` with mode `0600`, so each event says
+which install wrote it. Neither turns on sync: the data is durable and portable
+in format, and it still never leaves the machine.
 
 Data commands print readable tables and blocks by default; add `--json` for
 machine-readable output. Diagnostics go to stderr and failures exit non-zero
@@ -164,6 +171,8 @@ agentic-odi desired-outcomes delete <outcome-id> --yes
 agentic-odi desired-outcomes export --job-id <job-id> --format csv > outcomes.csv
 agentic-odi desired-outcomes export --job-id <job-id> --format json | jq '.[].opportunity_score'
 agentic-odi desired-outcomes evaluate "Minimize the time to ship when onboarding"
+agentic-odi desired-outcomes value <outcome-id> --estimate 250000 --unit currency --basis market --source "Gartner 2025 plugin market report"
+agentic-odi desired-outcomes value <outcome-id>            # omit --estimate to clear the value
 
 Every outcome score carries its sample and method. `--importance-n` and
 `--satisfaction-n` record how many people stand behind each score, when known;
@@ -333,6 +342,10 @@ agentic-odi candidates accept <candidate-id> --importance 9 --satisfaction 4 \
   --statement "Minimize the time it takes to onboard a customer when they sign up."
 agentic-odi candidates reject <candidate-id> --reason "names a solution, not an outcome"
 agentic-odi candidates merge <candidate-id> --merged-into <outcome-id>
+
+# Spot paraphrases, then absorb them in one pass.
+agentic-odi candidates duplicates --interview-id <interview-id>
+agentic-odi candidates absorb <outcome-id> <candidate-id> [<candidate-id> ...]
 ```
 
 `accept` creates **exactly one** Outcome and writes the candidate's verbatim
@@ -345,6 +358,17 @@ quote is refused rather than accepted without evidence. `reject` requires a
 reason and keeps it. `merge` folds a near-duplicate into an existing Outcome and
 creates no outcome.
 
+`duplicates` is the read-only way to spot that: it compares only `proposed`
+candidates' statements, groups paraphrases transitively, and prints candidate
+ids grouped — nothing is written, so a suggestion can never itself change the
+store. `absorb` is the batch form of the same decision: the target is an
+**accepted outcome**, each source candidate's verbatim quote is written as an
+`Evidence` row on it, and each source is marked `merged` with `merged_into` set.
+No second outcome is created and the sources and quotes are retained. A
+repeated `absorb` is a no-op, an accepted, rejected, or merged-elsewhere source
+is refused before anything moves, and a part-way write failure rolls back the
+evidence and candidate updates it made.
+
 Once an outcome exists, render its decision brief:
 
 ```bash
@@ -355,6 +379,38 @@ agentic-odi brief <outcome-id> --json   # the same, machine-readable
 Every figure in the brief carries the words that explain where its number came
 from, so a figure with no data reads `0 decisions recorded` rather than a
 placeholder.
+
+## Propose and review solutions
+
+`solutions` records a proposed answer to one or more underserved outcomes. A
+solution must serve at least one underserved outcome (opportunity score above
+10); the gate is enforced by the same tool the MCP server uses. Accepting a
+solution does not create an Outcome — it records the hypothesis and its links
+for Stage 6 strategy work.
+
+```bash
+# Propose a solution for underserved outcomes (nothing is accepted yet).
+agentic-odi solutions add \
+  --title "Automated onboarding wizard" \
+  --hypothesis "Guided setup removes manual configuration steps" \
+  --outcome-id <outcome-id-1> --outcome-id <outcome-id-2> \
+  --strategy-path differentiated
+
+# Review what was proposed.
+agentic-odi solutions list --job-id <job-id>
+agentic-odi solutions list --status proposed --json
+
+# Record a review decision: accepted | rejected | merged | parked.
+agentic-odi solutions update <solution-id> --status accepted
+agentic-odi solutions update <solution-id> --status rejected
+```
+
+`add` refuses the command when any linked outcome is not underserved (score ≤
+10), so a solution for a satisfied need cannot be recorded by mistake.
+`update --status accepted` persists the transition; the status values match
+`CandidateStatus` (`proposed`, `accepted`, `rejected`, `merged`, `parked`).
+
+Add `--json` to any command for machine-readable output.
 
 ## Load the sample workspace
 
@@ -493,6 +549,10 @@ agentic-odi segments run --job <job-id> --people "Finance leads"
 agentic-odi segments list
 agentic-odi segments list --job <job-id> --json
 agentic-odi segments show <segment-id>
+agentic-odi segments accept --job <job-id> --fingerprint <fingerprint>
+agentic-odi segments profile <segment-id>
+agentic-odi segments strategy <segment-id> --kind differentiated --rationale "..." --expected-effect "..." --rejected disruptive=why --rejected new_market=why
+agentic-odi segments strategies --segment <segment-id>
 ```
 
 A segment's verdict is always shown with the confidence behind it — `underserved`
@@ -548,10 +608,138 @@ agentic-odi interviews extract <quote-id>
 agentic-odi candidates list --status proposed
 agentic-odi candidates list --interview-id <interview-id> --json
 agentic-odi candidates get <candidate-id>
+agentic-odi candidates accept <candidate-id> --importance 8 --satisfaction 3
+agentic-odi candidates reject <candidate-id> --reason "not a real need"
+agentic-odi candidates duplicates
+agentic-odi candidates merge <outcome-id> <candidate-id> [<candidate-id> ...]
 agentic-odi candidates delete <candidate-id> --yes
 ```
 
 Deleting an interview removes its candidates along with its quotes.
+
+### Work the review queue at the keyboard
+
+`interviews review` turns a queue of proposed candidates into a two-minute
+pass. Each prompt shows the candidate statement beside the quote it came from,
+with a `3/17` progress line, and six keys:
+
+| Key | Action |
+| --- | --- |
+| `a` | accept — writes one outcome with the quote as evidence |
+| `e` | edit the statement, then accept |
+| `m` | merge the candidate into an accepted outcome you name |
+| `r` | reject with a reason (a blank reason is refused) |
+| `s` | skip — nothing changes |
+| `q` | quit — every remaining candidate is preserved |
+
+Every key drives the same service the API uses, so a keypress and a click cannot
+diverge. `s`, `q`, and end-of-input all preserve the remaining candidates, and
+`q` never accepts anything. A refusal (a blank reject reason, an invalid edited
+statement, an unknown merge target) is shown inline and re-prompts, so the
+candidate stays for correction rather than silently dropping out of the queue.
+
+```bash
+agentic-odi interviews review <interview-id>
+agentic-odi interviews review <interview-id> --json
+```
+
+`--yes` is the only non-interactive path: it accepts every candidate still
+`proposed`, needs `--importance` and `--satisfaction` (scores are never
+invented), and reports the success and failure counts. It is explicit
+human-issued batch consent for scripts, not a confidence-based approval rule.
+
+```bash
+agentic-odi interviews review <interview-id> --yes --importance 8 --satisfaction 3
+```
+
+### Accept or reject a candidate
+
+`candidates accept` turns one proposed candidate into exactly one Outcome. The
+statement is validated before anything is written; the verbatim quote is then
+stored as an `Evidence` row with `source_kind="interview"` and
+`raw={interview_id, quote_id}`, so the number travels with the sentence that
+produced it. Accepting twice returns the first outcome — a retry never
+duplicates the outcome or its evidence.
+
+The interview must be linked to a job (`interviews add --job-id`) so the new
+outcome has somewhere to live; an unlinked interview is refused rather than
+guessed at. Pass `--statement` to edit the wording first, and `--step-id` to
+place the outcome on a job-map step.
+
+`candidates reject` keeps the candidate and requires a nonblank `--reason`, so
+a decision is defensible later. Rejecting an accepted candidate is refused: it
+would orphan the outcome the acceptance produced.
+
+```bash
+agentic-odi candidates accept <candidate-id> --importance 8 --satisfaction 3
+agentic-odi candidates accept <candidate-id> --statement "Minimize the time to onboard" \
+  --importance 8 --satisfaction 3 --json
+agentic-odi candidates reject <candidate-id> --reason "covered by another outcome"
+```
+
+### Merge duplicate candidate evidence
+
+Two quotes often describe the same need. `candidates duplicates` suggests which
+proposed candidates look alike; it is read-only and merges nothing, because a
+person decides which candidate becomes the outcome.
+
+```bash
+agentic-odi candidates duplicates
+agentic-odi candidates duplicates --interview-id <interview-id> --threshold 0.9 --json
+```
+
+`candidates merge` takes an accepted **outcome** id and one or more proposed
+candidate ids. Each candidate's verbatim quote is added as another `Evidence`
+row on that outcome, and the candidate is marked `merged` with `merged_into`
+pointing at the outcome. No second outcome is created, and the source candidate
+and its quote are kept, so the original idea can still be traced.
+
+```bash
+agentic-odi candidates merge <outcome-id> <candidate-id> <candidate-id>
+```
+
+A source that is already accepted or rejected is refused — a settled decision
+is not merge material. Merging the same candidates twice changes nothing and
+duplicates no evidence. The target must be an outcome, not a candidate: pass
+the `outcome_id` that `candidates accept` returned.
+
+There is no undo command. A merge is reversible only by deleting the added
+evidence and re-extracting from the original quotes, which is why the source
+candidate and its quote are kept rather than deleted.
+
+### Score many outcomes at the keyboard
+
+`score` with no numbers opens the scoring pass: one outcome at a time, with the
+current score and the customer's sentence in view, and a `3/20` progress line.
+Each prompt takes an importance `1-10`, then a satisfaction `1-10`, with four
+keys:
+
+| Key | Action |
+| --- | --- |
+| a number `1-10` | set importance, then satisfaction |
+| `s` | skip — nothing changes |
+| `u` | undo the last write — replays the previous pair |
+| `q` | quit — the remaining outcomes are left untouched |
+
+Every write goes through the same `update_outcome` the API uses, so a keypress
+and a click cannot diverge. `s`, `q`, and end-of-input all make no further
+writes, and `q` never scores anything. A value outside `1-10` is refused for
+that prompt only and re-prompted, so one bad entry cannot abort the pass. `u`
+replays the previous `(importance, satisfaction)` pair through the same tool; a
+truly unscored outcome has no prior pair, so undo restores it to `unscored`
+rather than inventing a zero.
+
+```bash
+agentic-odi score                          # every outcome, ranked
+agentic-odi score --job JOB-1              # one job's outcomes
+agentic-odi score --unscored               # only outcomes with no score yet
+agentic-odi score --limit 20               # the first twenty of the ranking
+agentic-odi score --json                   # machine-readable summary
+```
+
+`--json` emits one summary object with `scored`, `skipped`, `failed`, `undone`,
+`total`, and a per-item `results` array. An empty working set prints an honest
+completion (`total 0`) rather than a false success.
 
 ## Schema, scoring, and guidance
 
@@ -579,6 +767,120 @@ non-zero when the store is degraded, so it can gate a deployment.
 stage. `capabilities --json` emits the full machine-readable manifest.
 `capabilities tools` lists tool names only.
 
+## The factual case for a job
+
+```bash
+agentic-odi brief export --job-id JOB-1                # markdown to stdout
+agentic-odi brief show <outcome-id>                  # one outcome's decision brief, with each figure's basis
+agentic-odi brief export --job-id JOB-1 --format html  # standalone HTML document
+agentic-odi brief export --job-id JOB-1 --out case.md  # write a file, print its path
+```
+
+`brief export` renders the same deterministic case the Studio shows: the job,
+the decision under consideration, the underserved outcomes with their score,
+band, and sources, and the risks. Every numeral comes from a recorded
+measurement; a field nobody supplied renders `not measured`, never `0`. The
+`--format html` document inlines its own print styles, so it opens and prints
+with no app CSS and no network access. `--generated-at` stamps a fixed
+timestamp when you need byte-identical output.
+
+## Record a decision
+
+```bash
+agentic-odi decide record --job-id JOB-1 \
+  --choose OUT-1 --choose OUT-2 \
+  --reject OUT-3="Already served by the support team." \
+  --rationale "The publishing path blocks every release." \
+  --decided-by dana
+```
+
+`decide record` persists what was chosen, what was rejected, and why. Each
+rejection is a repeated `--reject OUTCOME_ID=REASON` flag, so an id or reason
+that contains punctuation cannot be mistaken for the other. `--decided-at`
+defaults to now in UTC; `--confidence` is `low`, `medium`, or `high`. Pass
+`--supersedes DEC-ID` to replace an earlier decision: the predecessor stays
+readable and records the successor that superseded it. The same validation
+runs behind `POST /api/decisions`, so the CLI and the Studio cannot disagree
+about what a valid decision is.
+
+## Render the outcome roadmap
+
+```bash
+agentic-odi roadmap show --job-id JOB-1                # markdown to stdout
+agentic-odi roadmap show --job-id JOB-1 --horizon 4    # four quarters back
+agentic-odi roadmap show --job-id JOB-1 --today 2026-11-15
+agentic-odi roadmap show --job-id JOB-1 --json
+```
+
+`roadmap show` derives the roadmap from the job's recorded decisions: one entry
+per chosen outcome, grouped by the quarter of its decision date in UTC. It is a
+view, not a store — nothing is written. An outcome with no decision is excluded
+and counted, and the footer says how many were left out and why; a superseded
+decision contributes no rows. `--today` pins the window so the output is
+reproducible; `--horizon` sets how many quarters it spans. A baseline or target
+nobody measured prints `not measured`, never `0`.
+
+## Review a past decision
+
+```bash
+agentic-odi review show --decision-id DEC-1
+agentic-odi review show --decision-id DEC-1 --today 2027-01-30
+agentic-odi review show --decision-id DEC-1 --json
+```
+
+`review show` compares each outcome a decision chose against the latest score
+snapshot and prints one line per outcome: `improved`, `degraded`, `no change`,
+`no evidence`, or `orphaned`. It writes nothing. A missing measurement stays
+`no evidence`, never `no change`; an outcome that no longer exists is `orphaned`,
+never a crash. `--today` pins the comparison date so the day count and the
+verdicts are reproducible. The same projection backs `POST /api/decisions/review`
+and the Studio's decision-review card.
+
+## Track a bet
+
+```bash
+agentic-odi bets add --decision-id DEC-1 --outcome-id OUT-1 \
+  --hypothesis "Auto-matching halves the weekly reconciliation time" \
+  --target 17 --measure-by 2026-04-01
+agentic-odi bets list --job-id JOB-1
+agentic-odi bets show --bet-id BET-1
+agentic-odi bets advance --bet-id BET-1 --status running
+agentic-odi bets advance --bet-id BET-1 --status measured --at 2026-04-02T00:00:00Z
+```
+
+`bets add` records an expectation and captures its baseline at creation — the
+outcome's current opportunity score, or the explicit `--baseline` — and stores
+it. The baseline is never recomputed from the live score, so the starting point
+cannot drift. The outcome must be one the decision chose. `bets advance` moves a
+bet through `planned → running → measured` (or `abandoned`); an illegal
+transition is refused by name. `--at` pins the transition timestamp.
+
+## Back up and restore
+
+`backup` writes a verified snapshot of the local SQLite store using SQLite's
+online backup, then re-opens the copy and runs `integrity_check` before it
+counts. A snapshot that fails the check is deleted and the command exits
+non-zero, so a corrupt file is never presented as a backup.
+
+```bash
+agentic-odi backup                     # ~/.agentic-odi/backups/odi-<UTC>.db
+agentic-odi backup --db ~/.agentic-odi/odi.db
+```
+
+`restore` verifies the snapshot before it touches anything. A snapshot that
+fails `integrity_check` changes nothing and says why. A good one keeps the
+current database as `<name>.pre-restore` and only then replaces it, so a
+restore can never silently destroy the file it is replacing.
+
+```bash
+agentic-odi restore ~/.agentic-odi/backups/odi-20260101T000000Z.db
+agentic-odi restore <file> --db ~/.agentic-odi/odi.db
+```
+
+Backups live beside the store by default (`~/.agentic-odi/backups`); set
+`AGENTIC_ODI_BACKUP_DIR` to keep them somewhere else.
+
+## Export
 ## Back up and export
 
 ```bash
@@ -593,19 +895,37 @@ record is the same `model_dump()` shape the MCP tools return, so each entry can
 be re-validated with the corresponding core Pydantic model. The default
 filename carries a UTC ISO 8601 timestamp (`YYYYMMDDTHHMMSSZ`).
 
+```bash
+agentic-odi data export --store odi --out odi.db.snapshot    # snapshot the ODI store
+agentic-odi data export --store studio --out studio.bak      # snapshot the Studio store
+```
+
+`data export` writes a consistent SQLite snapshot of one sidecar store through
+SQLite's online backup API, so the live database stays usable while the copy is
+taken. `--store` is `odi` or `studio`; `--out` is the destination file and is
+refused (left untouched) when it already exists. The snapshot opens as an
+ordinary SQLite database. Restore, encryption, and cross-device transfer are
+out of scope for this command.
+
 ## Inspect the data files
 
 ```bash
 agentic-odi data path                 # both resolved paths
 agentic-odi data path --json          # machine-readable JSON
+agentic-odi --db ./odi.db data path   # a --db override wins over the environment
 ```
 
 `data path` prints the exact files the *current* configuration uses — the
-`AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB` environment overrides included —
-so a person can find the two local SQLite files without guessing
-platform-specific defaults. It never opens a database, prints credentials, or
-creates files: a missing parent directory shows up as a resolved path, nothing
-more.
+global `--db` option plus the `AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB`
+environment overrides included — so a person can find the two local SQLite
+files without guessing platform-specific defaults. Each line ends with the
+option that decided it (`--db`, the variable name, or `default`), so a
+surprising path explains itself; `--json` reports the same two facts as
+`odi_source` and `studio_source`. `--db` names the file the local backend
+opens, so it takes the same precedence here that it takes everywhere else: the
+flag, then the environment, then the platform default. The command never opens
+a database, prints credentials, or creates files: a missing parent directory
+shows up as a resolved path, nothing more.
 
 ## Inspect settings and feature flags
 
@@ -741,6 +1061,23 @@ agentic-odi schedule trigger <work-id>
 agentic-odi schedule cancel <work-id>
 ```
 
+## Typed links between entities
+
+`links` records typed relationships between ODI entities (jobs, outcomes, evidence, and more). Links are stored in the local SQLite store and can be filtered by source, target, or relationship type.
+
+```bash
+# Create a typed link between two entities
+agentic-odi links add --source-type job --source-id <id> --target-type job --target-id <id> --relationship-type relates_to
+
+# List links (optionally filtered by source, target, or relationship type)
+agentic-odi links list
+agentic-odi links list --source-id <id> --json
+agentic-odi links list --relationship-type relates_to --limit 10 --offset 0
+
+# Remove a link by ID
+agentic-odi links remove --link-id <link-id>
+```
+
 ## Connectors
 
 The `connectors` group manages external MCP integrations. See
@@ -781,3 +1118,4 @@ and `2` means doctor could not run. Credentials are never printed: the value of
 `odi update` checks for and installs a new binary release. Auto-update is on by
 default; disable it with `--no-update` for one run or
 `AGENTIC_ODI_NO_UPDATE=1` globally. See [Installation](installation.md).
+
