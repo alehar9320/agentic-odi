@@ -186,7 +186,7 @@ export const HELP_TEXT = [
 ].join("\n");
 
 /** The transcript formats the shared importer accepts, by extension. */
-export const TRANSCRIPT_EXTENSIONS = ["md", "mdx", "txt", "vtt", "srt"] as const;
+export const TRANSCRIPT_EXTENSIONS = ["md", "txt", "vtt", "srt"] as const;
 
 /** One composer attachment, reduced to what the import decision needs. */
 export interface TranscriptFile {

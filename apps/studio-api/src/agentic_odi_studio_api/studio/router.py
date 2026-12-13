@@ -2615,11 +2615,12 @@ async def import_interview(
     quote count so the thread can show what landed.
     """
     display = body.filename or "stdin"
+    # Only arguments the MCP tool declares: ``display_name`` is understood by
+    # the CLI's local backend alone, and fastmcp rejects it as unexpected.
     arguments: dict[str, Any] = {
         "text": body.text,
         "title": body.title,
         "participant_label": body.participant,
-        "display_name": display,
     }
     if body.filename is not None:
         arguments["filename"] = body.filename
@@ -2633,9 +2634,28 @@ async def import_interview(
         arguments["conducted_at"] = body.conducted_at
 
     if _uses_mcp(request):
-        result = await call_mcp_tool(
-            _require_mcp_url(body.mcp_url), ToolName.IMPORT_TRANSCRIPT.value, arguments
-        )
+        try:
+            result = await call_mcp_tool(
+                _require_mcp_url(body.mcp_url), ToolName.IMPORT_TRANSCRIPT.value, arguments
+            )
+        except StudioHTTPError as exc:
+            # The tool's refusal names the parser's reason but never the file,
+            # and it arrives classified as a tool failure. A malformed
+            # transcript is the user's input, so map it to the same named 422
+            # the local path returns; an unreachable server keeps its status.
+            if exc.error.code not in (StudioErrorCode.MCP_TOOL_FAILED, StudioErrorCode.VALIDATION):
+                raise
+            detail = exc.error.message
+            detail = detail.removeprefix("The import_transcript tool failed: ")
+            detail = detail.removeprefix("Error: ")
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.VALIDATION,
+                    message=f"{display}: {detail}",
+                    suggestion="Check the transcript's format, then attach it again.",
+                ),
+                status_code=422,
+            ) from exc
         return ImportInterviewResponse.model_validate(_payload_from_text(result))
 
     service = _service(request)

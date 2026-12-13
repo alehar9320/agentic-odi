@@ -212,3 +212,43 @@ def test_cli_and_http_import_yield_the_same_ordered_quotes(tmp_path) -> None:
     ]
     assert _quote_shape(http_quotes) == expected
     assert _quote_shape(cli_quotes) == expected
+
+
+def test_mcp_import_refusal_is_a_named_422_and_sends_no_display_name(monkeypatch) -> None:
+    """The MCP tool does not declare ``display_name`` and its refusal text
+    names no file; the route must drop the argument and map the refusal to
+    the same 422-with-filename the local path returns."""
+    from agentic_odi_core.remote import StudioError, StudioErrorCode
+    from agentic_odi_studio_api.studio import router
+    from agentic_odi_studio_api.studio.errors import StudioHTTPError
+
+    captured: dict = {}
+
+    async def refusing_tool(url, tool, arguments):
+        captured["arguments"] = arguments
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.MCP_TOOL_FAILED,
+                message="The import_transcript tool failed: Error: line 3: malformed cue timing",
+            )
+        )
+
+    monkeypatch.setattr(router, "call_mcp_tool", refusing_tool)
+    client = TestClient(create_app(InMemoryRepository(), backend="mcp"))
+
+    response = client.post(
+        "/api/interviews/import",
+        json={
+            "text": VTT,
+            "title": "Ana and Bo",
+            "participant": "Ana",
+            "filename": "session.vtt",
+            "mcp_url": "http://127.0.0.1:8099/mcp",
+        },
+    )
+
+    assert "display_name" not in captured["arguments"]
+    assert response.status_code == 422, response.text
+    message = response.json()["error"]["message"]
+    assert message.startswith("session.vtt: ")
+    assert "malformed cue timing" in message
