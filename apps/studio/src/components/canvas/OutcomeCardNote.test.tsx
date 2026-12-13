@@ -44,6 +44,11 @@ describe("OutcomeCard note", () => {
         id: "S-1",
         outcome_id: "O-101",
         at: "2026-01-01T00:00:00+00:00",
+        importance: 9,
+        opportunity_score: 16,
+        importance_n: null,
+        satisfaction_n: null,
+        score_method: "estimate",
         satisfaction: 2,
         note: "first pass",
       },
@@ -51,6 +56,11 @@ describe("OutcomeCard note", () => {
         id: "S-2",
         outcome_id: "O-101",
         at: "2026-01-02T00:00:00+00:00",
+        importance: 9,
+        opportunity_score: 16,
+        importance_n: null,
+        satisfaction_n: null,
+        score_method: "estimate",
         satisfaction: 3,
         note: "after the review",
       },
@@ -66,7 +76,7 @@ describe("OutcomeCard note", () => {
 
   it("omits the note line when no reason was recorded", async () => {
     history.mockResolvedValue([
-      { id: "S-1", outcome_id: "O-101", at: "2026-01-01T00:00:00+00:00", satisfaction: 2 },
+      { id: "S-1", outcome_id: "O-101", at: "2026-01-01T00:00:00+00:00", satisfaction: 2, importance: 9, opportunity_score: 16, importance_n: null, satisfaction_n: null, score_method: "estimate" },
     ]);
 
     render(<OutcomeCard outcome={outcome} detail />);
@@ -90,6 +100,11 @@ describe("OutcomeCard note", () => {
         id: "S-1",
         outcome_id: "O-101",
         at: "2026-01-01T00:00:00+00:00",
+        importance: 9,
+        opportunity_score: 16,
+        importance_n: null,
+        satisfaction_n: null,
+        score_method: "estimate",
         satisfaction: 2,
         note: "should not load",
       },
@@ -109,6 +124,11 @@ describe("OutcomeCard note", () => {
         id: "S-1",
         outcome_id: "O-101",
         at: "2026-01-01T00:00:00+00:00",
+        importance: 9,
+        opportunity_score: 16,
+        importance_n: null,
+        satisfaction_n: null,
+        score_method: "estimate",
         satisfaction: 2,
         note: hostile,
       },
