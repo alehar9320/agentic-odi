@@ -7,7 +7,7 @@ description: Use when the user asks to synchronously review, fix, quality-assure
 
 **Core principle:** Land one PR at a time—all the way to green CI and `main` (or an honest parked blocker)—and checkpoint after every PR so quota exhaustion or session restarts never lose completed work.
 
-**REQUIRED SUB-SKILLS:** `preparing-a-pr-for-merge` (3-fact readiness), `fix-up-pr` (conflict → CI → spec order), `github` (`gh` CLI conventions).
+**REQUIRED SUB-SKILLS:** `preparing-a-pr-for-merge` (3-fact readiness), `fix-up-pr` (conflict → CI → spec order).
 
 ## When to Use vs. `draining-the-pr-queue`
 

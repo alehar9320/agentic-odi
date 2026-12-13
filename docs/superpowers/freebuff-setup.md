@@ -2,7 +2,8 @@
 
 Freebuff uses the same [Superpowers](https://github.com/obra/superpowers) methodology as the OpenCode and Pi integrations, delivered through the two surfaces Freebuff loads automatically:
 
-1. **Skills** — `.agents/skills/` contains the 15 vendored Superpowers skills plus repo-owned skills that `skills-lock.json` does not track (`reuse-first`, `preparing-a-pr-for-merge`, `draining-the-pr-queue`). Freebuff scans `.agents/skills/*/SKILL.md`, validates each frontmatter block, and lists every skill's name and description in the system prompt. The `skill` tool loads one by name.
+1. **Skills** — `.agents/skills/` contains the 15 vendored Superpowers skills plus repo-owned skills that `skills-lock.json` does not track (`reuse-first`, `preparing-a-pr-for-merge`, `draining-the-pr-queue`,
+`land-pr-queue`). Freebuff scans `.agents/skills/*/SKILL.md`, validates each frontmatter block, and lists every skill's name and description in the system prompt. The `skill` tool loads one by name.
 2. **Bootstrap** — `AGENTS.md` at the repository root carries the `using-superpowers` bootstrap, the Freebuff tool mapping, and a pointer to the project guardrails. Freebuff loads project `AGENTS.md` at session start, so the methodology is active without a plugin or hook. The section is explicitly scoped to Freebuff so OpenCode and Pi keep using their own integrations.
 3. **Reference mapping** — `.agents/skills/using-superpowers/references/freebuff-tools.md` is the detailed action-to-tool translation. `AGENTS.md` inlines the same mapping so it is present even before a skill is loaded.
 
