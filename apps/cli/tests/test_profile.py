@@ -204,6 +204,13 @@ def test_a_non_dict_mapping_root_is_refused():
         profile.Baseline.from_dict([])
 
 
+def test_a_baseline_with_no_known_keys_is_refused():
+    # Nothing known is a typo or a foreign file, not a newer one: an
+    # all-defaults baseline must not load as if it were the person's profile.
+    with pytest.raises(ValueError, match="product_nam"):
+        profile.Baseline.from_dict({"product_nam": "Acme"})
+
+
 def test_llm_profile_unknown_keys_are_ignored():
     p = profile.LLMProfile.from_dict({"base_url": "https://example.com", "from_the_future": 1})
     assert p.base_url == "https://example.com"
@@ -219,6 +226,11 @@ def test_llm_profile_unknown_keys_are_named_at_debug(caplog):
 def test_llm_profile_a_non_dict_mapping_root_is_refused():
     with pytest.raises(TypeError):
         profile.LLMProfile.from_dict([])
+
+
+def test_llm_profile_with_no_known_keys_is_refused():
+    with pytest.raises(ValueError, match="base_urll"):
+        profile.LLMProfile.from_dict({"base_urll": "https://example.com"})
 
 
 def test_from_dict_accepts_known_keys(monkeypatch, tmp_path):
