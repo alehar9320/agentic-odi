@@ -90,7 +90,8 @@ printf '%s' "$pubkey" > "%WORK%/stub-pubkey"
 if grep -q "TAMPERED-SIG" "$file" 2>/dev/null; then exit 1; fi
 exit 0
 EOF
-sed -i "s|%WORK%|$WORK|g" "$WORK/fakebin/minisign"
+# Portable in-place substitution (BSD sed's -i needs an extension argument).
+WORK="$WORK" python3 -c 'import os, sys; p = sys.argv[1]; s = open(p).read().replace("%WORK%", os.environ["WORK"]); open(p, "w").write(s)' "$WORK/fakebin/minisign"
 chmod +x "$WORK/fakebin/minisign"
 
 echo "== 1. install with a multi-platform checksums.txt (only our archive present)"
