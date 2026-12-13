@@ -56,6 +56,8 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_link_outcome_errors.py` | Linking an outcome to an objective that does not exist is a backend error. |
 | `apps/cli/tests/test_links_cli.py` | Tests for the links CLI group. |
 | `apps/cli/tests/test_mascot.py` | The Odi banner: shape, colour, and when it is allowed to appear. |
+| `apps/cli/tests/test_memo_cli.py` | Tests for `odi decide memo` (M3-11/ALH-97). |
+| `apps/cli/tests/test_narrator.py` | Tests for the CLI narrator adapter (M3-04 / ALH-169). |
 | `apps/cli/tests/test_onboard.py` | Tests for first-run onboarding signal extraction and gating. |
 | `apps/cli/tests/test_outcome_value_cli.py` | Tests for `odi desired-outcomes value` (W1/ALH-64). |
 | `apps/cli/tests/test_paths.py` | — |
@@ -448,10 +450,12 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_interview.py` | A1 — Interview records and quotes, persisted (ALH-14). |
 | `packages/core/tests/test_job_validation.py` | — |
 | `packages/core/tests/test_logging.py` | The shared logging configuration is idempotent and level-aware. |
+| `packages/core/tests/test_memo.py` | Pin the decision memo assembler (M3-11/ALH-97). |
 | `packages/core/tests/test_messages.py` | Tests for shared assistant messages and error helpers. |
 | `packages/core/tests/test_migrations.py` | The migration ledger: numbered, recorded, and gapless. |
 | `packages/core/tests/test_models.py` | Tests for core domain models. |
 | `packages/core/tests/test_n_advisory.py` | The minimum-n advisory warns about a thin sample without overclaiming (M2-14). |
+| `packages/core/tests/test_narrative.py` | Pin the drafted brief argument and its mechanical no-fabrication check. |
 | `packages/core/tests/test_observations.py` | What the agent believes is a proposal until the person says otherwise. |
 | `packages/core/tests/test_opportunity_ranking.py` | Pin the opportunity leaderboard and its served/underserved buckets. |
 | `packages/core/tests/test_opportunity_score.py` | Regression tests for the ODI opportunity score. |

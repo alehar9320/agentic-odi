@@ -1272,6 +1272,9 @@ describe("batch scoring pass", () => {
     expect(
       screen.getByText("No customer sentence was captured for this outcome."),
     ).toBeInTheDocument();
+  });
+});
+
 describe("decision-memo", () => {
   const fullProps = {
     title: "Publish a plugin faster",

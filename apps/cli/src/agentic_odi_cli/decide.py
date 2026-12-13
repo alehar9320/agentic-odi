@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
+import subprocess  # nosec B404 - clipboard helpers resolved from a fixed candidate list
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -80,7 +80,7 @@ def copy_to_clipboard(text: str) -> bool:
         if executable is None:
             continue
         try:
-            completed = subprocess.run([executable, *args], input=text.encode(), check=False)
+            completed = subprocess.run([executable, *args], input=text.encode(), check=False)  # nosec B603 - fixed argv, no shell
         except OSError:
             continue
         if completed.returncode == 0:

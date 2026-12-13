@@ -193,9 +193,7 @@ async def test_render_stakeholder_message_fits_and_keeps_the_unknown() -> None:
 @pytest.mark.asyncio
 async def test_render_stakeholder_message_reports_an_unknown_decision() -> None:
     async with Client(mcp) as client:
-        text = _text(
-            await client.call_tool("render_stakeholder_message", {"decision_id": "nope"})
-        )
+        text = _text(await client.call_tool("render_stakeholder_message", {"decision_id": "nope"}))
     assert text.startswith("Error: decision not found")
 
 

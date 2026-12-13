@@ -23,10 +23,10 @@ from agentic_odi_connectors.registry import (
     DuplicateConnectorError,
 )
 from agentic_odi_core import (
+    SCHEMA_VERSION,
     V2MOM,
     CandidateNotFoundError,
     CandidateStatus,
-    SCHEMA_VERSION,
     DecisionNotFoundError,
     EvidenceNotFoundError,
     InvalidOutcomeStatementError,
@@ -48,7 +48,6 @@ from agentic_odi_core import (
     error_status,
     invalid_strategy_request,
     manual_claim_check,
-    outcome_delta,
     render_memo_html,
     render_memo_markdown,
 )
