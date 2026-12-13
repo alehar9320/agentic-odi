@@ -104,7 +104,8 @@ def test_search_area_filter_excludes_non_matching(tmp_path) -> None:
     assert data["listings"] == []
 
 
-def test_search_area_filter_applies_before_limit() -> None:
+@pytest.mark.asyncio
+async def test_search_area_filter_applies_before_limit() -> None:
     def _listing(listing_id: str, area: str) -> MarketplaceListing:
         item = listing_from_preset(PRESETS[0])
         item.id = listing_id
@@ -116,11 +117,11 @@ def test_search_area_filter_applies_before_limit() -> None:
     ]
 
     class _FakeService:
-        def search(self, query: str = "", limit: int = 50):
+        async def search(self, query: str = "", limit: int = 50):
             return all_listings[:limit], False
 
     marketplace = StudioMarketplace(service=_FakeService())  # type: ignore[arg-type]
-    found, _ = marketplace.search("", area="beta", limit=6)
+    found, _ = await marketplace.search("", area="beta", limit=6)
 
     assert [item.id for item in found] == [f"b{i}" for i in range(6)]
 
