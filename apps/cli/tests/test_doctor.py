@@ -99,6 +99,58 @@ def test_api_key_never_appears_and_url_userinfo_is_redacted(monkeypatch):
     assert "pass" not in _redact("https://user:pass@example.com/mcp")
 
 
+def test_redact_scrubs_secret_query_params_in_bare_urls(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    cleaned = _redact("https://mcp.example.com/mcp?exaApiKey=SUPERSECRET&x=1")
+
+    assert "SUPERSECRET" not in cleaned
+    assert "exaApiKey=***" in cleaned
+    assert "x=1" in cleaned
+
+
+def test_redact_scrubs_secret_query_params_inside_sentences(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    cleaned = _redact("failed at https://mcp.example.com/mcp?api_key=SUPERSECRET&x=1 end")
+
+    assert "SUPERSECRET" not in cleaned
+    assert "api_key=***" in cleaned
+    assert "x=1" in cleaned
+
+
+def test_redact_scrubs_userinfo_and_query_token_together(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    cleaned = _redact("https://user:pass@example.com/mcp?token=SUPERSECRET")
+
+    assert "pass" not in cleaned
+    assert "SUPERSECRET" not in cleaned
+    assert "***@" in cleaned
+
+
+def test_redact_scrubs_secret_fragment_params(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    cleaned = _redact("https://example.com/mcp#access_token=SUPERSECRET")
+
+    assert "SUPERSECRET" not in cleaned
+    assert "access_token=***" in cleaned
+
+
+def test_redact_preserves_non_secret_query_params(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+    text = "https://example.com/mcp?monkey=banana&author=someone&x=1"
+
+    assert _redact(text) == text
+
+
+def test_redact_still_replaces_the_env_secret_value(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    assert _redact("key is env-secret-value ok") == "key is *** ok"
+
+
 def test_unknown_flag_is_a_usage_error():
     result = runner.invoke(app, ["doctor", "--nonsense"])
     assert result.exit_code == 2
