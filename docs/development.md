@@ -505,6 +505,10 @@ checks, a human adds `do-not-merge` or `needs human review`, or the suite goes
 red — the workflow calls `gh pr merge --disable-auto` and says why in an
 idempotent `## AI merge act` comment that names the head commit it judged.
 
+### PR Ship (auto-merge train)
+
+See [PR Ship](pr-ship.md) for the deterministic diff-first high-risk policy, serial merge-train workflow (`../.github/workflows/pr-ship.yml`), and CLI (`scripts/pr_ship.py`).
+
 ### Branch protection (enforced on `main`)
 
 A label is advisory; a status check is not. The `main-requires-ci-green`
@@ -686,86 +690,9 @@ A flaky spec is fixed or parked, never left to retry: `e2e/quarantine.ts` +
 `src/test/e2eQuarantine.test.ts` failing the entry after thirty days. See
 [Testing](architecture/testing.md#a-flaky-spec-is-fixed-or-parked-never-retried-indefinitely).
 
-## Cold-open budget
+## Performance & render budgets
 
-A study at scale must reach an interactive screen in under a second, or a PM
-batches their work instead of checking something. The reference study is 1,500
-outcomes over 30 jobs, each with a complete eight-step job map and one customer
-quote per outcome (3,270 events). It is generated deterministically by
-`agentic_odi_core.corpus.build_corpus`, so the number is comparable between runs
-and machines:
-
-```bash
-uv run python scripts/gen_corpus.py --out /tmp/corpus.db
-```
-
-The number is measured per segment, because the fix differs per segment, and the
-regression tests live with the segment they cover:
-
-```bash
-uv run pytest packages/core -k perf --no-header -q
-npm --prefix apps/studio test -- --run src/components/canvas/opportunityLandscape.perf.test.tsx
-```
-
-**Reference environment:** AMD EPYC 9B14, 4 vCPU, 15 GiB RAM, Linux, Python
-3.13.15, `uv` 0.13.5, median of seven cold-open runs.
-
-| Segment | Before | After | Fix |
-|---|---|---|---|
-| Store open (`_load_snapshot` replay) | 32 ms | 27 ms | Unchanged; replay itself was never the bottleneck. |
-| Canvas assembly (`fetch_local_canvas`) | 1,146 ms | 23 ms | `_sync` now reads only events appended since the last apply (`get_stream(after_id=…)`) instead of re-parsing the whole log on every read. One assembly read 206,010 rows; it now reads 3,270. |
-| First interactive render (SPA matrix) | 590 ms | 162 ms | The landscape plots the 200 highest-opportunity outcomes above the fold and offers "Plot all"; 8,957 DOM nodes became 1,709. |
-
-Cold open, end to end, is store open plus assembly plus first render: **32 + 1,146
-+ 590 ≈ 1,768 ms before, 27 + 23 + 162 ≈ 212 ms after.**
-
-The Python bounds in `packages/core/tests/test_perf_cold_open.py` are deliberately
-loose (2 s per segment — roughly an order of magnitude over the reference number).
-A tight wall-clock bound on a shared runner fails on a busy box and gets deleted
-within a month. The deterministic guard is
-`test_perf_canvas_assembly_does_not_rescan_the_whole_log`: it counts rows read
-rather than seconds, and a return to the full rescan (206,010 rows) fails it on
-any machine.
-
-## Render budget
-
-The cold-open number above is one screen appearing. The second cost is a screen
-that re-renders while you use it, and that is what the Studio's state splits
-(#503, #504, #505) are for. Their precondition is a number, so
-`apps/studio/src/test/renderCounts.tsx` counts renders and
-`src/state/StudioContext.test.tsx` pins them.
-
-Four surfaces are instrumented — the composer, the opportunity landscape, the
-workbench rail, and the banner area — mounted inside the real provider stack.
-A counter rendered *beside* a context consumer cannot see that consumer re-render
-(React bails out below a provider whose children element is stable), so each
-surface is wrapped in a `Profiler` and the number is commits that included it.
-
-| Scenario | composer | landscape | rail | banners |
-|---|---|---|---|---|
-| Forty streamed deltas | 5 | 2 | 2 | 2 |
-| Twenty keystrokes in the composer | 40 | 0 | 0 | 0 |
-| One health poll turning unhealthy | 1 | 1 | 1 | 5 |
-
-Baseline recorded on 2026-11-05 at commit `c403ba17`.
-
-```bash
-npm --prefix apps/studio test -- --run src/state/StudioContext.test.tsx   # the budget
-npm --prefix apps/studio test -- --run src/test/renderCounts.test.tsx     # the harness
-```
-
-Two things make these numbers usable. They are **exact, not ceilings**: the split
-issues may only lower a row, and a rise — or a drop — fails with the surface
-named, so it has to be argued with and re-recorded in the same pull request. And
-the scenario starts only once the boot has gone quiet: the harness waits for the
-fetches the boot left in flight, because a health answer landing mid-typing
-otherwise measures the race instead of the interaction.
-
-The harness is imported by tests alone, and the shipped bundle is byte-identical
-to the baseline it was taken against (`index-BLu6eXb1.js`, 1,321.24 kB / 392.52 kB
-gzip; `index-BXj2fr1g.css`, 106.89 kB / 20.56 kB gzip). A wall-clock render
-budget is deliberately not asserted: it would fail on a busy runner for reasons
-unrelated to the code under review.
+See [Testing](architecture/testing.md#cold-open-budget) for the cold-open study budget (`test_perf_cold_open.py`) and Studio render budget (`StudioContext.test.tsx`).
 
 ## Test Coverage
 
@@ -894,7 +821,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/cli/tests/test_steps_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `apps/cli/tests/test_studies_cli.py` | `apps/cli/src/agentic_odi_cli/backend.py`<br>`apps/cli/src/agentic_odi_cli/cli.py` |
 | `apps/cli/tests/test_summary_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
-| `apps/cli/tests/test_trust_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
+| `apps/cli/tests/test_trust_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `apps/cli/tests/test_update.py` | `apps/cli/src/agentic_odi_cli/update.py` |
 | `apps/cli/tests/test_update_check.py` | `apps/cli/src/agentic_odi_cli/update.py` |
 | `apps/cli/tests/test_update_command.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`apps/cli/src/agentic_odi_cli/update.py`<br>`apps/cli/src/agentic_odi_cli/version.py` |
@@ -1179,7 +1106,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio-api/tests/test_probe_cache.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/probes.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py` |
 | `apps/studio-api/tests/test_score_batch.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_alternatives.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
-| `apps/studio-api/tests/test_studio_api.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/chat.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/secrets.py` |
+| `apps/studio-api/tests/test_studio_api.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/changelog.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/chat.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/secrets.py` |
 | `apps/studio-api/tests/test_studio_approvals.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/approvals.py` |
 | `apps/studio-api/tests/test_studio_auth.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/sharing.py` |
 | `apps/studio-api/tests/test_studio_brief.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/chat.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/schemas.py`<br>`packages/core/src/agentic_odi_core/models.py` |
@@ -1208,7 +1135,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio-api/tests/test_studio_manual_crud.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_marketplace.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/connectors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/marketplace.py`<br>`packages/connectors/src/agentic_odi_connectors/marketplace.py` |
 | `apps/studio-api/tests/test_studio_mcp_data.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/errors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/mcp_data.py` |
-| `apps/studio-api/tests/test_studio_memory.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
+| `apps/studio-api/tests/test_studio_memory.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
 | `apps/studio-api/tests/test_studio_model_router.py` | — no direct source pair |
 | `apps/studio-api/tests/test_studio_models.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/probes.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py` |
 | `apps/studio-api/tests/test_studio_observability.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/observability.py` |
@@ -1330,13 +1257,13 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_spine_similarity.py` | `packages/core/src/agentic_odi_core/spine_similarity.py` |
 | `packages/core/tests/test_spine_stages.py` | `packages/core/src/agentic_odi_core/factory.py`<br>`packages/core/src/agentic_odi_core/spine_stages.py` |
 | `packages/core/tests/test_sqlite_integrity.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/integrity.py`<br>`packages/core/src/agentic_odi_core/intent_store.py`<br>`packages/core/src/agentic_odi_core/recovery.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
-| `packages/core/tests/test_sqlite_repository.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/intent_store.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
+| `packages/core/tests/test_sqlite_repository.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/intent_store.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_stats.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/stats.py` |
 | `packages/core/tests/test_steve_jobs.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/steve_jobs.py` |
 | `packages/core/tests/test_strategy.py` | `packages/core/src/agentic_odi_core/strategy.py` |
 | `packages/core/tests/test_study.py` | `packages/core/src/agentic_odi_core/contract.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/schema.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_survey.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/survey.py` |
-| `packages/core/tests/test_survey_input_retention.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`packages/core/src/agentic_odi_core/stats.py`<br>`packages/core/src/agentic_odi_core/trust.py` |
+| `packages/core/tests/test_survey_input_retention.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`packages/core/src/agentic_odi_core/stats.py`<br>`packages/core/src/agentic_odi_core/survey.py`<br>`packages/core/src/agentic_odi_core/trust.py` |
 | `packages/core/tests/test_traceability.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`packages/core/src/agentic_odi_core/traceability.py` |
 | `packages/core/tests/test_transcript.py` | `packages/core/src/agentic_odi_core/transcript.py` |
 | `packages/core/tests/test_trust_pillar.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`packages/core/src/agentic_odi_core/stats.py` |
@@ -1351,6 +1278,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/contract/test_workflow_analysis.py` | — no direct source pair |
 | `tests/e2e/__init__.py` | — no direct source pair |
 | `tests/e2e/test_spine.py` | `packages/core/src/agentic_odi_core/factory.py` |
+| `tests/scripts/test_addressing_ai_review_comments_skill.py` | — no direct source pair |
 | `tests/scripts/test_artifact_a11y.py` | `scripts/artifact_a11y.py` |
 | `tests/scripts/test_artifact_inventory.py` | `scripts/artifact_renderers.py` |
 | `tests/scripts/test_assistant_ui_ledger.py` | `scripts/assistant_ui_ledger.py`<br>`scripts/doc_check.py` |
@@ -1386,6 +1314,8 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_pr_labeler_workflow.py` | — no direct source pair |
 | `tests/scripts/test_pr_labels.py` | `scripts/pr_labels.py`<br>`scripts/pr_provenance.py` |
 | `tests/scripts/test_pr_provenance.py` | `scripts/pr_provenance.py` |
+| `tests/scripts/test_pr_ship.py` | `scripts/pr_ship.py` |
+| `tests/scripts/test_pr_ship_workflow.py` | — no direct source pair |
 | `tests/scripts/test_pr_sweep.py` | `scripts/pr_sweep.py` |
 | `tests/scripts/test_pr_sweep_workflow.py` | — no direct source pair |
 | `tests/scripts/test_pr_triage.py` | `scripts/pr_triage.py` |

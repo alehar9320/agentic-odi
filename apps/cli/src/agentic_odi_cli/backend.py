@@ -1046,7 +1046,7 @@ class LocalBackend(Backend):
         job_id = args.get("job_id")
         if job_id is not None:
             if self.service.get_job(job_id) is None:
-                return json.dumps({**result, "job_id": job_id, "error": job_not_found(job_id)})
+                raise BackendError(job_not_found(job_id)) from None
             result["job_id"] = job_id
             result["existing_outcomes"] = [
                 {
@@ -1599,10 +1599,13 @@ class LocalBackend(Backend):
         from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
 
         threshold = args.get("threshold")
-        groups = self.service.suggest_duplicate_groups(
-            args.get("interview_id"),
-            DUPLICATE_THRESHOLD if threshold is None else float(threshold),
-        )
+        try:
+            groups = self.service.suggest_duplicate_groups(
+                args.get("interview_id"),
+                DUPLICATE_THRESHOLD if threshold is None else float(threshold),
+            )
+        except ValueError as exc:
+            raise BackendError(str(exc)) from exc
         return {"groups": groups}
 
     def _merge_candidates(self, args: dict[str, Any]) -> dict[str, Any]:

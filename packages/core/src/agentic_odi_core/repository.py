@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+import logging
 import unicodedata
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime, timezone
 from typing import Any, Protocol, TypeVar
 
@@ -51,6 +55,8 @@ _Item = TypeVar("_Item")
 #: Characters a connector may wrap a quote in; stripped before fingerprinting so
 #: ``"Lost hours"`` and ``Lost hours`` identify the same customer sentence.
 _WRAPPING_QUOTES = "\"'“”‘’«»"
+
+log = logging.getLogger(__name__)
 
 #: A workspace has exactly one V2MOM, and the model carries no id, so the store
 #: keys it by this constant rather than a generated one.
@@ -458,6 +464,10 @@ class Repository(Protocol):
     def integrity(self) -> str: ...
     def close(self) -> None: ...
     def health(self) -> bool: ...
+
+    def transaction(self) -> AbstractContextManager[None]:
+        """Run a multi-event write as one atomic unit (roll back on failure)."""
+        ...
 
     def add_v2mom(self, v2mom: V2MOM) -> V2MOM: ...
 
@@ -1600,3 +1610,25 @@ class InMemoryRepository:
     def health(self) -> bool:
         """An in-memory store is always reachable while the process is alive."""
         return True
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Snapshot the in-memory tables and restore them if the block fails.
+
+        Uses a deep snapshot so in-place mutations to stored records (such as
+        ``Signal.read_at`` or ``Evidence.raw``) are also rolled back.
+        """
+        snapshot = {
+            name: copy.deepcopy(value) if isinstance(value, (dict, list, set)) else value
+            for name, value in vars(self).items()
+        }
+        try:
+            yield
+        except BaseException as exc:
+            log.warning(
+                "in-memory transaction rolled back (%s)",
+                type(exc).__name__,
+            )
+            vars(self).clear()
+            vars(self).update(snapshot)
+            raise
