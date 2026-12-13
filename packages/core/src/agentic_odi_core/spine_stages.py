@@ -208,8 +208,8 @@ class StoreBriefRenderer:
         figures.append(
             BriefFigure(
                 name="decisions",
-                value=float(len(self._repo.list_decisions(subject_id=outcome.id))),
-                basis=f"{len(self._repo.list_decisions(subject_id=outcome.id))} decisions recorded",
+                value=float(len(self._repo.list_decision_records(subject_id=outcome.id))),
+                basis=f"{len(self._repo.list_decision_records(subject_id=outcome.id))} decisions recorded",
             )
         )
         return BriefDocument(
@@ -235,7 +235,7 @@ class StoreDecisionRecorder:
         record = DecisionRecord(
             subject_id=subject_id, choice=choice, rationale=rationale, decided_at=_now()
         )
-        self._repo.add_decision(record)
+        self._repo.add_decision_record(record)
         return Decision(
             id=record.id,
             subject_id=record.subject_id,
@@ -256,10 +256,10 @@ class StoreBetTracker:
         self._repo = repo
 
     def track(self, *, decision_id: str, statement: str, metric: str) -> Bet:
-        if self._repo.get_decision(decision_id) is None:
+        if self._repo.get_decision_record(decision_id) is None:
             raise SpineStageError(decision_id, "decision")
         record = BetRecord(decision_id=decision_id, statement=statement, metric=metric)
-        self._repo.add_bet(record)
+        self._repo.add_bet_record(record)
         return Bet(
             id=record.id,
             decision_id=record.decision_id,
@@ -280,7 +280,7 @@ class StoreMeasurementReader:
         self._repo = repo
 
     def measure(self, bet_id: str) -> Measurement:
-        bet = self._repo.get_bet(bet_id)
+        bet = self._repo.get_bet_record(bet_id)
         if bet is None:
             raise SpineStageError(bet_id, "bet")
         records = self._repo.list_measurements(bet_id=bet_id)
