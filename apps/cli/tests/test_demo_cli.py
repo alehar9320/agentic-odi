@@ -60,6 +60,11 @@ def test_a_second_load_is_a_no_op(tmp_path):
         0,
     )
 
+    # The plain-text reload says what happened instead of "Loaded" with zeros.
+    second_text = runner.invoke(app, ["--db", db, "demo", "load"])
+    assert second_text.exit_code == 0, second_text.output
+    assert "already loaded; nothing was added" in second_text.output
+
     jobs = runner.invoke(app, ["--db", db, "jobs", "list", "--json"])
     assert jobs.exit_code == 0
     assert len(json.loads(jobs.stdout)) == 1
