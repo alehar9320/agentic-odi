@@ -17,7 +17,7 @@ import {
 } from "../test/renderCounts";
 import type { StudioContextValue } from "./StudioContext";
 import { SETTINGS_KEY } from "./settings/SettingsContext";
-import { StudioProvider, useStudio } from "./StudioContext";
+import { StudioProvider, useStudio, writeReceipt } from "./StudioContext";
 import { useToasts } from "./notices/NoticesContext";
 import { PROBE_BASE_MS, PROBE_JITTER, PROBE_SETTINGS_DEBOUNCE_MS } from "./scheduleProbe";
 
@@ -3772,5 +3772,26 @@ describe("StudioContext scoring", () => {
     });
 
     expect(scoreCalls).toEqual([[{ outcome_id: "O-101", importance: null, satisfaction: null }]]);
+  });
+});
+
+describe("writeReceipt (#519)", () => {
+  it("repeats the session-only warning on an acknowledged write", () => {
+    expect(writeReceipt({ id: "j-1" }, "Job created: X", true)).toBe(
+      "Job created: X (This session only — export before closing.)",
+    );
+  });
+
+  it("repeats the session-only warning on a pending write", () => {
+    expect(writeReceipt({ pending: true }, "Job created: X", true)).toBe(
+      "Saved on this device · will sync (This session only — export before closing.)",
+    );
+  });
+
+  it("leaves receipts unchanged when the store is durable", () => {
+    expect(writeReceipt({ id: "j-1" }, "Job created: X")).toBe("Job created: X");
+    expect(writeReceipt({ pending: true }, "Job created: X")).toBe(
+      "Saved on this device · will sync",
+    );
   });
 });
