@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from agentic_odi_core import BusinessValue, ClaimCheck, CustomerValue
 from agentic_odi_core.models import (
     MAX_VALUE_SOURCE,
-    Interview,
     BetStatus,
     DecisionConfidence,
+    Interview,
     JobStage,
     ScoreMethod,
     StrategyKind,

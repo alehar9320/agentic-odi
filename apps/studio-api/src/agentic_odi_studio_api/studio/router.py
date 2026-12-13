@@ -2603,7 +2603,9 @@ async def get_duplicate_candidates(
 
 
 @router.post("/interviews/import", response_model=ImportInterviewResponse)
-async def import_interview(body: ImportInterviewRequest, request: Request) -> ImportInterviewResponse:
+async def import_interview(
+    body: ImportInterviewRequest, request: Request
+) -> ImportInterviewResponse:
     """Import a transcript the thread handed over as one interview.
 
     This is the same shared importer ``odi interviews import`` calls — the
@@ -2651,9 +2653,7 @@ async def import_interview(body: ImportInterviewRequest, request: Request) -> Im
     except Exception as exc:  # noqa: BLE001
         logging.exception("transcript import failed for %s", display)
         raise _as_import_error(exc, display) from exc
-    return ImportInterviewResponse(
-        interview=interview, quote_count=len(quotes)
-    )
+    return ImportInterviewResponse(interview=interview, quote_count=len(quotes))
 
 
 @router.get("/memory/observations", response_model=ObservationListResponse)
