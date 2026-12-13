@@ -36,6 +36,33 @@ def test_perform_update_rejects_a_concurrent_lock(tmp_path: Path) -> None:
         update.perform_update("0.2.0", archive, sha, root)
 
 
+@pytest.mark.parametrize("evil", ["../victim", "a/b", "..\\victim", "..", ".", ""])
+def test_perform_update_rejects_traversal_versions(tmp_path: Path, evil: str) -> None:
+    archive, sha = _archive(tmp_path, "0.2.0")
+    root = tmp_path / "install"
+    victim = root / "victim"
+    victim.mkdir(parents=True)
+    (victim / "keep.txt").write_text("precious")
+
+    with pytest.raises(update.UpdateError):
+        update.perform_update(evil, archive, sha, root)
+
+    assert (victim / "keep.txt").read_text() == "precious"
+
+
+def test_perform_update_rejects_an_absolute_version_path(tmp_path: Path) -> None:
+    archive, sha = _archive(tmp_path, "0.2.0")
+    root = tmp_path / "install"
+    victim = tmp_path / "victim"
+    victim.mkdir(parents=True)
+    (victim / "keep.txt").write_text("precious")
+
+    with pytest.raises(update.UpdateError):
+        update.perform_update(str(victim), archive, sha, root)
+
+    assert (victim / "keep.txt").read_text() == "precious"
+
+
 def test_perform_update_replaces_a_file_with_a_directory(tmp_path: Path) -> None:
     archive, sha = _archive(tmp_path, "0.2.0")
     root = tmp_path / "install"

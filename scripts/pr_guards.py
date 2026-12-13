@@ -292,6 +292,21 @@ _TITLE_CLAIM_RE = re.compile(
 _NAMED_FILE_RE = re.compile(
     r"(?<![\w/.-])([\w./-]*[\w-]+\.(?:py|tsx?|jsx?|json|md|css|ya?ml|toml|rs|html|sh|txt))(?![\w])"
 )
+_ECOSYSTEM_JS_LIBS = frozenset(
+    {
+        "chart.js",
+        "d3.js",
+        "driver.js",
+        "next.js",
+        "node.js",
+        "nuxt.js",
+        "pdf.js",
+        "react.js",
+        "three.js",
+        "vue.js",
+    }
+)
+_URL_RE = re.compile(r"(?:https?:)?//[^\s)\]>`]+")
 _NUMBERED_ROW_RE = re.compile(r"(?m)^\s*\d+[.)]\s+\S")
 _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 
@@ -320,6 +335,7 @@ def check_json_block(
     tests_added: int,
     net_lines: int,
     tolerance: float,
+    base_ref: str = "origin/main",
 ) -> list[str]:
     """The machine-readable summary is deterministic, so a mismatch fails."""
     actuals = {
@@ -331,7 +347,7 @@ def check_json_block(
     for key, actual in actuals.items():
         if key not in block:
             continue
-        claimed = int(block[key])  # type: ignore[arg-type]
+        claimed = int(block[key])  # type: ignore[call-overload]
         if key == "net_lines":
             slack = max(10, int(abs(actual) * tolerance))
             matches = abs(claimed - actual) <= slack
@@ -340,7 +356,8 @@ def check_json_block(
         if not matches:
             errors.append(
                 f"The JSON diff summary claims {key}={claimed}, but the diff has {actual}. "
-                "Update the fenced json block in the pull request body."
+                f"Run `uv run python scripts/pr_guards.py diff-summary --base-ref {base_ref}` "
+                "and paste the output into the fenced json block."
             )
     return errors
 
@@ -424,7 +441,10 @@ def _body_truth_warnings(
             )
 
     known = list(changed_paths) + list(base_paths)
-    for named in {match for match in _NAMED_FILE_RE.findall(body)}:
+    body_without_urls = _URL_RE.sub("", body)
+    for named in {match for match in _NAMED_FILE_RE.findall(body_without_urls)}:
+        if named.startswith("/tmp/") or named.lower() in _ECOSYSTEM_JS_LIBS:
+            continue
         if not _named_file_exists(named, known):
             warnings.append(
                 f"The pull request body names {named!r}, which is neither in the diff "
@@ -497,7 +517,15 @@ def _is_prose_path(path: str) -> bool:
 def _is_test_path(path: str) -> bool:
     parts = path.replace("\\", "/").split("/")
     name = parts[-1]
-    return "tests" in parts or name.startswith("test_") or name.endswith("_test.py")
+    return (
+        "tests" in parts
+        or "__tests__" in parts
+        or name.startswith("test_")
+        or name.endswith("_test.py")
+        # Colocated JS/TS tests: ``Foo.test.tsx`` / ``foo.spec.ts``.
+        or ".test." in name
+        or ".spec." in name
+    )
 
 
 def check_fabrication(added_lines: Sequence[tuple[str, int, str]]) -> list[str]:
@@ -632,11 +660,12 @@ def _release_lookup(base_ref: str) -> ReleaseLookup:
 
 def _collect(
     base_ref: str,
+    head_ref: str = "HEAD",
 ) -> tuple[list[tuple[str, str, str | None]], dict[str, tuple[int, int]], str]:
-    args = build_diff_args(base_ref, "HEAD")
+    args = build_diff_args(base_ref, head_ref)
     status = parse_name_status(_git(*args[1:]))
-    numstat = parse_numstat(_git("diff", "--numstat", f"{base_ref}...HEAD"))
-    diff = _git("diff", "--unified=0", f"{base_ref}...HEAD")
+    numstat = parse_numstat(_git("diff", "--numstat", f"{base_ref}...{head_ref}"))
+    diff = _git("diff", "--unified=0", f"{base_ref}...{head_ref}")
     return status, numstat, diff
 
 
@@ -654,10 +683,11 @@ def _diff_shape(args: object) -> int:
     allowlist = load_allowlist(Path(args.allowlist))  # type: ignore[attr-defined]
     exceptions = load_budget_exceptions(Path(args.budget_exceptions))  # type: ignore[attr-defined]
     base_ref = args.base_ref  # type: ignore[attr-defined]
-    branch = args.branch or _git("rev-parse", "--abbrev-ref", "HEAD").strip()  # type: ignore[attr-defined]
-    status, numstat, _diff = _collect(base_ref)
+    head_ref = args.head_ref  # type: ignore[attr-defined]
+    branch = args.branch or _git("rev-parse", "--abbrev-ref", head_ref).strip()  # type: ignore[attr-defined]
+    status, numstat, _diff = _collect(base_ref, head_ref)
     deleted = [new for change, new, _old in status if change == "D"]
-    behind = int(_git("rev-list", "--count", f"HEAD..{base_ref}").strip() or "0")
+    behind = int(_git("rev-list", "--count", f"{head_ref}..{base_ref}").strip() or "0")
     result = guard_diff_shape(
         deleted=deleted,
         numstat=numstat,
@@ -679,21 +709,47 @@ def _diff_shape(args: object) -> int:
     return 0
 
 
-def _body_truth(args: object) -> int:
-    config = load_config(Path(args.config))  # type: ignore[attr-defined]
-    base_ref = args.base_ref  # type: ignore[attr-defined]
-    status, numstat, diff = _collect(base_ref)
+def _compute_diff_metrics(
+    base_ref: str, config: GuardConfig, head_ref: str = "HEAD"
+) -> tuple[int, int, int]:
+    """Return ``(changed_files, tests_added, net_lines)`` for ``base_ref...head_ref``."""
+    status, numstat, diff = _collect(base_ref, head_ref)
     added = parse_added_lines(diff)
     counted = {path: stat for path, stat in numstat.items() if not is_generated(path, config)}
     net_lines = sum(added_lines - deleted_lines for added_lines, deleted_lines in counted.values())
+    return len(status), count_tests_added(added), net_lines
+
+
+def _diff_summary(args: object) -> int:
+    config = load_config(Path(args.config))  # type: ignore[attr-defined]
+    base_ref = args.base_ref  # type: ignore[attr-defined]
+    head_ref = args.head_ref  # type: ignore[attr-defined]
+    changed_files, tests_added, net_lines = _compute_diff_metrics(base_ref, config, head_ref)
+    payload = {
+        "changed_files": changed_files,
+        "tests_added": tests_added,
+        "net_lines": net_lines,
+        "simulated": [],
+        "breaking": [],
+    }
+    print(json.dumps(payload))
+    return 0
+
+
+def _body_truth(args: object) -> int:
+    config = load_config(Path(args.config))  # type: ignore[attr-defined]
+    base_ref = args.base_ref  # type: ignore[attr-defined]
+    head_ref = args.head_ref  # type: ignore[attr-defined]
+    status, _numstat, _diff = _collect(base_ref, head_ref)
+    changed_files, tests_added, net_lines = _compute_diff_metrics(base_ref, config, head_ref)
     base_paths = _git("ls-tree", "-r", "--name-only", base_ref).splitlines()
     body = Path(args.body_file).read_text(encoding="utf-8")  # type: ignore[attr-defined]
 
     result = check_body_truth(
         body,
         args.title,  # type: ignore[attr-defined]
-        changed_files=len(status),
-        tests_added=count_tests_added(added),
+        changed_files=changed_files,
+        tests_added=tests_added,
         net_lines=net_lines,
         changed_paths=[new for _change, new, _old in status],
         base_paths=base_paths,
@@ -714,7 +770,8 @@ def _body_truth(args: object) -> int:
 
 def _fabrication(args: object) -> int:
     base_ref = args.base_ref  # type: ignore[attr-defined]
-    _status, _numstat, diff = _collect(base_ref)
+    head_ref = args.head_ref  # type: ignore[attr-defined]
+    _status, _numstat, diff = _collect(base_ref, head_ref)
     warnings = check_fabrication(parse_added_lines(diff))
     for warning in warnings:
         _emit("warning", warning)
@@ -731,6 +788,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--base-ref", default="origin/main")
+    common.add_argument("--head-ref", default="HEAD")
     common.add_argument("--config", default=".github/pr-guardrails/config.yml")
     common.add_argument("--allowlist", default=".github/pr-guardrails/deletion-allowlist.yml")
     common.add_argument(
@@ -744,6 +802,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     subparsers.add_parser("diff-shape", parents=[common])
+    subparsers.add_parser("diff-summary", parents=[common])
 
     body_parser = subparsers.add_parser("body-truth", parents=[common])
     body_parser.add_argument("--body-file", required=True)
@@ -756,6 +815,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "diff-shape":
         return _diff_shape(args)
+    if args.command == "diff-summary":
+        return _diff_summary(args)
     if args.command == "body-truth":
         return _body_truth(args)
     return _fabrication(args)

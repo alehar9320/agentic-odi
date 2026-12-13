@@ -51,9 +51,9 @@ Functional type never goes below `--text-sm` (0.78rem). Anything a person must r
 | **First minute** | The studio opens on one question — what do you want to win — with three starters and the composer already focused. Nothing covers the stage: no tour, no form, no required step, and no warning about a server nothing you have done needs yet. After the first exchange, at most one quiet line suggests the next thing (add context, or capture the evidence a score is missing). It sits above the composer, never over the thread, and can be dismissed forever. |
 | **Product tour** | An optional four-step tour: what the studio is, which ambition brought you here, the live state of your sidecar/MCP/model (with inline repair when the model is down), and where the outcome lands. The four doors are **I have one in mind**, **My boss handed me a priority**, **Help me find the next one**, and **Pressure-test a bet**; each starts the matching conversation. The last scene plots the scored sample outcome on the landscape beside two comparisons and names the evidence the sample is missing. It ends on one honest choice: **Start your own job** removes every record the tour made (and never a job you made), or **Keep the sample to poke at** leaves the sample marked. It never opens by itself: **Show me around** on the home stage opens it, and **Settings → About → Take the tour** opens it. |
 | **Context conversation** | Opened when you ask for it — the **Start with you and your team** starter, the context hint, `/start`, or Settings. A five-turn introduction in the chat, led by the agent: who you are and your team, who feels the problem first, what they are trying to win, where it breaks, and what you already have. One question at a time, examples shown as muted text, with **Skip this question** and **Explore on my own** always available. The five answers come back as an editable card, in your words; skipping stores nothing, and progress is kept as a draft. |
-| **Hero** | One headline above the composer. A first run holds a single invitation — *What do you want to win?* — and never changes while you think. With context or canvas data it becomes a quiet rotation: a greeting (time of day, plus your name if you set one in Settings), the product/job you set up, or what is already on the canvas. It stays still under `prefers-reduced-motion`. |
+| **Hero** | One headline and a single guiding sentence above the composer, with generous negative space. Secondary navigation (`Start with you and your team`, `Quick tour`, `Show me around`) lives in `LeftDrawer` and the Studio menu. A first run holds a single invitation — *What do you want to win?* — and never changes while you think. |
 | **Starter cards** | Above the composer, three canvas-aware conversation cards name a situation the person is actually in rather than one of our nouns: **Turn 40 interview notes into one bet**, **Find what the churn spike is telling you**, and **Inherit a roadmap without inheriting its assumptions**. An empty canvas always offers those three, in that order; once the canvas holds outcomes or jobs the second and third swap to **Pressure-test a bet** and **Capture what you heard**. Each card carries a subtitle and the artifact it produces (`artifact` on `StudioSuggestion`), which the card layout (#317) renders. Select one to start that prompt in the thread — the prompt is sent verbatim, and it opens with the material the person brings. **Where to focus** remains a separate, quiet shortcut. |
-| **Composer** | Docked at the bottom of the transcript. `Enter` sends, `Shift`+`Enter` adds a line, `Cmd/Ctrl`+`K` opens the one command palette from any view, `/` opens the composer's slash palette, and the paperclip attaches a text file or an image. Files can also be dropped anywhere on the composer or pasted from the clipboard (a clipboard carrying both text and a file keeps the text and attaches the file), and each one is shown with a size (and a thumbnail, for images) plus a remove control before it is sent; a file whose format the studio does not accept is refused with the reason instead of becoming a chip that promises content the model will never see, and a file it accepts but cannot turn into content stays on the chip marked *Could not read this file*, with send disabled, until it is removed. The hint row's **Model** control lists the ids the configured backend reports and writes the choice through the same Settings store as the Base URL field. The send button becomes a stop button while a reply streams. Selecting prose in a reply shows **Quote**; one click puts the passage in the composer as a verbatim blockquote attributed to the reply, removable without touching the question you typed, and it is sent as part of the question. On an empty draft `↑` recalls the message you sent last — again for the one before it — and `↓` walks forward and finally restores the draft you were typing; inside a multi-line draft the arrows keep their native caret behavior. |
+| **Composer** | Docked at the bottom of the transcript. `Enter` sends, `Shift`+`Enter` adds a line, `Cmd/Ctrl`+`K` opens the one command palette from any view, `/` opens the composer's slash palette, and the paperclip attaches a text file or an image. When the draft is empty, the placeholder shows a local, journey-aware hint; while typing a single-line prompt, inline ghost text predicts the rest of the intent — `Tab` inserts it and `Esc` dismisses it. Files can also be dropped anywhere on the composer or pasted from the clipboard (a clipboard carrying both text and a file keeps the text and attaches the file), and each one is shown with a size (and a thumbnail, for images) plus a remove control before it is sent; a file whose format the studio does not accept is refused with the reason instead of becoming a chip that promises content the model will never see, and a file it accepts but cannot turn into content stays on the chip marked *Could not read this file*, with send disabled, until it is removed. The hint row's **Model** control lists the ids the configured backend reports and writes the choice through the same Settings store as the Base URL field. The send button becomes a stop button while a reply streams. Selecting prose in a reply shows **Quote**; one click puts the passage in the composer as a verbatim blockquote attributed to the reply, removable without touching the question you typed, and it is sent as part of the question. On an empty draft `↑` recalls the message you sent last — again for the one before it — and `↓` walks forward and finally restores the draft you were typing; inside a multi-line draft the arrows keep their native caret behavior. |
 | **Command palette** | `Cmd/Ctrl`+`K` opens the same overlay from the thread, a lens, Settings, and Customize. Typing filters the slash-command index and the panel destinations; `ArrowUp`/`ArrowDown` move the active item, `Enter` opens an enabled one, and `Escape` closes it and returns focus to whatever had it. Command destinations (help, new, start, jobs, status, impact) stay listed but disabled with the reason while the conversation stage is not mounted, so the palette never runs a command against a canvas the person cannot see. It never sends a message to the model and never touches the composer draft. |
 | **Regions** | Three regions, one direction. The **drawer** (left) holds what you are working on, the **mainstage** (middle) holds the work itself, and the **right region** holds exactly one detail at a time. `openDetail(panel, subject?)` is the only way into the right region and it is reached from a mainstage element that offers it, so deeper is right and backing out is left; the top bar's settings, health, and version controls may open it directly because the bar is the system region, not a navigation region. Opening a detail closes nothing else, and no state exists in which two regions show the same subject. The contract is declared once in `src/state/regions.ts`. |
 | **Bar** | The only persistent chrome: home, **New thread**, catch-up, live model status, **Customize**, and settings. **New thread** shows its words above 720px and is named *Start a new thread* at every width; it is switched off with the reason *This thread is already new.* when there is nothing to leave, asks — *A reply is still coming. Stop it and start a new thread?* — only while a reply is in flight, and otherwise gives the thread back for ten seconds through **Undo** on the toast. Starting one creates no conversation until the first message, and moves nothing on the canvas. Home starts a new thread (clears the transcript, closes any open surface, returns to the empty stage), with the same mid-stream confirmation and ten-second Undo as the New thread control. |
@@ -97,6 +97,7 @@ handled in the SPA and never call the model, so they work when it is offline.
 | `/landscape`, `/jobmap`, `/segments`, `/evidence`, `/records`, `/dashboard`, `/settings` | Open that lens beside the conversation |
 | `/brief` | Open the decision brief — the document a review reads, ready to download or print |
 | `/impact`, `/capture` | Start the conversation that produces the card. `/capture` falls back to the offline form when no model answers. |
+| `/interview` | Import the attached transcript as an interview and its quotes |
 | `/status` | Model, MCP, context, and canvas status |
 
 Unknown commands produce a transcript notice pointing at `/help`.
@@ -467,6 +468,55 @@ number with nothing behind it says so rather than borrowing a measured claim's
 look. On the card the indicator is itself the control that reveals the linked
 quotes, through the same reveal path the **Evidence** button drives.
 
+#### A transcript becomes an interview
+
+The command line already turns a transcript file into an interview and its
+quotes. The thread reaches the same importer: attach a transcript, type
+`/interview`, and the composer's attachment goes to
+`POST /api/interviews/import` — never to a chat turn. The route calls the same
+shared importer `odi interviews import` calls, so the browser never re-sniffs
+the format; a `.vtt`, an `.srt`, and an extensionless paste land as the same
+interview the CLI would produce. The same WebVTT yields the same ordered quote
+text, speakers, and times whichever surface asked for it.
+
+The command reads the attachment's **full** text rather than the model's
+excerpt, because an interview must not be truncated. It refuses, with the reason
+in the thread, when nothing is attached, when more than one file is attached,
+when the file is an image, or when its text cannot be read. A malformed
+transcript is refused by the importer before anything is written, so a failure
+names the file and the parser's line and leaves no partial interview behind. A
+second `/interview` while the first is still importing cannot import twice.
+
+#### Provenance travels with the number
+
+An opportunity score nobody can trace is an opinion with a decimal point. Every
+outcome a person accepts from a candidate carries at least one `Evidence` row
+whose `content` is the quote **verbatim** — never paraphrased or summarised —
+with `source_kind: "interview"` and the interview title as `source_name`. The
+`raw` payload holds `{interview_id, quote_id}` so the row can point back at the
+sentence it came from.
+
+The outcome detail card and the landscape row show a **source count**, and that
+count is the length of `list_evidence(outcome_id=...)`, read live through
+`GET /api/outcomes/{id}/evidence`. It is never a stored counter: a
+denormalised count is a second truth that can drift from the records it claims
+to summarise. Opening the count lists each source with the quote beside it.
+
+Deleting an interview **keeps** the evidence. The quote text and the interview
+title stay readable, and only `raw["quote_id"]` is nulled, because the quote it
+named is gone; `raw["interview_id"]` stays as an unavailable historical id. The
+`INTERVIEW_DELETED` event records which evidence rows were changed
+(`cascaded_evidence_ids`), so a replay reproduces the nulled link rather than
+resurrecting it. A decision made from a quote must outlive the transcript, and
+the dangling link is the honest representation of that.
+
+The evidence row carries no speaker or date of its own. Once the interview is
+deleted those stay **visibly unknown**; the studio does not invent attribution
+from a record that is gone. The three states — no evidence, an unknown outcome,
+and a failed fetch — are distinct: an empty outcome says *nothing yet*, an
+unknown id is a not-found error, and a failed read says so without rendering as
+empty.
+
 ### The thread is the room
 
 Capture, scoring, simulation, and decisions are conversations. The storefront
@@ -793,8 +843,19 @@ link it did not make, and the sheet says when a link cannot be revoked.
 
 The copilot does not only talk. When a surface carries the evidence better than a
 paragraph, the agent renders one **inline in the conversation**: a scored
+outcome, a ranked opportunity board, the factual review case for a job, a
+two-outcome comparison, the outcome roadmap derived from recorded decisions, a
+before/after simulation of a bet, a customer quote with its lineage, the
+eight-stage job map, an opportunity thesis, a decision record, the review of a past decision, a tracked bet, or a segment profile, a scoring pass, or the candidate review queue with each
+proposal beside the sentence it came from.
+Three properties keep this safe and cheap to extend:
+
+- **The catalog is closed and owned by the SPA.**
+  `apps/studio/src/ui/catalog.ts` declares nine primitives and thirteen cards, their
 outcome, a ranked opportunity board, a before/after simulation of a bet, a
 customer quote with its lineage, the eight-stage job map, an opportunity thesis,
+a decision record, an outcome-based segment, the strategy it implies, or the
+candidate review queue with each proposal beside the sentence it came from.
 a decision record, an outcome-based segment, the strategy it implies, or a
 finding with the number and the step behind it.
 Three properties keep this safe and cheap to extend:
@@ -829,10 +890,46 @@ A surface is one node tree, streamed as one event:
 }
 ```
 
+The decision-review card closes the loop: a recorded decision re-examined against
+today's numbers, one row per chosen outcome, each reading improved, degraded, no
+change, no evidence, or orphaned. A missing measurement is `no evidence`, never
+`no change`; an outcome that no longer exists is `orphaned`, never a crash. It is
+the same projection `odi review show` renders.
+
+The bet card is a recorded expectation: the hypothesis, the outcome it targets,
+the baseline captured at creation, the target, and the date to look. The baseline
+is stored at creation and never recomputed from the live score, so the starting
+point cannot drift.
+
+The segment-profile card is the strategy view: a segment's members, how many are
+measured, and the underserved and overserved halves kept separate. An empty
+segment reports zeroed counts; a segment with no scored outcome reports its ratio
+as `not measured`, never `0`, and says why. It is the same projection
+`odi segments profile` renders.
+
+The roadmap card is the decision artifact, drawn: one row per outcome a
+recorded decision chose, grouped by the quarter of its decision date, each row
+naming its statement, baseline, target, and decision id. It is the same
+derivation `odi roadmap show` renders, so the doc and the card cannot disagree
+about a period. It always shows how many outcomes it left out and why — a
+baseline nobody measured reads `not measured`, never `0`.
+
 The opportunity thesis is the intent-first card: one opportunity with its
 importance, satisfaction, the gap in plain words, the thesis itself, and the
 smallest next move. It is the shape the agent reaches for when the PM is deciding
 what to chase, rather than when they are inspecting a single score.
+
+The scoring pass is the one card that writes. `odi score` walks twenty outcomes
+at the keyboard; the `batch-scoring` card walks the same working set, in the same
+ranked order, with the customer's sentence beside the number. It calls the same
+`POST /outcomes/score-batch` endpoint, one item per write, so a click and a
+keypress reach the same store and the same 1–10 bounds. Progress advances only
+after the server reports a result: a refused write leaves the person on the same
+outcome with the reason beside it, and `Undo` replays the previous pair through
+the same endpoint — a prior `null`/`null` restores a truly unscored outcome
+rather than writing a zero. This is the deliberate exception to "cards are views,
+never actors": scoring is direct manipulation, and it is the same act the CLI
+already performs.
 
 An outcome score carries its sample and method: `score_method` is `estimate`,
 `survey`, or `import`, and `importance_n` / `satisfaction_n` hold how many people

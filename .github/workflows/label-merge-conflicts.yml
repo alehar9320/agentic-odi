@@ -98,14 +98,15 @@ jobs:
               sleep 6
             done
 
-            case "$state" in
-              dirty)
+            state_upper="$(printf '%s' "$state" | tr '[:lower:]' '[:upper:]')"
+            case "$state_upper" in
+              DIRTY)
                 gh pr edit "$number" --repo "$GITHUB_REPOSITORY" \
                   --add-label merge-conflict >/dev/null
                 gh pr edit "$number" --repo "$GITHUB_REPOSITORY" \
                   --remove-label ready-for-merge >/dev/null || true
                 ;;
-              clean)
+              CLEAN)
                 gh pr edit "$number" --repo "$GITHUB_REPOSITORY" \
                   --add-label ready-for-merge >/dev/null
                 gh pr edit "$number" --repo "$GITHUB_REPOSITORY" \

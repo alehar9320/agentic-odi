@@ -100,12 +100,27 @@ export function writeSavedDraft(
   writeAllDrafts(drafts);
 }
 
-export function clearSavedDraft(conversationId: string | null | undefined): void {
+export function clearSavedDraft(
+  conversationId: string | null | undefined,
+  now: number = Date.now(),
+): void {
   const slot = draftSlotKey(conversationId);
-  const drafts = readAllDrafts(Date.now());
-  if (!(slot in drafts)) {
+  try {
+    const raw = window.localStorage.getItem(STUDIO_DRAFTS_KEY);
+    if (!raw) {
+      return;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return;
+    }
+    if (!(slot in parsed)) {
+      return;
+    }
+  } catch {
     return;
   }
+  const drafts = readAllDrafts(now);
   delete drafts[slot];
   writeAllDrafts(drafts);
 }

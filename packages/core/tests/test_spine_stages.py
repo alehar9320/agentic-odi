@@ -72,7 +72,7 @@ def test_the_decision_recorder_persists_and_returns_a_decision(repo, outcome) ->
     decision = StoreDecisionRecorder(repo).record(
         subject_id=outcome.id, choice="build", rationale="underserved"
     )
-    assert repo.get_decision(decision.id).choice == "build"
+    assert repo.get_decision_record(decision.id).choice == "build"
 
 
 def test_the_decision_recorder_refuses_an_unknown_subject(repo) -> None:
@@ -122,8 +122,8 @@ def test_the_loop_persists_across_a_reopen(tmp_path: Path) -> None:
     repo.close()
 
     reopened = build_repository(path)
-    reloaded_decision = reopened.get_decision(decision.id)
-    reloaded_bet = reopened.get_bet(bet.id)
+    reloaded_decision = reopened.get_decision_record(decision.id)
+    reloaded_bet = reopened.get_bet_record(bet.id)
     assert reloaded_decision is not None and reloaded_decision.subject_id == outcome.id
     assert reloaded_bet is not None and reloaded_bet.decision_id == decision.id
     reopened.close()

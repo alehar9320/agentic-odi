@@ -25,7 +25,7 @@ REQUIRED_HEADERS = {
 
 REQUIRED_CSP_DIRECTIVES = {
     "default-src 'self'",
-    "script-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval'",
     "connect-src 'self'",
     "object-src 'none'",
     "frame-ancestors 'none'",

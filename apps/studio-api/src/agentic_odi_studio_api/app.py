@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
+from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from agentic_odi_studio_api.studio.approvals import ApprovalRegistry
@@ -137,11 +138,27 @@ class CSPMiddleware:
         await self.app(scope, receive, send_with_csp)
 
 
+def _is_public_share_read(method: str, path: str) -> bool:
+    """Return True iff the request is an unauthenticated GET/HEAD to /api/share/{token}.
+
+    The token segment must be a single path component (no additional slashes).
+    """
+    if method.upper() not in {"GET", "HEAD"}:
+        return False
+    prefix = "/api/share/"
+    if not path.startswith(prefix):
+        return False
+    token = path.removeprefix(prefix)
+    return bool(token) and "/" not in token
+
+
 class _AuthMiddleware:
     """Require a per-install bearer token on every ``/api`` route.
 
     ``/health`` stays open for the deploy's readiness probe, and the static
-    shell assets are served unauthenticated.
+    shell assets are served unauthenticated. Unauthenticated ``GET`` and
+    ``HEAD`` requests to ``/api/share/{token}`` are permitted so shared
+    artifact links work for external recipients.
     """
 
     def __init__(self, app: ASGIApp, token: str) -> None:
@@ -153,16 +170,28 @@ class _AuthMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        method = scope.get("method", "").upper()
         headers = dict(scope.get("headers", []))
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if path == "/health" or path.startswith("/assets"):
             await self.app(scope, receive, send)
             return
+        if _is_public_share_read(method, path):
+            await self.app(scope, receive, send)
+            return
         if path.startswith("/api"):
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
+                from agentic_odi_core.remote import StudioError, StudioErrorCode
+
+                error = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="The Studio token was refused.",
+                    suggestion="Check the Studio token (AGENTIC_ODI_STUDIO_TOKEN) and try again.",
+                    retryable=False,
+                )
                 response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
+                    {"error": error.model_dump(mode="json")},
                     status_code=401,
                 )
                 await response(scope, receive, send)
@@ -213,6 +242,23 @@ def _boot_failure_error(error: StoreCorrupt) -> StudioError:
             "the damaged file has not been changed."
         ),
     )
+
+
+def _path_matches_another_method(app: FastAPI, request: Request) -> bool:
+    """True when the request path exists under a different method.
+
+    Starlette reports a partial match for exactly that case; the SPA
+    catch-all consults it so a wrong-method API call reads 405 (as it
+    does when no shell is built) instead of the fallback's 404.
+    """
+    for route in app.routes:
+        matches = getattr(route, "matches", None)
+        if matches is None:
+            continue
+        match, _child = matches(request.scope)
+        if match == Match.PARTIAL:
+            return True
+    return False
 
 
 def create_app(
@@ -366,8 +412,16 @@ def create_app(
         @app.get("/{full_path:path}", response_model=None)
         def spa_fallback(request: Request, full_path: str) -> FileResponse | JSONResponse:
             if full_path == "api" or full_path.startswith("api/"):
+                wrong_method = _path_matches_another_method(app, request)
                 raise StudioHTTPError(
-                    StudioError(code=StudioErrorCode.NOT_FOUND, message="Not Found")
+                    StudioError(
+                        code=(
+                            StudioErrorCode.METHOD_NOT_ALLOWED
+                            if wrong_method
+                            else StudioErrorCode.NOT_FOUND
+                        ),
+                        message="Method Not Allowed" if wrong_method else "Not Found",
+                    )
                 )
             candidate = (SPA_DIST / full_path).resolve()
             if full_path and candidate.is_file() and candidate.is_relative_to(SPA_DIST.resolve()):

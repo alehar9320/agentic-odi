@@ -1,12 +1,18 @@
 import { apiUrl } from "../bridge/desktopBridge";
 import { LocalAnonymousSession, STUDIO_TOKEN_KEY } from "../bff/auth/session";
 import { getStudioBff } from "../bff/index";
+import { endpointReachability, isPrivateHost } from "../lib/modelEndpoint";
 import type {
   AddConnectorPayload,
+  ScoreSnapshot,
+  OutcomeInterval,
+  OutcomeInputs,
+  OutcomeAlternativeLink,
+  OutcomeAlternative,
+  AlternativeLink,
+  Alternative,
   AddOutcomePayload,
   AddStepPayload,
-  Alternative,
-  AlternativeLink,
   CanvasData,
   ChangelogData,
   ChatStreamRequest,
@@ -19,6 +25,9 @@ import type {
   ConversationTree,
   CreateJobPayload,
   ExistingSolution,
+  Evidence,
+  ImportInterviewPayload,
+  ImportInterviewResult,
   Job,
   LatestConversation,
   LlmHealth,
@@ -30,11 +39,8 @@ import type {
   ObservationStatus,
   ObservationSubjectType,
   Outcome,
-  OutcomeAlternative,
-  OutcomeAlternativeLink,
-  OutcomeInterval,
-  OutcomeInputs,
-  ScoreSnapshot,
+  ScoreBatchResponse,
+  ScoreOutcomePayload,
   Segment,
   SettingsSummary,
   Signal,
@@ -46,6 +52,8 @@ import type {
   SharedArtifactPayload,
   ShareLink,
   StudioError,
+  Thesis,
+  V2MOM,
   Study,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
@@ -69,12 +77,21 @@ export class StudioApiError extends Error {
   }
 }
 
+let workerHasNoSidecar = false;
+
+export function resetSidecarPresenceForTests(): void {
+  workerHasNoSidecar = false;
+}
+
 /** Network or sidecar-proxy failures are transport failures; application errors are not. */
 export function isTransportFailure(error: unknown): boolean {
   if (error instanceof StudioApiError) {
     // A Worker-generated failure says so with `origin: "proxy"`; a sidecar's
     // own structured 502 keeps `fromSidecar` and stays an application error.
     if (error.error.origin === "proxy") {
+      if (error.error.retryable === false) {
+        workerHasNoSidecar = true;
+      }
       return true;
     }
     return (
@@ -445,25 +462,99 @@ export function healthMcp(mcpUrl: string): Promise<McpHealth> {
   return postJson<McpHealth>("/api/health/mcp", { mcp_url: mcpUrl });
 }
 
-export function healthLlm(config: {
+async function directModelsRequest(config: {
+  base_url: string;
+  api_key: string;
+}): Promise<Response> {
+  const base = config.base_url.trim().replace(/\/+$/, "");
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (config.api_key.trim()) {
+    headers.Authorization = `Bearer ${config.api_key.trim()}`;
+  }
+  return fetch(`${base}/models`, {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(5000),
+  });
+}
+
+function browserOriginClass(): "device" | "hosted" {
+  return typeof window !== "undefined" && isPrivateHost(window.location.hostname)
+    ? "device"
+    : "hosted";
+}
+
+function isMissingSidecarError(error: unknown): boolean {
+  if (error instanceof StudioApiError) {
+    // A Cloudflare Worker with no SIDECAR_URL returns 502 with origin: "proxy"
+    // and retryable: false; a dead/unreachable proxy (502/503/504 or
+    // retryable: true) is a transport failure that must surface to the probe
+    // circuit breaker instead of falling through.
+    return error.error.origin === "proxy" && error.error.retryable === false;
+  }
+  return isTransportFailure(error);
+}
+
+export async function healthLlm(config: {
   base_url: string;
   api_key: string;
   model: string;
 }): Promise<LlmHealth> {
-  return postJson<LlmHealth>("/api/health/llm", config);
+  try {
+    return await postJson<LlmHealth>("/api/health/llm", config);
+  } catch (error) {
+    if (!isMissingSidecarError(error)) {
+      throw error;
+    }
+    const reachability = endpointReachability(config, { originClass: browserOriginClass() });
+    if (reachability === "device-only") {
+      return {
+        healthy: false,
+        message: "This endpoint is on your machine and cannot be reached from a hosted page.",
+      };
+    }
+    if (!config.base_url.trim()) {
+      return { healthy: false, message: "No model endpoint configured." };
+    }
+    const res = await directModelsRequest(config);
+    if (res.ok) {
+      return { healthy: true, message: "Reachable directly from this browser." };
+    }
+    return { healthy: false, message: `Model endpoint returned ${res.status}.` };
+  }
 }
 
 /**
  * The model ids the configured backend serves.
  *
- * The sidecar asks, not the browser: the model server may be reachable only
- * from the host machine and is not necessarily CORS-open.
+ * Uses the sidecar when available, and falls back to querying a
+ * browser-reachable OpenAI-compatible `/models` endpoint directly.
  */
 export function fetchModels(config: {
   base_url: string;
   api_key: string;
 }): Promise<ModelList> {
-  return postJson<ModelList>("/api/models", config);
+  return withLocal(
+    () => postJson<ModelList>("/api/models", config),
+    async () => {
+      const reachability = endpointReachability(
+        { ...config, model: "probe" },
+        { originClass: browserOriginClass() },
+      );
+      if (reachability === "device-only" || !config.base_url.trim()) {
+        return { models: [], error: null };
+      }
+      const res = await directModelsRequest(config);
+      if (!res.ok) {
+        return { models: [], error: `Model endpoint returned ${res.status}.` };
+      }
+      const body = (await res.json()) as { data?: Array<{ id?: unknown }> };
+      const models = Array.isArray(body.data)
+        ? body.data.map((item) => item?.id).filter((id): id is string => typeof id === "string")
+        : [];
+      return { models, error: null };
+    },
+  );
 }
 
 export function addStep(payload: AddStepPayload): Promise<Step> {
@@ -706,6 +797,56 @@ export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ dele
   );
 }
 
+/**
+ * Score one or more outcomes in a single call, one result per item.
+ *
+ * This is the same route `odi score` drives, so a click and a keypress reach
+ * the same store. The Studio sends one item at a time to keep the pass
+ * sequential — the endpoint accepts a list, but a client-side queue would need
+ * its own per-item error handling and undo and would then disagree with the
+ * CLI. A refusal lands in that item's result and never throws away the batch.
+ */
+export function scoreOutcomes(
+  items: ScoreOutcomePayload[],
+  mcpUrl: string,
+): Promise<ScoreBatchResponse> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return postJson<ScoreBatchResponse>(`/api/outcomes/score-batch${query}`, items);
+}
+
+/**
+ * Import a transcript the composer attached, through the shared importer.
+ *
+ * The browser sends the extracted text plus the attachment's filename and
+ * format, never a file: the same importer `odi interviews import` calls does
+ * the parsing and the refusal, so a `.vtt` and an extensionless paste both land
+ * as the same interview the CLI would produce.
+ */
+export function importInterview(
+  payload: ImportInterviewPayload,
+  mcpUrl?: string,
+): Promise<ImportInterviewResult> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return postJson<ImportInterviewResult>(
+    `/api/interviews/import${query}`,
+    mcpUrl ? { ...payload, mcp_url: mcpUrl } : payload,
+  );
+}
+
+/**
+ * The verbatim evidence behind one outcome. The count a surface shows is this
+ * list's length, never a stored counter, so it cannot drift from the records.
+ */
+export function fetchOutcomeEvidence(
+  outcomeId: string,
+  mcpUrl?: string,
+): Promise<{ ok: boolean; result: Evidence[] }> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return getJson<{ ok: boolean; result: Evidence[] }>(
+    `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+  );
+}
+
 export function fetchConnectorCatalog(): Promise<ConnectorPreset[]> {
   return getJson<ConnectorPreset[]>("/api/connectors/catalog");
 }
@@ -783,6 +924,11 @@ export async function streamChat(
   onEvent: ChatEventHandler,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (workerHasNoSidecar && !request.base_url.trim()) {
+    const bff = await getStudioBff();
+    await bff.chat.stream(request, onEvent, signal);
+    return;
+  }
   try {
     const response = await fetch(apiUrl("/api/chat"), {
       method: "POST",
@@ -1040,15 +1186,48 @@ export function saveSettings(payload: {
   );
 }
 
-/** The brief the CLI and MCP server also read; `localStorage` is only its cache. */
+const LOCAL_BRIEF_KEY = "agentic_odi_studio_brief_v1";
+
+/** The brief the CLI and MCP server also read; `localStorage` holds it in standalone web mode. */
 export async function fetchBrief(): Promise<StudioBrief | null> {
-  const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
-  return body.brief ? toBrief(body.brief) : null;
+  return withLocal(
+    async () => {
+      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
+      return body.brief ? toBrief(body.brief) : null;
+    },
+    async () => {
+      try {
+        const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
+        return raw ? (JSON.parse(raw) as StudioBrief) : null;
+      } catch {
+        return null;
+      }
+    },
+  );
 }
 
+const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
+
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
-  return putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) =>
-    body.brief ? toBrief(body.brief) : null
+  return withLocal(
+    () =>
+      putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) => {
+        try {
+          globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+        } catch {
+          /* best-effort cleanup */
+        }
+        return body.brief ? toBrief(body.brief) : null;
+      }),
+    async () => {
+      try {
+        globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
+        globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");
+      } catch {
+        /* best-effort local copy */
+      }
+      return brief;
+    },
   );
 }
 
@@ -1288,6 +1467,43 @@ export function promoteEvidence(
   return postJson<{ ok: boolean }>(
     `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
     payload,
+  );
+}
+
+export function fetchVision(): Promise<V2MOM | null> {
+  return getJson<{ ok: boolean; result: V2MOM | null }>("/api/vision").then(
+    (body) => body.result
+  );
+}
+
+export function saveVision(v2mom: V2MOM): Promise<V2MOM> {
+  return putJson<V2MOM>("/api/vision", v2mom);
+}
+
+export function fetchTheses(): Promise<Thesis[]> {
+  return getJson<{ ok: boolean; result: Thesis[] }>("/api/theses").then(
+    (body) => body.result
+  );
+}
+
+export function addThesis(
+  payload: {
+    outcome_id: string;
+    job_id: string;
+    statement: string;
+    rationale?: string;
+    importance?: number;
+    satisfaction?: number;
+  },
+): Promise<Thesis> {
+  return postJson<{ ok: boolean; result: Thesis }>("/api/theses", payload).then(
+    (body) => body.result
+  );
+}
+
+export function deleteThesis(thesisId: string): Promise<{ ok: boolean }> {
+  return deleteJson<{ ok: boolean }>(
+    `/api/theses/${encodeURIComponent(thesisId)}`,
   );
 }
 
