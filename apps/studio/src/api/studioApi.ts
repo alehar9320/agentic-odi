@@ -1285,6 +1285,30 @@ export async function fetchConversation(conversationId: string): Promise<Convers
   );
 }
 
+/** The active thread remembered by the sidecar, or this browser's IndexedDB BFF. */
+export async function fetchActiveConversationId(): Promise<string | null> {
+  const result = await withLocal(
+    () => getJson<{ conversation_id: string | null }>("/api/session/conversation"),
+    async (bff) => ({
+      conversation_id: await bff.store.getPreference("active_conversation_id"),
+    }),
+  );
+  return result.conversation_id;
+}
+
+/** Remember the active thread for all clients using this sidecar. */
+export async function setActiveConversationId(conversationId: string | null): Promise<void> {
+  await withLocal(
+    () => sendJson<{ conversation_id: string | null }>("PUT", "/api/session/conversation", {
+      conversation_id: conversationId,
+    }),
+    async (bff) => {
+      await bff.store.setPreference("active_conversation_id", conversationId);
+      return { conversation_id: conversationId };
+    },
+  );
+}
+
 /** The whole branch tree, so a reload reopens the branch that was visible. */
 export async function fetchConversationTree(conversationId: string): Promise<ConversationTree> {
   return withLocal(

@@ -1201,6 +1201,40 @@
         "title": "ConversationModel",
         "type": "object"
       },
+      "ConversationPreferenceResponse": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "title": "ConversationPreferenceResponse",
+        "type": "object"
+      },
+      "ConversationPreferenceUpdate": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "title": "ConversationPreferenceUpdate",
+        "type": "object"
+      },
       "ConversationResponse": {
         "properties": {
           "conversation": {
@@ -9625,6 +9659,62 @@
           }
         },
         "summary": "Post Strategy"
+      }
+    },
+    "/api/session/conversation": {
+      "get": {
+        "description": "Return the active thread remembered by this local Studio sidecar.",
+        "operationId": "get_active_conversation_api_session_conversation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPreferenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Active Conversation"
+      },
+      "put": {
+        "description": "Remember or clear the active thread for clients of this sidecar.",
+        "operationId": "put_active_conversation_api_session_conversation_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationPreferenceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPreferenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Active Conversation"
       }
     },
     "/api/settings": {
