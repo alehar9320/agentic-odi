@@ -9,6 +9,8 @@ import type {
   Outcome,
   ScoreBatchItemResult,
   ScoreOutcomePayload,
+  ImportInterviewPayload,
+  ImportInterviewResult,
   StudioError,
 } from "../../types";
 
@@ -56,6 +58,11 @@ export interface CanvasActionsValue {
    * verbatim; it never throws a refusal away as a generic error.
    */
   scoreOutcome: (item: ScoreOutcomePayload) => Promise<ScoreBatchItemResult>;
+  /**
+   * Import an attached transcript through the shared importer, refreshing the
+   * canvas once it lands. Throws the server's refusal naming the file.
+   */
+  importInterview: (payload: ImportInterviewPayload) => Promise<ImportInterviewResult>;
   deleteOutcome: (outcomeId: string) => Promise<void>;
   deleteEvidence: (evidenceId: string) => Promise<void>;
   promoteEvidence: (

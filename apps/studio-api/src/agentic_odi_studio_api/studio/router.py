@@ -118,6 +118,8 @@ from agentic_odi_studio_api.studio.schemas import (
     ConversationTreeResponse,
     CreateJobRequest,
     DecideCandidateRequest,
+    ImportInterviewRequest,
+    ImportInterviewResponse,
     LatestConversationResponse,
     LinkAlternativeRequest,
     LinkOutcomeRequest,
@@ -287,6 +289,27 @@ def _as_http_error(exc: Exception) -> StudioHTTPError:
             status_code=status,
         )
     return StudioHTTPError(StudioError(code=StudioErrorCode.INTERNAL, message=str(exc)))
+
+
+def _as_import_error(exc: Exception, display: str) -> StudioHTTPError:
+    """Name the file and the parser's reason for a refused transcript.
+
+    A malformed transcript is the user's input, not a server fault, so it maps
+    to a 422 the thread can render verbatim. Every refusal carries the supplied
+    filename (or ``stdin``) so the message points at the thing that failed.
+    """
+    from agentic_odi_core.transcript import TranscriptFormatError
+
+    if isinstance(exc, TranscriptFormatError):
+        return StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message=f"{display}: {exc}",
+                suggestion="Check the transcript's format, then attach it again.",
+            ),
+            status_code=422,
+        )
+    return _as_http_error(exc)
 
 
 def _payload_from_text(text: str) -> dict[str, Any]:
@@ -2577,6 +2600,80 @@ async def get_duplicate_candidates(
     service = _service(request)
     groups = service.suggest_duplicate_groups(interview_id, threshold or DUPLICATE_THRESHOLD)
     return {"ok": True, "result": {"groups": groups}}
+
+
+@router.post("/interviews/import", response_model=ImportInterviewResponse)
+async def import_interview(
+    body: ImportInterviewRequest, request: Request
+) -> ImportInterviewResponse:
+    """Import a transcript the thread handed over as one interview.
+
+    This is the same shared importer ``odi interviews import`` calls — the
+    browser never re-sniffs the format. A refusal names the file and the reason
+    the parser gave, and because the parse runs before any write, a refusal
+    leaves no partial interview. The route returns the created interview and its
+    quote count so the thread can show what landed.
+    """
+    display = body.filename or "stdin"
+    # Only arguments the MCP tool declares: ``display_name`` is understood by
+    # the CLI's local backend alone, and fastmcp rejects it as unexpected.
+    arguments: dict[str, Any] = {
+        "text": body.text,
+        "title": body.title,
+        "participant_label": body.participant,
+    }
+    if body.filename is not None:
+        arguments["filename"] = body.filename
+    if body.format is not None:
+        arguments["format"] = body.format
+    if body.job_id is not None:
+        arguments["job_id"] = body.job_id
+    if body.role is not None:
+        arguments["participant_role"] = body.role
+    if body.conducted_at is not None:
+        arguments["conducted_at"] = body.conducted_at
+
+    if _uses_mcp(request):
+        try:
+            result = await call_mcp_tool(
+                _require_mcp_url(body.mcp_url), ToolName.IMPORT_TRANSCRIPT.value, arguments
+            )
+        except StudioHTTPError as exc:
+            # The tool's refusal names the parser's reason but never the file,
+            # and it arrives classified as a tool failure. A malformed
+            # transcript is the user's input, so map it to the same named 422
+            # the local path returns; an unreachable server keeps its status.
+            if exc.error.code not in (StudioErrorCode.MCP_TOOL_FAILED, StudioErrorCode.VALIDATION):
+                raise
+            detail = exc.error.message
+            detail = detail.removeprefix("The import_transcript tool failed: ")
+            detail = detail.removeprefix("Error: ")
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.VALIDATION,
+                    message=f"{display}: {detail}",
+                    suggestion="Check the transcript's format, then attach it again.",
+                ),
+                status_code=422,
+            ) from exc
+        return ImportInterviewResponse.model_validate(_payload_from_text(result))
+
+    service = _service(request)
+    try:
+        interview, quotes = service.import_transcript(
+            body.text,
+            title=body.title,
+            participant_label=body.participant,
+            filename=body.filename,
+            fmt=body.format,
+            job_id=body.job_id,
+            participant_role=body.role,
+            conducted_at=body.conducted_at,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.exception("transcript import failed for %s", display)
+        raise _as_import_error(exc, display) from exc
+    return ImportInterviewResponse(interview=interview, quote_count=len(quotes))
 
 
 @router.get("/memory/observations", response_model=ObservationListResponse)

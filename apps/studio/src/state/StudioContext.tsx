@@ -62,6 +62,7 @@ import {
   healthMcp,
   isStorageFull,
   listConversations as apiListConversations,
+  importInterview as apiImportInterview,
   markSignalRead as apiMarkSignalRead,
   promoteEvidence as apiPromoteEvidence,
   resolveApproval as apiResolveApproval,
@@ -129,6 +130,8 @@ import type {
   CustomizeTarget,
   FocusSubject,
   Evidence,
+  ImportInterviewPayload,
+  ImportInterviewResult,
   MarketplaceListing,
   MarketplaceSearch,
   Observation,
@@ -559,6 +562,13 @@ export interface StudioContextValue {
    * verbatim; it never throws a refusal away as a generic error.
    */
   scoreOutcome: (item: ScoreOutcomePayload) => Promise<ScoreBatchItemResult>;
+  /**
+   * Import an attached transcript through the shared importer, as one
+   * interview. Throws the server's refusal (naming the file and the reason) so
+   * the thread can render it verbatim; the parse runs before any write, so a
+   * refusal leaves no partial interview.
+   */
+  importInterview: (payload: ImportInterviewPayload) => Promise<ImportInterviewResult>;
   deleteOutcome: (outcomeId: string) => Promise<void>;
   deleteEvidence: (evidenceId: string) => Promise<void>;
   promoteEvidence: (
@@ -694,6 +704,7 @@ export type CanvasContextFields =
   | "deleteStep"
   | "updateOutcome"
   | "scoreOutcome"
+  | "importInterview"
   | "deleteOutcome"
   | "deleteEvidence"
   | "promoteEvidence";
@@ -2021,7 +2032,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [settings.mcp_url],
   );
 
-    const closePanel = useCallback(() => {
+  const importInterview = useCallback(
+    async (payload: ImportInterviewPayload): Promise<ImportInterviewResult> => {
+      const result = await apiImportInterview(payload, settings.mcp_url);
+      // A new interview changes what the canvas knows, so refresh it the same
+      // way a captured outcome does.
+      await refreshCanvas();
+      return result;
+    },
+    [settings.mcp_url, refreshCanvas],
+  );
+
+  const closePanel = useCallback(() => {
     regions.closeDetail();
     if (conversationId) {
       navigateTo({ name: "thread", threadId: conversationId }, false);
@@ -3441,6 +3463,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       deleteStep,
       updateOutcome,
       scoreOutcome,
+      importInterview,
       deleteOutcome,
       deleteEvidence,
       promoteEvidence,
@@ -3714,6 +3737,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       deleteStep,
       updateOutcome,
       scoreOutcome,
+      importInterview,
       deleteOutcome,
       deleteEvidence,
       fetchOutcomeEvidence,
