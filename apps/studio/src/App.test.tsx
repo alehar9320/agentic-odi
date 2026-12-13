@@ -938,6 +938,25 @@ describe("global command palette (#1181)", () => {
 
     await waitFor(() => expect(fetchConversationTree).toHaveBeenCalledWith("c-1"));
   });
+
+  it("leaves Enter to an input method while it composes (#736)", async () => {
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: /message the studio/i });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const input = await screen.findByRole("combobox", {
+      name: /search commands and views/i,
+    });
+
+    // `fireEvent` does not carry `isComposing`, so dispatch the native event a
+    // browser sends while an input method is choosing a candidate. Enter then
+    // accepts the candidate instead of running the highlighted row.
+    fireEvent(input, new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+
+    expect(
+      screen.getByRole("combobox", { name: /search commands and views/i }),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("composer shortcuts (#692)", () => {
