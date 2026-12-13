@@ -101,3 +101,13 @@ def test_the_advisory_is_exported_from_the_package_root() -> None:
     assert core.MIN_MEANINGFUL_N == 20
     assert "n_advisory" in core.__all__
     assert "Advisory" in core.__all__
+
+
+def test_package_all_resolves_uniquely() -> None:
+    import agentic_odi_core as core
+
+    assert len(core.__all__) == len(set(core.__all__))
+    assert all(hasattr(core, name) for name in core.__all__)
+    namespace: dict[str, object] = {}
+    exec("from agentic_odi_core import *", namespace)
+    assert "Objective" in namespace

@@ -687,3 +687,32 @@ describe("confidencePill", () => {
     ).toBe("blue");
   });
 });
+
+describe("PR outcome score honesty", () => {
+  it("flags a stored score that no longer matches its inputs", () => {
+    // 8.6 / 4.9 produce 12.3, not the 14.0 the record holds.
+    expect(scoreMismatch(14, 8.6, 4.9)).toBe(true);
+  });
+  it("tolerates a rounding difference within a twentieth", () => {
+    // 8.6 / 4.9 produce 12.3; four hundredths away is a rounding difference.
+    expect(scoreMismatch(12.34, 8.6, 4.9)).toBe(false);
+    // A tenth away is a real disagreement.
+    expect(scoreMismatch(12.4, 8.6, 4.9)).toBe(true);
+  });
+  it("agrees at half a twentieth and disagrees just beyond it", () => {
+    // 5 / 5 produce 5 exactly, so there is no floating-point noise in the
+    // recomputed score. Half a twentieth (0.05) is still a rounding difference;
+    // anything past it is a real disagreement.
+    expect(scoreMismatch(5.05, 5, 5)).toBe(false);
+    expect(scoreMismatch(5.049, 5, 5)).toBe(false);
+    expect(scoreMismatch(5.051, 5, 5)).toBe(true);
+  });
+  it("never mismatches an unscored outcome", () => {
+    expect(scoreMismatch(null, 8.6, 4.9)).toBe(false);
+    expect(scoreMismatch(undefined, 8.6, 4.9)).toBe(false);
+  });
+  it("renders the shared label for nullish scores", () => {
+    expect(formatOpportunityScore(null)).toBe(UNSCORED_LABEL);
+    expect(formatOpportunityScore(undefined)).toBe(UNSCORED_LABEL);
+  });
+});

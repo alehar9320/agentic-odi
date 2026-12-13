@@ -287,8 +287,14 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
             targets["tests_root"] = True
             mapped = True
             continue
-        if path in ("pyproject.toml", "uv.lock", ".coderabbit.yaml") or path.startswith(".github/"):
-            # affects everything - map to all packages for --changed to be safe
+        if path in {
+            "pyproject.toml",
+            "uv.lock",
+            ".coderabbit.yaml",
+            "codecov.yml",
+        } or path.startswith(".github/"):
+            # CI and coverage configuration affects everything - map to all
+            # packages for --changed to be safe
             for member in WORKSPACE_MEMBERS:
                 targets["python_packages"].add(member)  # type: ignore[union-attr]
             targets["studio"] = True

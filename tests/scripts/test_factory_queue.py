@@ -6,9 +6,11 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from factory_queue import SCHEMA_VERSION, build_factory_queue
+from factory_queue import SCHEMA_VERSION, build_factory_queue, compute_velocity
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 
@@ -128,6 +130,31 @@ def test_velocity_reports_none_when_cost_unreported() -> None:
     assert v7["prs_merged"] == 1
     assert v7["median_hours_to_merge"] == 3.0
     assert v7["reported_cost_usd"] is None
+
+
+def _cost_pr(token: str) -> dict:
+    return {
+        "number": 88,
+        "createdAt": (NOW - timedelta(hours=3)).isoformat(),
+        "mergedAt": (NOW - timedelta(hours=1)).isoformat(),
+        "headRefName": "feat/x",
+        "author": {"login": "someone", "type": "User"},
+        "body": f'<!-- AGENT_METADATA {{"cost_usd": {token}}} -->',
+    }
+
+
+@pytest.mark.parametrize("token", ["true", "-50", "NaN", "Infinity"])
+def test_velocity_ignores_invalid_reported_costs(token: str) -> None:
+    result = compute_velocity([_cost_pr(token)], NOW)
+
+    assert result["7d"]["reported_cost_usd"] is None
+
+
+@pytest.mark.parametrize("token,expected", [("12.5", 12.5), ("0", 0.0)])
+def test_velocity_reports_valid_costs(token: str, expected: float) -> None:
+    result = compute_velocity([_cost_pr(token)], NOW)
+
+    assert result["7d"]["reported_cost_usd"] == expected
 
 
 def test_fetch_live_open_prs_two_stage_enrichment(monkeypatch) -> None:

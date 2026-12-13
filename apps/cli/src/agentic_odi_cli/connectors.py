@@ -543,40 +543,24 @@ def ingest_connector(
             )
     elif propose:
         # Default: create proposals instead of writing outcomes
-        from agentic_odi_core import ODIService, build_repository
-
-        repo = build_repository()
-        service = ODIService(repo)
         for draft in drafts:
-            evidence = service.add_evidence(
-                source_name=draft.source_name,
-                source_kind=draft.source_kind,
-                name=draft.name,
-                content=draft.content,
-                item_type=draft.item_type,
-                url=draft.url,
-                raw=draft.raw,
-                job_id=draft.job_id,
-                step_id=draft.step_id,
-                outcome_id=draft.outcome_id,
+            evidence = run_tool(
+                "add_evidence",
+                {
+                    "source_name": draft.source_name,
+                    "source_kind": draft.source_kind,
+                    "item_type": draft.item_type,
+                    "name": draft.name,
+                    "content": draft.content,
+                    "url": draft.url,
+                    "raw": draft.raw,
+                    "job_id": draft.job_id,
+                    "step_id": draft.step_id,
+                    "outcome_id": draft.outcome_id,
+                },
             )
-            proposal = service.propose_outcome_from_evidence(evidence.id)
-            typer.echo(
-                render_saved(
-                    "created",
-                    {
-                        "id": proposal.id,
-                        "status": proposal.status.value,
-                        "statement": proposal.statement,
-                        "importance": proposal.importance,
-                        "satisfaction": proposal.satisfaction,
-                        "confidence": proposal.confidence,
-                        "rationale": proposal.rationale,
-                    },
-                    as_json=False,
-                    noun="Proposal",
-                )
-            )
+            proposal = run_tool("propose_outcome", {"evidence_id": evidence["id"]})
+            typer.echo(render_saved("created", proposal, as_json=False, noun="Proposal"))
     else:
         typer.echo(
             "No action taken. Use --propose (default) to create proposals or --apply to write outcomes directly."
