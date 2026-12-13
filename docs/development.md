@@ -1091,6 +1091,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/commands.test.ts` | `apps/studio/src/lib/commands.ts` |
 | `apps/studio/src/lib/cspViolation.test.ts` | `apps/studio/src/lib/blockedReason.ts`<br>`apps/studio/src/lib/cspViolation.ts` |
 | `apps/studio/src/lib/dashboard.test.ts` | `apps/studio/src/lib/dashboard.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/lib/desktopSplash.test.ts` | `apps/studio/src/lib/brand.ts` |
 | `apps/studio/src/lib/download.test.ts` | `apps/studio/src/lib/download.ts` |
 | `apps/studio/src/lib/export.test.ts` | `apps/studio/src/lib/brief.ts`<br>`apps/studio/src/lib/export.ts`<br>`apps/studio/src/types.ts`<br>`apps/studio/src/ui/catalog.ts`<br>`apps/studio/src/ui/protocol.ts` |
 | `apps/studio/src/lib/focus.test.ts` | `apps/studio/src/lib/focus.ts`<br>`apps/studio/src/types.ts` |
@@ -1113,6 +1114,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/session.test.ts` | `apps/studio/src/lib/session.ts` |
 | `apps/studio/src/lib/setup.test.ts` | `apps/studio/src/lib/setup.ts` |
 | `apps/studio/src/lib/share.test.ts` | `apps/studio/src/lib/share.ts` |
+| `apps/studio/src/lib/splash.test.ts` | `apps/studio/src/lib/splash.ts` |
 | `apps/studio/src/lib/swRouting.test.ts` | `apps/studio/src/lib/swRouting.ts` |
 | `apps/studio/src/lib/swUpdate.test.ts` | `apps/studio/src/lib/swUpdate.ts` |
 | `apps/studio/src/lib/theme.test.ts` | `apps/studio/src/lib/theme.ts` |
