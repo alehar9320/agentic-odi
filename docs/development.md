@@ -241,38 +241,18 @@ so that workflow is the only thing that keeps
 ## Pinned GitHub Actions
 
 Every external Action in `.github/workflows/` and `.github/actions/` is pinned
-to a full 40-character commit SHA, with the release tag or branch it was
-resolved from in a trailing comment:
+to a full commit SHA with its tag in a trailing comment
+(`actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7`), because a
+moved upstream tag would otherwise change the code that runs with this
+repository's token. Local Actions stay referenced by path.
 
-```yaml
-- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-```
-
-Tags are mutable, so a moved upstream tag would otherwise change the code that
-runs with this repository's token. Local Actions (`./.github/actions/setup`)
-stay referenced by path.
-
-Some actions read their configuration out of that `@ref`. `dtolnay/rust-toolchain`
-picks the Rust toolchain from it, so a commit pin has to name the toolchain as
-an input — and, per that action's README, has to point at a commit on its
-default branch, because a commit reachable only from a branch can be garbage
-collected and then fail the job:
-
-```yaml
-- uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
-  with:
-    toolchain: stable
-```
-
-To update a pin, open the action's releases, confirm the tag still points at
-the commit, then replace both the SHA and the comment. `dependabot.yml` has a
-`github-actions` entry for `/` (the workflows) and one for each composite action
-directory, because `directory: /` alone never reaches `.github/actions/`; both
-propose weekly updates and keep the version comment in step. Review their pull
-requests like any other dependency bump. `tests/scripts/test_workflow_action_pins.py`
-fails when a mutable tag reference is added, when a pin loses its version
-comment, when a ref-driven action is pinned without naming its toolchain, or
-when a composite action directory has no Dependabot entry.
+A ref-driven action reads its version from that `@ref`: a
+`dtolnay/rust-toolchain` pin must also pass `toolchain:` and name a commit on
+the action's default branch. `dependabot.yml` keeps the `github-actions` entry
+for `/` plus one per composite action directory, and
+`tests/scripts/test_workflow_action_pins.py` rejects a mutable reference, a
+missing tag comment, a ref-driven pin without its input, or an uncovered
+directory.
 
 ## Pre-commit hooks
 
