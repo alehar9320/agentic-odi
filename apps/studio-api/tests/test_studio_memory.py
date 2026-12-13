@@ -10,6 +10,7 @@ from agentic_odi_studio_api.studio.memory import (
     OBSERVATION_KINDS,
     STUDIO_MIGRATIONS,
     ConversationNotFoundError,
+    MemoryError,
     ObservationNotFoundError,
     StudioMemory,
     default_db_path,
@@ -113,6 +114,46 @@ def test_update_observation_fields(memory: StudioMemory) -> None:
     assert updated.text == "Legal review is slow."
     assert updated.status == "confirmed"
     assert updated.confidence == 0.9
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"importance": float("nan")},
+        {"satisfaction": float("inf")},
+        {"opportunity_score": float("nan")},
+        {"opportunity_score": float("inf")},
+    ],
+)
+def test_add_thesis_rejects_non_finite_scores(
+    memory: StudioMemory, overrides: dict[str, float]
+) -> None:
+    kwargs: dict[str, object] = {
+        "importance": 8.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 12.0,
+    }
+    kwargs.update(overrides)
+
+    with pytest.raises(MemoryError, match="finite"):
+        memory.add_thesis("o-1", "j-1", "Bet on activation.", **kwargs)  # type: ignore[arg-type]
+
+
+def test_add_thesis_still_clamps_finite_out_of_range_scores(
+    memory: StudioMemory,
+) -> None:
+    thesis = memory.add_thesis(
+        "o-1",
+        "j-1",
+        "Bet on activation.",
+        importance=50.0,
+        satisfaction=-3.0,
+        opportunity_score=99.0,
+    )
+
+    assert thesis.importance == 10.0
+    assert thesis.satisfaction == 1.0
+    assert thesis.opportunity_score == 99.0
 
 
 def test_update_unknown_observation_is_rejected(memory: StudioMemory) -> None:
