@@ -146,7 +146,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s")
         return result.returncode, elapsed
-    except subprocess.TimeoutExpired as e:
+    except subprocess.TimeoutExpired:
         elapsed = time.time() - start
         print(
             f"    elapsed: {elapsed:.1f}s (error: timed out after "
