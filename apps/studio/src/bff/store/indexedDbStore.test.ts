@@ -399,6 +399,30 @@ describe("IndexedDbLocalStore", () => {
     store.close();
   });
 
+  it("restore rolls back when a record cannot be stored", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    // A function survives the shape validator but `put` throws synchronously on
+    // it, which does not abort the transaction by itself.
+    const unclonable = {
+      ...(await store.snapshot()),
+      jobs: [{ id: "new-1", name: "New", description: "", seq: 2, fn: () => 1 }],
+    } as never;
+
+    await expect(store.restore(unclonable)).rejects.toThrow();
+
+    const jobs = await store.listJobs();
+    expect(jobs.map((j) => j.id)).toEqual(["keep-1"]);
+    store.close();
+  });
+
   it("migrates a seeded v1 database to the current version with every row and the schema intact", async () => {
     await seedV1();
 

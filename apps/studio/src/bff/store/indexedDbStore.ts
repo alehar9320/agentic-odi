@@ -745,6 +745,16 @@ export class IndexedDbLocalStore implements LocalStore {
       } catch (error) {
         failed = true;
         failure = error;
+        // A synchronous throw from put itself (a value IndexedDB cannot clone)
+        // does not abort the transaction, so the clears already queued would
+        // commit and still wipe the workspace. Abort explicitly and let the old
+        // rows stand. A failed request has already aborted it, so abort() can
+        // throw InvalidStateError; the old rows stand either way.
+        try {
+          tx.abort();
+        } catch {
+          // Already aborted by a failed request.
+        }
       }
       await done.catch(() => undefined);
       if (failed) {
