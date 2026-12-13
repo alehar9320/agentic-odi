@@ -77,7 +77,7 @@ describe("SuggestionPills starters", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it("renders the starters as compact pills in a list with data-tour", () => {
+  it("renders the starters as cards in a list with data-tour", () => {
     renderPills();
 
     const list = screen.getByRole("list");
@@ -85,7 +85,15 @@ describe("SuggestionPills starters", () => {
     expect(list).toHaveAttribute("data-tour", "starters");
     expect(list.querySelectorAll("li")).toHaveLength(3);
     expect(screen.queryByText("Produces")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Where to focus" })).toBeNull();
+
+    // Each card uses the card modifier, not the pill modifier
+    expect(list.querySelectorAll(".suggestion--card")).toHaveLength(3);
+    expect(list.querySelectorAll(".suggestion--pill")).toHaveLength(0);
+
+    // The landscape action lives outside the starter list
+    const landscape = screen.getByRole("button", { name: "Where to focus" });
+    expect(landscape).toHaveClass("composer__starter--link");
+    expect(list.contains(landscape)).toBe(false);
   });
 
   it("hides starter pills once a conversation has messages", () => {
@@ -97,7 +105,7 @@ describe("SuggestionPills starters", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("names each pill with its title and accessible example", () => {
+  it("names each card with its title and accessible example", () => {
     renderPills();
 
     const pill = screen.getByRole("button", { name: new RegExp(FIRST_STARTER) });

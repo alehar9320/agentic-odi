@@ -32,7 +32,7 @@ const PILL_ICONS: ReactNode[] = [
  * the same store, so they cannot drift apart.
  */
 export function SuggestionPills() {
-  const { messages } = useStudio();
+  const { messages, openPanel } = useStudio();
   const suggestions = useAuiState((state) => state.thread.suggestions);
 
   if (messages.length > 0 || suggestions.length === 0) {
@@ -40,32 +40,41 @@ export function SuggestionPills() {
   }
 
   return (
-    <ul
-      className="composer__starters"
-      role="list"
-      aria-label="Suggested next steps"
-      data-tour="starters"
-    >
-      {suggestions.map((suggestion, index) => {
-        const preview = (suggestion as { artifact?: string }).artifact;
-        return (
-          <li key={`suggestion-${index}`}>
-            <ThreadPrimitive.Suggestion
-              className="suggestion suggestion--pill"
-              prompt={suggestion.prompt}
-              title={preview}
-              send
-            >
-              {PILL_ICONS[index % PILL_ICONS.length]}
-              <span className="suggestion__title">
-                {suggestion.title ?? suggestion.prompt}
-              </span>
-              {preview && <span className="sr-only">Example: {preview}</span>}
-            </ThreadPrimitive.Suggestion>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul
+        className="composer__starters"
+        role="list"
+        aria-label="Suggested next steps"
+        data-tour="starters"
+      >
+        {suggestions.map((suggestion, index) => {
+          const preview = (suggestion as { artifact?: string }).artifact;
+          return (
+            <li key={`suggestion-${index}`}>
+              <ThreadPrimitive.Suggestion
+                className="suggestion suggestion--card"
+                prompt={suggestion.prompt}
+                title={preview}
+                send
+              >
+                {PILL_ICONS[index % PILL_ICONS.length]}
+                <span className="suggestion__title">
+                  {suggestion.title ?? suggestion.prompt}
+                </span>
+                {preview && <span className="sr-only">Example: {preview}</span>}
+              </ThreadPrimitive.Suggestion>
+            </li>
+          );
+        })}
+      </ul>
+      <button
+        type="button"
+        className="composer__starter--link"
+        onClick={() => openPanel("landscape")}
+      >
+        Where to focus
+      </button>
+    </>
   );
 }
 
