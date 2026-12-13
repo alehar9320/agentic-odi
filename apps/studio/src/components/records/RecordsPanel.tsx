@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 
 import { canvasStatus } from "../../lib/canvasProvenance";
 import { downloadFile } from "../../lib/download";
-import { buildRecords, toCsv } from "../../lib/records";
+import { buildRecords, recordTitle, toCsv } from "../../lib/records";
 import { useStudio } from "../../state/StudioContext";
 import { RecordDetail } from "./RecordDetail";
 import { RecordsTable } from "./RecordsTable";
@@ -29,6 +29,8 @@ export function RecordsPanel() {
   // Looked up in every row, not the filtered ones: narrowing to a parent must not
   // close the record that asked for it.
   const selected = rows.find((row) => row.rowKey === selectedKey) ?? null;
+  // The chip names the parent; its raw id stays in the title and the clear button's label.
+  const filterRow = filter ? rows.find((row) => row.id === filter) ?? null : null;
 
   function registerButton(rowKey: string, button: HTMLButtonElement | null) {
     if (button) {
@@ -66,7 +68,10 @@ export function RecordsPanel() {
       </button>
       {filter ? (
         <p className="records__filter">
-          Filtered: <code className="records__id">{filter}</code>
+          Filtered:{" "}
+          <span className="records__filter-label" title={filter}>
+            {filterRow ? recordTitle(filterRow) : "Unknown parent"}
+          </span>
           <button
             type="button"
             className="records__filter-clear"

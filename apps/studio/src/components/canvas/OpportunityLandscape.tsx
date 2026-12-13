@@ -46,7 +46,6 @@ export function OpportunityLandscape() {
     openPanel,
     refreshCanvas,
     setPeek,
-    stageMode,
     theses,
     focusedSubject,
     focusSubject,
@@ -223,19 +222,13 @@ export function OpportunityLandscape() {
     setSelectedOutcomeId(next);
     if (next) {
       focusSubject("outcome", next);
+      // Selecting a card peeks its detail over the canvas rather than reflowing
+      // the grid, and the selection is stored so reopening the lens restores it.
+      setPeek({ kind: "card", id: next });
     } else {
       setScoringOutcomeId(null);
+      setPeek(null);
     }
-    selectCard(next);
-  }
-
-  /** Select an outcome in canvas mode: open its peek drawer without reflowing
-   *  the canvas. Stored so reopening the lens restores the selection. */
-  function selectCard(id: string | null) {
-    if (stageMode !== "canvas" || !id) {
-      return;
-    }
-    setPeek({ kind: "card", id, label: undefined });
   }
 
   function scoreOutcome(id: string) {
@@ -243,6 +236,18 @@ export function OpportunityLandscape() {
     setScoringOutcomeId(id);
     focusSubject("outcome", id);
   }
+  // The count of sources behind each outcome, read from the canvas evidence
+  // list (which is `list_evidence()`), never a stored counter. The canvas
+  // refreshes, so the count moves with the records.
+  const sourceCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of canvas?.evidence ?? []) {
+      if (item.outcome_id) {
+        counts.set(item.outcome_id, (counts.get(item.outcome_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [canvas?.evidence]);
 
   const activeOutcome = useMemo(() => {
     if (selectedOutcomeId) {
@@ -275,9 +280,9 @@ export function OpportunityLandscape() {
     <section className="fade-in">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 className="section-title" style={{ margin: 0, fontSize: "1.4rem", fontWeight: 700, letterSpacing: "-0.02em" }}>
+          <p className="section-title" style={{ margin: 0, fontSize: "1.4rem", fontWeight: 700, letterSpacing: "-0.02em" }}>
             Opportunity Landscape
-          </h2>
+          </p>
           <p className="caption" style={{ marginTop: 4, margin: 0, color: "var(--studio-muted)" }}>
             Interactive 2D Opportunity Matrix mapping Importance vs. Satisfaction. Scores above 10 mark underserved market needs and pulse as primary innovation levers.
           </p>
@@ -481,6 +486,7 @@ export function OpportunityLandscape() {
           outcomes={sortedOutcomes}
           evidence={evidence}
           selectedOutcomeId={selectedOutcomeId}
+          sourceCounts={sourceCounts}
           onSelectOutcome={toggleOutcome}
         />
       ) : sortedOutcomes.length ? (
@@ -524,8 +530,10 @@ export function OpportunityLandscape() {
                   borderRadius: 8,
                 }}
               >
-                <span style={{ color: "var(--studio-text)" }}>
-                  {outcome.id ? <b style={{ color: "var(--studio-indigo)" }}>{outcome.id} </b> : null}
+                <span
+                  style={{ color: "var(--studio-text)" }}
+                  title={outcome.id || undefined}
+                >
                   {outcome.statement ?? "Untitled outcome"}
                 </span>
                 <button
@@ -550,9 +558,9 @@ export function OpportunityLandscape() {
           </p>
           <div className="stack" style={{ marginTop: 12 }}>
             {theses.map((thesis) => (
-              <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`}>
+              <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`} title={thesis.outcome_id}>
                 <header className="card__head">
-                  <span className="card__id">{thesis.outcome_id}</span>
+                  <span className="card__id">Thesis</span>
                   <span className="badge badge--blue">
                     Opportunity {formatOpportunityScore(thesis.opportunity_score)}
                   </span>
@@ -643,6 +651,18 @@ const underservedPolygonPoints = (() => {
   points.push([PLOT_RIGHT, PLOT_TOP]);
   return points.map(([x, y]) => `${x},${y}`).join(" ");
 })();
+
+/**
+ * A plot label has to fit between neighbouring points: the SVG is not clipped, so a
+ * full statement would run across the matrix. The full text stays in the table, the
+ * card and the node's accessible name.
+ */
+const PLOT_LABEL_MAX = 28;
+
+function plotLabel(statement: string | undefined): string {
+  const label = (statement ?? "").trim() || "Outcome";
+  return label.length > PLOT_LABEL_MAX ? `${label.slice(0, PLOT_LABEL_MAX - 1)}…` : label;
+}
 
 export function OpportunityPlot({
   outcomes,
@@ -914,7 +934,7 @@ export function OpportunityPlot({
                     <title>{`${outcome.id} · ${formatSample(outcome)}`}</title>
                   </circle>
 
-                  {/* Node ID Label */}
+                  {/* Node Label */}
                   <text
                     x={cx}
                     y={cy - 12}
@@ -923,7 +943,7 @@ export function OpportunityPlot({
                     fontWeight={isSelected || isHovered ? "700" : "500"}
                     textAnchor="middle"
                   >
-                    {outcome.id}
+                    {plotLabel(outcome.statement)}
                   </text>
                 </g>
               );
@@ -1033,11 +1053,13 @@ function OpportunityTableView({
   outcomes,
   evidence,
   selectedOutcomeId,
+  sourceCounts,
   onSelectOutcome,
 }: {
   outcomes: Outcome[];
   evidence: Evidence[];
   selectedOutcomeId: string | null;
+  sourceCounts: Map<string, number>;
   onSelectOutcome: (id: string) => void;
 }) {
   return (
@@ -1045,13 +1067,13 @@ function OpportunityTableView({
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem", textAlign: "left" }}>
         <thead>
           <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid var(--studio-border)", color: "var(--studio-muted)" }}>
-            <th style={{ padding: "10px 14px" }}>ID</th>
             <th style={{ padding: "10px 14px" }}>Desired Outcome Statement</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Importance</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Satisfaction</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Opp. Score</th>
             <th style={{ padding: "10px 14px" }}>Band</th>
             <th style={{ padding: "10px 14px" }}>Sample</th>
+            <th style={{ padding: "10px 14px", textAlign: "center" }}>Sources</th>
             <th style={{ padding: "10px 14px", textAlign: "center" }}>Status</th>
             <th style={{ padding: "10px 14px" }}>Backed by</th>
             <th style={{ padding: "10px 14px" }}>Advances</th>
@@ -1071,6 +1093,7 @@ function OpportunityTableView({
                 role="row"
                 tabIndex={0}
                 aria-selected={isSelected}
+                title={outcome.id ?? undefined}
                 onClick={() => outcome.id && onSelectOutcome(outcome.id)}
                 onKeyDown={(event) => {
                   if ((event.key === "Enter" || event.key === " ") && outcome.id) {
@@ -1089,9 +1112,6 @@ function OpportunityTableView({
                   transition: "background 0.15s ease",
                 }}
               >
-                <td style={{ padding: "10px 14px", fontWeight: 700, color: "var(--studio-indigo)" }}>
-                  {outcome.id}
-                </td>
                 <td style={{ padding: "10px 14px", color: "var(--studio-text)" }}>
                   {outcome.statement}
                 </td>
@@ -1150,6 +1170,9 @@ function OpportunityTableView({
                       </span>
                     ) : null;
                   })()}
+                </td>
+                <td style={{ padding: "10px 14px", textAlign: "center" }}>
+                  {outcome.id ? (sourceCounts.get(outcome.id) ?? 0) : 0}
                 </td>
                 <td style={{ padding: "10px 14px", textAlign: "center" }}>
 <span

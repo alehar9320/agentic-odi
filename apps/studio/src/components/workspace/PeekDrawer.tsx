@@ -13,6 +13,8 @@ interface PeekDrawerProps {
 /**
  * A peek drawer: a card's detail overlaid on the canvas, right side, fixed
  * width. It never reflows the canvas; closing restores focus to the card.
+ * Escape is the shell's: the app's handler clears the peek before it closes
+ * the lens, so the drawer does not listen for it a second time.
  *
  * Reduced motion: the drawer appears and disappears without a slide.
  */
@@ -40,20 +42,6 @@ export function PeekDrawer({ target, onClose }: PeekDrawerProps) {
       }
     };
   }, []);
-
-  // Escape closes the drawer without reaching the app-level handler (which
-  // would return to the thread or stop streaming).
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [onClose]);
 
   if (!outcome) {
     return null;

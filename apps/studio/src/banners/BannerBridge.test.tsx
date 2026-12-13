@@ -8,9 +8,11 @@ import { BannerStack } from "./BannerStack";
 const studio = vi.hoisted(() => ({
   llmHealth: { healthy: true as boolean | null, message: "" },
   streaming: false,
+  storageFull: false,
   recheckConnections: vi.fn(),
   openSetup: vi.fn(),
   openPanel: vi.fn(),
+  exportWorkspace: vi.fn(),
   ask: vi.fn(),
 }));
 
@@ -54,6 +56,20 @@ vi.mock("../lib/swUpdate", () => ({
   reloadForUpdate: swUpdate.reloadForUpdate,
 }));
 
+const desktopUpdater = vi.hoisted(() => ({
+  snapshot: null as Record<string, unknown> | null,
+  installAndRestart: vi.fn(),
+  dismiss: vi.fn(),
+}));
+
+vi.mock("../updater", () => ({
+  useUpdateSnapshotOptional: () => desktopUpdater.snapshot,
+  useUpdateServiceOptional: () =>
+    desktopUpdater.snapshot
+      ? { installAndRestart: desktopUpdater.installAndRestart, dismiss: desktopUpdater.dismiss }
+      : null,
+}));
+
 /** The real shell wiring: bridge in, dispatcher out. */
 function Shell() {
   const { view } = useBanner();
@@ -82,8 +98,10 @@ describe("BannerBridge", () => {
   beforeEach(() => {
     studio.llmHealth = { healthy: true, message: "" };
     studio.streaming = false;
+    studio.storageFull = false;
     swUpdate.ready = false;
     swUpdate.dismissed = false;
+    desktopUpdater.snapshot = null;
     setOnLine(true);
   });
 
@@ -104,6 +122,42 @@ describe("BannerBridge", () => {
     studio.llmHealth = { healthy: false, message: "no model" };
     renderShell();
     expect(screen.getByText(/Working by hand/i)).toBeInTheDocument();
+  });
+
+  it("raises the storage-full strip with Export as its one action", () => {
+    studio.storageFull = true;
+    renderShell();
+
+    expect(screen.getByText(/out of space for this site/i)).toBeInTheDocument();
+    expect(screen.getByText(/existing work is safe/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+  });
+
+  it("exports the workspace from the strip, and never clears anything", () => {
+    studio.storageFull = true;
+    studio.exportWorkspace.mockClear();
+    renderShell();
+
+    act(() => {
+      screen.getByRole("button", { name: "Export" }).click();
+    });
+
+    expect(studio.exportWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the storage-full strip once the pause lifts", () => {
+    studio.storageFull = true;
+    const { rerender } = renderShell();
+    expect(screen.getByText(/out of space for this site/i)).toBeInTheDocument();
+
+    studio.storageFull = false;
+    rerender(
+      <BannerProvider>
+        <BannerBridge />
+        <Shell />
+      </BannerProvider>,
+    );
+    expect(screen.queryByText(/out of space for this site/i)).not.toBeInTheDocument();
   });
 
   it("says one line naming what still works when the browser goes offline", () => {
@@ -161,8 +215,10 @@ describe("BannerBridge", () => {
     swUpdate.ready = true;
     renderShell();
 
-    expect(screen.getByText(/a new version of the studio is ready/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reload for the new version" })).toBeInTheDocument();
+    expect(screen.getByText(/update ready/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    const cornerDock = document.querySelector(".banner-dock--corner");
+    expect(cornerDock?.textContent).toMatch(/update ready/i);
   });
 
   it("waits until a streamed turn ends before offering the reload", () => {
@@ -170,7 +226,7 @@ describe("BannerBridge", () => {
     studio.streaming = true;
     swUpdate.ready = true;
     const { rerender } = renderShell();
-    expect(screen.queryByText(/a new version of the studio is ready/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/update ready/i)).not.toBeInTheDocument();
 
     studio.streaming = false;
     rerender(
@@ -179,7 +235,7 @@ describe("BannerBridge", () => {
         <Shell />
       </BannerProvider>,
     );
-    expect(screen.getByText(/a new version of the studio is ready/i)).toBeInTheDocument();
+    expect(screen.getByText(/update ready/i)).toBeInTheDocument();
   });
 
   it("reloads only when the person asks", () => {
@@ -190,7 +246,7 @@ describe("BannerBridge", () => {
     expect(swUpdate.reloadForUpdate).not.toHaveBeenCalled();
 
     act(() => {
-      screen.getByRole("button", { name: "Reload for the new version" }).click();
+      screen.getByRole("button", { name: "Refresh" }).click();
     });
 
     expect(swUpdate.reloadForUpdate).toHaveBeenCalledTimes(1);
@@ -206,6 +262,59 @@ describe("BannerBridge", () => {
     });
 
     expect(swUpdate.dismissAppUpdate).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(/a new version of the studio is ready/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/update ready/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps desktop background downloads silent and offers a corner toast once ready", () => {
+    desktopUpdater.snapshot = {
+      phase: "downloading",
+      available: { version: "1.2.0" },
+      progress: { received: 50, total: 100 },
+      pendingInstall: false,
+      skippedVersion: null,
+      dismissedVersion: null,
+    };
+    const { rerender } = renderShell();
+    expect(screen.queryByText(/1\.2\.0 ready/i)).not.toBeInTheDocument();
+
+    desktopUpdater.snapshot = {
+      ...desktopUpdater.snapshot,
+      phase: "ready",
+      progress: null,
+      installed: true,
+    };
+    rerender(
+      <BannerProvider>
+        <BannerBridge />
+        <Shell />
+      </BannerProvider>,
+    );
+    expect(screen.getByText(/version 1\.2\.0 ready/i)).toBeInTheDocument();
+
+    desktopUpdater.installAndRestart.mockClear();
+    act(() => {
+      screen.getByRole("button", { name: "Restart" }).click();
+    });
+    expect(desktopUpdater.installAndRestart).toHaveBeenCalledTimes(1);
+  });
+
+  it("dismissing the desktop corner toast calls updateService.dismiss()", () => {
+    desktopUpdater.snapshot = {
+      phase: "ready",
+      available: { version: "1.2.0" },
+      progress: null,
+      installed: true,
+      pendingInstall: true,
+      skippedVersion: null,
+      dismissedVersion: null,
+    };
+    desktopUpdater.dismiss.mockClear();
+    renderShell();
+
+    expect(screen.getByRole("button", { name: "Update & restart" })).toBeInTheDocument();
+    act(() => {
+      screen.getByRole("button", { name: "Dismiss" }).click();
+    });
+    expect(desktopUpdater.dismiss).toHaveBeenCalledTimes(1);
   });
 });

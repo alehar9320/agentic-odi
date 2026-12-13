@@ -36,6 +36,21 @@ def default_data_dir() -> Path:
     return Path(os.path.expanduser("~")) / DEFAULT_DATA_DIR_NAME
 
 
+def _configured_path(env_name: str) -> Path | None:
+    """The env-configured path, trimmed and ``~``-expanded, or ``None``.
+
+    Blank-after-strip is unset (``settings._raw`` semantics), so a
+    whitespace-only placeholder falls through to the default instead of
+    becoming a literal spaces-named file; a quoted ``~/...`` value (from
+    ``.env``/systemd/GUI configs with no shell expansion) resolves
+    home-absolute instead of a per-cwd relative literal.
+    """
+    configured = (os.environ.get(env_name) or "").strip()
+    if not configured:
+        return None
+    return Path(configured).expanduser()
+
+
 def default_odi_db_path() -> Path:
     """Resolve the default path for the ODI database.
 
@@ -44,9 +59,9 @@ def default_odi_db_path() -> Path:
     1. ``AGENTIC_ODI_DB`` environment variable
     2. ``~/.agentic-odi/odi.db``
     """
-    configured = os.environ.get(ODI_DB_ENV)
-    if configured:
-        return Path(configured)
+    configured = _configured_path(ODI_DB_ENV)
+    if configured is not None:
+        return configured
     return default_data_dir() / DEFAULT_ODI_DB_NAME
 
 
@@ -58,7 +73,7 @@ def default_studio_db_path() -> Path:
     1. ``AGENTIC_ODI_STUDIO_DB`` environment variable
     2. ``~/.agentic-odi/studio.db``
     """
-    configured = os.environ.get(STUDIO_DB_ENV)
-    if configured:
-        return Path(configured)
+    configured = _configured_path(STUDIO_DB_ENV)
+    if configured is not None:
+        return configured
     return default_data_dir() / DEFAULT_STUDIO_DB_NAME

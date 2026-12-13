@@ -45,9 +45,9 @@ def test_the_inline_style_allowance_names_its_dependency() -> None:
 def test_scripts_are_never_relaxed() -> None:
     block = _csp_block(_source())
     script_directives = re.findall(r'"script-src[^"]*"', block)
-    assert script_directives == ["\"script-src 'self'\""], (
-        "script-src must stay `'self'`; `'unsafe-inline'` on scripts would "
-        "undo the CSP for the whole Studio"
+    assert script_directives == ["\"script-src 'self' 'wasm-unsafe-eval'\""], (
+        "script-src must stay `'self' 'wasm-unsafe-eval'`; `'unsafe-inline'` or `'unsafe-eval'` "
+        "on scripts would undo the CSP for the whole Studio"
     )
     assert "'unsafe-inline'" not in "".join(
         directive

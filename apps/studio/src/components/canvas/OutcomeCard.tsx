@@ -18,7 +18,7 @@ import {
   scoreConfidence,
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
-import type { ExistingSolution, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
+import type { ExistingSolution, Evidence, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
 import { CopyIcon } from "../icons";
 import { DetailBlock } from "../workspace/DetailBlock";
 import { ScorePopover } from "./ScorePopover";
@@ -40,13 +40,22 @@ export function OutcomeCard({
    * Cards view; kept separate from the card's own actions. */
   onSelect?: (id: string) => void;
 }) {
-  const { ask, canvasState, deleteOutcome, pushToast, saveThesis, settings } =
-    useStudio();
+  const {
+    ask,
+    canvasState,
+    deleteOutcome,
+    fetchOutcomeEvidence,
+    pushToast,
+    saveThesis,
+    settings,
+  } = useStudio();
   // Records captured against this outcome, with their way back to the source.
   const linkedEvidence = (canvasState.data?.evidence ?? []).filter(
     (item) => item.outcome_id === outcome.id,
   );
   const [showEvidence, setShowEvidence] = useState(false);
+  const [evidence, setEvidence] = useState<Evidence[] | null>(null);
+  const [evidenceError, setEvidenceError] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // The score panel is the one place the arithmetic and its two inputs are seen
   // together, so the card opens it rather than growing a second edit surface.
@@ -164,10 +173,29 @@ export function OutcomeCard({
   // belongs to the numbers they are being asked to trust.
   const showConfidence = scored && !sample;
 
+  const toggleEvidence = () => {
+    const next = !showEvidence;
+    setShowEvidence(next);
+    if (!next || !outcome.id || evidence !== null) {
+      return;
+    }
+    // Read the count from the store on open, never from a stored counter, so
+    // it cannot drift from the records it claims to summarise.
+    void fetchOutcomeEvidence(outcome.id)
+      .then((items) => setEvidence(items))
+      .catch(() => setEvidenceError(true));
+  };
+
   return (
-    <article className={`card${underserved ? " card--hot" : ""}`} aria-label={`Outcome ${outcomeId}`}>
+    <article
+      className={`card${underserved ? " card--hot" : ""}`}
+      aria-label={`Outcome ${outcomeId}`}
+      title={detail ? undefined : outcome.id}
+    >
       <header className="card__head">
-        <span className="card__id">{outcomeId}</span>
+        {detail ? (
+          <span className="card__id">{outcomeId}</span>
+        ) : null}
         <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
         {showConfidence && (
           <button
@@ -175,7 +203,7 @@ export function OutcomeCard({
             className={`badge badge--${confidenceBadge.variant} badge--button`}
             aria-expanded={showEvidence}
             title={`${confidence.label} — ${confidence.basis}. Show the evidence behind this score.`}
-            onClick={() => setShowEvidence((prev) => !prev)}
+            onClick={toggleEvidence}
           >
             {confidence.label}
           </button>
@@ -204,6 +232,15 @@ export function OutcomeCard({
         <p className="card__statement">{statement}</p>
       </DetailBlock>
 
+      <p className="card__meta">
+        Importance <b>{outcome.importance ?? "—"}</b>
+        <span aria-hidden="true"> · </span>
+        Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
+        <span aria-hidden="true"> · </span>
+        Opportunity <b>{formatOpportunityScore(opp)}</b>
+      </p>
+
+      <p className="card__advances">{formatAdvances(outcome)}</p>
       <DetailBlock eyebrow="Impact">
         <p className="card__meta">
           Importance <b>{outcome.importance ?? "—"}</b>
@@ -213,7 +250,6 @@ export function OutcomeCard({
           Opportunity <b>{formatOpportunityScore(opp)}</b>
         </p>
 
-        <p className="card__advances">{formatAdvances(outcome)}</p>
       </DetailBlock>
 
       {latestNote ? (
@@ -279,31 +315,33 @@ export function OutcomeCard({
         </div>
       )}
 
-      {showEvidence &&
-        (linkedEvidence.length > 0 ? (
-          <div className="card__evidence">
-            {linkedEvidence.map((item) => (
-              <p key={item.id}>
-                {item.content ? `“${item.content}” ` : ""}
-                <span className="evidence__meta">
-                  {item.source_name ? `Via ${item.source_name}` : "Captured by hand"}
-                  {item.url && (
-                    <>
-                      {" · "}
-                      <a href={item.url} target="_blank" rel="noopener noreferrer">
-                        Source ↗
-                      </a>
-                    </>
-                  )}
-                </span>
+      {showEvidence && (
+        <div className="card__evidence">
+          {evidenceError ? (
+            <p>Could not load the evidence behind this outcome.</p>
+          ) : evidence === null ? (
+            <p>Loading evidence…</p>
+          ) : evidence.length === 0 ? (
+            <p>No transcript is linked to this outcome yet.</p>
+          ) : (
+            <>
+              <p>
+                {evidence.length} source{evidence.length === 1 ? "" : "s"} behind this number
               </p>
-            ))}
-          </div>
-        ) : (
-          <p className="card__evidence">
-            {outcome.evidence?.trim() || "No transcript is linked to this outcome yet."}
-          </p>
-        ))}
+              <ul className="card__evidence-list">
+                {evidence.map((item) => (
+                  <li key={item.id}>
+                    <span className="card__evidence-source">
+                      {item.source_name ?? item.source_kind ?? "Source"}
+                    </span>
+                    <blockquote>{item.content ?? ""}</blockquote>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
 
       {scorePopoverOpen && outcome.id ? (
         <ScorePopover outcome={outcome} onClose={() => setScorePopoverOpen(false)} />
@@ -333,7 +371,7 @@ export function OutcomeCard({
           className="quiet-action"
           aria-expanded={showEvidence}
           title="Inspect customer interview transcripts and evidence line"
-          onClick={() => setShowEvidence((prev) => !prev)}
+          onClick={toggleEvidence}
         >
           {showEvidence ? "Hide evidence" : "Evidence"}
         </button>

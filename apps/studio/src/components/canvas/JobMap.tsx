@@ -251,6 +251,7 @@ export function JobMap() {
                 position: "relative",
               }}
             >
+              <span className="sr-only">Filter steps by </span>
               <span
                 style={{
                   display: "block",

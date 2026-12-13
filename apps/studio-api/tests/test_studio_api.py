@@ -112,6 +112,8 @@ def test_config_returns_env_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyP
         "model_name": "my-model",
         "mcp_url": "http://mcp:9999/mcp",
     }
+    # Whatever the environment holds, the browser must not be able to read it
+    # out of this response.
     assert "secret-key" not in response.text
     assert response.json()["model_key"] == {"configured": False, "set_at": None}
 
@@ -647,38 +649,53 @@ def test_memory_observation_crud() -> None:
     client = _client()
 
     created = client.post(
-        "/api/memory/observations",
-        json={"kind": "career", "text": "Owns activation."},
+        "/api/observations",
+        json={"category": "career", "text": "Owns activation."},
     )
     assert created.status_code == 200
     observation = created.json()["observation"]
-    assert observation["status"] == "suggested"
+    assert observation["status"] == "proposed"
+    assert observation["category"] == "career"
 
-    listed = client.get("/api/memory/observations").json()["observations"]
+    listed = client.get("/api/observations").json()["observations"]
     assert [item["id"] for item in listed] == [observation["id"]]
 
     patched = client.patch(
-        f"/api/memory/observations/{observation['id']}",
+        f"/api/observations/{observation['id']}",
         json={"status": "confirmed", "text": "Owns activation end to end."},
     )
     assert patched.status_code == 200
     assert patched.json()["observation"]["status"] == "confirmed"
     assert patched.json()["observation"]["text"] == "Owns activation end to end."
 
-    assert client.delete(f"/api/memory/observations/{observation['id']}").status_code == 200
-    assert client.get("/api/memory/observations").json()["observations"] == []
-    assert client.delete(f"/api/memory/observations/{observation['id']}").status_code == 404
+    assert client.delete(f"/api/observations/{observation['id']}").status_code == 200
+    assert client.get("/api/observations").json()["observations"] == []
+    assert client.delete(f"/api/observations/{observation['id']}").status_code == 404
 
 
-def test_memory_rejects_unknown_kind_and_blank_text() -> None:
+def test_the_legacy_memory_paths_still_answer() -> None:
+    """Clients written against ``/api/memory/observations`` keep working."""
+    client = _client()
+
+    created = client.post(
+        "/api/memory/observations",
+        json={"category": "career", "text": "Owns activation."},
+    )
+    assert created.status_code == 200
+    observation_id = created.json()["observation"]["id"]
+    assert client.get("/api/memory/observations").json()["observations"][0]["id"] == observation_id
+    assert client.delete("/api/memory").status_code == 200
+
+
+def test_observations_reject_unknown_category_and_blank_text() -> None:
     client = _client()
 
     assert (
-        client.post("/api/memory/observations", json={"kind": "nonsense", "text": "x"}).status_code
+        client.post("/api/observations", json={"category": "nonsense", "text": "x"}).status_code
         == 422
     )
     assert (
-        client.post("/api/memory/observations", json={"kind": "career", "text": "   "}).status_code
+        client.post("/api/observations", json={"category": "career", "text": "   "}).status_code
         == 422
     )
 
@@ -686,8 +703,8 @@ def test_memory_rejects_unknown_kind_and_blank_text() -> None:
 def test_pm_authored_context_can_start_confirmed() -> None:
     client = _client()
     response = client.post(
-        "/api/memory/observations",
-        json={"kind": "opportunity", "text": "Activation is the bet.", "confirmed": True},
+        "/api/observations",
+        json={"category": "opportunity", "text": "Activation is the bet.", "confirmed": True},
     )
     assert response.status_code == 200
     assert response.json()["observation"]["status"] == "confirmed"
@@ -823,7 +840,7 @@ def test_the_conversation_list_reports_the_turns_a_chat_persisted() -> None:
 def test_clear_memory_removes_conversations_and_observations() -> None:
     client = _client()
     _stream_with(client, "/api/chat", _chat_body("hello"))
-    client.post("/api/memory/observations", json={"kind": "career", "text": "Owns activation."})
+    client.post("/api/observations", json={"category": "career", "text": "Owns activation."})
 
     assert client.delete("/api/memory").status_code == 200
     assert client.get("/api/conversations/latest").json() == {

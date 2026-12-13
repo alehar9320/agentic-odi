@@ -2,14 +2,13 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const brokenPanel = vi.hoisted(() => ({ renders: 0, fail: true }));
-const returnFocusTargetStore = vi.hoisted(() => ({ current: null as HTMLElement | null }));
 
 const studio = vi.hoisted(() => ({
   activePanel: "landscape" as string | null,
   openPanel: vi.fn(),
   closePanel: vi.fn(),
   sendMessage: vi.fn(async () => undefined),
-  conversationId: "c1",
+  conversationId: "c1" as string | null,
   conversations: [{ id: "c1", title: "Pricing research", turn_count: 2 }],
   memory: [],
   segments: [],
@@ -28,30 +27,15 @@ const studio = vi.hoisted(() => ({
         evidence: "quote",
       },
     ],
+    evidence: [{ id: "E-1", source_kind: "interview", name: "Quote" }],
     source: "seed" as const,
   },
   canvasLoading: false,
+  theses: [],
   canvasState: { kind: "ready", data: null } as unknown,
   canvasError: null,
   refreshCanvas: vi.fn(),
-  peek: null as null | { kind: string; id: string },
-  setPeek: vi.fn(),
-  get returnFocusTarget() {
-    return returnFocusTargetStore.current;
-  },
-  set returnFocusTarget(target: HTMLElement | null) {
-    returnFocusTargetStore.current = target;
-  },
-  setReturnFocusTarget: (target: HTMLElement | null) => {
-    returnFocusTargetStore.current = target;
-  },
-  settings: {
-    base_url: "http://localhost:8001/v1",
-    api_key: "local",
-    model_name: "local-tools-model",
-    mcp_url: "http://localhost:8000/mcp",
-  },
-  theses: [],
+  settings: { base_url: "", api_key: "", model_name: "", mcp_url: "", theme: "dark" },
 }));
 
 vi.mock("../../state/StudioContext", () => ({
@@ -92,11 +76,11 @@ import { WorkspacePanel } from "./WorkspacePanel";
  * The docked lens is the second panel of the stage split, so every test renders
  * it inside the same group App renders (#407).
  */
-function Stage() {
+function Stage({ open = false, onClose }: { open?: boolean; onClose?: () => void } = {}) {
   return (
     <ResizablePanelGroup orientation="horizontal">
       <ResizablePanel minSize="40%">thread</ResizablePanel>
-      <WorkspacePanel />
+      <WorkspacePanel open={open} onClose={onClose} />
     </ResizablePanelGroup>
   );
 }
@@ -163,44 +147,73 @@ describe("WorkspacePanel", () => {
     expect(studio.sendMessage).not.toHaveBeenCalled();
   });
 
-  it("renders the open lens panel", () => {
+  it("names the conversation and artifact in the header (#324)", () => {
     render(<Stage />);
 
+    const crumb = screen.getByRole("navigation", { name: /where you are/i });
+    expect(within(crumb).getByText("Pricing research")).toBeInTheDocument();
+    expect(within(crumb).getByText("Where to focus")).toHaveAttribute("aria-current", "page");
     expect(
       screen.getByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
   });
 
-  it("renders the lens panel body for the open view", () => {
+  it("says New conversation for a thread that is not saved yet (#324)", () => {
+    studio.conversationId = null;
+
     render(<Stage />);
 
+    const crumb = screen.getByRole("navigation", { name: /where you are/i });
+    expect(within(crumb).getByText("New conversation")).toBeInTheDocument();
+  });
+
+  it("lists sibling artifacts with counts and switches without closing (#324)", () => {
+    const { rerender } = render(<Stage />);
+
+    const switcher = screen.getByRole("navigation", { name: /workspace views/i });
+    // The count is the number the destination's own lens renders — here one step
+    // and one stored evidence record — not a second tally of its own.
     expect(
-      screen.getByRole("heading", { name: /where to focus/i }),
+      within(switcher).getByRole("button", { name: /steps in the job.*1/i }),
     ).toBeInTheDocument();
-    // The lens renders its body content (the landscape cards/plot).
-    expect(screen.getByText(/Opportunity Landscape/)).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /close workspace view/i }),
+      within(switcher).getByRole("button", { name: /what customers said.*1/i }),
     ).toBeInTheDocument();
+    expect(within(switcher).getByRole("button", { name: /^where to focus/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(switcher).getByRole("button", { name: /steps in the job/i })).not.toHaveAttribute(
+      "aria-current",
+    );
+
+    fireEvent.click(within(switcher).getByRole("button", { name: /steps in the job/i }));
+
+    expect(studio.openPanel).toHaveBeenCalledWith("jobmap");
+    expect(studio.openPanel).toHaveBeenCalledTimes(1);
+    expect(studio.closePanel).not.toHaveBeenCalled();
+
+    studio.activePanel = "jobmap";
+    rerender(<Stage />);
+
+    expect(
+      screen.getByRole("complementary", { name: /steps in the job/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /steps in the job/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not re-open the view that is already showing (#324)", () => {
+    render(<Stage />);
+
+    const switcher = screen.getByRole("navigation", { name: /workspace views/i });
+    fireEvent.click(within(switcher).getByRole("button", { name: /^where to focus/i }));
+
+    expect(studio.openPanel).not.toHaveBeenCalled();
   });
 
   it("returns focus to the opener on Escape (#324)", () => {
-    const originalMatchMedia = window.matchMedia;
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-        dispatchEvent: () => false,
-      }),
-    });
-
     const opener = document.createElement("button");
     opener.textContent = "Open landscape";
     document.body.append(opener);
@@ -211,40 +224,18 @@ describe("WorkspacePanel", () => {
       screen.getByRole("heading", { name: /where to focus/i }),
     ).toHaveFocus();
 
-    // On desktop, Escape is handled by the shell (which closes the panel).
-    // The shell records the opener in context before the lens mounts; mirror
-    // that here so the close effect can return focus.
-    studio.returnFocusTarget = opener;
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(studio.closePanel).toHaveBeenCalled();
+
     studio.activePanel = null;
     rerender(<Stage />);
 
     expect(opener).toHaveFocus();
     opener.remove();
-
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: originalMatchMedia,
-    });
   });
 
   it("moves focus into the lens and gives it back to the chip when it closes (#696)", () => {
-    const originalMatchMedia = window.matchMedia;
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-        dispatchEvent: () => false,
-      }),
-    });
-
     const chip = document.createElement("button");
     chip.textContent = "Landscape";
     document.body.append(chip);
@@ -256,18 +247,11 @@ describe("WorkspacePanel", () => {
     expect(heading).toHaveFocus();
     expect(heading).toHaveAttribute("tabindex", "-1");
 
-    studio.returnFocusTarget = chip;
     studio.activePanel = null;
     rerender(<Stage />);
 
     expect(chip).toHaveFocus();
     chip.remove();
-
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: originalMatchMedia,
-    });
   });
 
   it("remembers where a lens was scrolled and starts another at the top (#696)", () => {
@@ -298,10 +282,11 @@ describe("WorkspacePanel", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("renders the jobmap lens panel", () => {
+  it("frames the detail with its place in the job when a step backs it (#740)", () => {
     studio.activePanel = "jobmap";
+    studio.detail = { panel: "jobmap", subject: { kind: "step", id: "S-2" } };
     studio.canvas = {
-      jobs: [{ id: "J-1", name: "Ship" }],
+      jobs: [],
       steps: [
         { id: "S-1", order: 1, name: "Frame the question" },
         { id: "S-2", order: 2, name: "Locate" },
@@ -312,9 +297,7 @@ describe("WorkspacePanel", () => {
 
     render(<Stage />);
 
-    expect(
-      screen.getByRole("heading", { name: /steps in the job/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 2 • Locate")).toBeInTheDocument();
   });
 
   it("omits the context line when nothing real backs it (#740)", () => {
@@ -326,19 +309,30 @@ describe("WorkspacePanel", () => {
     expect(document.querySelector(".lens__context")).toBeNull();
   });
 
-  it("renders the lens panel without an expand control", () => {
+  it("offers an expand control that is off until used (#740)", () => {
     render(<Stage />);
 
-    expect(
-      screen.getByRole("heading", { name: /where to focus/i }),
-    ).toBeInTheDocument();
-    // The lens panel has no expand control: it opens at its natural size.
-    expect(
-      screen.queryByRole("button", { name: /expand workspace view/i }),
-    ).toBeNull();
-    expect(
-      screen.getByRole("button", { name: /close workspace view/i }),
-    ).toBeInTheDocument();
+    const expand = screen.getByRole("button", { name: /expand workspace view/i });
+    expect(expand).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(expand);
+
+    expect(screen.getByRole("button", { name: /restore workspace view/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("renders an empty Details state with quick-open views when toggled open", () => {
+    studio.activePanel = null;
+    render(<Stage open />);
+
+    const panel = screen.getByRole("complementary", { name: "Details" });
+    expect(panel).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Details" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /where to focus/i }));
+    expect(studio.openPanel).toHaveBeenCalledWith("landscape");
   });
 });
 
@@ -372,12 +366,13 @@ describe("WorkspacePanel as a mobile sheet", () => {
     });
   });
 
-  it("opens as a modal dialog", () => {
+  it("opens as a modal dialog with focus inside it", () => {
     render(<Stage />);
 
     const dialog = screen.getByRole("dialog", { name: /where to focus/i });
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveAttribute("tabindex", "-1");
+    expect(dialog).toHaveAttribute("data-state", "open");
+    expect(document.querySelector('[data-slot="sheet-overlay"]')).not.toBeNull();
+    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
   it("keeps Tab inside the sheet and wraps at both ends", () => {
@@ -444,6 +439,45 @@ describe("WorkspacePanel as a mobile sheet", () => {
 
     expect(outside).not.toHaveAttribute("aria-hidden");
     outside.remove();
+  });
+
+  it("keeps the mobile focus trap live and moves focus when selecting a lens from empty Details", () => {
+    const trigger = document.createElement("button");
+    trigger.textContent = "Show details panel";
+    document.body.append(trigger);
+    trigger.focus();
+
+    studio.activePanel = null;
+    const onClose = vi.fn();
+    const { rerender } = render(<Stage open onClose={onClose} />);
+
+    const emptyDialog = screen.getByRole("dialog", { name: "Details" });
+    expect(emptyDialog.contains(document.activeElement)).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /where to focus/i }));
+    expect(studio.openPanel).toHaveBeenCalledWith("landscape");
+
+    studio.activePanel = "landscape";
+    rerender(<Stage open={false} onClose={onClose} />);
+
+    const liveDialog = screen.getByRole("dialog", { name: "Where to focus" });
+    expect(liveDialog).toBe(emptyDialog);
+    expect(screen.getByRole("heading", { name: "Where to focus" })).toHaveFocus();
+
+    const buttons = within(liveDialog).getAllByRole("button");
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(first).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: /close workspace view/i }));
+    expect(studio.closePanel).toHaveBeenCalled();
+
+    studio.activePanel = null;
+    rerender(<Stage open={false} onClose={onClose} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    trigger.remove();
   });
 });
 
