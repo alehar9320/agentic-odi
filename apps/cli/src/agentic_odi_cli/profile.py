@@ -26,8 +26,11 @@ BASELINE_BACKUP_KEEP = 5
 def _split_known_keys(cls: type, d: object, label: str) -> dict:
     """Refuse a non-mapping root, then split ``d`` into known and dropped keys.
 
-    Unknown keys never raise: forward compatibility is deliberate, so the
-    dropped keys are named once at DEBUG instead of failing the load.
+    A few unknown keys never raise: forward compatibility is deliberate, so
+    the dropped keys are named once at DEBUG instead of failing the load. A
+    mapping where *nothing* is known is not a newer file, it is a typo or a
+    foreign file, and an all-defaults profile from it would look loaded — that
+    case names the dropped keys and raises at normal log level, as before.
     """
     if not isinstance(d, dict):
         raise TypeError(f"{cls.__name__}.from_dict: expected a dict, got {type(d).__name__}")
@@ -35,6 +38,11 @@ def _split_known_keys(cls: type, d: object, label: str) -> dict:
     known = {k: v for k, v in d.items() if k in fields}
     dropped = sorted(set(d) - fields)
     if dropped:
+        if not known:
+            raise ValueError(
+                f"{cls.__name__}.from_dict: none of the keys are known "
+                f"({', '.join(dropped)}); valid fields: {sorted(fields)}"
+            )
         log.debug("ignoring unknown %s keys: %s", label, ", ".join(dropped))
     return known
 
