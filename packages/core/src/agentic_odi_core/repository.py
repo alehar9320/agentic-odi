@@ -15,12 +15,14 @@ from agentic_odi_core.models import (
     V2MOM,
     Alternative,
     AlternativeLink,
+    Bet,
     BetRecord,
     Brief,
     CandidateSolution,
     CandidateStatus,
     Conversation,
     CustomerOutcome,
+    Decision,
     DecisionRecord,
     Evidence,
     ExtractedCandidate,
@@ -41,6 +43,7 @@ from agentic_odi_core.models import (
     Strategy,
     Study,
     SurveyInputSet,
+    parse_iso_timestamp,
 )
 
 _Item = TypeVar("_Item")
@@ -204,13 +207,15 @@ class Repository(Protocol):
     alternatives: dict[str, Alternative]
     alternative_links: dict[tuple[str, str], AlternativeLink]
     evidence: dict[str, Evidence]
+    decisions: dict[str, Decision]
+    bets: dict[str, Bet]
+    score_snapshots: list[ScoreSnapshot]
     extracted_candidates: dict[str, ExtractedCandidate]
-    decisions: dict[str, DecisionRecord]
-    bets: dict[str, BetRecord]
+    decision_records: dict[str, DecisionRecord]
+    bet_records: dict[str, BetRecord]
     measurements: dict[str, MeasurementRecord]
     signals: dict[str, Signal]
     scheduled_work: dict[str, ScheduledWork]
-    score_snapshots: list[ScoreSnapshot]
     survey_input_sets: dict[str, SurveyInputSet]
     segments: dict[str, Segment]
     strategies: dict[str, Strategy]
@@ -295,6 +300,25 @@ class Repository(Protocol):
         offset: int = 0,
     ) -> list[Evidence]: ...
     def delete_evidence(self, evidence_id: str) -> bool: ...
+    def add_decision(self, decision: Decision) -> Decision: ...
+    def get_decision(self, decision_id: str) -> Decision | None: ...
+    def list_decisions(
+        self, job_id: str, limit: int | None = None, offset: int = 0
+    ) -> list[Decision]: ...
+    def update_decision(self, decision_id: str, updates: dict) -> Decision | None: ...
+    def add_bet(self, bet: Bet) -> Bet: ...
+    def get_bet(self, bet_id: str) -> Bet | None: ...
+    def list_bets(
+        self,
+        job_id: str | None = None,
+        decision_id: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Bet]: ...
+    def update_bet(self, bet_id: str, updates: dict) -> Bet | None: ...
+    def delete_segment(self, segment_id: str) -> bool: ...
+    def add_score_snapshot(self, snapshot: ScoreSnapshot) -> ScoreSnapshot: ...
+    def list_score_snapshots(self, outcome_id: str | None = None) -> list[ScoreSnapshot]: ...
     def add_extracted_candidate(self, candidate: ExtractedCandidate) -> ExtractedCandidate: ...
     def get_extracted_candidate(self, candidate_id: str) -> ExtractedCandidate | None: ...
     def list_extracted_candidates(
@@ -309,14 +333,14 @@ class Repository(Protocol):
     def update_extracted_candidate(
         self, candidate_id: str, updates: dict
     ) -> ExtractedCandidate | None: ...
-    def add_decision(self, decision: DecisionRecord) -> DecisionRecord: ...
-    def get_decision(self, decision_id: str) -> DecisionRecord | None: ...
-    def list_decisions(
+    def add_decision_record(self, decision: DecisionRecord) -> DecisionRecord: ...
+    def get_decision_record(self, decision_id: str) -> DecisionRecord | None: ...
+    def list_decision_records(
         self, subject_id: str | None = None, limit: int | None = None, offset: int = 0
     ) -> list[DecisionRecord]: ...
-    def add_bet(self, bet: BetRecord) -> BetRecord: ...
-    def get_bet(self, bet_id: str) -> BetRecord | None: ...
-    def list_bets(
+    def add_bet_record(self, bet: BetRecord) -> BetRecord: ...
+    def get_bet_record(self, bet_id: str) -> BetRecord | None: ...
+    def list_bet_records(
         self, decision_id: str | None = None, limit: int | None = None, offset: int = 0
     ) -> list[BetRecord]: ...
     def add_measurement(self, measurement: MeasurementRecord) -> MeasurementRecord: ...
@@ -423,8 +447,6 @@ class Repository(Protocol):
 
     def last_input_event_id(self) -> int: ...
 
-    def add_score_snapshot(self, snapshot: ScoreSnapshot) -> ScoreSnapshot: ...
-    def list_score_snapshots(self, outcome_id: str | None = None) -> list[ScoreSnapshot]: ...
     def add_survey_input_set(self, input_set: SurveyInputSet) -> SurveyInputSet: ...
     def get_survey_input_set(self, outcome_id: str) -> SurveyInputSet | None: ...
     def delete_survey_input_set(self, outcome_id: str) -> bool: ...
@@ -452,13 +474,15 @@ class InMemoryRepository:
         self.alternatives: dict[str, Alternative] = {}
         self.alternative_links: dict[tuple[str, str], AlternativeLink] = {}
         self.evidence: dict[str, Evidence] = {}
+        self.decisions: dict[str, Decision] = {}
+        self.bets: dict[str, Bet] = {}
+        self.score_snapshots: list[ScoreSnapshot] = []
         self.extracted_candidates: dict[str, ExtractedCandidate] = {}
-        self.decisions: dict[str, DecisionRecord] = {}
-        self.bets: dict[str, BetRecord] = {}
+        self.decision_records: dict[str, DecisionRecord] = {}
+        self.bet_records: dict[str, BetRecord] = {}
         self.measurements: dict[str, MeasurementRecord] = {}
         self.signals: dict[str, Signal] = {}
         self.scheduled_work: dict[str, ScheduledWork] = {}
-        self.score_snapshots: list[ScoreSnapshot] = []
         self.survey_input_sets: dict[str, SurveyInputSet] = {}
         self.segments: dict[str, Segment] = {}
         self.strategies: dict[str, Strategy] = {}
@@ -527,9 +551,12 @@ class InMemoryRepository:
         job = self.jobs.get(job_id)
         if not job:
             return None
+        # ``exclude_unset`` omits an id that was never passed explicitly, and
+        # ``model_validate`` would then mint a fresh one. Pin it from the key.
         self._append_event()
         current = job.model_dump(exclude_unset=True)
         current.update(updates)
+        current["id"] = job_id
         new_job = job.model_validate(current)
         self.jobs[job_id] = new_job
         return new_job
@@ -564,6 +591,17 @@ class InMemoryRepository:
                 current = ev.model_dump(exclude_unset=True)
                 current.update(updates)
                 self.evidence[key] = Evidence.model_validate(current)
+        #: The PR's decisions and bets hang off the removed job's outcomes, so
+        #: they cascade; the evidence rows stay, unlinked.
+        for key in [k for k, v in self.decisions.items() if v.job_id == job_id]:
+            del self.decisions[key]
+        for key in [
+            k
+            for k, v in self.bets.items()
+            if v.decision_id not in self.decisions or v.outcome_id not in self.outcomes
+        ]:
+            del self.bets[key]
+        self.score_snapshots = [s for s in self.score_snapshots if s.outcome_id in self.outcomes]
         for key in [k for k, v in self.interviews.items() if v.job_id == job_id]:
             del self.interviews[key]
             for quote_key in [q for q, v in self.quotes.items() if v.interview_id == key]:
@@ -592,9 +630,12 @@ class InMemoryRepository:
         step = self.steps.get(step_id)
         if not step:
             return None
+        # ``exclude_unset`` omits an id that was never passed explicitly, and
+        # ``model_validate`` would then mint a fresh one. Pin it from the key.
         self._append_event()
         current = step.model_dump(exclude_unset=True)
         current.update(updates)
+        current["id"] = step_id
         new_step = step.model_validate(current)
         self.steps[step_id] = new_step
         return new_step
@@ -608,6 +649,13 @@ class InMemoryRepository:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
             del self.customer_outcomes[key]
+        for key in [
+            k
+            for k, v in self.bets.items()
+            if v.decision_id not in self.decisions or v.outcome_id not in self.outcomes
+        ]:
+            del self.bets[key]
+        self.score_snapshots = [s for s in self.score_snapshots if s.outcome_id in self.outcomes]
         self._drop_orphan_alternative_links()
         #: Unlink evidence instead of destroying it.
         for key, ev in list(self.evidence.items()):
@@ -670,9 +718,12 @@ class InMemoryRepository:
         outcome = self.outcomes.get(outcome_id)
         if not outcome:
             return None
+        # ``exclude_unset`` omits an id that was never passed explicitly, and
+        # ``model_validate`` would then mint a fresh one. Pin it from the key.
         self._append_event()
         current = outcome.model_dump(exclude_unset=True)
         current.update(updates)
+        current["id"] = outcome_id
         new_outcome = outcome.model_validate(current)
         self.outcomes[outcome_id] = new_outcome
         return new_outcome
@@ -718,9 +769,12 @@ class InMemoryRepository:
         co = self.customer_outcomes.get(outcome_id)
         if not co:
             return None
+        # ``exclude_unset`` omits an id that was never passed explicitly, and
+        # ``model_validate`` would then mint a fresh one. Pin it from the key.
         self._append_event()
         current = co.model_dump(exclude_unset=True)
         current.update(updates)
+        current["id"] = outcome_id
         new_co = co.model_validate(current)
         self.customer_outcomes[outcome_id] = new_co
         return new_co
@@ -834,6 +888,80 @@ class InMemoryRepository:
             return True
         return False
 
+    def add_decision(self, decision: Decision) -> Decision:
+        self.decisions[decision.id] = decision
+        return decision
+
+    def get_decision(self, decision_id: str) -> Decision | None:
+        return self.decisions.get(decision_id)
+
+    def list_decisions(
+        self, job_id: str, limit: int | None = None, offset: int = 0
+    ) -> list[Decision]:
+        items = [d for d in self.decisions.values() if d.job_id == job_id]
+        # Ordered by decision time, then insertion id, so history is stable.
+        items.sort(key=lambda d: (parse_iso_timestamp(d.decided_at), d.id))
+        return page(items, limit, offset)
+
+    def update_decision(self, decision_id: str, updates: dict) -> Decision | None:
+        decision = self.decisions.get(decision_id)
+        if not decision:
+            return None
+        # ``exclude_unset`` omits an id that was never passed explicitly, and
+        # ``model_validate`` would then mint a fresh one. Pin it from the key.
+        current = decision.model_dump(exclude_unset=True)
+        current.update(updates)
+        current["id"] = decision_id
+        new_decision = decision.model_validate(current)
+        self.decisions[decision_id] = new_decision
+        return new_decision
+
+    def add_bet(self, bet: Bet) -> Bet:
+        self.bets[bet.id] = bet
+        return bet
+
+    def get_bet(self, bet_id: str) -> Bet | None:
+        return self.bets.get(bet_id)
+
+    def list_bets(
+        self,
+        job_id: str | None = None,
+        decision_id: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Bet]:
+        items = list(self.bets.values())
+        if job_id is not None:
+            decision_ids = {d.id for d in self.decisions.values() if d.job_id == job_id}
+            items = [b for b in items if b.decision_id in decision_ids]
+        if decision_id is not None:
+            items = [b for b in items if b.decision_id == decision_id]
+        # Insertion order, so a bet's history is stable across a reload.
+        return page(items, limit, offset)
+
+    def update_bet(self, bet_id: str, updates: dict) -> Bet | None:
+        bet = self.bets.get(bet_id)
+        if not bet:
+            return None
+        # ``exclude_unset`` omits an id that was never passed explicitly, and
+        # ``model_validate`` would then mint a fresh one. Pin it from the key.
+        current = bet.model_dump(exclude_unset=True)
+        current.update(updates)
+        current["id"] = bet_id
+        new_bet = bet.model_validate(current)
+        self.bets[bet_id] = new_bet
+        return new_bet
+
+    def delete_segment(self, segment_id: str) -> bool:
+        # Deleting a segment never touches an outcome: the segment was a lens on
+        # the outcomes, not their owner. Its strategies go with it.
+        if segment_id not in self.segments:
+            return False
+        del self.segments[segment_id]
+        for key in [k for k, v in self.strategies.items() if v.segment_id == segment_id]:
+            del self.strategies[key]
+        return True
+
     def add_extracted_candidate(self, candidate: ExtractedCandidate) -> ExtractedCandidate:
         self.extracted_candidates[candidate.id] = candidate
         return candidate
@@ -876,32 +1004,32 @@ class InMemoryRepository:
         self.extracted_candidates[candidate_id] = new_candidate
         return new_candidate
 
-    def add_decision(self, decision: DecisionRecord) -> DecisionRecord:
-        self.decisions[decision.id] = decision
+    def add_decision_record(self, decision: DecisionRecord) -> DecisionRecord:
+        self.decision_records[decision.id] = decision
         return decision
 
-    def get_decision(self, decision_id: str) -> DecisionRecord | None:
-        return self.decisions.get(decision_id)
+    def get_decision_record(self, decision_id: str) -> DecisionRecord | None:
+        return self.decision_records.get(decision_id)
 
-    def list_decisions(
+    def list_decision_records(
         self, subject_id: str | None = None, limit: int | None = None, offset: int = 0
     ) -> list[DecisionRecord]:
-        items = list(self.decisions.values())
+        items = list(self.decision_records.values())
         if subject_id is not None:
             items = [d for d in items if d.subject_id == subject_id]
         return page(items, limit, offset)
 
-    def add_bet(self, bet: BetRecord) -> BetRecord:
-        self.bets[bet.id] = bet
+    def add_bet_record(self, bet: BetRecord) -> BetRecord:
+        self.bet_records[bet.id] = bet
         return bet
 
-    def get_bet(self, bet_id: str) -> BetRecord | None:
-        return self.bets.get(bet_id)
+    def get_bet_record(self, bet_id: str) -> BetRecord | None:
+        return self.bet_records.get(bet_id)
 
-    def list_bets(
+    def list_bet_records(
         self, decision_id: str | None = None, limit: int | None = None, offset: int = 0
     ) -> list[BetRecord]:
-        items = list(self.bets.values())
+        items = list(self.bet_records.values())
         if decision_id is not None:
             items = [b for b in items if b.decision_id == decision_id]
         return page(items, limit, offset)
@@ -1311,7 +1439,13 @@ class InMemoryRepository:
         return new_interview
 
     def delete_interview(self, interview_id: str) -> list[str]:
-        """Delete an interview and cascade its quotes; return the removed quote ids."""
+        """Delete an interview and cascade its quotes; return the removed quote ids.
+
+        Evidence written from a quote **survives** the interview: the verbatim
+        content and the interview title stay readable, and only the
+        ``raw['quote_id']`` pointer is nulled, because the quote it named is
+        gone. A decision made from that evidence must outlive the file.
+        """
         if interview_id not in self.interviews:
             return []
         self._append_event()
@@ -1323,6 +1457,10 @@ class InMemoryRepository:
             c for c, v in self.outcome_candidates.items() if v.interview_id == interview_id
         ]:
             del self.outcome_candidates[candidate_id]
+
+        for evidence in self.evidence.values():
+            if evidence.raw.get("interview_id") == interview_id:
+                evidence.raw["quote_id"] = None
         return removed
 
     def add_quote(self, quote: InterviewQuote) -> InterviewQuote:
@@ -1418,10 +1556,13 @@ class InMemoryRepository:
         self.alternatives.clear()
         self.alternative_links.clear()
         self.evidence.clear()
-        self.candidates.clear()
-        self.extracted_candidates.clear()
         self.decisions.clear()
         self.bets.clear()
+        self.score_snapshots.clear()
+        self.candidates.clear()
+        self.extracted_candidates.clear()
+        self.decision_records.clear()
+        self.bet_records.clear()
         self.measurements.clear()
         self.signals.clear()
         self.score_snapshots.clear()
