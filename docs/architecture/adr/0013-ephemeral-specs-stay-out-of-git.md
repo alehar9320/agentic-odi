@@ -18,7 +18,7 @@ In practice those files polluted pull requests with 60 to 18,000 lines of planni
    - *Change-level rationale:* GitHub issues and PR descriptions (optionally with a collapsible `<details>` section for non-trivial design context).
    - *Lasting architectural decisions:* one-page ADRs under `docs/architecture/adr/` and living docs under `docs/architecture/`.
    - *Out-of-band session memory:* agent session checkpoints stay off `main` (e.g. `.entire/settings.json` git-refs checkpoints, or local/out-of-band tooling such as Entire Brain) rather than committed markdown memory banks.
-4. **Historical cleanup.** The 56 historical spec/plan files under `docs/superpowers/{specs,plans}/` are purged; the one actively referenced review (`2026-10-31-architecture-critique-design.md`) moves to `docs/architecture/architecture-critique-2026-10-31.md`. `AGENTS.md` and `CONSTITUTION.md` are updated to override upstream Superpowers defaults across all harnesses.
+4. **Historical cleanup.** The 80 historical spec/plan files under `docs/superpowers/{specs,plans}/` are purged; the one actively referenced review (`2026-10-31-architecture-critique-design.md`) moves to `docs/architecture/architecture-critique-2026-10-31.md`. `AGENTS.md` and `CONSTITUTION.md` are updated to override upstream Superpowers defaults across all harnesses.
 
 ## Consequences
 
