@@ -66,6 +66,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_review_and_bets_cli.py` | Tests for `odi review show` and `odi bets` (C8/E1.2, ALH-39/ALH-159). |
 | `apps/cli/tests/test_roadmap_cli.py` | Tests for `odi roadmap show` (C7.2, ALH-160). |
 | `apps/cli/tests/test_schedule_cli.py` | — |
+| `apps/cli/tests/test_score_pass.py` | Tests for the keyboard scoring pass (A9 · ALH-22). |
 | `apps/cli/tests/test_segments_cli.py` | Tests for the segments and strategy CLI groups (Stages 5 and 6). |
 | `apps/cli/tests/test_settings_cli.py` | Tests for settings and feature flags CLI commands. |
 | `apps/cli/tests/test_signals_cli.py` | Tests for the signals CLI group. |
@@ -116,6 +117,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_capability_routes.py` | The MCP health route and the capability probe must agree on one method. |
 | `apps/studio-api/tests/test_openapi_contract.py` | The committed Studio contract is generated, and its holes only close. |
 | `apps/studio-api/tests/test_probe_cache.py` | Tests for the LLM probe TTL cache and the ``/api/health/llm`` response. |
+| `apps/studio-api/tests/test_score_batch.py` | Router tests for the batch scoring endpoint (A9 / ALH-22). |
 | `apps/studio-api/tests/test_studio_alternatives.py` | Alternatives CRUD and the three-state solution query through the Studio API (M2-07). |
 | `apps/studio-api/tests/test_studio_api.py` | Tests for the Living Studio sidecar API (``/api/*``). |
 | `apps/studio-api/tests/test_studio_approvals.py` | The write-approval gate: it resolves once, expires, and never leaks. |
