@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import {
+  BatchScoring,
   Bet,
   CandidateQueue,
   DecisionRecord,
@@ -64,5 +65,6 @@ export const NODE_COMPONENTS: Record<string, ComponentType<NodeProps>> = {
   "segment-profile": SegmentProfile,
   "segment-card": SegmentCard,
   "strategy-card": StrategyCard,
+  "batch-scoring": BatchScoring,
   "candidate-queue": CandidateQueue,
 };

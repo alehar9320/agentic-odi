@@ -21,6 +21,7 @@ const DOMAIN_CARDS = [
   "segment-profile",
   "segment-card",
   "strategy-card",
+  "batch-scoring",
   "candidate-queue",
   "finding-card",
 ];

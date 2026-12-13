@@ -217,6 +217,27 @@
         }
       },
       {
+        "type": "batch-scoring",
+        "title": "Scoring pass",
+        "blurb": "Twenty outcomes in one pass: one at a time, with the customer's sentence in view, until the ranking is honest.",
+        "data": {
+          "outcomes": [
+            {
+              "id": "O-1",
+              "statement": "Minimize the time it takes to onboard",
+              "importance": 9,
+              "satisfaction": 3,
+              "quote": "Setup takes forever when a new hire starts."
+            },
+            {
+              "id": "O-2",
+              "statement": "Minimize the effort to reconcile invoices",
+              "quote": "I reconcile invoices by hand every Friday."
+            }
+          ]
+        }
+      },
+      {
         "type": "bet",
         "title": "Bet",
         "blurb": "A recorded expectation: the hypothesis, the outcome it targets, the baseline captured at creation, the target, and the date to look. The baseline is stored, never recomputed.",
