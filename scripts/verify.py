@@ -493,7 +493,9 @@ def plan_full() -> list[Step]:
         ),
         Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages")),
         Step("mypy (website)", ("uv", "run", "--directory", WEBSITE_DIR, "mypy", ".")),
-        Step("pytest (all)", ("uv", "run", "pytest")),
+        # Parallel like CI's `pytest -n auto`: the serial suite takes ~277s on a
+        # 4-core machine, which the 300s per-command ceiling would kill.
+        Step("pytest (all)", ("uv", "run", "pytest", "-n", "auto")),
         Step("website pytest", ("uv", "run", "--directory", WEBSITE_DIR, "pytest", "tests/")),
         Step(
             "website build",
