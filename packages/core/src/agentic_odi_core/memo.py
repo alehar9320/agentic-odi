@@ -71,6 +71,8 @@ class MemoClaim:
     band: str | None
     n: int | None
     sources: tuple[str, ...] = ()
+    importance_n: int | None = None
+    satisfaction_n: int | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,7 @@ class MemoBet:
     hypothesis: str
     target: float
     measure_by: str
+    outcome_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -202,11 +205,20 @@ def _message_sentences(memo: Memo, *, link: str | None) -> dict[str, str]:
     if finding is not None and finding.statement is not None:
         score = (
             f"opportunity {_fmt(finding.score)} ({finding.band or NOT_MEASURED}"
-            f"{', n=' + str(finding.n) if finding.n is not None else ''})"
+            f"{', ' + counts if (counts := _counts_label(finding)) else ''})"
             if finding.score is not None
             else f"score {NOT_MEASURED}"
         )
-        sentences["finding"] = f"We found an unmet need: {_escape(finding.statement)} ({score})."
+        if finding.score is None:
+            sentences["finding"] = (
+                f"We chose to act on: {_escape(finding.statement)} (score {NOT_MEASURED})."
+            )
+        elif finding.band == "underserved":
+            sentences["finding"] = (
+                f"We found an unmet need: {_escape(finding.statement)} ({score})."
+            )
+        else:
+            sentences["finding"] = f"We found: {_escape(finding.statement)} ({score})."
 
     if memo.chosen:
         names = [claim.statement for claim in memo.chosen if claim.statement]
@@ -224,7 +236,9 @@ def _message_sentences(memo: Memo, *, link: str | None) -> dict[str, str]:
     sentences["value"] = value
 
     if memo.holes:
-        sentences["unknown"] = f"What we still do not know: {_escape(memo.holes[0])}."
+        sentences["unknown"] = (
+            "What we still do not know: " + "; ".join(_escape(hole) for hole in memo.holes) + "."
+        )
     else:
         sentences["unknown"] = "We have not recorded what we still do not know."
 
@@ -301,7 +315,27 @@ def _fmt(value: float | None) -> str:
     """Render a measurement compactly; ``None`` is ``not measured``, never ``0``."""
     if value is None:
         return NOT_MEASURED
-    return f"{value:g}"
+    if float(value).is_integer() and abs(value) < 1e16:
+        return str(int(value))
+    return repr(float(value))
+
+
+def _counts_label(claim: MemoClaim) -> str | None:
+    """The sample counts behind a claim, labelled by dimension when they differ.
+
+    A single ``n=`` is shown only when the record identifies one shared sample
+    (both counts equal) or carries just one count; two different counts are
+    never merged into one overstated number.
+    """
+    if claim.importance_n is not None and claim.satisfaction_n is not None:
+        if claim.importance_n == claim.satisfaction_n:
+            return f"n={claim.importance_n}"
+        return f"importance n={claim.importance_n}, satisfaction n={claim.satisfaction_n}"
+    if claim.importance_n is not None:
+        return f"importance n={claim.importance_n}"
+    if claim.satisfaction_n is not None:
+        return f"satisfaction n={claim.satisfaction_n}"
+    return f"n={claim.n}" if claim.n is not None else None
 
 
 def _as_text(value: object) -> str:
@@ -321,16 +355,24 @@ def _why_now(decided_at: str) -> str:
 
 
 def _claim(outcome: Outcome, sources: tuple[str, ...]) -> MemoClaim:
-    counts = [
-        count for count in (outcome.importance_n, outcome.satisfaction_n) if count is not None
-    ]
+    shared_n = (
+        outcome.importance_n
+        if outcome.importance_n == outcome.satisfaction_n
+        else outcome.importance_n
+        if outcome.satisfaction_n is None
+        else outcome.satisfaction_n
+        if outcome.importance_n is None
+        else None
+    )
     return MemoClaim(
         outcome_id=outcome.id,
         statement=outcome.statement or None,
         score=outcome.opportunity_score,
         band=classify_opportunity(outcome.opportunity_score),
-        n=max(counts) if counts else None,
+        n=shared_n,
         sources=sources,
+        importance_n=outcome.importance_n,
+        satisfaction_n=outcome.satisfaction_n,
     )
 
 
@@ -378,8 +420,19 @@ def build_memo(
                 hypothesis=bet_record.hypothesis,
                 target=float(bet_record.target),
                 measure_by=bet_record.measure_by,
+                outcome_id=str(bet_record.outcome_id),
             )
             break
+    if bet is None:
+        for bet_record in bets:
+            if str(bet_record.outcome_id) in chosen_ids:
+                bet = MemoBet(
+                    hypothesis=bet_record.hypothesis,
+                    target=float(bet_record.target),
+                    measure_by=bet_record.measure_by,
+                    outcome_id=str(bet_record.outcome_id),
+                )
+                break
 
     return Memo(
         decision_id=decision.id,
@@ -430,7 +483,7 @@ def _render_claims(memo: Memo) -> list[str]:
             band = claim.band or NOT_MEASURED
             lines.append(
                 f"- `{claim.outcome_id}`{label}: score {_fmt(claim.score)} ({band}), "
-                f"n={claim.n if claim.n is not None else NOT_MEASURED}"
+                f"{_counts_label(claim) or 'n=' + NOT_MEASURED}"
             )
         if claim.sources:
             lines.append(f"  - Cited: {', '.join(_escape(source) for source in claim.sources)}")
@@ -517,8 +570,13 @@ def render_memo(memo: Memo) -> str:
     else:
         lines.append(NO_CRITERIA_NOTE)
     if memo.bet is not None:
+        label = (
+            f" for `{memo.bet.outcome_id}`"
+            if memo.bet.outcome_id and memo.bet.outcome_id != memo.value_outcome_id
+            else ""
+        )
         lines.append(
-            f"- Bet: {_escape(memo.bet.hypothesis)} — target {_fmt(memo.bet.target)} "
+            f"- Bet{label}: {_escape(memo.bet.hypothesis)} — target {_fmt(memo.bet.target)} "
             f"by {memo.bet.measure_by}"
         )
     else:

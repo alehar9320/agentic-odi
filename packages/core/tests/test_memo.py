@@ -679,3 +679,120 @@ def test_exporting_writes_nothing() -> None:
     render_memo_html(memo, source="x", generated_at="y", schema_version=1)
     after = repr([d.model_dump(mode="json") for d in service.repo.decisions.values()])
     assert before == after
+
+
+def test_a_large_recorded_value_is_rendered_without_loss() -> None:
+    outcomes = (
+        Outcome(
+            id="out-1",
+            job_id="job-1",
+            statement="Minimize publish time",
+            importance=9.0,
+            satisfaction=3.0,
+            opportunity_score=15.0,
+            value_estimate=1234567890.0,
+            value_unit="currency",
+            value_basis="market",
+            value_source="Gartner 2026",
+        ),
+    )
+    memo = build_memo(_FIXTURE_DECISION, outcomes=outcomes, evidence=())
+    text = render_memo_markdown(memo)
+    assert "1234567890" in text
+    assert "1.23457e+09" not in text
+
+
+def test_an_overserved_outcome_is_not_called_an_unmet_need() -> None:
+    outcomes = (
+        Outcome(
+            id="out-1",
+            job_id="job-1",
+            statement="Minimize publish time",
+            importance=5.0,
+            satisfaction=7.0,
+            opportunity_score=3.0,
+        ),
+    )
+    memo = build_memo(_FIXTURE_DECISION, outcomes=outcomes, evidence=())
+    message = render_stakeholder_message(memo, channel="slack")
+    assert "unmet need" not in message.body
+
+
+def test_an_unmeasured_outcome_is_not_called_an_unmet_need() -> None:
+    outcomes = (
+        Outcome(
+            id="out-1",
+            job_id="job-1",
+            statement="Minimize publish time",
+            importance=5.0,
+            satisfaction=7.0,
+        ),
+    )
+    memo = build_memo(_FIXTURE_DECISION, outcomes=outcomes, evidence=())
+    message = render_stakeholder_message(memo, channel="slack")
+    assert "unmet need" not in message.body
+    assert "not measured" in message.body
+
+
+def test_every_recorded_unknown_survives_in_the_message() -> None:
+    memo = build_memo(
+        _FIXTURE_DECISION,
+        outcomes=_FIXTURE_OUTCOMES,
+        evidence=_FIXTURE_EVIDENCE,
+        holes=("Sample skews to small teams", "Pricing data is stale"),
+    )
+    message = render_stakeholder_message(memo, channel="slack")
+    assert "Sample skews to small teams" in message.body
+    assert "Pricing data is stale" in message.body
+
+
+def test_different_survey_counts_are_labelled_not_merged() -> None:
+    outcomes = (
+        Outcome(
+            id="out-1",
+            job_id="job-1",
+            statement="Minimize publish time",
+            importance=9.0,
+            satisfaction=3.0,
+            opportunity_score=15.0,
+            score_method="survey",
+            importance_n=100,
+            satisfaction_n=5,
+        ),
+    )
+    memo = build_memo(_FIXTURE_DECISION, outcomes=outcomes, evidence=())
+    claim = memo.chosen[0]
+    assert claim.n is None
+    assert claim.importance_n == 100
+    assert claim.satisfaction_n == 5
+    text = render_memo_markdown(memo)
+    assert "importance n=100, satisfaction n=5" in text
+
+
+def test_a_bet_for_another_chosen_outcome_is_not_hidden() -> None:
+    decision = Decision(
+        id="dec-1",
+        job_id="job-1",
+        chosen_outcome_ids=["out-1", "out-2"],
+        rationale="Publishing speed blocks every release.",
+        decided_by="alex",
+        decided_at="2026-01-02T00:00:00Z",
+    )
+
+    class _BetForOut2:
+        outcome_id = "out-2"
+        hypothesis = "Install failures halve"
+        target = 2.0
+        measure_by = "2026-05-01"
+
+    memo = build_memo(
+        decision,
+        outcomes=_UNSIZED_OUTCOMES,
+        evidence=(),
+        bets=(_BetForOut2(),),
+    )
+    assert memo.bet is not None
+    assert memo.bet.outcome_id == "out-2"
+    text = render_memo_markdown(memo)
+    assert "Bet for `out-2`" in text
+    assert "No bet recorded" not in text

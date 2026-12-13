@@ -283,3 +283,16 @@ def test_integral_and_decimal_forms_of_one_number_are_the_same_token(value: str)
     )
     narrative = render_narrative(_FIXTURE, narrator)
     assert narrative.supported != ""
+
+
+def test_a_leading_dot_decimal_is_checked_like_any_other_numeral() -> None:
+    """``.5`` is a measurement the brief never carried, so the claim drops."""
+    narrator = _FixtureNarrator(
+        NarrativeDraft(
+            supported=(DraftedClaim("The task takes .5 minutes.", ("out-1",)),),
+        )
+    )
+    narrative = render_narrative(_FIXTURE, narrator)
+
+    assert narrative.supported == ""
+    assert narrative.dropped

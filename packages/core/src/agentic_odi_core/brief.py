@@ -234,7 +234,7 @@ DRAFTED_LABEL = "Drafted — numbers from the table above"
 
 #: A numeral, an optional sign, optional thousands separators, optional decimals
 #: and an optional percent. The lookbehind stops ``out-1`` matching ``-1``.
-_NUMERAL_RE = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?%?")
+_NUMERAL_RE = re.compile(r"(?<![\w.])(?:-?\d[\d,]*(?:\.\d+)?|-?\.\d+)%?")
 _DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}")
 
 
