@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from agentic_odi_core import BusinessValue, ClaimCheck, CustomerValue
 from agentic_odi_core.models import (
     MAX_VALUE_SOURCE,
+    Interview,
     BetStatus,
     DecisionConfidence,
     JobStage,
@@ -357,6 +358,13 @@ class ImportInterviewRequest(BaseModel):
     format: str | None = None
     conducted_at: str | None = None
     mcp_url: str = ""
+
+
+class ImportInterviewResponse(BaseModel):
+    """The interview the shared importer created, and its quote count."""
+
+    interview: Interview
+    quote_count: int
 
 
 class DecideCandidateRequest(BaseModel):

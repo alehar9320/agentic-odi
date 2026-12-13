@@ -704,6 +704,7 @@ export type CanvasContextFields =
   | "deleteStep"
   | "updateOutcome"
   | "scoreOutcome"
+  | "importInterview"
   | "deleteOutcome"
   | "deleteEvidence"
   | "promoteEvidence";

@@ -764,6 +764,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/interviews/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Interview
+         * @description Import a transcript the thread handed over as one interview.
+         *
+         *     This is the same shared importer ``odi interviews import`` calls — the
+         *     browser never re-sniffs the format. A refusal names the file and the reason
+         *     the parser gave, and because the parse runs before any write, a refusal
+         *     leaves no partial interview. The route returns the created interview and its
+         *     quote count so the thread can show what landed.
+         */
+        post: operations["import_interview_api_interviews_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -2644,6 +2670,101 @@ export interface components {
             message: string;
             /** Ok */
             ok: boolean;
+        };
+        /**
+         * ImportInterviewRequest
+         * @description One transcript handed to the shared importer from the thread.
+         *
+         *     The composer already holds the attachment's text, so the route takes text
+         *     plus metadata rather than a multipart upload — a second upload path would
+         *     double the refusal surface. ``filename`` and ``format`` are the metadata the
+         *     shared importer already accepts: the filename drives extension detection and
+         *     names the refusal, and ``format`` overrides detection for an extensionless
+         *     file. ``participant`` and ``role`` map onto the importer's
+         *     ``participant_label`` and ``participant_role``.
+         */
+        ImportInterviewRequest: {
+            /** Conducted At */
+            conducted_at?: string | null;
+            /** Filename */
+            filename?: string | null;
+            /** Format */
+            format?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /**
+             * Participant
+             * @default Participant
+             */
+            participant: string;
+            /** Role */
+            role?: string | null;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ImportInterviewResponse
+         * @description The interview the shared importer created, and its quote count.
+         */
+        ImportInterviewResponse: {
+            interview: components["schemas"]["Interview"];
+            /** Quote Count */
+            quote_count: number;
+        };
+        /**
+         * Interview
+         * @description A research conversation: who took part, when, and the job it informs.
+         *
+         *     ``participant_label`` is a free-text label, never a real name, email, or
+         *     company. The quote rows are the unit of work; there is no raw-transcript
+         *     field, because a filesystem/BLOB store would be a second record of truth.
+         */
+        Interview: {
+            /**
+             * Conducted At
+             * @description ISO-8601 date/time the interview was conducted
+             */
+            conducted_at?: string | null;
+            /** Id */
+            id?: string;
+            /**
+             * Job Id
+             * @description The Job this interview informs
+             */
+            job_id?: string | null;
+            /**
+             * Notes
+             * @description Researcher notes about the interview
+             */
+            notes?: string | null;
+            /**
+             * Participant Label
+             * @description Free-text label such as 'Ana' or 'Participant 3', never a real name
+             */
+            participant_label: string;
+            /**
+             * Participant Role
+             * @description The participant's role, if known
+             */
+            participant_role?: string | null;
+            /**
+             * Source Kind
+             * @description Where the transcript came from, e.g. manual
+             * @default manual
+             */
+            source_kind: string;
+            /**
+             * Title
+             * @description Short human-readable title for the interview
+             */
+            title: string;
         };
         /**
          * JobStage
@@ -5347,6 +5468,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_interview_api_interviews_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportInterviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportInterviewResponse"];
                 };
             };
             /** @description Validation Error */
