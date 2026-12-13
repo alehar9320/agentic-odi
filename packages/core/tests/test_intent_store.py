@@ -282,6 +282,8 @@ def test_an_inner_transaction_failure_rolls_back_the_outer_block(store: IntentSt
 
 
 def test_failed_outer_commit_rolls_back_and_leaves_store_usable(store: IntentStore) -> None:
+    deny_next_commit = True
+
     def deny_commit(
         action: int,
         param1: str | None,
@@ -289,7 +291,7 @@ def test_failed_outer_commit_rolls_back_and_leaves_store_usable(store: IntentSto
         db_name: str | None,
         trigger: str | None,
     ) -> int:
-        if action == sqlite3.SQLITE_TRANSACTION and param1 == "COMMIT":
+        if deny_next_commit and action == sqlite3.SQLITE_TRANSACTION and param1 == "COMMIT":
             return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
 
@@ -299,7 +301,7 @@ def test_failed_outer_commit_rolls_back_and_leaves_store_usable(store: IntentSto
             with store.write_transaction():
                 store.append("JOB_CREATED", {"id": "job-1"})
     finally:
-        store.conn.set_authorizer(None)
+        deny_next_commit = False
 
     assert store.conn.in_transaction is False
     assert list(store.get_stream()) == []
