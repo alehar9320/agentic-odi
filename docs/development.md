@@ -980,6 +980,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | `apps/studio/src/components/interview/InterviewCard.tsx`<br>`apps/studio/src/components/interview/types.ts`<br>`apps/studio/src/test/axe.ts` |
 | `apps/studio/src/components/interview/answered.test.ts` | `apps/studio/src/components/interview/answered.ts` |
 | `apps/studio/src/components/layout/LeftDrawer.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/layout/LeftDrawer.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/updater/types.ts` |
+| `apps/studio/src/components/layout/MobileTabBar.test.tsx` | `apps/studio/src/components/layout/MobileTabBar.tsx` |
 | `apps/studio/src/components/layout/ShellBar.test.tsx` | `apps/studio/src/components/layout/ShellBar.tsx`<br>`apps/studio/src/state/StudioContext.tsx` |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/layout/LeftDrawer.tsx` |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | `apps/studio/src/components/layout/UpdateIndicator.tsx`<br>`apps/studio/src/updater/machine.ts` |
