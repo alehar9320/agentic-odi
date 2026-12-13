@@ -177,8 +177,10 @@ _VALIDATION_MARKERS = (
 #: The bare pre-envelope not-found shape, anchored at the message start:
 #: ``NotFoundError`` renders as ``"{Kind} not found: {id}"``. Anchoring keeps
 #: successful payloads that merely mention the phrase mid-text (inside JSON
-#: string values or quoted notes) from being read as errors.
-_NOT_FOUND_MESSAGE = re.compile(r"^[A-Za-z][A-Za-z' -]* not found:", re.IGNORECASE)
+#: string values or quoted notes) from being read as errors. The kind may
+#: carry digits or an underscore (``customer_outcome``, ``v2mom``), so the
+#: class allows both; a kind outside it would fall through as a success.
+_NOT_FOUND_MESSAGE = re.compile(r"^[A-Za-z][A-Za-z0-9_' -]* not found:", re.IGNORECASE)
 
 
 def message_for_code(code: StudioErrorCode) -> str:

@@ -357,3 +357,14 @@ def test_parse_still_reads_a_bare_legacy_not_found_message() -> None:
     assert problem is not None
     assert problem.code is StudioErrorCode.NOT_FOUND
     assert problem.message == "Outcome not found: O-1"
+
+
+def test_parse_still_reads_a_legacy_kind_with_an_underscore() -> None:
+    # ``CustomerOutcomeNotFoundError`` renders its kind as ``customer_outcome``;
+    # the anchor must still recognise that shape or a real failure reads as a
+    # success and the caller repeats the write.
+    problem = parse_tool_result("customer_outcome not found: co-1")
+
+    assert problem is not None
+    assert problem.code is StudioErrorCode.NOT_FOUND
+    assert problem.message == "customer_outcome not found: co-1"
