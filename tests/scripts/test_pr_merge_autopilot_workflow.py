@@ -122,8 +122,32 @@ def test_self_editing_pr_is_disarmed_before_skipping():
         "decide_args="
     )[0]
     assert "autoMergeRequest" in self_edit_section
-    assert "gh pr merge --disable-auto" in self_edit_section
-    assert 'if [ "$DRY_RUN" != "true" ]' in self_edit_section
+    assert 'disarm_pr "$PR_NUMBER"' in self_edit_section
+    assert 'if [ "$DRY_RUN" = "true" ]' in self_edit_section
+
+
+def test_a_failed_disarm_is_retried_and_never_reported_as_success():
+    """``gh pr merge --disable-auto || true`` claimed a disarm that may not have
+    happened, leaving the pull request armed."""
+    assert "disarm_pr() {" in TEXT
+    assert "for attempt in 1 2 3; do" in TEXT
+    assert "DISARM FAILED" in TEXT
+    assert not re.search(r"--disable-auto[^\n]*\|\| true", TEXT)
+
+
+def test_a_failed_armed_state_read_is_not_treated_as_unarmed():
+    assert 'if read_armed="$(gh pr view' in TEXT
+    assert "arming state unreadable" in TEXT
+    assert "ARMING STATE UNKNOWN" in TEXT
+
+
+def test_arming_rereads_the_override_labels():
+    """A human can add ``do-not-merge`` between the decision and the arm, and
+    the head pin does not cover a label change."""
+    arm_section = TEXT.split('if [ "$arm" = "true" ]')[1].split('if [ "$disarm"')[0]
+    assert '"do-not-merge"' in arm_section
+    assert "arm withheld" in arm_section
+    assert arm_section.index("arm withheld") < arm_section.index("--auto --squash")
 
 
 def test_arm_pins_judged_head_commit():

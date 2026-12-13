@@ -142,6 +142,20 @@ jobs:
             DRY_RUN="true"
           fi
 
+          # Disarming is the protection of last resort for a self-editing pull
+          # request, so a transient failure is retried and a real one is
+          # reported. Swallowing it would claim a state the repository is not in.
+          disarm_pr() {
+            local pr="$1" attempt
+            for attempt in 1 2 3; do
+              if gh pr merge --disable-auto "$pr" --repo "$REPO"; then
+                return 0
+              fi
+              sleep "$attempt"
+            done
+            return 1
+          }
+
           {
             echo "### Merge autopilot"
             echo
@@ -164,13 +178,25 @@ jobs:
             fi
             if grep -qx '.github/workflows/pr-merge-autopilot.yml' "$files_file"; then
               self_edit_note="skipped (edits the autopilot; needs a human)"
-              if [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" \
-                --json autoMergeRequest -q 'if .autoMergeRequest == null then "no" else "yes" end')" = "yes" ]; then
-                if [ "$DRY_RUN" != "true" ]; then
-                  gh pr merge --disable-auto "$PR_NUMBER" --repo "$REPO" || true
-                  self_edit_note="skipped (edits the autopilot; needs a human; disarmed)"
+              if read_armed="$(gh pr view "$PR_NUMBER" --repo "$REPO" \
+                --json autoMergeRequest -q 'if .autoMergeRequest == null then "no" else "yes" end')"; then
+                if [ "$read_armed" = "yes" ]; then
+                  if [ "$DRY_RUN" = "true" ]; then
+                    self_edit_note="skipped (edits the autopilot; needs a human; would disarm, dry run)"
+                  elif disarm_pr "$PR_NUMBER"; then
+                    self_edit_note="skipped (edits the autopilot; needs a human; disarmed)"
+                  else
+                    self_edit_note="skipped (edits the autopilot; needs a human; DISARM FAILED, disarm by hand)"
+                  fi
+                fi
+              else
+                # A failed read is not "not armed": clear it anyway, and say so.
+                if [ "$DRY_RUN" = "true" ]; then
+                  self_edit_note="skipped (edits the autopilot; needs a human; arming state unreadable, dry run)"
+                elif disarm_pr "$PR_NUMBER"; then
+                  self_edit_note="skipped (edits the autopilot; needs a human; arming state unreadable, disarmed)"
                 else
-                  self_edit_note="skipped (edits the autopilot; needs a human; would disarm, dry run)"
+                  self_edit_note="skipped (edits the autopilot; needs a human; ARMING STATE UNKNOWN, check by hand)"
                 fi
               fi
               echo "PR #$PR_NUMBER: $self_edit_note" \
@@ -215,15 +241,28 @@ jobs:
               fi
             done
             if [ "$arm" = "true" ] && [ -n "$head" ]; then
-              done_list="$done_list arm"
-              if [ "$DRY_RUN" != "true" ]; then
-                gh pr merge --auto --squash "$PR_NUMBER" --repo "$REPO" --match-head-commit "$head"
+              # Read the override labels again: a human may have added one after
+              # the decision, and the arm call pins only the head SHA, so a label
+              # change alone would not stop it. A failed read withholds the arm.
+              overrides="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels \
+                -q '[.labels[].name] | map(select(. == "do-not-merge" or . == "needs human review")) | join(", ")')" \
+                || overrides="label read failed"
+              if [ -n "$overrides" ]; then
+                done_list="$done_list arm withheld (${overrides})"
+              else
+                done_list="$done_list arm"
+                if [ "$DRY_RUN" != "true" ]; then
+                  gh pr merge --auto --squash "$PR_NUMBER" --repo "$REPO" --match-head-commit "$head"
+                fi
               fi
             fi
             if [ "$disarm" = "true" ]; then
-              done_list="$done_list disarm"
-              if [ "$DRY_RUN" != "true" ]; then
-                gh pr merge --disable-auto "$PR_NUMBER" --repo "$REPO" || true
+              if [ "$DRY_RUN" = "true" ]; then
+                done_list="$done_list disarm"
+              elif disarm_pr "$PR_NUMBER"; then
+                done_list="$done_list disarm"
+              else
+                done_list="$done_list DISARM FAILED"
               fi
             fi
 
