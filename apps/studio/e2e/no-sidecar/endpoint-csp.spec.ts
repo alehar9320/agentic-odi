@@ -82,7 +82,13 @@ test.describe("a host policy that refuses the configured provider", () => {
       }
     }, ENDPOINT);
 
-    // Settings: the capability list says what happened beside the model.
+    // Settings: the capability list says what happened beside the model. The
+    // panel opens one named section at a time, and the capabilities live in
+    // Connections, one click away through the index.
+    await page
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name: "Connections", exact: true })
+      .click();
     await expect(page.getByRole("listitem").filter({ hasText: SENTENCE })).toBeVisible();
     // Only the model was refused. Local data still answers.
     await expect(

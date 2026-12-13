@@ -4,7 +4,13 @@ import "fake-indexeddb/auto";
 import { openDB } from "idb";
 
 import { IndexedDbLocalStore } from "./indexedDbStore";
-import { DB_NAME, DB_VERSION } from "./migrations";
+import {
+  BACKFILL_IDENTITY,
+  DB_NAME,
+  DB_VERSION,
+  IDENTITY_BACKFILL_KEY,
+  IDENTITY_STORES,
+} from "./migrations";
 import { MemoryLocalStore } from "./memoryStore";
 import type { LocalStore, StoredJob, StoredOutcome, StoredStep, StoredTurn } from "./types";
 
@@ -259,9 +265,29 @@ describe("IndexedDbLocalStore", () => {
     const store = await makeStore();
     const after = await rowsOf(DB_NAME, DB_VERSION);
 
-    // Every row in all seven v1 stores survives the upgrade, byte for byte.
+    // Every row in all seven v1 stores survives the upgrade; the identity seam
+    // (#1294) adds a workspace and an author to each one.
     for (const name of Object.keys(before)) {
-      expect(after[name], `rows in ${name}`).toEqual(before[name]);
+      if (name === "meta") {
+        // The backfill records the stores it stamped in `meta` (#1294), so the
+        // sequence counter is joined by exactly one marker row.
+        expect(after.meta, "rows in meta").toEqual(
+          expect.arrayContaining([
+            ...(before.meta as unknown[]),
+            {
+              key: IDENTITY_BACKFILL_KEY,
+              value: { version: DB_VERSION, stores: [...IDENTITY_STORES] },
+            },
+          ]),
+        );
+        expect(after.meta, "rows in meta").toHaveLength(before.meta.length + 1);
+        continue;
+      }
+      const owned = (IDENTITY_STORES as readonly string[]).includes(name);
+      const expected = (before[name] as Record<string, unknown>[]).map((row) =>
+        owned ? { ...BACKFILL_IDENTITY, ...row } : row,
+      );
+      expect(after[name], `rows in ${name}`).toEqual(expected);
     }
     // The later stores are added, and they start empty.
     expect(after.outbox).toEqual([]);

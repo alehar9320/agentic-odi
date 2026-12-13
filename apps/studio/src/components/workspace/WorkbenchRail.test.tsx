@@ -72,6 +72,7 @@ describe("WorkbenchRail", () => {
     studio.canvas = canvas({
       outcomes: [{ id: "O-1", evidence: "a quote" }, { id: "O-2" }],
       steps: [{ id: "S-1" }],
+      evidence: [{ id: "E-1" }],
     });
 
     render(<WorkbenchRail />);
@@ -81,6 +82,35 @@ describe("WorkbenchRail", () => {
     expect(
       screen.getByRole("button", { name: "What customers said, 1 signal" }),
     ).toBeInTheDocument();
+  });
+
+  it("counts the evidence records the lens lists, not the outcomes with a note", () => {
+    // Three outcomes carry a note but only one record was stored: the chip used
+    // to promise 3 and the lens showed 1.
+    studio.canvas = canvas({
+      outcomes: [
+        { id: "O-1", evidence: "a quote" },
+        { id: "O-2", evidence: "another" },
+        { id: "O-3", evidence: "a third" },
+      ],
+      evidence: [{ id: "E-1" }],
+    });
+
+    render(<WorkbenchRail />);
+
+    expect(screen.getByRole("button", { name: "What customers said, 1 signal" })).toBeInTheDocument();
+  });
+
+  it("leaves a dismissed note out of the count its lens does not show", () => {
+    studio.canvas = canvas({ outcomes: [{ id: "O-1" }] });
+    studio.memory = [
+      { id: "o-1", text: "Owns activation.", status: "confirmed" },
+      { id: "o-2", text: "Retired note.", status: "dismissed" },
+    ] as never;
+
+    render(<WorkbenchRail />);
+
+    expect(screen.getByRole("button", { name: "What I know, 1 note" })).toBeInTheDocument();
   });
 
   it("takes focus when it is activated, so the lens it opens can give it back (#810)", () => {

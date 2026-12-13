@@ -225,3 +225,76 @@ def test_resolved_plan_survives_a_reopen(tmp_path) -> None:
         assert resolved.answers == ["a", "b", "c"]
     finally:
         reopened.close()
+
+
+def test_a_fresh_plan_blocks_the_older_answer(memory: StudioMemory) -> None:
+    # Answering A then opening B must not let the score through on A's answers:
+    # the fresh questions are the point of the second plan.
+    conversation_id = _conversation(memory)
+    first = memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS)
+    memory.answer_score_plan(first.id, ["a", "b", "c"])
+    memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS)
+
+    assert memory.resolved_score_plan(conversation_id, STATEMENT) is None
+
+
+def test_a_plan_for_one_job_does_not_answer_another_job(memory: StudioMemory) -> None:
+    # Two jobs can share an outcome statement; answers about the first job may
+    # not unlock a score for the second.
+    conversation_id = _conversation(memory)
+    plan = memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS, job_id="JOB-1")
+    memory.answer_score_plan(plan.id, ["a", "b", "c"])
+
+    assert memory.resolved_score_plan(conversation_id, STATEMENT, "JOB-1") is not None
+    assert memory.resolved_score_plan(conversation_id, STATEMENT, "JOB-2") is None
+
+
+def test_a_conversation_plan_answers_any_job(memory: StudioMemory) -> None:
+    # A plan opened without a job belongs to the conversation and covers a score
+    # on any of its jobs.
+    conversation_id = _conversation(memory)
+    plan = memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS)
+    memory.answer_score_plan(plan.id, ["a", "b", "c"])
+
+    assert memory.resolved_score_plan(conversation_id, STATEMENT, "JOB-1") is not None
+
+
+def test_a_second_resolve_cannot_overwrite_the_first(memory: StudioMemory) -> None:
+    conversation_id = _conversation(memory)
+    plan = memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS)
+    memory.answer_score_plan(plan.id, ["first", "first", "first"])
+
+    with pytest.raises(MemoryError):
+        memory.answer_score_plan(plan.id, ["second", "second", "second"])
+
+    stored = memory.get_score_plan(plan.id)
+    assert stored is not None
+    assert stored.answers == ["first", "first", "first"]
+
+
+def test_a_bare_today_question_is_not_a_workaround_question(memory: StudioMemory) -> None:
+    # "today" alone says nothing about the workaround or its cost, so a set built
+    # from it is refused.
+    conversation_id = _conversation(memory)
+    with pytest.raises(MemoryError):
+        memory.open_score_plan(
+            conversation_id,
+            STATEMENT,
+            [
+                "Who feels this problem most sharply today?",
+                "How important is this outcome to them?",
+                "How satisfied are they with it?",
+            ],
+        )
+
+
+def test_the_answers_are_readable_for_the_next_turn(memory: StudioMemory) -> None:
+    conversation_id = _conversation(memory)
+    plan = memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS)
+    memory.answer_score_plan(plan.id, ["analysts", "a spreadsheet", "two hours a week"])
+
+    recent = memory.recent_resolved_score_plans(conversation_id)
+
+    assert [entry.answers for entry in recent] == [
+        ["analysts", "a spreadsheet", "two hours a week"]
+    ]

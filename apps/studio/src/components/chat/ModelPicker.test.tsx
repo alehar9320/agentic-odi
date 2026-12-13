@@ -28,7 +28,7 @@ vi.mock("../../api/studioApi", () => ({
 }));
 
 function trigger() {
-  return screen.getByRole("button", { name: /Model: alpha/ });
+  return screen.getByRole("button", { name: /Model alpha/ });
 }
 
 describe("ModelPicker", () => {

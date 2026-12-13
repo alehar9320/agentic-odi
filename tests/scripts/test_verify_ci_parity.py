@@ -163,7 +163,7 @@ def test_an_empty_diff_fails_instead_of_passing(monkeypatch) -> None:
 def test_a_diff_that_selects_no_check_fails_instead_of_passing(monkeypatch) -> None:
     """The guard, tested directly: a planner returning nothing is an error."""
     monkeypatch.setattr(verify, "get_changed_files", lambda base, head: ["docs/testing.md"])
-    monkeypatch.setattr(verify, "plan_changed", lambda files: [])
+    monkeypatch.setattr(verify, "plan_changed", lambda files, **_kw: [])
     calls: list[tuple] = []
     monkeypatch.setattr(verify, "run_cmd", lambda *args, **kwargs: calls.append(args) or (0, 0.0))
 

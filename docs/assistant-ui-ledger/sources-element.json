@@ -1,0 +1,8 @@
+{
+  "capability": "`sources` Element (and `elements-href` utility)",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Upstream source/citation badge Element issues external favicon requests; vendor only after stripping remote favicon fetches and protocol-allowlisting links (`http:`/`https:`)."
+}

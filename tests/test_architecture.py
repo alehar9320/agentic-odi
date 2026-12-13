@@ -202,6 +202,7 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
     "domain": (
         "models",
         "evaluation",
+        "autocomplete",
         "mapping",
         "corpus",
         "alternatives",

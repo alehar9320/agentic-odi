@@ -1,0 +1,8 @@
+{
+  "capability": "`useExternalStoreRuntime`",
+  "group": "runtime-store-and-adapters",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/StudioRuntime.tsx",
+  "delivered": "#238",
+  "notes": "The bridge itself: the sidecar's store, presented as a thread."
+}

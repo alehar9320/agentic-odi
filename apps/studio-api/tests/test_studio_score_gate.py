@@ -337,3 +337,99 @@ def test_an_unscored_outcome_is_never_gated(monkeypatch) -> None:
 
     assert [name for name, _ in _Mcp.calls] == ["add_outcome"]
     assert not [data for name, data in events if name == "score_gate"]
+
+
+def test_update_outcome_is_gated_like_add_outcome(monkeypatch) -> None:
+    # The Studio exposes every MCP tool, so a model could score by updating an
+    # existing outcome. That path needs the same plan.
+    _install(
+        monkeypatch,
+        [
+            _FakeStream(
+                [
+                    _chunk(
+                        tool_calls=[
+                            _tool_call(
+                                json.dumps({"id": "OUT-1", "satisfaction": 3.0}),
+                                "update_outcome",
+                            )
+                        ]
+                    )
+                ]
+            ),
+            _FakeStream([_chunk(content="I should ask you first.")]),
+        ],
+    )
+    memory = StudioMemory(":memory:")
+    try:
+        events = _collect(_request(), memory)
+    finally:
+        memory.close()
+
+    assert _Mcp.calls == []
+    assert "score_gate" in [name for name, _ in events]
+
+
+def test_a_plan_that_expires_between_the_reads_fails_closed(monkeypatch) -> None:
+    # The gate and the basis write read the plan separately. If the second read
+    # finds nothing, the write is refused rather than sent with the model's own
+    # claim_check.
+    _install(
+        monkeypatch,
+        [
+            _FakeStream(
+                [
+                    _chunk(
+                        tool_calls=[
+                            _tool_call(
+                                json.dumps(
+                                    {
+                                        "job_id": "JOB-1",
+                                        "statement": STATEMENT,
+                                        "importance": 8.6,
+                                        "claim_check": {"basis": "the model said so"},
+                                    }
+                                ),
+                                "add_outcome",
+                            )
+                        ]
+                    )
+                ]
+            ),
+            _FakeStream([_chunk(content="The plan expired.")]),
+        ],
+    )
+    memory = StudioMemory(":memory:")
+    conversation = memory.create_conversation()
+    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS)
+    memory.answer_score_plan(plan.id, ["a", "b", "c"])
+    calls: list[Any] = []
+    original = chat._resolved_plan_for
+
+    def _expires(*args: Any, **kwargs: Any) -> Any:
+        calls.append(args)
+        return original(*args, **kwargs) if len(calls) == 1 else None
+
+    monkeypatch.setattr(chat, "_resolved_plan_for", _expires)
+    try:
+        events = _collect(_request(conversation_id=conversation.id), memory)
+    finally:
+        memory.close()
+
+    assert _Mcp.calls == []
+    gate = next(data for name, data in events if name == "score_gate")
+    assert "expired" in gate["reason"]
+
+
+def test_the_person_answers_reach_the_next_turn() -> None:
+    memory = StudioMemory(":memory:")
+    conversation = memory.create_conversation()
+    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS)
+    memory.answer_score_plan(plan.id, ["analysts", "a spreadsheet", "two hours a week"])
+    try:
+        context = chat._score_plan_context(memory, conversation.id)
+    finally:
+        memory.close()
+
+    assert "two hours a week" in context
+    assert STATEMENT in context

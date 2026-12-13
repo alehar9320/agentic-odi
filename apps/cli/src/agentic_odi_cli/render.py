@@ -329,7 +329,8 @@ def render_job_summary(
     missing = [stage for stage in range(1, JOB_MAP_STAGES + 1) if stage not in covered]
     scored = [item for item in outcomes if isinstance(item.get("opportunity_score"), (int, float))]
     ranked = sorted(scored, key=lambda item: item["opportunity_score"], reverse=True)
-    underserved = [item for item in ranked if item["opportunity_score"] > 10][:top]
+    underserved_all = [item for item in ranked if item["opportunity_score"] > 10]
+    underserved = underserved_all[: max(top, 0)]
 
     if as_json:
         return _json(
@@ -337,6 +338,7 @@ def render_job_summary(
                 "job": job,
                 "step_count": len(steps),
                 "outcome_count": len(outcomes),
+                "underserved_count": len(underserved_all),
                 "underserved": underserved,
                 "phase_coverage": {"covered": covered, "missing": missing},
             }
@@ -356,7 +358,7 @@ def render_job_summary(
                         else ""
                     ),
                 ),
-                ("outcomes", f"{len(outcomes)} captured, {len(underserved)} underserved"),
+                ("outcomes", f"{len(outcomes)} captured, {len(underserved_all)} underserved"),
             ]
         )
     ]
@@ -372,6 +374,11 @@ def render_job_summary(
                 ],
                 empty="No outcome scores above 10 yet.",
             )
+        )
+    elif underserved_all:
+        lines.append("")
+        lines.append(
+            f"{len(underserved_all)} underserved outcome(s) score above 10; showing 0 (--top 0)."
         )
     else:
         lines.append("")
@@ -942,3 +949,154 @@ def render_candidate_list(items: Any, *, as_json: bool) -> str:
         ],
         empty="No outcome candidates found.",
     )
+
+
+def render_duplicate_groups(payload: Any, *, as_json: bool) -> str:
+    """Render suggested duplicate candidate groups as a table or JSON."""
+    if as_json:
+        return _json(payload)
+    groups = payload.get("groups", []) if isinstance(payload, dict) else payload
+    if not isinstance(groups, list):
+        return str(payload)
+    return _table(
+        ("group", "candidate_ids"),
+        [
+            (str(index), ", ".join(str(candidate_id) for candidate_id in group))
+            for index, group in enumerate(groups, start=1)
+        ],
+        empty="No duplicate candidates suggested.",
+    )
+
+
+def render_candidate_merge(payload: Any, *, as_json: bool) -> str:
+    """Render a group merge: the target outcome, new evidence, merged candidates."""
+    if not isinstance(payload, dict):
+        return _json(payload) if as_json else str(payload)
+    if as_json:
+        return _json(payload)
+    outcome = payload.get("outcome") or {}
+    evidence = payload.get("evidence") or []
+    merged = payload.get("merged") or []
+    return _block(
+        [
+            ("outcome_id", outcome.get("id", "")),
+            ("statement", outcome.get("statement", "")),
+            ("evidence_added", len(evidence)),
+            (
+                "candidates_merged",
+                ", ".join(str(item.get("id", "")) for item in merged) or "none",
+            ),
+        ]
+    )
+
+
+def render_link_list(items: Any, *, as_json: bool) -> str:
+    """Render links as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "source", "target", "relationship"),
+        [
+            (
+                str(item.get("id", "")),
+                f"{item.get('source_type', '')}:{item.get('source_id', '')}",
+                f"{item.get('target_type', '')}:{item.get('target_id', '')}",
+                str(item.get("relationship_type", "")),
+            )
+            for item in items
+        ],
+        empty="No links found.",
+    )
+
+
+def render_solution(item: Any, *, as_json: bool) -> str:
+    """Render one proposed solution as a labelled block or JSON."""
+    if not isinstance(item, dict):
+        return _json(item) if as_json else str(item)
+    if as_json:
+        return _json(item)
+    return _block(
+        [
+            ("id", item.get("id", "")),
+            ("title", item.get("title", "")),
+            ("hypothesis", item.get("hypothesis", "")),
+            ("status", item.get("status", "")),
+            ("strategy_path", item.get("strategy_path") or ""),
+            ("outcome_ids", ", ".join(item.get("outcome_ids", [])) or ""),
+            ("evidence_ids", ", ".join(item.get("evidence_ids", [])) or ""),
+            ("created_at", item.get("created_at", "")),
+        ]
+    )
+
+
+def render_solution_list(items: Any, *, as_json: bool) -> str:
+    """Render proposed solutions as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "title", "status", "strategy_path", "outcomes"),
+        [
+            (
+                str(item.get("id", "")),
+                _truncate(str(item.get("title", ""))),
+                str(item.get("status", "")),
+                str(item.get("strategy_path") or ""),
+                str(len(item.get("outcome_ids", []))),
+            )
+            for item in items
+        ],
+        empty="No solutions found.",
+    )
+
+
+def render_candidate_acceptance(result: Any, *, as_json: bool) -> str:
+    """Render an acceptance: the new outcome, its score, and the evidence quote."""
+    if not isinstance(result, dict):
+        return _json(result) if as_json else str(result)
+    if as_json:
+        return _json(result)
+    outcome = result.get("outcome", {})
+    return f"Outcome created: {outcome.get('id', '')}"
+
+
+def render_review_prompt(
+    position: int,
+    total: int,
+    candidate: dict[str, Any],
+    quote: dict[str, Any] | None,
+) -> str:
+    """One review step: the progress line, the statement, and its source quote.
+
+    The candidate statement and the verbatim quote stay paired so a person
+    decides with the evidence in view.
+    """
+    lines = [f"[{position}/{total}] {candidate.get('id', '')}"]
+    statement = str(candidate.get("statement", "")).strip()
+    lines.append(f"  statement  {statement}")
+    if quote is not None:
+        speaker = quote.get("speaker")
+        prefix = f"{speaker}: " if speaker else ""
+        lines.append(f"  quote      {prefix}{quote.get('text', '')}")
+    else:
+        lines.append("  quote      (the source quote is missing)")
+    if candidate.get("confidence") is not None:
+        lines.append(f"  confidence {_num(candidate.get('confidence'))}")
+    return "\n".join(lines)
+
+
+def render_review_summary(result: dict[str, Any]) -> str:
+    """The end-of-pass tally: what was accepted, merged, rejected, or skipped."""
+    parts = [
+        f"accepted {result.get('accepted', 0)}",
+        f"merged {result.get('merged', 0)}",
+        f"rejected {result.get('rejected', 0)}",
+        f"skipped {result.get('skipped', 0)}",
+    ]
+    failed = result.get("failed", 0)
+    if failed:
+        parts.append(f"failed {failed}")
+    return "Review complete: " + ", ".join(parts) + "."

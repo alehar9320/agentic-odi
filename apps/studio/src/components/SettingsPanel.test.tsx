@@ -106,7 +106,7 @@ beforeEach(() => {
 });
 
 describe("SettingsPanel sections", () => {
-  it("offers five named sections in order and opens Model first", () => {
+  it("offers six named sections in order and opens Model first", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext());
 
     renderPanel();
@@ -116,7 +116,7 @@ describe("SettingsPanel sections", () => {
       within(index)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["Model", "Connections", "Data", "Updates", "About"]);
+    ).toEqual(["Profile", "Model", "Connections", "Data", "Updates", "About"]);
     expect(within(index).getByRole("button", { name: "Model" })).toHaveAttribute(
       "aria-current",
       "true",
@@ -362,7 +362,7 @@ describe("SettingsPanel capabilities", () => {
 
     const llmRow = screen.getByText(/sidecar model proxy/i).closest("li");
     expect(llmRow).toBeInTheDocument();
-    expect(llmRow?.textContent).toMatch(/unavailable/);
+    expect(llmRow?.textContent).toMatch(/optional \(local service\)/i);
   });
 
   it("says a configured endpoint is not checked instead of unavailable (#515)", () => {
@@ -503,7 +503,7 @@ describe("SettingsPanel connection survey", () => {
     renderPanel();
     openSection("Connections");
 
-    expect(await screen.findByText("unavailable")).toBeInTheDocument();
+    expect(await screen.findByText("optional — not connected")).toBeInTheDocument();
     expect(surveyConnections).toHaveBeenCalledOnce();
     expect(recheckConnections).not.toHaveBeenCalled();
   });
@@ -523,8 +523,10 @@ describe("SettingsPanel section modules", () => {
     expect(screen.getByRole("heading", { name: /studio bridge/i })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^model$/i })).toBeNull();
 
-    openSection("Data");
+    openSection("Profile");
     expect(screen.getByLabelText(/your name/i)).toBeInTheDocument();
+
+    openSection("Data");
     expect(screen.getByRole("heading", { name: /^data$/i })).toBeInTheDocument();
 
     openSection("Updates");

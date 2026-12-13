@@ -14,7 +14,7 @@ import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 
 import { formatFileSize, preparedAttachmentById } from "./attachments";
 import { CheckIcon, ChevronDownIcon, SparkIcon } from "../components/icons";
-import { mdComponents, mdRemarkPlugins } from "../components/chat/Markdown";
+import { mdPrimitiveComponents, mdRemarkPlugins } from "../components/chat/Markdown";
 import { useStudio } from "../state/StudioContext";
 import type { Claim } from "../types";
 import type { UiNode } from "../ui/protocol";
@@ -38,7 +38,7 @@ export function TextPart() {
       smooth={false}
       preprocess={hideMarkers}
       remarkPlugins={mdRemarkPlugins}
-      components={mdComponents}
+      components={mdPrimitiveComponents}
     />
   );
 }
@@ -265,7 +265,7 @@ export function ReasoningPart() {
           smooth={false}
           preprocess={hideMarkers}
           remarkPlugins={mdRemarkPlugins}
-          components={mdComponents}
+          components={mdPrimitiveComponents}
         />
       </div>
     </div>

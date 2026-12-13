@@ -10,6 +10,8 @@ import {
   conversationToMarkdown,
   downloadJson,
   exportFilename,
+  messageFilename,
+  messageToMarkdown,
   workspaceExportFilename,
 } from "./export";
 
@@ -626,5 +628,47 @@ describe("brief document", () => {
     expect(briefFilename(exportedAt)).toBe(
       "agentic-odi-decision-brief-2026-10-24.md",
     );
+  });
+});
+
+describe("messageToMarkdown", () => {
+  it("exports a single assistant reply with claims, stripped markers, and surfaces", () => {
+    const markdown = messageToMarkdown(
+      {
+        id: "a-1",
+        parentId: "u-1",
+        role: "assistant",
+        content: "Rotation costs two engineer-days.",
+        parts: [
+          {
+            kind: "claims",
+            content: "Rotation costs two engineer-days. [[ev:e1]]",
+            claims: [
+              {
+                index: 0,
+                text: "Rotation costs two engineer-days.",
+                status: "cited",
+                evidence: [{ id: "e1", name: "Call with Acme", source_name: "Gong" }],
+              },
+            ],
+          },
+          { kind: "ui", id: "ui-1", node: surfaceCard() },
+        ],
+      },
+      exportedAt,
+    );
+
+    expect(markdown).toContain("# Agentic ODI reply");
+    expect(markdown).toContain("_Exported 2026-10-24._");
+    expect(markdown).toContain("_Citation labels name the record as it stood when the reply was written._");
+    expect(markdown).toContain(
+      "Rotation costs two engineer-days. (per Gong · Call with Acme, record e1)",
+    );
+    expect(markdown).not.toContain("[[ev:e1]]");
+    expect(markdown).toContain('"type": "outcome-card"');
+  });
+
+  it("formats reply filenames using ISO dates", () => {
+    expect(messageFilename(exportedAt)).toBe("agentic-odi-reply-2026-10-24.md");
   });
 });

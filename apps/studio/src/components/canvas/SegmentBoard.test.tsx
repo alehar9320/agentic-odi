@@ -92,7 +92,9 @@ describe("SegmentBoard", () => {
     const card = screen.getByLabelText("Segment: Platform engineers, secrets rotation");
     const members = within(card).getAllByRole("button", { name: /^Open O-/ });
     expect(members).toHaveLength(2);
-    expect(members[0]).toHaveTextContent("O-1");
+    // The id is the row's hover title and its accessible name, never visible text.
+    expect(members[0]).toHaveAttribute("title", "O-1");
+    expect(members[0]).not.toHaveTextContent("O-1");
     expect(members[0]).toHaveTextContent("Minimize the time to rotate a secret");
     expect(members[0]).toHaveTextContent("16.0");
     expect(members[1]).toHaveTextContent("12.0");

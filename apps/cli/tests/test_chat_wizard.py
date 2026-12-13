@@ -82,6 +82,79 @@ def test_wizard_local_preset(monkeypatch) -> None:
     assert len(saved) == 0
 
 
+def test_wizard_does_not_carry_key_to_a_new_provider_endpoint(monkeypatch) -> None:
+    """Switching providers with Enter at the key prompt must not inherit the old key."""
+    prompts = iter(
+        [
+            "anthropic",
+            "https://api.anthropic.com/v1",
+            "claude-opus-4-5",
+            "http://localhost:8000/mcp",
+        ]
+    )
+    monkeypatch.setattr("typer.prompt", lambda msg, default="": next(prompts))
+    monkeypatch.setattr("getpass.getpass", lambda msg="": "")
+    monkeypatch.setattr("typer.confirm", lambda msg, default=True: True)
+
+    saved: list = []
+    monkeypatch.setattr("agentic_odi_cli.wizard.save_llm_profile", lambda p: saved.append(p))
+
+    config = ChatConfig(
+        base_url="https://api.openai.com/v1",
+        api_key="sk-OPENAI-SECRET",
+        model="gpt-4o",
+        mcp_url="http://localhost:8000/mcp",
+    )
+    result = run_connect_wizard(config)
+
+    assert result is not None
+    assert result.base_url == "https://api.anthropic.com/v1"
+    assert result.api_key == ""
+    assert len(saved) == 1
+    assert saved[0].api_key == ""
+
+
+def test_wizard_does_not_carry_key_to_a_manually_changed_url(monkeypatch) -> None:
+    """Editing the Base URL with Enter at the key prompt must not inherit the key."""
+    prompts = iter(
+        ["local", "https://custom.example/v1", "local-tools-model", "http://localhost:8000/mcp"]
+    )
+    monkeypatch.setattr("typer.prompt", lambda msg, default="": next(prompts))
+    monkeypatch.setattr("getpass.getpass", lambda msg="": "")
+    monkeypatch.setattr("typer.confirm", lambda msg, default=True: True)
+
+    saved: list = []
+    monkeypatch.setattr("agentic_odi_cli.wizard.save_llm_profile", lambda p: saved.append(p))
+
+    result = run_connect_wizard(_config())
+
+    assert result is not None
+    assert result.base_url == "https://custom.example/v1"
+    assert result.api_key == ""
+    assert len(saved) == 1
+    assert saved[0].api_key == ""
+
+
+def test_wizard_keeps_key_when_the_endpoint_is_unchanged(monkeypatch) -> None:
+    """Reconfiguring the same endpoint with Enter keeps the current key."""
+    prompts = iter(
+        ["local", "http://localhost:8001/v1", "local-tools-model", "http://localhost:8000/mcp"]
+    )
+    monkeypatch.setattr("typer.prompt", lambda msg, default="": next(prompts))
+    monkeypatch.setattr("getpass.getpass", lambda msg="": "")
+    monkeypatch.setattr("typer.confirm", lambda msg, default=True: True)
+
+    saved: list = []
+    monkeypatch.setattr("agentic_odi_cli.wizard.save_llm_profile", lambda p: saved.append(p))
+
+    result = run_connect_wizard(_config())
+
+    assert result is not None
+    assert result.api_key == "local"
+    assert len(saved) == 1
+    assert saved[0].api_key == "local"
+
+
 def test_wizard_ctrl_c_returns_none(monkeypatch) -> None:
     """KeyboardInterrupt at the first prompt returns None."""
     monkeypatch.setattr(

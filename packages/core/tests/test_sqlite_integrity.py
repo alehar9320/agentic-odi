@@ -594,6 +594,25 @@ def test_prune_does_not_delete_the_backup_it_just_wrote(tmp_path, monkeypatch) -
     assert [path.name for path in backups.glob("odi-*.db")] == [written.name]
 
 
+def test_a_same_tick_pair_keeps_the_file_with_the_collision_suffix(tmp_path) -> None:
+    # Two backups can share a modification time on a filesystem with a coarse
+    # clock, and then the filename is the only thing left to order them. The
+    # suffixed name is the later write, so a keep=1 prune must keep it.
+    backups = tmp_path / "backups"
+    now = time.time()
+    _aged_backup(backups, "odi-20260101T000000Z.db", age_seconds=0, now=now)
+    _aged_backup(backups, "odi-20260101T000000Z-1.db", age_seconds=0, now=now)
+
+    newest = recovery.latest_backup("/home/me/.agentic-odi/odi.db", directory=backups)
+
+    assert newest is not None
+    assert newest.name == "odi-20260101T000000Z-1.db"
+    recovery.prune_backups(
+        "/home/me/.agentic-odi/odi.db", keep=1, directory=backups, now=datetime.now(timezone.utc)
+    )
+    assert [path.name for path in backups.glob("odi-*.db")] == ["odi-20260101T000000Z-1.db"]
+
+
 def test_a_zero_keep_falls_back_to_the_default(tmp_path, monkeypatch) -> None:
     backups = tmp_path / "backups"
     now = time.time()
