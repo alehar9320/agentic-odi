@@ -1327,6 +1327,11 @@ export function FindingCard({ node }: NodeProps) {
       ) : null}
 
       <ActionRow actions={readActions(node.props)} />
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* batch-scoring                                                       */
 /* ------------------------------------------------------------------ */
 
