@@ -507,6 +507,14 @@ export interface V2Mom {
   measures?: string[];
 }
 
+export interface StarterReference {
+  id: string;
+  title: string;
+  description: string;
+  sourceUrl: string;
+  sourceLabel: string;
+}
+
 export interface StudioBrief {
   product_name: string;
   product_url?: string;
@@ -521,6 +529,8 @@ export interface StudioBrief {
   evidence_at_hand?: string[];
   job_id?: string;
   v2mom?: V2Mom;
+  /** The starter reference this brief was initialized from, if any. */
+  starter_reference?: StarterReference;
 }
 
 /**
@@ -531,6 +541,7 @@ export interface StudioBrief {
 export interface StoredBrief extends StudioBrief {
   id: string;
   updated_at: string;
+  starter_reference?: StarterReference;
 }
 
 /**

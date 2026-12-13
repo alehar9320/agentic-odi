@@ -655,3 +655,164 @@
 .settings__tour-link:hover {
   color: var(--text);
 }
+
+/* ------------------------------------------------------------------ */
+/* StarterReferencePicker                                             */
+/* ------------------------------------------------------------------ */
+
+.starter-picker {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 8px;
+}
+
+.starter-picker__list {
+  display: grid;
+  gap: 8px;
+}
+
+.starter-picker__item {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.starter-picker__item:hover {
+  border-color: rgba(139, 140, 248, 0.4);
+  background: rgba(139, 140, 248, 0.06);
+}
+
+.starter-picker__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--accent);
+}
+
+.starter-picker__content {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.starter-picker__title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.starter-picker__description {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.starter-picker__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(139, 140, 248, 0.24);
+  background: rgba(139, 140, 248, 0.1);
+  color: var(--accent);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  flex: none;
+}
+
+.starter-picker__toggle {
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.starter-picker__toggle:hover {
+  border-color: rgba(139, 140, 248, 0.4);
+  background: rgba(139, 140, 248, 0.06);
+  color: var(--text);
+}
+
+.starter-picker__own {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.starter-picker__own:hover {
+  border-color: rgba(139, 140, 248, 0.4);
+  background: rgba(139, 140, 248, 0.06);
+  color: var(--text);
+}
+
+.starter-picker__note {
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--faint);
+}
+
+/* Compact mode adjustments */
+.starter-picker--compact .starter-picker__item {
+  padding: 10px 12px;
+}
+
+.starter-picker--compact .starter-picker__title {
+  font-size: 0.82rem;
+}
+
+.starter-picker--compact .starter-picker__description {
+  display: none;
+}
+
+.starter-picker--compact .starter-picker__badge {
+  font-size: 0.58rem;
+}
+
+/* Hero starters section */
+.hero__starters {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.hero__starters .starter-picker {
+  gap: 8px;
+}

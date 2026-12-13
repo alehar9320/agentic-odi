@@ -139,6 +139,7 @@ import type {
   Segment,
   Signal,
   SignalSubjectKind,
+  StarterReference,
   Strategy,
   StudioBrief,
   StudioConfig,
@@ -395,7 +396,11 @@ export interface StudioContextValue {
   saveBrief: (brief: StudioBrief) => void;
   /** True while the first-run context conversation is open. Never a modal. */
   setupOpen: boolean;
-  openSetup: () => void;
+  /** The starter reference the user picked in Hero or FirstRunWizard, waiting to be applied in IntroConversation. */
+  pendingStarterReference: StarterReference | null;
+  /** When true, IntroConversation should show the starter picker for selection (FirstRunWizard try-reference flow). */
+  showStarterPickerOnOpen: boolean;
+  openSetup: (options?: { starterReference?: StarterReference; showPicker?: boolean }) => void;
   closeSetup: () => void;
   canvas: CanvasData | null;
   canvasLoading: boolean;
@@ -839,6 +844,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // The context conversation is never a gate. It opens from the stage, from a
   // hint once the studio has answered something, from /start, or from Settings.
   const [setupOpen, setSetupOpen] = useState(false);
+  /** The starter reference the user picked in Hero or FirstRunWizard, waiting to be applied in IntroConversation. */
+  const [pendingStarterReference, setPendingStarterReference] = useState<StarterReference | null>(null);
+  /** When true, IntroConversation should show the starter picker for selection (FirstRunWizard try-reference flow). */
+  const [showStarterPickerOnOpen, setShowStarterPickerOnOpen] = useState(false);
   const [offlineReplyFor, setOfflineReplyFor] = useState<string | null>(null);
   const [canvasState, setCanvasState] = useState<CanvasState>(() => {
     const cached = loadCanvasCache();
@@ -1557,13 +1566,24 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const openSetup = useCallback(() => {
-    regions.closeDetail();
-    setSetupOpen(true);
-  }, [regions.closeDetail]);
+  const openSetup = useCallback(
+    (options?: { starterReference?: StarterReference; showPicker?: boolean }) => {
+      if (options?.starterReference) {
+        setPendingStarterReference(options.starterReference);
+      }
+      if (options?.showPicker) {
+        setShowStarterPickerOnOpen(true);
+      }
+      regions.closeDetail();
+      setSetupOpen(true);
+    },
+    [regions.closeDetail],
+  );
 
   const closeSetup = useCallback(() => {
     setSetupOpen(false);
+    setPendingStarterReference(null);
+    setShowStarterPickerOnOpen(false);
   }, []);
 
   const pushNotice = useCallback((text: string) => {
@@ -3546,6 +3566,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      pendingStarterReference,
+      showStarterPickerOnOpen,
       llmHealth,
       probeRetry,
       models,
@@ -3677,6 +3699,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      pendingStarterReference,
+      showStarterPickerOnOpen,
       llmHealth,
       probeRetry,
       models,

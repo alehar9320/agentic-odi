@@ -28,6 +28,7 @@ import type { StudioBrief, WorkspacePanelId } from "../../types";
 import { Composer } from "../chat/Composer";
 import { Markdown } from "../chat/Markdown";
 import { SparkIcon } from "../icons";
+import { StarterReferencePicker, type StarterReference } from "../../onboarding/StarterReferencePicker";
 
 const PANEL_COMMANDS = new Set<string>([
   "landscape",
@@ -187,6 +188,8 @@ export function IntroConversation() {
     pushToast,
     sendMessage,
     llmHealth,
+    pendingStarterReference,
+    showStarterPickerOnOpen,
   } = useStudio();
 
   const editing = Boolean(brief);
@@ -202,12 +205,84 @@ export function IntroConversation() {
   const [notice, setNotice] = useState<string | null>(null);
   const [editingRow, setEditingRow] = useState<IntroField | null>(null);
   const [rowValue, setRowValue] = useState("");
+  const [showStarterPicker, setShowStarterPicker] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const phase = phaseOf(draft);
   const current = phase.kind === "question" ? INTRO_TURNS[phase.index] : null;
   const team = deriveTeam(draft.answers.role);
+
+  const [selectedStarterReference, setSelectedStarterReference] = useState<StarterReference | null>(null);
+  const starterInitializedRef = useRef(false);
+  const pickerShownRef = useRef(false);
+
+  // Auto-apply pending reference from Hero click (pre-selected, no picker shown)
+  useEffect(() => {
+    const shouldInitialize =
+      pendingStarterReference &&
+      !editing &&
+      draft.turn === 0 &&
+      Object.keys(draft.answers).length === 0 &&
+      !selectedStarterReference &&
+      !starterInitializedRef.current;
+    if (shouldInitialize) {
+      starterInitializedRef.current = true;
+      setSelectedStarterReference(pendingStarterReference);
+      const starterDraft: IntroDraft = {
+        turn: SUMMARY_INDEX, // Jump straight to summary
+        answers: {
+          role: "Product Manager",
+          customer: "Early-stage startup founders",
+          win: "Ship features faster with AI-assisted development",
+          friction: "Current AI tools generate code but don't understand the codebase context",
+          evidence: "Team members report 30% time spent on boilerplate and context gathering",
+        },
+        quotes: {},
+        note: `Starter reference: ${pendingStarterReference.title} (${pendingStarterReference.sourceLabel})`,
+      };
+      applyDraft(starterDraft);
+    }
+  }, [pendingStarterReference, editing, draft.turn, draft.answers, selectedStarterReference, applyDraft]);
+
+  // Show starter picker for FirstRunWizard try-reference flow
+  useEffect(() => {
+    const shouldShowPicker =
+      showStarterPickerOnOpen &&
+      !editing &&
+      draft.turn === 0 &&
+      Object.keys(draft.answers).length === 0 &&
+      !selectedStarterReference &&
+      !pickerShownRef.current;
+    if (shouldShowPicker) {
+      pickerShownRef.current = true;
+      setShowStarterPicker(true);
+    }
+  }, [showStarterPickerOnOpen, editing, draft.turn, draft.answers, selectedStarterReference]);
+
+  function handleStarterSelect(reference: StarterReference) {
+    setShowStarterPicker(false);
+    setSelectedStarterReference(reference);
+    // Pre-fill the draft with the starter reference data and jump to summary
+    const starterDraft: IntroDraft = {
+      turn: SUMMARY_INDEX,
+      answers: {
+        role: "Product Manager",
+        customer: "Early-stage startup founders",
+        win: "Ship features faster with AI-assisted development",
+        friction: "Current AI tools generate code but don't understand the codebase context",
+        evidence: "Team members report 30% time spent on boilerplate and context gathering",
+      },
+      quotes: {},
+      note: `Starter reference: ${reference.title} (${reference.sourceLabel})`,
+    };
+    applyDraft(starterDraft);
+  }
+
+  function handleStartOwn() {
+    setShowStarterPicker(false);
+    // Continue with normal empty draft
+  }
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -371,6 +446,7 @@ export function IntroConversation() {
       team: fields.team,
       evidence_at_hand: fields.evidence_at_hand,
       v2mom: draft.note ? { ...brief?.v2mom, vision: draft.note } : brief?.v2mom,
+      starter_reference: selectedStarterReference ?? undefined,
     };
     const jobName = context.job_statement || context.product_name;
     const description = [context.target_user, context.core_problem]
@@ -471,6 +547,15 @@ export function IntroConversation() {
       </div>
       <div ref={scrollRef} className="chat__scroll">
         <div className="chat__thread setup">
+          {showStarterPicker && pendingStarterReference && (
+            <div className="setup__starter-picker" aria-label="Choose a starter reference">
+              <StarterReferencePicker
+                mode="full"
+                onSelect={handleStarterSelect}
+                onStartOwn={handleStartOwn}
+              />
+            </div>
+          )}
           <div className="setup__turns" role="log" aria-live="polite">
             {history}
             {current ? <AssistantTurn content={questionContent(draft.turn)} /> : null}

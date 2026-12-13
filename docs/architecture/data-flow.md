@@ -172,6 +172,9 @@ apps/studio SPA
   -> GET|PUT /api/brief, GET|POST /api/observations
   -> ODIService -> Repository (append-only event log; `BRIEF_SAVED`,
      `OBSERVATION_CREATED`)
+  -> `starter_reference` field on `StudioBrief` / `StoredBrief` records the
+     YC RFS topic the user started from (id, title, description, sourceUrl,
+     sourceLabel) for provenance; it does not affect ODI logic.
 
 apps/studio SPA
   -> POST /api/settings {api_key}

@@ -4167,6 +4167,42 @@ button.message__tag:hover {
   line-height: 1.5;
 }
 
+.setup__starter-picker {
+  width: calc(100% - 44px);
+  max-width: 720px;
+  margin: 8px auto 0;
+  padding: 16px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.setup__starter-picker .starter-picker {
+  gap: 10px;
+}
+
+.setup__starter-picker .starter-picker__item {
+  padding: 12px 14px;
+}
+
+.setup__starter-picker .starter-picker__title {
+  font-size: 0.9rem;
+}
+
+.setup__starter-picker .starter-picker__description {
+  font-size: 0.8rem;
+}
+
+.setup__starter-picker .starter-picker__own {
+  margin-top: 8px;
+  padding: 12px 16px;
+  font-size: 0.9rem;
+}
+
+.setup__starter-picker .starter-picker__note {
+  margin-top: 12px;
+  font-size: 0.78rem;
+}
 
 
 /* ------------------------------------------------------------------ */

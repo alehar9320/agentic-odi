@@ -206,7 +206,9 @@ export function FirstRunWizard() {
       return;
     }
     if (activeGoal.destination.kind === "setup") {
-      openSetup();
+      // For try-reference goal, show the starter picker in IntroConversation
+      const showPicker = activeGoal.id === "try-reference";
+      openSetup({ showPicker });
     } else if (activeGoal.destination.kind === "chat") {
       // Some starting points are a conversation, not a view: close the setup
       // questions so the chosen thread has the stage.
