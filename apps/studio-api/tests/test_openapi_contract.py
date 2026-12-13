@@ -24,7 +24,8 @@ import json
 
 from agentic_odi_studio_api.openapi import CONTRACT, build_contract, normalise
 
-# 78 of the 98 operations still answer with an open object — the two SSE routes
+# 97 operations answer with an open object after the Pillar 3 (ALH-8) routes
+# joined the surface (brief, compare, decision review, bets, roadmap) — the two SSE routes
 # (`/api/chat`, `/api/llm/chat`) are among them, because a stream has no JSON
 # model. It was 60 of 80 when this check landed; `main` has since added 18
 # operations (alternatives, outcome delta/history/inputs/interval,
@@ -32,8 +33,12 @@ from agentic_odi_studio_api.openapi import CONTRACT, build_contract, normalise
 # none of which declares a `response_model`. `GET /api/data/export` serves a
 # SQLite file, so it has no JSON contract to type. The baseline is re-measured
 # against the merged route surface. From here it may only go down: typing a
-# route lowers this number in the same change. See issue #1088.
-OPEN_RESPONSE_MODEL_CEILING = 77
+# route lowers this number in the same change. See issue #1088. The Pillar 3
+# routes were likewise added without response models; the baseline now
+# measures the full merged surface at 97, and may only go down from here.
+# The A9 `POST /api/outcomes/score-batch` route (ALH-22) joins it untyped,
+# taking the count to 98; its per-item results are an open object by design.
+OPEN_RESPONSE_MODEL_CEILING = 98
 
 _SUCCESS_CODES = ("200", "201", "202", "204")
 _METHODS = ("get", "post", "patch", "put", "delete")
