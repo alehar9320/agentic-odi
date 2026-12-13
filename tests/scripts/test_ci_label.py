@@ -136,6 +136,29 @@ def test_changes_requested_is_blocked_even_with_ci_running():
     )
 
 
+def test_a_superseded_changes_requested_does_not_block_when_approved():
+    assert compute_ci_labels(
+        labels(
+            review_decision="APPROVED",
+            check_runs=[check(status="IN_PROGRESS")],
+            reviews=[{"state": "CHANGES_REQUESTED"}, {"state": "APPROVED"}],
+        )
+    ) == {LABEL}
+
+
+def test_the_folded_decision_blocks_even_after_an_approval():
+    assert (
+        compute_ci_labels(
+            labels(
+                review_decision="CHANGES_REQUESTED",
+                check_runs=[check(status="IN_PROGRESS")],
+                reviews=[{"state": "APPROVED"}],
+            )
+        )
+        == set()
+    )
+
+
 def test_approved_review_does_not_block():
     assert compute_ci_labels(
         labels(check_runs=[check(status="IN_PROGRESS")], reviews=[{"state": "APPROVED"}])
