@@ -7,11 +7,11 @@ import logging
 import shutil
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import urlparse
 
 import httpx
@@ -23,6 +23,10 @@ from agentic_odi_connectors.registry import (
     DuplicateConnectorError,
 )
 from agentic_odi_core import (
+    V2MOM,
+    CandidateNotFoundError,
+    CandidateStatus,
+    DecisionNotFoundError,
     EvidenceNotFoundError,
     InvalidOutcomeStatementError,
     JobNotFoundError,
@@ -33,10 +37,13 @@ from agentic_odi_core import (
     OutcomeProposal,
     OutcomeStatementError,
     ProposalStatus,
+    QuoteNotFoundError,
+    Rejection,
     SegmentNotFoundError,
     StepNotFoundError,
     ToolName,
     ValueOutOfRangeError,
+    compute_opportunity_score,
     error_status,
     invalid_strategy_request,
     manual_claim_check,
@@ -47,7 +54,8 @@ from agentic_odi_core.models import V2MOM as CoreV2MOM
 from agentic_odi_core.recovery import snapshot_database
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
-from fastapi import APIRouter, Query, Request
+from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
 from starlette.background import BackgroundTask
@@ -72,6 +80,9 @@ from agentic_odi_studio_api.studio.memory import (
     ObservationNotFoundError,
     StudioMemory,
 )
+from agentic_odi_studio_api.studio.memory import (
+    MemoryError as StudioMemoryError,
+)
 from agentic_odi_studio_api.studio.probes import (
     DEFAULT_BASE_URL,
     defaults,
@@ -82,12 +93,15 @@ from agentic_odi_studio_api.studio.probes import (
     save_profile,
 )
 from agentic_odi_studio_api.studio.schemas import (
+    AcceptSegmentCandidateRequest,
     AddAlternativeRequest,
     AddConnectorRequest,
     AddCustomerOutcomeRequest,
     AddEvidenceRequest,
     AddOutcomeRequest,
+    AddSegmentRequest,
     AddStepRequest,
+    AdvanceBetRequest,
     ApprovalDecisionRequest,
     ApprovalDecisionResponse,
     ApproveProposalRequest,
@@ -95,6 +109,7 @@ from agentic_odi_studio_api.studio.schemas import (
     CapabilitiesResponse,
     CapabilityItem,
     ChatRequest,
+    ChooseStrategyRequest,
     ClaimOut,
     ConnectorListItem,
     ConnectorOperationResponse,
@@ -102,6 +117,7 @@ from agentic_odi_studio_api.studio.schemas import (
     ConversationResponse,
     ConversationTreeResponse,
     CreateJobRequest,
+    DecideCandidateRequest,
     LatestConversationResponse,
     LinkAlternativeRequest,
     LinkOutcomeRequest,
@@ -119,13 +135,18 @@ from agentic_odi_studio_api.studio.schemas import (
     ObservationResponse,
     ObservationUpdateRequest,
     OkResponse,
+    OutcomeEvidenceResponse,
     PromoteEvidenceRequest,
     ProposalOut,
     ProposeOutcomeRequest,
     ProposeStrategyRequest,
+    RecordBetRequest,
+    RecordDecisionRequest,
     RejectProposalRequest,
+    ReviewDecisionRequest,
     SaveConfigRequest,
     ScheduleWorkRequest,
+    SetOutcomeValueRequest,
     SettingsResponse,
     SettingsUpdateRequest,
     SharedArtifactResponse,
@@ -136,6 +157,9 @@ from agentic_odi_studio_api.studio.schemas import (
     StoreObservationResponse,
     StoreObservationUpdateRequest,
     StudioBrief,
+    ThesisEnvelope,
+    ThesisListEnvelope,
+    ThesisRequest,
     TraceabilityReportResponse,
     TurnNode,
     UpdateConversationRequest,
@@ -143,6 +167,8 @@ from agentic_odi_studio_api.studio.schemas import (
     UpdateJobRequest,
     UpdateOutcomeRequest,
     UpdateStepRequest,
+    V2MOMRequest,
+    VisionEnvelope,
 )
 from agentic_odi_studio_api.studio.secrets import (
     SecretStoreError,
@@ -225,10 +251,14 @@ def _as_http_error(exc: Exception) -> StudioHTTPError:
             JobNotFoundError,
             StepNotFoundError,
             OutcomeNotFoundError,
+            DecisionNotFoundError,
+            EvidenceNotFoundError,
             EvidenceNotFoundError,
             SegmentNotFoundError,
         ),
     ):
+        return StudioHTTPError(StudioError(code=StudioErrorCode.NOT_FOUND, message=str(exc)))
+    if isinstance(exc, (CandidateNotFoundError, QuoteNotFoundError)):
         return StudioHTTPError(StudioError(code=StudioErrorCode.NOT_FOUND, message=str(exc)))
     if isinstance(exc, NoStrategyEvidenceError):
         # Stage 6 refusing to invent a bet is a problem with the request, and the
@@ -846,6 +876,604 @@ async def get_outcomes(
     return {"ok": True, "result": [item.model_dump(mode="json") for item in outcomes]}
 
 
+@router.get("/compare")
+async def get_compare(
+    request: Request,
+    outcome_ids: str = Query(""),
+    mcp_url: str | None = Query(None),
+) -> dict:
+    """Align two or three outcomes on shared axes, one row per metric.
+
+    The ids are taken explicitly and in order, so the surface cannot compare a
+    different set than the one the user saw. A missing metric renders the
+    literal ``not measured``; a real recorded ``0`` stays ``0``.
+    """
+    ids = [item.strip() for item in outcome_ids.split(",") if item.strip()]
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.COMPARE_OUTCOMES.value,
+            {"outcome_ids": ids},
+        )
+        return _json_or_raw(result)
+    try:
+        comparison = _service(request).compare_outcomes(ids)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/compare")')
+        raise _as_http_error(exc) from exc
+    return {
+        "columns": list(comparison.columns),
+        "statements": list(comparison.statements),
+        "rows": [
+            {"metric": row.metric, "label": row.label, "cells": list(row.cells)}
+            for row in comparison.rows
+        ],
+    }
+
+
+@router.post("/decisions")
+async def post_decision(body: RecordDecisionRequest, request: Request) -> dict:
+    """Record a decision, optionally superseding an earlier one.
+
+    The transport is all this adds: the service validates the rationale, the
+    chosen and rejected ids, and the supersession, so the CLI and this route
+    cannot disagree about what a valid decision is.
+    """
+    decided_at = body.decided_at or datetime.now(timezone.utc).isoformat()
+    rejected = [{"outcome_id": item.outcome_id, "reason": item.reason} for item in body.rejected]
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(body.mcp_url),
+            ToolName.RECORD_DECISION.value,
+            {
+                "job_id": body.job_id,
+                "chosen_outcome_ids": body.chosen_outcome_ids,
+                "rationale": body.rationale,
+                "decided_by": body.decided_by,
+                "decided_at": decided_at,
+                "rejected": rejected,
+                "confidence": body.confidence.value,
+                "supersedes": body.supersedes,
+            },
+        )
+        return _payload_from_text(result)
+    try:
+        decision = _service(request).record_decision(
+            job_id=body.job_id,
+            chosen_outcome_ids=body.chosen_outcome_ids,
+            rationale=body.rationale,
+            decided_by=body.decided_by,
+            decided_at=decided_at,
+            rejected=[Rejection(**item) for item in rejected],
+            confidence=body.confidence,
+            supersedes=body.supersedes,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/decisions")')
+        raise _as_http_error(exc) from exc
+    return decision.model_dump(mode="json")
+
+
+@router.get("/decisions")
+async def get_decisions(
+    request: Request, job_id: str = Query(...), mcp_url: str | None = Query(None)
+) -> list[dict]:
+    """The decision history for a job, oldest first, superseded entries kept."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.LIST_DECISIONS.value, {"job_id": job_id}
+        )
+        return _json_or_raw(result)
+    try:
+        decisions = _service(request).list_decisions(job_id)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/decisions")')
+        raise _as_http_error(exc) from exc
+    return [decision.model_dump(mode="json") for decision in decisions]
+
+
+@router.get("/roadmap")
+async def get_roadmap(
+    request: Request,
+    job_id: str = Query(...),
+    horizon: int = Query(4),
+    today: str | None = Query(None),
+    mcp_url: str | None = Query(None),
+) -> dict:
+    """The derived outcome roadmap for a job, from its recorded decisions.
+
+    A view over the decision log, not a store: entries are grouped by the
+    quarter of the decision date in UTC. Undecided outcomes are excluded and
+    counted, and a baseline nobody measured renders ``not measured`` — never
+    ``0``. ``today`` pins the window so a caller's view is reproducible.
+    """
+    pinned: date | None = None
+    if today:
+        try:
+            pinned = date.fromisoformat(today)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "validation_error",
+                    "message": "today must be an ISO-8601 date",
+                },
+            ) from exc
+    if _uses_mcp(request):
+        arguments: dict[str, Any] = {"job_id": job_id, "horizon": horizon}
+        if today:
+            arguments["today"] = today
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.GET_ROADMAP.value, arguments
+        )
+        return _json_or_raw(result)
+    try:
+        roadmap = _service(request).build_roadmap(job_id, horizon=horizon, today=pinned)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/roadmap")')
+        raise _as_http_error(exc) from exc
+    return {
+        "entries": [
+            {
+                "period": entry.period,
+                "outcome_id": entry.outcome_id,
+                "statement": entry.statement,
+                "decision_id": entry.decision_id,
+                "baseline": entry.baseline,
+                "target": entry.target,
+            }
+            for entry in roadmap.entries
+        ],
+        "undecided_count": roadmap.undecided_count,
+        "horizon_excluded_count": roadmap.horizon_excluded_count,
+        "superseded_excluded_count": roadmap.superseded_excluded_count,
+        "horizon": roadmap.horizon,
+        "exclusion_note": roadmap.exclusion_note(),
+    }
+
+
+@router.post("/decisions/review")
+async def post_decision_review(body: ReviewDecisionRequest, request: Request) -> dict:
+    """Re-examine a past decision against today's numbers.
+
+    A read-only projection: it writes nothing, not even a review record. Each
+    chosen outcome is improved, degraded, no change, no evidence, or orphaned.
+    ``today`` is supplied so the elapsed-days figure is reproducible.
+    """
+    if body.today:
+        try:
+            today = date.fromisoformat(body.today)
+        except ValueError as exc:
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.VALIDATION, message="today must be an ISO-8601 date"
+                ),
+                status_code=422,
+            ) from exc
+    else:
+        today = datetime.now(timezone.utc).date()
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(body.mcp_url),
+            ToolName.REVIEW_DECISION.value,
+            {"decision_id": body.decision_id, "today": today.isoformat()},
+        )
+        return _payload_from_text(result)
+    try:
+        review = _service(request).review_decision(body.decision_id, today=today)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/decisions/review")')
+        raise _as_http_error(exc) from exc
+    return {
+        "decision_id": review.decision_id,
+        "job_id": review.job_id,
+        "decided_at": review.decided_at,
+        "days_elapsed": review.days_elapsed,
+        "stale": review.stale,
+        "summary": review.summary(),
+        "outcomes": [
+            {
+                "outcome_id": o.outcome_id,
+                "statement": o.statement,
+                "state": o.state,
+                "satisfaction_change": o.satisfaction_change,
+                "importance_change": o.importance_change,
+                "opportunity_change": o.opportunity_change,
+            }
+            for o in review.outcomes
+        ],
+    }
+
+
+@router.get("/outcomes/{outcome_id}/history")
+async def get_outcome_history(
+    outcome_id: str, request: Request, mcp_url: str | None = Query(None)
+) -> dict:
+    """Return an outcome's accepted score snapshots, oldest first.
+
+    Snapshots carry the score and its sample/method companions. The signed delta
+    is served separately at ``/outcomes/{id}/delta`` so this list shape stays
+    identical across the local and MCP backends.
+    """
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.GET_OUTCOME_HISTORY.value,
+            {"outcome_id": outcome_id},
+        )
+        return {"ok": True, "result": _json_or_raw(result)}
+    try:
+        snapshots = _service(request).get_score_history(outcome_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _as_http_error(exc) from exc
+    return {"ok": True, "result": [snapshot.model_dump(mode="json") for snapshot in snapshots]}
+
+
+@router.get("/outcomes/{outcome_id}/delta")
+async def get_outcome_delta(
+    outcome_id: str,
+    request: Request,
+    since: str | None = Query(None),
+    mcp_url: str | None = Query(None),
+) -> dict | None:
+    """Return the signed change across an outcome's snapshots (B6.1).
+
+    ``since`` chooses the baseline (the last snapshot at or before it; the
+    earliest when omitted). ``direction`` is the product's sign rule, so a
+    consumer never invents an "improvement" from a bare number. An outcome
+    with no recorded history has no delta: ``null``, never a fabricated zero.
+    """
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.GET_OUTCOME_DELTA.value,
+            {"outcome_id": outcome_id, **({"since": since} if since else {})},
+        )
+        return {"ok": True, "result": _json_or_raw(result)}
+    try:
+        service = _service(request)
+        if service.get_outcome(outcome_id) is None:
+            raise OutcomeNotFoundError(outcome_id)
+        history = service.list_score_snapshots(outcome_id)
+        if not history:
+            return {"ok": True, "result": None}
+        if since is not None:
+            delta = service.get_outcome_delta(outcome_id, since)
+            return {
+                "ok": True,
+                "result": {
+                    "outcome_id": delta.outcome_id,
+                    "importance": delta.importance,
+                    "satisfaction": delta.satisfaction,
+                    "opportunity": delta.opportunity,
+                    "direction": delta.direction,
+                },
+            }
+        baseline, latest = history[0], history[-1]
+
+        def _diff(after, before):
+            return None if after is None or before is None else after - before
+
+        opportunity = _diff(latest.opportunity_score, baseline.opportunity_score)
+        if opportunity is None or abs(opportunity) <= 1e-9:
+            direction = "flat"
+        else:
+            direction = "up" if opportunity > 0 else "down"
+        return {
+            "ok": True,
+            "result": {
+                "outcome_id": latest.outcome_id,
+                "importance": _diff(latest.importance, baseline.importance),
+                "satisfaction": _diff(latest.satisfaction, baseline.satisfaction),
+                "opportunity": opportunity,
+                "direction": direction,
+            },
+        }
+    except Exception as exc:  # noqa: BLE001
+        logging.exception("delta failed for outcome %s", outcome_id)
+        raise _as_http_error(exc) from exc
+
+
+@router.post("/bets")
+async def post_bet(body: RecordBetRequest, request: Request) -> dict:
+    """Record a bet, capturing its baseline at creation."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(body.mcp_url),
+            ToolName.RECORD_BET.value,
+            {
+                "decision_id": body.decision_id,
+                "outcome_id": body.outcome_id,
+                "hypothesis": body.hypothesis,
+                "target": body.target,
+                "measure_by": body.measure_by,
+                "baseline": body.baseline,
+            },
+        )
+        return _payload_from_text(result)
+    try:
+        bet = _service(request).record_bet(
+            decision_id=body.decision_id,
+            outcome_id=body.outcome_id,
+            hypothesis=body.hypothesis,
+            target=body.target,
+            measure_by=body.measure_by,
+            baseline=body.baseline,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/bets")')
+        raise _as_http_error(exc) from exc
+    return bet.model_dump(mode="json")
+
+
+@router.get("/bets")
+async def get_bets(
+    request: Request,
+    job_id: str | None = Query(None),
+    decision_id: str | None = Query(None),
+    mcp_url: str | None = Query(None),
+) -> list[dict]:
+    if _uses_mcp(request):
+        arguments: dict[str, Any] = {}
+        if job_id:
+            arguments["job_id"] = job_id
+        if decision_id:
+            arguments["decision_id"] = decision_id
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.LIST_BETS.value, arguments
+        )
+        return _json_or_raw(result)
+    try:
+        bets = _service(request).list_bets(job_id=job_id, decision_id=decision_id)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/bets")')
+        raise _as_http_error(exc) from exc
+    return [b.model_dump(mode="json") for b in bets]
+
+
+@router.post("/bets/{bet_id}/advance")
+async def post_bet_advance(bet_id: str, body: AdvanceBetRequest, request: Request) -> dict:
+    """Move a bet to a new status, refusing an illegal transition."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(body.mcp_url),
+            ToolName.ADVANCE_BET.value,
+            {"bet_id": bet_id, "status": body.status.value, "at": body.at},
+        )
+        return _payload_from_text(result)
+    try:
+        bet = _service(request).advance_bet(bet_id, body.status, at=body.at)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/bets/{bet_id}/advance")')
+        raise _as_http_error(exc) from exc
+    return bet.model_dump(mode="json")
+
+
+@router.post("/segments")
+async def post_segment(body: AddSegmentRequest, request: Request) -> dict:
+    """Create a segment from its member outcomes."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(body.mcp_url),
+            ToolName.ADD_SEGMENT.value,
+            {
+                "job_id": body.job_id,
+                "name": body.name,
+                "criterion": body.criterion,
+                "outcome_ids": body.outcome_ids,
+                "notes": body.notes,
+                "origin": body.origin.value,
+            },
+        )
+        return _payload_from_text(result)
+    try:
+        segment = _service(request).add_segment(
+            job_id=body.job_id,
+            name=body.name,
+            criterion=body.criterion,
+            outcome_ids=body.outcome_ids,
+            notes=body.notes,
+            origin=body.origin,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/segments")')
+        raise _as_http_error(exc) from exc
+    return segment.model_dump(mode="json")
+
+
+@router.get("/segments/{segment_id}")
+async def get_segment(segment_id: str, request: Request, mcp_url: str | None = Query(None)) -> dict:
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.GET_SEGMENT.value, {"segment_id": segment_id}
+        )
+        return _json_or_raw(result)
+    try:
+        segment = _service(request).get_segment(segment_id)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/segments/{segment_id}")')
+        raise _as_http_error(exc) from exc
+    if segment is None:
+        raise _as_http_error(SegmentNotFoundError(segment_id))
+    return segment.model_dump(mode="json")
+
+
+@router.delete("/segments/{segment_id}")
+async def delete_segment(
+    segment_id: str, request: Request, mcp_url: str | None = Query(None)
+) -> dict:
+    """Delete a segment. Outcomes are never touched."""
+    if _uses_mcp(request):
+        await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.DELETE_SEGMENT.value,
+            {"segment_id": segment_id},
+        )
+        return {"deleted": segment_id}
+    try:
+        _service(request).delete_segment(segment_id)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.delete("/segments/{segment_id}")')
+        raise _as_http_error(exc) from exc
+    return {"deleted": segment_id}
+
+
+@router.get("/segments/{segment_id}/profile")
+async def get_segment_profile(
+    segment_id: str, request: Request, mcp_url: str | None = Query(None)
+) -> dict:
+    """Read a segment's servability: underserved vs overserved, kept separate."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.GET_SEGMENT_PROFILE.value,
+            {"segment_id": segment_id},
+        )
+        return _json_or_raw(result)
+    try:
+        profile = _service(request).segment_profile(segment_id)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/segments/{segment_id}/profile")')
+        raise _as_http_error(exc) from exc
+    return {
+        "segment_id": profile.segment_id,
+        "segment_name": profile.segment_name,
+        "total_members": profile.total_members,
+        "measured_count": profile.measured_count,
+        "unscored_count": profile.unscored_count,
+        "missing_count": profile.missing_count,
+        "underserved_count": profile.underserved_count,
+        "appropriate_count": profile.appropriate_count,
+        "overserved_count": profile.overserved_count,
+        "top_underserved": [
+            {"outcome_id": e.outcome_id, "statement": e.statement, "score": e.score, "band": e.band}
+            for e in profile.top_underserved
+        ],
+        "top_overserved": [
+            {"outcome_id": e.outcome_id, "statement": e.statement, "score": e.score, "band": e.band}
+            for e in profile.top_overserved
+        ],
+        "measured_ratio": profile.measured_ratio,
+        "gaps": list(profile.gaps),
+    }
+
+
+@router.get("/jobs/{job_id}/segment-candidates")
+async def get_segment_candidates(job_id: str, request: Request) -> dict:
+    """Propose segment candidates from the scores. Writes nothing."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(request.query_params.get("mcp_url", "")),
+            ToolName.SUGGEST_SEGMENTS.value,
+            {"job_id": job_id},
+        )
+        return _payload_from_text(result)
+    try:
+        candidates = _service(request).suggest_segments(job_id)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/jobs/{job_id}/segment-candidates")')
+        raise _as_http_error(exc) from exc
+    return {
+        "candidates": [
+            {
+                "name": c.name,
+                "members": list(c.members),
+                "rationale": c.rationale,
+                "evidence_count": c.evidence_count,
+                "segment": c.segment,
+                "decile": c.decile,
+                "fingerprint": c.fingerprint,
+            }
+            for c in candidates.candidates
+        ],
+        "reason": candidates.reason,
+    }
+
+
+@router.post("/segment-candidates/accept")
+async def post_accept_segment_candidate(
+    body: AcceptSegmentCandidateRequest, request: Request
+) -> dict:
+    """Accept a suggested candidate into a segment."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(body.mcp_url),
+            ToolName.ACCEPT_SEGMENT_CANDIDATE.value,
+            {
+                "job_id": body.job_id,
+                "fingerprint": body.fingerprint,
+                "name": body.name,
+                "criterion": body.criterion,
+            },
+        )
+        return _payload_from_text(result)
+    try:
+        segment = _service(request).accept_segment_candidate(
+            job_id=body.job_id,
+            fingerprint=body.fingerprint,
+            name=body.name,
+            criterion=body.criterion,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/segment-candidates/accept")')
+        raise _as_http_error(exc) from exc
+    return segment.model_dump(mode="json")
+
+
+@router.post("/segments/{segment_id}/strategy")
+async def post_strategy(segment_id: str, body: ChooseStrategyRequest, request: Request) -> dict:
+    """Record a strategy for a segment, refusing one its data does not support."""
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(body.mcp_url),
+            ToolName.CHOOSE_STRATEGY.value,
+            {
+                "segment_id": segment_id,
+                "kind": body.kind.value,
+                "rationale": body.rationale,
+                "expected_effect": body.expected_effect,
+                "chosen_at": body.chosen_at,
+                "rejected": body.rejected,
+            },
+        )
+        return _payload_from_text(result)
+    try:
+        strategy = _service(request).choose_strategy(
+            segment_id=segment_id,
+            kind=body.kind,
+            rationale=body.rationale,
+            expected_effect=body.expected_effect,
+            chosen_at=body.chosen_at,
+            rejected=body.rejected,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/segments/{segment_id}/strategy")')
+        raise _as_http_error(exc) from exc
+    return strategy.model_dump(mode="json")
+
+
+@router.get("/strategies")
+async def get_strategies(
+    request: Request,
+    segment_id: str | None = Query(None),
+    mcp_url: str | None = Query(None),
+) -> list[dict]:
+    if _uses_mcp(request):
+        arguments: dict[str, Any] = {}
+        if segment_id:
+            arguments["segment_id"] = segment_id
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.LIST_STRATEGIES.value, arguments
+        )
+        return _json_or_raw(result)
+    try:
+        strategies = _service(request).list_strategies(segment_id)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/strategies")')
+        raise _as_http_error(exc) from exc
+    return [s.model_dump(mode="json") for s in strategies]
+
+
 @router.post("/jobs")
 async def post_job(body: CreateJobRequest, request: Request) -> dict:
     """Create a Job — works with the model offline because it is manual."""
@@ -980,10 +1608,12 @@ async def post_outcome(body: AddOutcomeRequest, request: Request) -> dict:
     if body.note is not None:
         arguments["note"] = body.note
     if _uses_mcp(request):
+        payload = {"job_id": body.job_id, "statement": body.statement}
+        payload.update({k: v for k, v in arguments.items() if k not in ("job_id", "statement")})
         result = await call_mcp_tool(
             _require_mcp_url(body.mcp_url),
             ToolName.ADD_OUTCOME.value,
-            arguments,
+            payload,
         )
         return _payload_from_text(result)
     try:
@@ -1005,82 +1635,46 @@ async def post_outcome(body: AddOutcomeRequest, request: Request) -> dict:
 
 @router.patch("/outcomes/{outcome_id}")
 async def patch_outcome(outcome_id: str, body: UpdateOutcomeRequest, request: Request) -> dict:
-    updates = body.model_dump(exclude_none=True, exclude={"mcp_url"})
-    # ``note`` is snapshot metadata, not an Outcome field: it is recorded with
-    # the new score rather than written onto the record.
-    note = updates.pop("note", None)
+    updates = body.model_dump(exclude_none=True, exclude={"mcp_url", "at", "note"})
+    note = body.note
     if _uses_mcp(request):
         result = await call_mcp_tool(
             _require_mcp_url(body.mcp_url),
             ToolName.UPDATE_OUTCOME.value,
-            {"outcome_id": outcome_id, "note": note, **updates},
+            {"outcome_id": outcome_id, "at": body.at, "note": note, **updates},
         )
         return _payload_from_text(result)
     try:
-        outcome = _service(request).update_outcome(outcome_id, updates, note=note)
+        outcome = _service(request).update_outcome(outcome_id, updates, at=body.at, note=note)
     except Exception as exc:  # noqa: BLE001
         raise _as_http_error(exc) from exc
     return outcome.model_dump(mode="json")
 
 
-@router.get("/outcomes/{outcome_id}/history")
-async def get_outcome_history(
-    outcome_id: str, request: Request, mcp_url: str | None = Query(None)
+@router.patch("/outcomes/{outcome_id}/value")
+async def set_outcome_value(
+    outcome_id: str, body: SetOutcomeValueRequest, request: Request
 ) -> dict:
-    """Return an outcome's accepted score snapshots, oldest first.
+    """Record what an opportunity is worth, with its unit and its basis (W1).
 
-    Snapshots carry the score and its sample/method companions. The signed delta
-    is served separately at ``/outcomes/{id}/delta`` so this list shape stays
-    identical across the local and MCP backends.
+    A separate route, not a patch field, because setting a value is a distinct
+    act from editing a statement and the basis rules differ. A market or pilot
+    basis without a source is refused by the service, so the API and CLI agree.
     """
+    payload = body.model_dump(exclude={"mcp_url"})
     if _uses_mcp(request):
         result = await call_mcp_tool(
-            _require_mcp_url(mcp_url or ""),
-            ToolName.GET_OUTCOME_HISTORY.value,
-            {"outcome_id": outcome_id},
+            _require_mcp_url(body.mcp_url),
+            ToolName.SET_OUTCOME_VALUE.value,
+            {"outcome_id": outcome_id, **payload},
         )
-        return {"ok": True, "result": _json_or_raw(result)}
+        return _payload_from_text(result)
     try:
-        snapshots = _service(request).get_score_history(outcome_id)
+        outcome = _service(request).set_outcome_value(outcome_id, **payload)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.patch("/outcomes/{outcome_id}/value")')
         raise _as_http_error(exc) from exc
-    return {"ok": True, "result": [snapshot.model_dump(mode="json") for snapshot in snapshots]}
-
-
-@router.get("/outcomes/{outcome_id}/delta")
-async def get_outcome_delta(
-    outcome_id: str,
-    request: Request,
-    since: str | None = Query(None),
-    mcp_url: str | None = Query(None),
-) -> dict:
-    """Return the signed change across an outcome's snapshots (B6.1).
-
-    ``since`` chooses the baseline (the last snapshot at or before it; the
-    earliest when omitted). ``direction`` is the product's sign rule, so a
-    consumer never invents an "improvement" from a bare number.
-    """
-    if _uses_mcp(request):
-        result = await call_mcp_tool(
-            _require_mcp_url(mcp_url or ""),
-            ToolName.GET_OUTCOME_DELTA.value,
-            {"outcome_id": outcome_id, **({"since": since} if since else {})},
-        )
-        return {"ok": True, "result": _json_or_raw(result)}
-    try:
-        delta = _service(request).get_outcome_delta(outcome_id, since)
-    except Exception as exc:  # noqa: BLE001
-        raise _as_http_error(exc) from exc
-    return {
-        "ok": True,
-        "result": {
-            "outcome_id": delta.outcome_id,
-            "importance": delta.importance,
-            "satisfaction": delta.satisfaction,
-            "opportunity": delta.opportunity,
-            "direction": delta.direction,
-        },
-    }
+    return outcome.model_dump(mode="json")
 
 
 @router.get("/outcomes/{outcome_id}/interval")
@@ -1164,6 +1758,30 @@ async def get_outcome_inputs(
             ],
         },
     }
+
+
+@router.get("/outcomes/{outcome_id}/evidence", response_model=OutcomeEvidenceResponse)
+async def get_outcome_evidence(
+    outcome_id: str, request: Request, mcp_url: str | None = Query(None)
+) -> dict:
+    """The verbatim evidence behind one outcome, read from ``list_evidence``.
+
+    The count a surface shows is the length of this list, never a stored
+    counter, so a second truth cannot drift from the first. An unknown outcome
+    is a not-found error, distinct from an outcome that simply has no evidence.
+    """
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.LIST_EVIDENCE.value,
+            {"outcome_id": outcome_id},
+        )
+        return {"ok": True, "result": _json_or_raw(result)}
+    service = _service(request)
+    if service.get_outcome(outcome_id) is None:
+        raise _as_http_error(OutcomeNotFoundError(outcome_id))
+    evidence = service.list_evidence(outcome_id=outcome_id)
+    return {"ok": True, "result": [item.model_dump(mode="json") for item in evidence]}
 
 
 @router.delete("/outcomes/{outcome_id}")
@@ -1687,6 +2305,182 @@ async def get_evidence(
     if record is None:
         raise _as_http_error(EvidenceNotFoundError(evidence_id))
     return {"ok": True, "result": record.model_dump(mode="json")}
+
+
+@router.get("/candidates")
+async def get_candidates(
+    request: Request,
+    interview_id: str | None = Query(None),
+    status: str | None = Query(None),
+    mcp_url: str | None = Query(None),
+) -> dict:
+    """List proposed candidates, filtered by interview and/or status."""
+    parsed: CandidateStatus | None = None
+    if status:
+        try:
+            parsed = CandidateStatus(status)
+        except ValueError as exc:
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.VALIDATION,
+                    message=f"Unknown candidate status: {status}",
+                    suggestion="Use one of: proposed, accepted, rejected, merged.",
+                ),
+                status_code=422,
+            ) from exc
+    if _uses_mcp(request):
+        target = _require_mcp_url(mcp_url or "")
+        arguments: dict[str, Any] = {}
+        if interview_id:
+            arguments["interview_id"] = interview_id
+        if parsed:
+            arguments["status"] = parsed.value
+        result = await call_mcp_tool(target, ToolName.LIST_CANDIDATES.value, arguments)
+        return {"ok": True, "result": _json_or_raw(result)}
+    service = _service(request)
+    candidates = service.list_candidates(interview_id, parsed)
+    return {"ok": True, "result": [item.model_dump(mode="json") for item in candidates]}
+
+
+@router.patch("/candidates/{candidate_id}")
+async def patch_candidate(
+    candidate_id: str, body: DecideCandidateRequest, request: Request
+) -> dict:
+    """Accept, reject, merge, or edit one candidate without losing its evidence.
+
+    ``{"status": "accepted"}`` needs the outcome's importance and satisfaction;
+    ``{"status": "rejected"}`` needs a nonblank reason; ``{"status": "merged"}``
+    needs the accepted outcome id in ``merged_into``; omitting ``status`` edits
+    the statement only.
+    """
+    if body.status == "accepted" and (body.importance is None or body.satisfaction is None):
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message="Accepting a candidate requires importance and satisfaction.",
+                suggestion="Send both scores so the new outcome is measurable.",
+            ),
+            status_code=422,
+        )
+    if body.status == "rejected" and not (body.reason or "").strip():
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message="Rejecting a candidate requires a nonblank reason.",
+                suggestion="Say why the candidate is not a real need.",
+            ),
+            status_code=422,
+        )
+    if body.status == "merged" and not (body.merged_into or "").strip():
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message="Merging a candidate requires the outcome id in merged_into.",
+                suggestion="Merge into an outcome a person already accepted.",
+            ),
+            status_code=422,
+        )
+
+    if _uses_mcp(request):
+        target = _require_mcp_url(body.mcp_url)
+        if body.status == "accepted":
+            arguments: dict[str, Any] = {
+                "candidate_id": candidate_id,
+                "importance": body.importance,
+                "satisfaction": body.satisfaction,
+            }
+            if body.statement is not None:
+                arguments["statement"] = body.statement
+            if body.step_id is not None:
+                arguments["step_id"] = body.step_id
+            result = await call_mcp_tool(target, ToolName.ACCEPT_CANDIDATE.value, arguments)
+            return {"ok": True, "result": _json_or_raw(result)}
+        if body.status == "rejected":
+            result = await call_mcp_tool(
+                target,
+                ToolName.REJECT_CANDIDATE.value,
+                {"candidate_id": candidate_id, "reason": body.reason},
+            )
+            return {"ok": True, "result": _json_or_raw(result)}
+        if body.status == "merged":
+            result = await call_mcp_tool(
+                target,
+                ToolName.MERGE_CANDIDATES.value,
+                {"target_id": body.merged_into, "merged_ids": [candidate_id]},
+            )
+            return {"ok": True, "result": _json_or_raw(result)}
+        result = await call_mcp_tool(
+            target,
+            ToolName.UPDATE_CANDIDATE.value,
+            {"candidate_id": candidate_id, "statement": body.statement},
+        )
+        return {"ok": True, "result": _json_or_raw(result)}
+
+    service = _service(request)
+    try:
+        if body.status == "accepted":
+            candidate, outcome, evidence = service.accept_candidate(
+                candidate_id,
+                importance=body.importance,  # type: ignore[arg-type]
+                satisfaction=body.satisfaction,  # type: ignore[arg-type]
+                statement=body.statement,
+                step_id=body.step_id,
+            )
+            return {
+                "ok": True,
+                "result": candidate.model_dump(mode="json"),
+                "outcome": outcome.model_dump(mode="json"),
+                "evidence": evidence.model_dump(mode="json"),
+            }
+        if body.status == "rejected":
+            candidate = service.reject_candidate(candidate_id, reason=body.reason or "")
+            return {"ok": True, "result": candidate.model_dump(mode="json")}
+        if body.status == "merged":
+            merged_outcome, merged_evidence, merged_candidates = service.merge_candidates(
+                body.merged_into or "", [candidate_id]
+            )
+            return {
+                "ok": True,
+                "result": (
+                    merged_candidates[0].model_dump(mode="json") if merged_candidates else None
+                ),
+                "outcome": merged_outcome.model_dump(mode="json"),
+                "evidence": [item.model_dump(mode="json") for item in merged_evidence],
+            }
+        updates: dict[str, Any] = {}
+        if body.statement is not None:
+            updates["statement"] = body.statement
+        candidate = service.update_candidate(candidate_id, updates)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception("candidate decision failed for %s", candidate_id)
+        raise _as_http_error(exc) from exc
+    return {"ok": True, "result": candidate.model_dump(mode="json")}
+
+
+@router.get("/candidates/duplicates")
+async def get_duplicate_candidates(
+    request: Request,
+    interview_id: str | None = Query(None),
+    threshold: float | None = Query(None, ge=0.0, le=1.0),
+    mcp_url: str | None = Query(None),
+) -> dict:
+    """Suggest groups of proposed candidates that look like the same need.
+
+    Read-only: nothing is written and nothing is merged. A match is a
+    suggestion; a person picks the target and merges the rest into it.
+    """
+    if _uses_mcp(request):
+        target = _require_mcp_url(mcp_url or "")
+        arguments: dict[str, Any] = {}
+        if interview_id:
+            arguments["interview_id"] = interview_id
+        if threshold is not None:
+            arguments["threshold"] = threshold
+        result = await call_mcp_tool(target, ToolName.SUGGEST_DUPLICATE_CANDIDATES.value, arguments)
+        return {"ok": True, "result": _json_or_raw(result)}
+    service = _service(request)
+    groups = service.suggest_duplicate_groups(interview_id, threshold or DUPLICATE_THRESHOLD)
+    return {"ok": True, "result": {"groups": groups}}
 
 
 @router.get("/memory/observations", response_model=ObservationListResponse)
@@ -2361,6 +3155,131 @@ async def promote_evidence(
     except Exception as exc:  # noqa: BLE001
         raise _as_http_error(exc) from exc
     return {"ok": True, "result": artifact.model_dump(mode="json")}
+
+
+def _refuse_write_without_sidecar(feature: str) -> NoReturn:
+    """Refuse a write the MCP backend has no tool for, naming the reason.
+
+    A quiet ``None`` here would be a save the caller could read as done; #312
+    asks the panel to stay honestly read-only instead.
+    """
+    raise StudioHTTPError(
+        StudioError(
+            code=StudioErrorCode.VALIDATION,
+            message=(
+                f"Saving a {feature} needs the local Studio sidecar; "
+                "the MCP backend has no tool for it."
+            ),
+            suggestion="Point the Studio at its local sidecar to save this.",
+        )
+    )
+
+
+@router.get("/vision", response_model=VisionEnvelope)
+def get_vision(request: Request) -> dict:
+    if _uses_mcp(request):
+        return {"ok": True, "result": None}
+    service = _service(request)
+    v2mom = service.get_v2mom()
+    if v2mom is None:
+        return {"ok": True, "result": None}
+    return {
+        "ok": True,
+        "result": {
+            "vision": v2mom.vision,
+            "values": v2mom.values,
+            "methods": v2mom.methods,
+            "obstacles": v2mom.obstacles,
+            "measures": v2mom.measures,
+        },
+    }
+
+
+@router.put("/vision", response_model=VisionEnvelope)
+def put_vision(body: V2MOMRequest, request: Request) -> dict:
+    if _uses_mcp(request):
+        _refuse_write_without_sidecar("vision")
+    service = _service(request)
+    v2mom = service.save_v2mom(
+        V2MOM(
+            vision=body.vision,
+            values=body.values,
+            methods=body.methods,
+            obstacles=body.obstacles,
+            measures=body.measures,
+        )
+    )
+    return {
+        "ok": True,
+        "result": {
+            "vision": v2mom.vision,
+            "values": v2mom.values,
+            "methods": v2mom.methods,
+            "obstacles": v2mom.obstacles,
+            "measures": v2mom.measures,
+        },
+    }
+
+
+@router.get("/theses", response_model=ThesisListEnvelope)
+def list_theses(request: Request) -> dict:
+    if _uses_mcp(request):
+        return {"ok": True, "result": []}
+    theses = _memory(request).list_theses()
+    return {
+        "ok": True,
+        "result": [thesis.to_dict() for thesis in theses],
+    }
+
+
+@router.post("/theses", response_model=ThesisEnvelope)
+def create_thesis(body: ThesisRequest, request: Request) -> dict:
+    if _uses_mcp(request):
+        _refuse_write_without_sidecar("bet")
+    outcome = _service(request).get_outcome(body.outcome_id)
+    if outcome is None:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.NOT_FOUND,
+                message=f"Outcome {body.outcome_id} not found",
+            )
+        )
+    if outcome.importance is None or outcome.satisfaction is None:
+        # A thesis stores the score it was chosen on. An unscored outcome has
+        # none to freeze, and inventing one would make the bet unfalsifiable.
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message="Score the outcome before saving a bet on it.",
+                suggestion="Add importance and satisfaction to the outcome, then save the thesis.",
+            )
+        )
+    # The job and both scores come from the outcome just read, and the score is
+    # recomputed here: a number in the request body changes nothing.
+    thesis = _memory(request).add_thesis(
+        outcome_id=outcome.id,
+        job_id=outcome.job_id,
+        statement=body.statement,
+        rationale=body.rationale,
+        importance=outcome.importance,
+        satisfaction=outcome.satisfaction,
+        opportunity_score=compute_opportunity_score(outcome.importance, outcome.satisfaction),
+        created_at=body.created_at,
+    )
+    return {"ok": True, "result": thesis.to_dict()}
+
+
+@router.delete("/theses/{thesis_id}", response_model=OkResponse)
+def delete_thesis(thesis_id: str, request: Request) -> dict:
+    if _uses_mcp(request):
+        _refuse_write_without_sidecar("bet")
+    try:
+        _memory(request).delete_thesis(thesis_id)
+    except StudioMemoryError as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message=str(exc))
+        ) from exc
+    return {"ok": True}
 
 
 def _proposal_out(proposal: OutcomeProposal) -> ProposalOut:

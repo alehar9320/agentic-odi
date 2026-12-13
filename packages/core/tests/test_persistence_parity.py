@@ -8,11 +8,13 @@ backends diverge silently after a reload.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 from agentic_odi_core.models import (
+    BetStatus,
     BusinessImpactCategory,
     BusinessValue,
     CandidateStatus,
@@ -29,9 +31,10 @@ from agentic_odi_core.models import (
     Step,
 )
 from agentic_odi_core.repository import InMemoryRepository, Repository
+from agentic_odi_core.services import ODIService
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
-_STATEMENT = "Minimize the time it takes to onboard a new engineer."
+_STATEMENT = "Minimize the time it takes to publish a plugin when a release is ready"
 
 
 def _seed(repo: Repository) -> Outcome:
@@ -451,3 +454,169 @@ def test_legacy_store_without_interviews_opens_cleanly(tmp_path) -> None:
     assert reopened.list_interviews() == []
     assert reopened.list_quotes("anything") == []
     assert reopened.get_job("job-1") is not None
+
+
+def test_candidate_acceptance_round_trips_through_sqlite(tmp_path) -> None:
+    """Accepting a candidate writes the outcome, the evidence and the link.
+
+    The candidate's ``outcome_id`` is the join between the decision and the
+    outcome; a store that drops it on replay would silently accept the same
+    candidate twice, so this pins the whole acceptance write.
+    """
+    from agentic_odi_core import ODIService
+
+    db = str(tmp_path / "accept.db")
+    repo = SQLiteRepository(db)
+    service = ODIService(repo)
+    repo.add_job(Job(id="job-1", name="Onboard"))
+    repo.add_interview(
+        Interview(id="interview-1", job_id="job-1", title="Ana", participant_label="Ana")
+    )
+    repo.add_quote(
+        InterviewQuote(id="quote-1", interview_id="interview-1", text="Slow.", ordinal=0)
+    )
+    repo.add_outcome_candidate(
+        OutcomeCandidate(
+            id="candidate-1",
+            interview_id="interview-1",
+            quote_id="quote-1",
+            statement="Minimize the time it takes to onboard when hiring",
+            confidence=0.6,
+        )
+    )
+
+    accepted, outcome, evidence = service.accept_candidate(
+        "candidate-1", importance=8.0, satisfaction=3.0
+    )
+    live = _snapshot(repo)
+
+    repo.reload()
+    assert _snapshot(repo) == live
+    reopened = ODIService(SQLiteRepository(db))
+    assert _snapshot(reopened.repo) == live
+    replayed = reopened.get_candidate("candidate-1")
+    assert replayed is not None
+    assert replayed.outcome_id == outcome.id
+    assert [e.id for e in reopened.list_evidence(outcome_id=outcome.id)] == [evidence.id]
+    assert accepted.status.value == "accepted"
+
+
+def _build(service: ODIService):
+    job = service.add_job("Publish a plugin")
+    outcome = service.add_outcome(job.id, _STATEMENT, 9.0, 3.0, at="2026-01-01T00:00:00Z")
+    decision = service.record_decision(
+        job.id,
+        [outcome.id],
+        rationale="Publishing speed blocks every release.",
+        decided_by="alex",
+        decided_at="2026-01-02T00:00:00Z",
+    )
+    bet = service.record_bet(
+        decision.id,
+        outcome.id,
+        "Publishing gets under 5 minutes",
+        target=6.0,
+        measure_by="2026-04-01",
+        at="2026-01-02T01:00:00Z",
+    )
+    service.update_outcome(outcome.id, {"satisfaction": 4.5}, at="2026-03-01T00:00:00Z")
+    service.advance_bet(bet.id, "running")
+    return job, outcome, decision, bet
+
+
+def _snapshot_state(service: ODIService):
+    """The replayed state with random ids stripped, so two builds compare."""
+
+    def strip(record: dict) -> dict:
+        return {k: v for k, v in record.items() if not k.endswith("_id") and k != "id"}
+
+    return (
+        [strip(b.model_dump(mode="json")) for b in service.list_bets()],
+        [strip(s.model_dump(mode="json")) for s in service.list_score_snapshots()],
+    )
+
+
+def test_in_memory_and_sqlite_read_back_the_same_bets_and_snapshots(tmp_path) -> None:
+    memory_service = ODIService(InMemoryRepository())
+    _build(memory_service)
+
+    path = str(tmp_path / "parity.db")
+    sqlite_service = ODIService(SQLiteRepository(db_path=path))
+    _build(sqlite_service)
+    sqlite_service.repo.commit()
+    sqlite_service.repo.close()
+
+    # Replay from disk, so the assertion is over replayed state, not live state.
+    replayed = ODIService(SQLiteRepository(db_path=path))
+    assert _snapshot_state(replayed) == _snapshot_state(memory_service)
+    replayed.repo.close()
+
+
+def test_a_bet_baseline_does_not_drift_across_replay(tmp_path) -> None:
+    path = str(tmp_path / "baseline.db")
+    service = ODIService(SQLiteRepository(db_path=path))
+    _, outcome, _, bet = _build(service)
+    created = service.get_bet(bet.id)
+    assert created is not None
+    captured = created.baseline
+    service.repo.commit()
+    service.repo.close()
+
+    replayed = ODIService(SQLiteRepository(db_path=path))
+    reread = replayed.get_bet(bet.id)
+    assert reread is not None
+    assert reread.baseline == captured
+    assert reread.status is BetStatus.RUNNING
+    # The live score moved; the baseline did not follow it.
+    live = replayed.get_outcome(outcome.id)
+    assert live is not None and live.satisfaction == 4.5
+    assert reread.baseline != live.satisfaction
+    replayed.repo.close()
+
+
+def test_a_review_reads_the_same_after_replay(tmp_path) -> None:
+    path = str(tmp_path / "review.db")
+    service = ODIService(SQLiteRepository(db_path=path))
+    _, _, decision, _ = _build(service)
+    before = service.review_decision(decision.id, today=date(2026, 4, 1))
+    service.repo.commit()
+    service.repo.close()
+
+    replayed = ODIService(SQLiteRepository(db_path=path))
+    after = replayed.review_decision(decision.id, today=date(2026, 4, 1))
+    assert [(o.state, o.satisfaction_change) for o in after.outcomes] == [
+        (o.state, o.satisfaction_change) for o in before.outcomes
+    ]
+    replayed.repo.close()
+
+
+def test_deleting_a_job_cascades_identically_in_both_stores(tmp_path) -> None:
+    memory_service = ODIService(InMemoryRepository())
+    job, _, _, _ = _build(memory_service)
+    memory_service.delete_job(job.id)
+
+    path = str(tmp_path / "cascade.db")
+    sqlite_service = ODIService(SQLiteRepository(db_path=path))
+    job2, _, _, _ = _build(sqlite_service)
+    sqlite_service.delete_job(job2.id)
+    sqlite_service.repo.commit()
+    sqlite_service.repo.close()
+
+    replayed = ODIService(SQLiteRepository(db_path=path))
+    assert replayed.list_bets() == memory_service.list_bets() == []
+    assert replayed.list_score_snapshots() == memory_service.list_score_snapshots() == []
+    replayed.repo.close()
+
+
+def _normalise(record: dict) -> dict:
+    """Replace random ids with their position so two builds compare.
+
+    A segment's member ids are freshly generated per build, so the cross-store
+    assertion is over structure: the same name, criterion, origin and *shape* of
+    membership. Reload parity (below) keeps the real ids.
+    """
+    normalised = {k: v for k, v in record.items() if not k.endswith("_id") and k != "id"}
+    members = normalised.pop("outcome_ids", None)
+    if members is not None:
+        normalised["member_count"] = len(members)
+    return normalised

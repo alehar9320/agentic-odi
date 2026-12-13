@@ -229,6 +229,7 @@ describe("IndexedDbLocalStore", () => {
       importance_n: null,
       satisfaction_n: null,
       note: null,
+      score_method: "estimate",
     });
     await first.appendTurn({
       conversation_id: "c-1",

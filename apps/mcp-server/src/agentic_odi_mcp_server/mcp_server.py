@@ -11,7 +11,7 @@ import sys
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,12 +22,14 @@ from agentic_odi_core import (
     ODI_FRAMEWORK_GUIDELINES,
     TOOL_SPECS,
     AlternativeNotFoundError,
+    BetNotFoundError,
     CandidateAlreadyDecidedError,
     CandidateNotFoundError,
     CandidateStatus,
     ClaimCheckError,
     ConflictError,
     CustomerOutcomeNotFoundError,
+    DecisionNotFoundError,
     EntityType,
     EvidenceItemType,
     EvidenceNotFoundError,
@@ -44,6 +46,7 @@ from agentic_odi_core import (
     OutcomeStatementError,
     ProposalStatus,
     QuoteNotFoundError,
+    Rejection,
     RelationshipType,
     Repository,
     ScheduledWorkNotFoundError,
@@ -80,6 +83,7 @@ from agentic_odi_core import (
     reject_candidate as reject_candidate_impl,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
+from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
@@ -112,16 +116,53 @@ def _configured_token() -> str:
     return ""
 
 
+# Mirrors ``TOKEN_FILE_MODE``/``TOKEN_DIR_MODE`` in the studio-api sidecar
+# (``studio/paths.py``): the token file is the sidecar's bearer credential, so
+# it must not be group- or world-readable on a shared machine. This module
+# cannot import that app, so the convention is restated here.
+_TOKEN_FILE_MODE = 0o600
+_TOKEN_DIR_MODE = 0o700
+
+
+def _tighten_token(path: Path) -> None:
+    """Tighten a token file and its directory in place, silently.
+
+    A refused chmod (managed profile, non-POSIX platform) must never be
+    fatal: the token still works, it is merely no more exposed than before.
+    """
+    for target, mode in ((path, _TOKEN_FILE_MODE), (path.parent, _TOKEN_DIR_MODE)):
+        try:
+            os.chmod(target, mode)
+        except OSError:
+            pass
+
+
 def _studio_token() -> str:
     """Issue (or return) the per-install sidecar token shared with the sidecar."""
     path = _token_path()
     if path.is_file():
         existing = path.read_text(encoding="utf-8").strip()
         if existing:
+            _tighten_token(path)
             return existing
     token = os.urandom(24).hex()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(token, encoding="utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=_TOKEN_DIR_MODE)
+    # Create with an explicit mode rather than relying on the process umask,
+    # so the token is never world- or group-readable, even briefly.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _TOKEN_FILE_MODE)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(token)
+    except BaseException:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        log.warning("Failed to write the sidecar token file; removing the partial token.")
+        raise
+    # Covers a pre-existing loose (e.g. empty) file, whose mode ``os.open``
+    # does not change, and an already-existing loose directory.
+    _tighten_token(path)
     return token
 
 
@@ -157,7 +198,7 @@ _service: ODIService | None = None
 
 
 def configure(repo: Repository | None = None) -> ODIService:
-    """Bind this process to one store and return its service.
+    """Bind this process to one store and return its get_service().
 
     Omitting ``repo`` builds the configured repository (SQLite, or in-memory
     for ``AGENTIC_ODI_DB=:memory:``). Passing one is how a test names its store
@@ -285,6 +326,10 @@ def _fail(exc: BaseException, sentence: str | None = None) -> str:
     return json.dumps({"error": {**error_envelope(exc), "message": body}, "message": human})
 
 
+def _decision_not_found(decision_id: str) -> str:
+    return _fail(DecisionNotFoundError(decision_id), f"Error: decision not found: {decision_id}")
+
+
 def _step_not_found(step_id: str | None) -> str:
     return _fail(StepNotFoundError(str(step_id)), f"Error: Step with ID {step_id} not found.")
 
@@ -293,6 +338,26 @@ def _outcome_not_found(outcome_id: str | None) -> str:
     return _fail(
         OutcomeNotFoundError(str(outcome_id)), f"Error: Outcome with ID {outcome_id} not found."
     )
+
+
+def _bet_not_found(bet_id: str | None) -> str:
+    return f"Error: Bet with ID {bet_id} not found."
+
+
+def _segment_not_found(segment_id: str | None) -> str:
+    return f"Error: Segment with ID {segment_id} not found."
+
+
+def _strategy_not_found(strategy_id: str | None) -> str:
+    return f"Error: Strategy with ID {strategy_id} not found."
+
+
+def _first_line(text: str) -> str:
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
 
 
 def _evidence_not_found(evidence_id: str, hint: str | None = None) -> str:
@@ -1067,6 +1132,7 @@ def update_outcome(
     importance_n: int | None = None,
     satisfaction_n: int | None = None,
     score_method: ScoreMethod | None = None,
+    at: str | None = None,
     note: str | None = None,
     objectives: list[dict[str, str]] | None = None,
 ) -> str:
@@ -1095,7 +1161,7 @@ def update_outcome(
     if objectives is not None:
         updates["objectives"] = objectives
     try:
-        updated = get_service().update_outcome(outcome_id, updates, note=note)
+        updated = get_service().update_outcome(outcome_id, updates, at=at, note=note)
     except OutcomeNotFoundError:
         return _outcome_not_found(outcome_id)
     except OutcomeStatementError as exc:
@@ -1106,11 +1172,46 @@ def update_outcome(
         return _fail(exc)
     except ValueOutOfRangeError as exc:
         return _fail(exc)
-    except ValidationError:
-        return _fail(
-            CoreValidationError("score_method 'estimate' cannot carry a sample count above 1")
-        )
+    except OdiValidationError as exc:
+        return _fail(exc, f"Error: {_first_line(str(exc))}")
+    except ValidationError as exc:
+        if "estimate" in str(exc):
+            return _fail(
+                CoreValidationError("score_method 'estimate' cannot carry a sample count above 1")
+            )
+        return _fail(exc, f"Error: {_first_line(str(exc))}")
     return f"Outcome updated successfully: {updated.model_dump_json()}"
+
+
+@mcp.tool
+def set_outcome_value(
+    outcome_id: str,
+    estimate: float | None,
+    unit: str | None = None,
+    basis: str = "estimate",
+    n: int | None = None,
+    source: str | None = None,
+) -> str:
+    """Record what an opportunity is worth, with its basis (W1/ALH-64).
+
+    Pass ``estimate=None`` to clear a value. A ``market`` or ``pilot`` basis
+    requires a ``source``. The estimate is a judgement the caller supplies; it is
+    never derived from the opportunity score.
+    """
+    try:
+        updated = get_service().set_outcome_value(
+            outcome_id,
+            estimate,
+            unit=unit,  # type: ignore[arg-type]
+            basis=basis,  # type: ignore[arg-type]
+            n=n,
+            source=source,
+        )
+    except OutcomeNotFoundError:
+        return _outcome_not_found(outcome_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc, f"Error: {_first_line(str(exc))}")
+    return f"Outcome value updated successfully: {updated.model_dump_json()}"
 
 
 @mcp.tool
@@ -1567,7 +1668,12 @@ def list_candidates(
         return _fail(ValueError(f"unknown candidate status: {status}"))
     if quote_id is not None or job_id is not None:
         spine_items = get_repository().list_extracted_candidates(
-            quote_id=quote_id, job_id=job_id, status=resolved, limit=limit, offset=offset
+            quote_id=quote_id,
+            job_id=job_id,
+            interview_id=interview_id,
+            status=resolved,
+            limit=limit,
+            offset=offset,
         )
         return json.dumps([item.model_dump(mode="json") for item in spine_items])
     items = get_service().list_candidates(
@@ -1719,6 +1825,344 @@ async def evaluate_outcome(ctx: Context, statement: str, job_id: str | None = No
 
 
 @mcp.tool
+def compare_outcomes(outcome_ids: list[str]) -> str:
+    """Align two or three outcomes on the same axes.
+
+    One row per metric, one column per outcome, in the given order. A metric
+    nobody measured renders the literal "not measured"; a real recorded 0 stays
+    0. The tool never declares a winner.
+    """
+    try:
+        comparison = get_service().compare_outcomes(outcome_ids)
+    except OutcomeNotFoundError as exc:
+        return _outcome_not_found(exc.outcome_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps(
+        {
+            "columns": list(comparison.columns),
+            "statements": list(comparison.statements),
+            "rows": [
+                {"metric": row.metric, "label": row.label, "cells": list(row.cells)}
+                for row in comparison.rows
+            ],
+        }
+    )
+
+
+@mcp.tool
+def get_roadmap(job_id: str, horizon: int = 4, today: str | None = None) -> str:
+    """Derive a job's outcome roadmap from its recorded decisions.
+
+    One entry per chosen outcome, grouped by the quarter its decision was made.
+    An outcome with no decision is excluded and counted, with its reason. A
+    baseline nobody measured renders "not measured", never 0. ``today`` is
+    optional so a caller can pin the window; when omitted the current UTC date
+    is used.
+    """
+    pinned: date | None = None
+    if today:
+        try:
+            pinned = date.fromisoformat(today)
+        except ValueError:
+            return _fail(
+                ValueError(f"today must be an ISO-8601 date, got {today!r}"),
+                f"Error: today must be an ISO-8601 date, got {today!r}",
+            )
+    try:
+        roadmap = get_service().build_roadmap(job_id, horizon=horizon, today=pinned)
+    except JobNotFoundError:
+        return job_not_found(job_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps(
+        {
+            "entries": [
+                {
+                    "period": entry.period,
+                    "outcome_id": entry.outcome_id,
+                    "statement": entry.statement,
+                    "decision_id": entry.decision_id,
+                    "baseline": entry.baseline,
+                    "target": entry.target,
+                }
+                for entry in roadmap.entries
+            ],
+            "undecided_count": roadmap.undecided_count,
+            "horizon_excluded_count": roadmap.horizon_excluded_count,
+            "superseded_excluded_count": roadmap.superseded_excluded_count,
+            "horizon": roadmap.horizon,
+            "exclusion_note": roadmap.exclusion_note(),
+        }
+    )
+
+
+@mcp.tool
+async def record_decision(
+    ctx: Context,
+    subject_id: str | None = None,
+    choice: str | None = None,
+    rationale: str = "",
+    job_id: str | None = None,
+    chosen_outcome_ids: list[str] | None = None,
+    decided_by: str | None = None,
+    decided_at: str | None = None,
+    rejected: list[dict[str, Any]] | None = None,
+    confidence: str = "medium",
+    supersedes: str | None = None,
+) -> str:
+    # One tool name, two decision shapes: a spine subject decision
+    # (subject_id/choice) or a job decision (job_id/chosen_outcome_ids).
+    if subject_id is not None:
+        from agentic_odi_core.spine_stages import SpineStageError, StoreDecisionRecorder
+
+        try:
+            decision = StoreDecisionRecorder(get_repository()).record(
+                subject_id=subject_id, choice=choice or "", rationale=rationale
+            )
+        except SpineStageError:
+            return _outcome_not_found(subject_id)
+        return json.dumps(
+            {
+                "id": decision.id,
+                "subject_id": decision.subject_id,
+                "choice": decision.choice,
+                "rationale": decision.rationale,
+                "decided_at": decision.decided_at,
+            }
+        )
+    await ctx.report_progress(0, 2, "Recording the decision")
+    rejections: list[Rejection] = []
+    for item in rejected or []:
+        if not isinstance(item, dict) or "outcome_id" not in item:
+            return "Error: each rejected option needs an outcome_id and a reason"
+        rejections.append(
+            Rejection(outcome_id=str(item["outcome_id"]), reason=str(item.get("reason", "")))
+        )
+    try:
+        recorded = get_service().record_decision(
+            job_id=job_id or "",
+            chosen_outcome_ids=chosen_outcome_ids or [],
+            rationale=rationale,
+            decided_by=decided_by or "",
+            decided_at=decided_at or "",
+            rejected=rejections,
+            confidence=confidence,
+            supersedes=supersedes,
+        )
+    except JobNotFoundError:
+        return job_not_found(job_id or "")
+    except OutcomeNotFoundError as exc:
+        return _outcome_not_found(exc.outcome_id)
+    except DecisionNotFoundError:
+        return _decision_not_found(str(supersedes))
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    await ctx.report_progress(2, 2, "Decision recorded")
+    return f"Decision recorded successfully: {recorded.model_dump_json()}"
+
+
+@mcp.tool
+def get_decision(decision_id: str) -> str:
+    """Read one recorded decision by ID: what was chosen, what was rejected, and why."""
+    decision = get_service().get_decision(decision_id)
+    if decision is None:
+        return _decision_not_found(decision_id)
+    return decision.model_dump_json()
+
+
+@mcp.tool
+def list_decisions(job_id: str, limit: int | None = None, offset: int = 0) -> str:
+    """List a job's decisions, oldest first; superseded entries stay visible."""
+    if get_service().get_job(job_id) is None:
+        return job_not_found(job_id)
+    decisions = get_service().list_decisions(job_id, limit=limit, offset=offset)
+    return json.dumps([d.model_dump(mode="json") for d in decisions])
+
+
+@mcp.tool
+def review_decision(decision_id: str, today: str) -> str:
+    """Re-examine a past decision against today's numbers."""
+    try:
+        parsed_today = date.fromisoformat(today)
+    except ValueError:
+        return _fail(
+            ValueError("today must be an ISO-8601 date"), "Error: today must be an ISO-8601 date"
+        )
+    try:
+        review = get_service().review_decision(decision_id, today=parsed_today)
+    except DecisionNotFoundError:
+        return _decision_not_found(decision_id)
+    payload = {
+        "decision_id": review.decision_id,
+        "job_id": review.job_id,
+        "decided_at": review.decided_at,
+        "days_elapsed": review.days_elapsed,
+        "stale": review.stale,
+        "summary": review.summary(),
+        "outcomes": [
+            {
+                "outcome_id": o.outcome_id,
+                "statement": o.statement,
+                "state": o.state,
+                "satisfaction_change": o.satisfaction_change,
+                "importance_change": o.importance_change,
+                "opportunity_change": o.opportunity_change,
+            }
+            for o in review.outcomes
+        ],
+    }
+    return json.dumps(payload)
+
+
+@mcp.tool
+def record_bet(
+    decision_id: str,
+    outcome_id: str,
+    hypothesis: str,
+    target: float,
+    measure_by: str,
+    baseline: float | None = None,
+) -> str:
+    """Record a bet under a decision: hypothesis, target, and how it will be measured. The baseline is captured at creation; a bet never edits its decision."""
+    try:
+        bet = get_service().record_bet(
+            decision_id,
+            outcome_id,
+            hypothesis,
+            target,
+            measure_by,
+            baseline=baseline,
+        )
+    except DecisionNotFoundError:
+        return _decision_not_found(decision_id)
+    except OutcomeNotFoundError:
+        return _outcome_not_found(outcome_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Bet recorded successfully: {bet.model_dump_json()}"
+
+
+@mcp.tool
+def get_bet(bet_id: str) -> str:
+    """Read one bet by ID, including its captured baseline and current status."""
+    bet = get_service().get_bet(bet_id)
+    if bet is None:
+        return _bet_not_found(bet_id)
+    return bet.model_dump_json()
+
+
+@mcp.tool
+def list_bets(
+    job_id: str | None = None,
+    decision_id: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List bets, optionally narrowed to one job or one decision."""
+    bets = get_service().list_bets(job_id, decision_id, limit=limit, offset=offset)
+    return json.dumps([b.model_dump(mode="json") for b in bets])
+
+
+@mcp.tool
+def advance_bet(bet_id: str, status: str, at: str | None = None) -> str:
+    """Move a bet to a new status (for example won, lost, or measuring) at a supplied time."""
+    try:
+        bet = get_service().advance_bet(bet_id, status, at=at)
+    except BetNotFoundError:
+        return _bet_not_found(bet_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Bet advanced successfully: {bet.model_dump_json()}"
+
+
+@mcp.tool
+def add_segment(
+    job_id: str,
+    name: str,
+    criterion: str,
+    outcome_ids: list[str],
+    notes: str | None = None,
+    origin: str = "manual",
+) -> str:
+    """Store a manual segment: a name, its member outcome IDs, and the criterion that groups them. Members must exist, be distinct, and belong to the segment's job."""
+    try:
+        segment = get_service().add_segment(
+            job_id=job_id,
+            name=name,
+            criterion=criterion,
+            outcome_ids=outcome_ids,
+            notes=notes,
+            origin=origin,
+        )
+    except JobNotFoundError:
+        return job_not_found(job_id)
+    except OutcomeNotFoundError as exc:
+        return _outcome_not_found(exc.outcome_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Segment created successfully: {segment.model_dump_json()}"
+
+
+@mcp.tool
+def get_segment(segment_id: str) -> str:
+    """Read one stored segment by ID."""
+    segment = get_service().get_segment(segment_id)
+    if segment is None:
+        return _segment_not_found(segment_id)
+    return segment.model_dump_json()
+
+
+@mcp.tool
+def list_segments(
+    job_id: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List stored segments, optionally narrowed to one job."""
+    segments = get_service().list_segments(job_id, limit=limit, offset=offset)
+    return json.dumps([s.model_dump(mode="json") for s in segments])
+
+
+@mcp.tool
+def delete_segment(segment_id: str) -> str:
+    """Delete a segment without touching its outcomes."""
+    from agentic_odi_core import SegmentNotFoundError
+
+    try:
+        get_service().delete_segment(segment_id)
+    except SegmentNotFoundError:
+        return _segment_not_found(segment_id)
+    return f"Segment deleted: {segment_id}"
+
+
+@mcp.tool
+def suggest_segments(job_id: str) -> str:
+    """Suggest candidate segments for a job from its scored outcomes; nothing is stored until a candidate is accepted."""
+    try:
+        result = get_service().suggest_segments(job_id)
+    except JobNotFoundError:
+        return job_not_found(job_id)
+    return json.dumps(
+        {
+            "candidates": [
+                {
+                    "name": c.name,
+                    "members": list(c.members),
+                    "rationale": c.rationale,
+                    "evidence_count": c.evidence_count,
+                    "segment": c.segment,
+                    "decile": c.decile,
+                    "fingerprint": c.fingerprint,
+                }
+                for c in result.candidates
+            ],
+            "reason": result.reason,
+        }
+    )
+
+
+@mcp.tool
 def get_outcome_score(outcome_id: str) -> str:
     """Read an outcome's scores as a sample; an unscored outcome reports nothing yet."""
     from agentic_odi_core.spine_stages import SpineStageError, StoreScoreSampler
@@ -1760,25 +2204,108 @@ def get_brief(subject_id: str) -> str:
 
 
 @mcp.tool
-def record_decision(subject_id: str, choice: str, rationale: str) -> str:
-    """Record a decision about a subject, with its rationale."""
-    from agentic_odi_core.spine_stages import SpineStageError, StoreDecisionRecorder
+def accept_segment_candidate(
+    job_id: str,
+    fingerprint: str,
+    name: str | None = None,
+    criterion: str | None = None,
+) -> str:
+    """Accept a suggested segment candidate by job and fingerprint, storing it as a segment."""
+    try:
+        segment = get_service().accept_segment_candidate(
+            job_id=job_id,
+            fingerprint=fingerprint,
+            name=name,
+            criterion=criterion,
+        )
+    except JobNotFoundError:
+        return job_not_found(job_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Segment accepted: {segment.model_dump_json()}"
+
+
+@mcp.tool
+def get_segment_profile(segment_id: str) -> str:
+    """Read a segment's servability profile: underserved, appropriate, and overserved members kept separate, with gaps named."""
+    from agentic_odi_core import SegmentNotFoundError
 
     try:
-        decision = StoreDecisionRecorder(get_repository()).record(
-            subject_id=subject_id, choice=choice, rationale=rationale
-        )
-    except SpineStageError:
-        return _outcome_not_found(subject_id)
+        profile = get_service().segment_profile(segment_id)
+    except SegmentNotFoundError:
+        return _segment_not_found(segment_id)
     return json.dumps(
         {
-            "id": decision.id,
-            "subject_id": decision.subject_id,
-            "choice": decision.choice,
-            "rationale": decision.rationale,
-            "decided_at": decision.decided_at,
+            "segment_id": profile.segment_id,
+            "segment_name": profile.segment_name,
+            "total_members": profile.total_members,
+            "measured_count": profile.measured_count,
+            "unscored_count": profile.unscored_count,
+            "missing_count": profile.missing_count,
+            "underserved_count": profile.underserved_count,
+            "appropriate_count": profile.appropriate_count,
+            "overserved_count": profile.overserved_count,
+            "top_underserved": [
+                {
+                    "outcome_id": e.outcome_id,
+                    "statement": e.statement,
+                    "score": e.score,
+                    "band": e.band,
+                }
+                for e in profile.top_underserved
+            ],
+            "top_overserved": [
+                {
+                    "outcome_id": e.outcome_id,
+                    "statement": e.statement,
+                    "score": e.score,
+                    "band": e.band,
+                }
+                for e in profile.top_overserved
+            ],
+            "measured_ratio": profile.measured_ratio,
+            "gaps": list(profile.gaps),
         }
     )
+
+
+@mcp.tool
+def choose_strategy(
+    segment_id: str,
+    kind: str,
+    rationale: str,
+    expected_effect: str,
+    chosen_at: str | None = None,
+    rejected: list[dict[str, Any]] | None = None,
+) -> str:
+    """Record a strategy for a segment: kind, rationale, expected effect, and the rejected paths it was chosen over. A differentiated strategy needs an underserved member."""
+    from agentic_odi_core import SegmentNotFoundError
+
+    try:
+        strategy = get_service().choose_strategy(
+            segment_id=segment_id,
+            kind=kind,
+            rationale=rationale,
+            expected_effect=expected_effect,
+            chosen_at=chosen_at,
+            rejected=rejected,
+        )
+    except SegmentNotFoundError:
+        return _segment_not_found(segment_id)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return f"Strategy recorded: {strategy.model_dump_json()}"
+
+
+@mcp.tool
+def list_strategies(
+    segment_id: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """List recorded strategies, optionally narrowed to one segment."""
+    strategies = get_service().list_strategies(segment_id, limit=limit, offset=offset)
+    return json.dumps([s.model_dump(mode="json") for s in strategies])
 
 
 @mcp.tool
@@ -2090,9 +2617,9 @@ def list_studies(job_id: str | None = None) -> str:
 
 
 @mcp.tool
-def get_strategy() -> str:
-    """The latest recorded strategy, or ``null`` when Stage 6 has not run."""
-    strategy = get_service().get_strategy()
+def get_strategy(strategy_id: str | None = None) -> str:
+    """One recorded strategy by id, or the latest recorded one, or ``null``."""
+    strategy = get_service().get_strategy(strategy_id)
     if strategy is None:
         return "null"
     return json.dumps(strategy.model_dump(mode="json"))
