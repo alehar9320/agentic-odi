@@ -54,6 +54,14 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
   );
   const gap = useMemo(() => Math.max(importance - satisfaction, 0), [importance, satisfaction]);
   const underserved = computed > UNDERSERVED_THRESHOLD;
+  // Rounded addends can sum to a different number than the rounded total
+  // (7.4 + 2.4 reads 7 + 2 = 10). When that happens, print the decimals so the
+  // equation stays true instead of showing arithmetic that does not add up.
+  const shownImportance = Math.round(importance);
+  const shownGap = Math.round(gap);
+  const equationHolds = shownImportance + shownGap === Math.round(computed);
+  const addend = (value: number, rounded: number) =>
+    equationHolds ? String(rounded) : value.toFixed(1);
   // The record's own consistency, evaluated from the record's inputs — so the
   // notice is stable while the person drags, and clears only when a save lands.
   const mismatch = scoreMismatch(stored.score, stored.importance, stored.satisfaction);
@@ -161,8 +169,8 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
         </div>
 
         <p className="score-popover__formula" data-testid="score-formula">
-          {Math.round(importance)} + {Math.round(gap)} ={" "}
-          <b>{formatOpportunityScore(computed)}</b>
+          {addend(importance, shownImportance)} + {addend(gap, shownGap)} ={" "}
+          <b>{equationHolds ? formatOpportunityScore(computed) : computed.toFixed(1)}</b>
         </p>
         <p className="score-popover__verdict">
           {underserved

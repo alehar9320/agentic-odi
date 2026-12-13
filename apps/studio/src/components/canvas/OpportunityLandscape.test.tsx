@@ -561,12 +561,12 @@ describe("OpportunityLandscape stored versus displayed score", () => {
     expect(body[1]).toHaveAttribute("title", "O-LOW");
   });
 
-  // 12.94, 12.94 and 13.0 average to 12.96, which reads "13.0". Round each score first
-  // and the tile averages 12.9, 12.9 and 13.0 to 12.93, which reads "12.9" — the display
-  // step would have moved the number it is only supposed to print.
+  // 12.4, 12.4 and 13.4 average to 12.73, which reads "13". Round each score first
+  // and the tile averages 12, 12 and 13 to 12.33, which reads "12" — the display step
+  // would have moved the number it is only supposed to print.
   it("averages the stored scores and rounds once, at display", () => {
     renderWith(
-      [12.94, 12.94, 13.0].map((score, index) => ({
+      [12.4, 12.4, 13.4].map((score, index) => ({
         id: `O-${index}`,
         statement: `Outcome ${index}`,
         importance: 8,

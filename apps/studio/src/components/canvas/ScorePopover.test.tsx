@@ -47,7 +47,8 @@ describe("ScorePopover arithmetic", () => {
   it("shows the arithmetic and crosses the line as satisfaction moves", () => {
     render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
 
-    // 8.6 + 1.4 = 10.0 — on the line, not over it.
+    // 8.6 + 1.4 = 10.0 — on the line, not over it. Rounded the arithmetic still
+    // adds up, so it reads whole.
     expect(screen.getByTestId("score-formula")).toHaveTextContent("9 + 1 = 10");
     expect(screen.getByText(/Served — 10 or below/)).toBeInTheDocument();
 
@@ -55,8 +56,9 @@ describe("ScorePopover arithmetic", () => {
       target: { value: "7.1" },
     });
 
-    // A tenth lower: 8.6 + 1.5 = 10.1, now underserved.
-    expect(screen.getByTestId("score-formula")).toHaveTextContent("9 + 2 = 10");
+    // A tenth lower: 8.6 + 1.5 = 10.1, now underserved. Rounded this would read
+    // 9 + 2 = 10, which does not add up, so the decimals stay.
+    expect(screen.getByTestId("score-formula")).toHaveTextContent("8.6 + 1.5 = 10.1");
     expect(screen.getByText(/Underserved — above 10/)).toBeInTheDocument();
   });
 

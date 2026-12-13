@@ -114,7 +114,7 @@ describe("UiRenderer", () => {
 
     expect(screen.getByLabelText("The case for publishing speed")).toBeInTheDocument();
     expect(screen.getByText("Minimize the time to publish a plugin")).toBeInTheDocument();
-    expect(screen.getByText("underserved · 15.0")).toBeInTheDocument();
+    expect(screen.getByText("underserved · 15")).toBeInTheDocument();
     expect(screen.getByText("Sample: 12")).toBeInTheDocument();
     expect(screen.getByText("4 evidence records")).toBeInTheDocument();
     expect(screen.getByText("Generated 2026-10-29T00:00:00Z")).toBeInTheDocument();
@@ -131,7 +131,7 @@ describe("UiRenderer", () => {
     });
 
     expect(screen.getByText("not measured")).toBeInTheDocument();
-    expect(screen.queryByText("0.0")).not.toBeInTheDocument();
+    expect(screen.queryByText("0")).not.toBeInTheDocument();
   });
 
   it("renders the empty state rather than a placeholder row", () => {
@@ -912,8 +912,8 @@ describe("roadmap", () => {
     expect(screen.getByText("Minimize the time to publish a plugin")).toBeInTheDocument();
     expect(screen.getAllByText("2026-Q4").length).toBeGreaterThan(0);
     expect(screen.getByText("Decision: dec-1")).toBeInTheDocument();
-    expect(screen.getByText("Baseline: 3.0")).toBeInTheDocument();
-    expect(screen.getByText("Target: 7.5")).toBeInTheDocument();
+    expect(screen.getByText("Baseline: 3")).toBeInTheDocument();
+    expect(screen.getByText("Target: 8")).toBeInTheDocument();
   });
 
   it("renders a missing baseline as not measured, never as zero", () => {
@@ -921,7 +921,7 @@ describe("roadmap", () => {
 
     // The second entry has no baseline/target: both read "not measured".
     expect(screen.getAllByText(/not measured/).length).toBe(2);
-    expect(screen.queryByText("Baseline: 0.0")).not.toBeInTheDocument();
+    expect(screen.queryByText("Baseline: 0")).not.toBeInTheDocument();
   });
 
   it("renders the excluded count and its reason", () => {
@@ -979,7 +979,7 @@ describe("decision-review", () => {
     expect(screen.getByLabelText("Is publishing still the right bet?")).toBeInTheDocument();
     expect(screen.getByText("Minimize the time to publish a plugin")).toBeInTheDocument();
     expect(screen.getByText("improved")).toBeInTheDocument();
-    expect(screen.getByText("Satisfaction: +2.1")).toBeInTheDocument();
+    expect(screen.getByText("Satisfaction: +2")).toBeInTheDocument();
     expect(screen.getByText("76 days ago")).toBeInTheDocument();
   });
 
@@ -995,7 +995,7 @@ describe("decision-review", () => {
 
     // The orphaned outcome has no deltas: three axes read "not measured".
     expect(screen.getAllByText(/not measured/).length).toBe(3);
-    expect(screen.queryByText("Satisfaction: 0.0")).not.toBeInTheDocument();
+    expect(screen.queryByText("Satisfaction: 0")).not.toBeInTheDocument();
   });
 
   it("rejects a review missing its required outcomes prop", () => {
@@ -1026,8 +1026,8 @@ describe("bet", () => {
 
     expect(screen.getByLabelText("Publishing gets under five minutes")).toBeInTheDocument();
     expect(screen.getByText("Cutting the release checklist halves publish time")).toBeInTheDocument();
-    expect(screen.getByText("3.0")).toBeInTheDocument();
-    expect(screen.getByText("7.5")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getByText("8")).toBeInTheDocument();
     expect(screen.getByText("2026-04-01")).toBeInTheDocument();
     expect(screen.getByText("running")).toBeInTheDocument();
   });
