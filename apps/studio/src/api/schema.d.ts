@@ -1005,6 +1005,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/outcomes/score-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Score Batch
+         * @description Score many outcomes in one request, one result per item.
+         *
+         *     Each item is applied on its own, through the same
+         *     :meth:`ODIService.update_outcome` the single-outcome route uses, so the
+         *     1–10 bounds and the opportunity recompute cannot be bypassed. A bad row
+         *     fails only itself: the rest of the batch still lands, and every item comes
+         *     back with ``ok`` and either the updated ``outcome`` or the ``error`` that
+         *     refused it. This is the pass behind ``odi score`` and the Studio's
+         *     ``batch-scoring`` card, so one keypress and one click reach the same store.
+         */
+        post: operations["score_batch_api_outcomes_score_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/outcomes/{outcome_id}": {
         parameters: {
             query?: never;
@@ -3160,6 +3188,27 @@ export interface components {
              * @default oneshot
              */
             trigger_type: string;
+        };
+        /**
+         * ScoreItem
+         * @description One outcome's scores in a batch pass.
+         *
+         *     ``importance`` and ``satisfaction`` are optional so a truly unscored
+         *     outcome — one whose pair is absent, not zero — can be restored to that
+         *     state. ``None`` means "no score", never a hidden default. ``why`` is the
+         *     optional note the scorer leaves with the number; it is not stored on the
+         *     outcome, but the endpoint echoes it back on the item result so a caller can
+         *     correlate a decision with the row that produced it.
+         */
+        ScoreItem: {
+            /** Importance */
+            importance?: number | null;
+            /** Outcome Id */
+            outcome_id: string;
+            /** Satisfaction */
+            satisfaction?: number | null;
+            /** Why */
+            why?: string | null;
         };
         /**
          * SegmentOrigin
@@ -5972,6 +6021,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AddOutcomeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    score_batch_api_outcomes_score_batch_post: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScoreItem"][];
             };
         };
         responses: {
