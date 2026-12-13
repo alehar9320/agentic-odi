@@ -17,6 +17,13 @@ import type {
 } from "@assistant-ui/react";
 
 import { focusLabel, focusPointer } from "../lib/focus";
+import {
+  applyDensity,
+  loadUserProfile,
+  saveUserProfile,
+  type UserProfile,
+} from "../lib/profile";
+import { rememberSettingsSection } from "../components/settings/sections";
 import { useRegionState, type Detail } from "./regions";
 import {
   addConnector as apiAddConnector,
@@ -47,6 +54,7 @@ import {
   fetchMemory,
   fetchModels,
   fetchSegments,
+  fetchOutcomeEvidence as apiFetchOutcomeEvidence,
   fetchSignals,
   fetchStrategy,
   fetchUnreadSignalCount,
@@ -90,7 +98,14 @@ import {
   type ProbeBreaker,
   type ProbeOutcome,
 } from "./probeBreaker";
-import { clearSession, loadSession, saveSession, SESSION_SCHEMA_VERSION, type StudioSession } from "../lib/session";
+import {
+  clearSession,
+  loadSession,
+  saveSession,
+  SESSION_SCHEMA_VERSION,
+  type StudioSession,
+} from "../lib/session";
+import { parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
 import { downloadJson, workspaceExportFilename } from "../lib/export";
 import type {
   AddConnectorPayload,
@@ -110,6 +125,7 @@ import type {
   ConversationSummary,
   CustomizeTarget,
   FocusSubject,
+  Evidence,
   MarketplaceListing,
   MarketplaceSearch,
   Observation,
@@ -287,6 +303,17 @@ const DISPLAY_NAME_KEY = "studio.displayName";
 const BRIEF_KEY = "studio.brief";
 const THESES_KEY = "studio.theses";
 
+/**
+ * The current browser path, honoring the file/protocol split: http(s) uses
+ * the pathname; anything else (Tauri's asset protocol) uses the hash.
+ */
+function currentPath(): string {
+  if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+    return window.location.pathname;
+  }
+  return window.location.hash.replace(/^#/, "") || "/";
+}
+
 /** How often a focused window re-reads the signal inbox from the store. */
 const SIGNAL_POLL_INTERVAL_MS = 60_000;
 
@@ -354,6 +381,10 @@ export interface StudioContextValue {
   saveSettings: (config: StudioConfig) => void;
   displayName: string;
   setDisplayName: (name: string) => void;
+  userProfile: UserProfile;
+  updateUserProfile: (patch: Partial<UserProfile>) => boolean;
+  settingsSectionRequest: { id: string; nonce: number } | null;
+  openSettingsSection: (sectionId: string) => void;
   brief: StudioBrief | null;
   saveBrief: (brief: StudioBrief) => void;
   /** True while the first-run context conversation is open. Never a modal. */
@@ -467,6 +498,12 @@ export interface StudioContextValue {
    */
   startNewThread: (options?: { stop?: boolean }) => NewThreadHandle | null;
   conversationId: string | null;
+  /**
+   * Move to another address without a reload: the URL is the source of truth
+   * for the thread, the open panel and its subject. `replace` keeps the entry
+   * out of history, for redirects that correct a stale address.
+   */
+  navigateTo: (route: Route, replace?: boolean) => void;
   /** The recent threads, newest first, as the history list shows them. */
   conversations: ConversationSummary[];
   /** Re-read the history list; called when it opens and after a turn persists. */
@@ -526,6 +563,8 @@ export interface StudioContextValue {
       satisfaction?: number;
     },
   ) => Promise<void>;
+  /** The verbatim evidence behind one outcome, read live from the store. */
+  fetchOutcomeEvidence: (outcomeId: string) => Promise<Evidence[]>;
   activePanel: WorkspacePanelId | null;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
@@ -766,7 +805,16 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     dismissedSidecarNotice,
   } = useNoticesActions();
   const [displayName, setDisplayNameState] = useState<string>(loadDisplayName);
+  const [userProfile, setUserProfile] = useState<UserProfile>(loadUserProfile);
+  const [settingsSectionRequest, setSettingsSectionRequest] = useState<{
+    id: string;
+    nonce: number;
+  } | null>(null);
   const [brief, setBrief] = useState<StudioBrief | null>(loadBrief);
+
+  useEffect(() => {
+    applyDensity(userProfile.density);
+  }, [userProfile.density]);
   // The context conversation is never a gate. It opens from the stage, from a
   // hint once the studio has answered something, from /start, or from Settings.
   const [setupOpen, setSetupOpen] = useState(false);
@@ -795,6 +843,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [mcpReachable, setMcpReachable] = useState(false);
   const [sidecarReachable, setSidecarReachable] = useState<boolean | null>(null);
   const [bootError, setBootError] = useState<StudioError | null>(null);
+  // The URL is the single source of truth for what is on screen. The route is
+  // parsed from the address bar on boot and updated on every navigation; the
+  // conversation, active panel, and customize-open state are derived from it.
+  // Read once: the boot route is a starting value, not something to recompute
+  // on every render.
+  const [initialRoute] = useState<Route>(() => parseRoute(currentPath(), window.location.search));
+  const [currentRoute, setCurrentRoute] = useState<Route>(initialRoute);
   const [storageFull, setStorageFull] = useState(false);
   /** The legacy key captured at startup, held in memory for retry until the
    *  sidecar has accepted it. Never cleared from the browser on failure. */
@@ -803,7 +858,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
   const [migrationError, setMigrationError] = useState<StudioError | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(
+    currentRoute.name === "thread" ||
+    currentRoute.name === "threadPanel" ||
+    currentRoute.name === "threadPanelSubject"
+      ? currentRoute.threadId
+      : null,
+  );
   // Starts true: boot has not yet read the store. It settles to false once the
   // latest conversation has been looked for, whether or not one was found.
   const [threadRestoring, setThreadRestoring] = useState(true);
@@ -823,6 +884,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // The right region holds exactly one detail; its panel id is what the lens
   // renders. Kept derived so no caller can set one without the other.
   const activePanel: WorkspacePanelId | null = regions.detail?.panel ?? null;
+
   const [connectors, setConnectors] = useState<ConnectorListItem[]>([]);
   const [presets, setPresets] = useState<ConnectorPreset[]>([]);
   const [presetError, setPresetError] = useState<StudioError | null>(null);
@@ -843,7 +905,41 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [segmentsError, setSegmentsError] = useState<StudioError | null>(null);
   const [focusedSubject, setFocusedSubject] = useState<FocusSubject | null>(loadFocusedSubject);
   const [focusedEvidenceId, setFocusedEvidenceId] = useState<string | null>(null);
-  const [customizeOpen, setCustomizeOpen] = useState(false);
+
+  /**
+   * Select a record and persist it, so a reload can resume on the same job,
+   * step, or outcome. Evidence has no session slot.
+   */
+  const adoptSubject = useCallback((kind: SignalSubjectKind, id: string) => {
+    setFocusedSubject({ kind, id });
+    if (kind === "evidence") {
+      return;
+    }
+    saveSession(sessionForSubject(kind, id));
+  }, []);
+
+  /**
+   * Adopt the subject a route names. A shared or reloaded address promises the
+   * record it names, not only the lens that holds it: without this, the subject
+   * segment is written and never read back. Evidence is kept beside the subject,
+   * not in the session.
+   */
+  const adoptRouteSubject = useCallback(
+    (route: Route) => {
+      if (route.name !== "threadPanelSubject") {
+        return;
+      }
+      adoptSubject(route.subjectKind, route.subjectId);
+      if (route.subjectKind === "evidence") {
+        setFocusedEvidenceId(route.subjectId);
+      }
+    },
+    [adoptSubject],
+  );
+
+  const [customizeOpen, setCustomizeOpen] = useState(
+    initialRoute.name === "customize" || initialRoute.name === "customizeListing",
+  );
   const [customizeTarget, setCustomizeTarget] = useState<CustomizeTarget | null>(null);
   const [marketplace, setMarketplace] = useState<MarketplaceSearch | null>(null);
   const [marketplaceError, setMarketplaceError] = useState<StudioError | null>(null);
@@ -854,6 +950,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [connectorModalDismissed, setConnectorModalDismissed] = useState(false);
   const [theses, setTheses] = useState<Thesis[]>(loadTheses);
   const abortRef = useRef<AbortController | null>(null);
+  const openRequestIdRef = useRef(0);
   /** The id of the newest turn on the wire; a steered cut-in takes it over (#410). */
   const liveTurnId = useRef<string | null>(null);
   /** The deferred connectivity probe, until the person speaks or the view unmounts. */
@@ -887,6 +984,77 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   /** The last written settings, so an edit can be compared without a stale closure. */
   const settingsRef = useRef(settings);
 
+  /**
+   * Navigate to a route: update the browser URL and the derived studio state
+   * (conversation, active panel, customize-open). `replace` controls whether
+   * the navigation pushes a new history entry or replaces the current one.
+   */
+  const navigateTo = useCallback(
+    (route: Route, replace = false) => {
+      const path = withSearch(routeToPath(route), route.search ?? "");
+      setCurrentRoute(route);
+
+      const threadId =
+        route.name === "thread" ||
+        route.name === "threadPanel" ||
+        route.name === "threadPanelSubject"
+          ? route.threadId
+          : null;
+      const panel =
+        route.name === "threadPanel" || route.name === "threadPanelSubject"
+          ? route.panel
+          : null;
+      const customize =
+        route.name === "customize" || route.name === "customizeListing";
+
+      setConversationId(threadId);
+      if (panel === null) {
+        regions.closeDetail();
+      } else {
+        regions.openDetail(panel);
+      }
+      setCustomizeOpen(customize);
+
+      if (replace) {
+        window.history.replaceState({}, "", path);
+      } else {
+        window.history.pushState({}, "", path);
+      }
+    },
+    [regions.closeDetail, regions.openDetail]
+  );
+
+  /**
+   * Restore the route from the address bar: once on boot, and again on every
+   * back/forward. The URL names the thread, the panel and its subject, so all
+   * three come back, never only the lens. The thread itself is opened by the
+   * boot effect below; later navigation goes through `navigateTo`, which writes
+   * the same state and the address bar together.
+   */
+  useEffect(() => {
+    function applyRoute(route: Route) {
+      setCurrentRoute(route);
+      setConversationId(
+        route.name === "thread" || route.name === "threadPanel" || route.name === "threadPanelSubject"
+          ? route.threadId
+          : null
+      );
+      if (route.name === "threadPanel" || route.name === "threadPanelSubject") {
+        regions.openDetail(route.panel);
+      } else {
+        regions.closeDetail();
+      }
+      setCustomizeOpen(route.name === "customize" || route.name === "customizeListing");
+      adoptRouteSubject(route);
+    }
+
+    applyRoute(initialRoute);
+    function onPopState() {
+      applyRoute(parseRoute(currentPath(), window.location.search));
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [adoptRouteSubject, initialRoute, regions.closeDetail, regions.openDetail]);
   const signals = useMemo(
     () => [...serverSignals].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
     [serverSignals],
@@ -1094,6 +1262,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
       abortRef.current?.abort();
       abortRef.current = null;
+      openRequestIdRef.current += 1;
       setMessages([]);
       setToolActivity([]);
       setStreaming(false);
@@ -1166,8 +1335,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setCapabilities(await capabilityRegistry.statuses(settings));
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
-      /* Capability probes are advisory; a probe failure leaves the list empty. */
-      setCapabilities([]);
+      /* Capability probes are advisory (#516): a failed probe keeps the last
+         known answer and its checked-at time, so one slow tick never empties
+         the list and makes Settings imply nothing works. Before the first
+         completed probe the list stays empty with checkedAt null, which
+         deviceStatus reads as unknown, not absent. */
     }
   }, [settings]);
 
@@ -1813,7 +1985,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [settings.mcp_url, pushToast, refreshCanvas],
   );
-  const closePanel = useCallback(() => regions.closeDetail(), [regions.closeDetail]);
+
+  const fetchOutcomeEvidence = useCallback(
+    async (outcomeId: string): Promise<Evidence[]> => {
+      const response = await apiFetchOutcomeEvidence(outcomeId, settings.mcp_url);
+      return response.result;
+    },
+    [settings.mcp_url],
+  );
+
+    const closePanel = useCallback(() => {
+    regions.closeDetail();
+    if (conversationId) {
+      navigateTo({ name: "thread", threadId: conversationId }, false);
+    }
+  }, [conversationId, navigateTo, regions.closeDetail]);
 
   const openPanel = useCallback(
     (panel: WorkspacePanelId) => {
@@ -1821,8 +2007,35 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         closeSetup();
       }
       regions.openDetail(panel);
+      if (conversationId) {
+        navigateTo({ name: "threadPanel", threadId: conversationId, panel }, false);
+      }
     },
-    [setupOpen, closeSetup, regions.openDetail],
+    [conversationId, navigateTo, setupOpen, closeSetup, regions.openDetail],
+  );
+
+  const updateUserProfile = useCallback(
+    (patch: Partial<UserProfile>) => {
+      const next: UserProfile = { ...userProfile, ...patch };
+      const saved = saveUserProfile(next);
+      if (saved) {
+        setUserProfile(next);
+      }
+      return saved;
+    },
+    [userProfile],
+  );
+
+  const openSettingsSection = useCallback(
+    (sectionId: string) => {
+      rememberSettingsSection(sectionId);
+      setSettingsSectionRequest((prev) => ({
+        id: sectionId,
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      openPanel("settings");
+    },
+    [openPanel],
   );
 
   /**
@@ -1830,12 +2043,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    * the same job, step, or outcome. Evidence has no session slot.
    */
   const focusSubject = useCallback((kind: SignalSubjectKind, id: string) => {
-    setFocusedSubject({ kind, id });
-    if (kind === "evidence") {
-      return;
+    adoptSubject(kind, id);
+    const panel = PANEL_FOR_SUBJECT[kind];
+    if (conversationId && panel) {
+      navigateTo(
+        { name: "threadPanelSubject", threadId: conversationId, panel, subjectKind: kind, subjectId: id },
+        false
+      );
     }
-    saveSession(sessionForSubject(kind, id));
-  }, []);
+  }, [adoptSubject, conversationId, navigateTo]);
 
   /**
    * The one entry to the right region (#735), with a card's detail target
@@ -1887,11 +2103,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
       focusSubject(kind, id);
       const panel = PANEL_FOR_SUBJECT[kind];
-      if (panel) {
+      // With a thread open, focusSubject already lands on the subject's own
+      // address; only the threadless case still needs the panel opened here.
+      if (panel && !conversationId) {
         openPanel(panel);
       }
     },
-    [markSignalAsRead, openPanel, focusSubject],
+    [markSignalAsRead, conversationId, openPanel, focusSubject],
   );
 
   /**
@@ -1901,9 +2119,16 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const focusEvidence = useCallback(
     (evidenceId: string) => {
       setFocusedEvidenceId(evidenceId);
-      openPanel("evidence");
+      if (conversationId) {
+        navigateTo(
+          { name: "threadPanelSubject", threadId: conversationId, panel: "evidence", subjectKind: "evidence", subjectId: evidenceId },
+          false
+        );
+      } else {
+        openPanel("evidence");
+      }
     },
-    [openPanel],
+    [conversationId, navigateTo, openPanel],
   );
 
   /**
@@ -2402,6 +2627,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             void refreshConnectors();
             break;
           }
+          case "tier": {
+            // Additive routing-tier metadata from ChatOrchestrator; no-op for now
+            // so clients that ignore it remain unaffected.
+            break;
+          }
           case "error": {
             terminal = true;
             failure = readStudioError(event.data.error);
@@ -2756,9 +2986,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const openConversation = useCallback(
     async (targetId: string) => {
-      // Choosing a thread is a restore of its own; boot's must not overwrite it.
-      restoreAbandoned.current = true;
-      setThreadRestoring(false);
+      const requestId = ++openRequestIdRef.current;
       abortRef.current?.abort();
       abortRef.current = null;
       setStreaming(false);
@@ -2769,12 +2997,32 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // the branch that was visible when it was left. A conversation is never
       // opened without its turns.
       const tree = await fetchConversationTree(targetId);
+      if (openRequestIdRef.current !== requestId) {
+        return;
+      }
       setConversationId(targetId);
       setMessages(turnsToMessages(tree.messages, tree.head_id));
       void refreshConversations();
     },
     [refreshConversations],
   );
+
+  // A deep link is a promise: the thread named in the address bar is opened,
+  // not merely named, so a reload lands in the lens the person left. Later
+  // navigations go through `navigateTo`, so this runs once, on boot.
+  useEffect(() => {
+    if (
+      initialRoute.name === "thread" ||
+      initialRoute.name === "threadPanel" ||
+      initialRoute.name === "threadPanelSubject"
+    ) {
+      // Deferred by a microtask so the load never sets state during the effect
+      // that asked for it; the thread still opens before the first paint ends.
+      const threadId = initialRoute.threadId;
+      void Promise.resolve().then(() => openConversation(threadId));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /**
    * Remove one thread and its turns, then re-read the history.
@@ -2794,6 +3042,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         return false;
       }
       if (targetId === conversationId) {
+        openRequestIdRef.current += 1;
         abortRef.current?.abort();
         abortRef.current = null;
         turnQueueRef.current?.clear();
@@ -2834,6 +3083,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
   const clearChat = useCallback(() => {
+    openRequestIdRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     // A fresh chat is also a fresh lane: follow-ups typed for the old
@@ -2846,11 +3096,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     setOfflineReplyFor(null);
     setConversationId(null);
     void apiCreateConversation()
-      .then((conversation) =>
-        setConversationId((current) => current ?? conversation.id),
-      )
+      .then((conversation) => {
+        setConversationId((current) => current ?? conversation.id);
+        navigateTo({ name: "thread", threadId: conversation.id }, true);
+      })
       .catch(() => undefined);
-  }, []);
+  }, [navigateTo]);
 
   // First paint shows the person's own work; nothing that nobody asked for gets
   // to declare the studio broken. Boot order, and why nothing on the first
@@ -3235,6 +3486,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       saveSettings,
       displayName,
       setDisplayName,
+      userProfile,
+      updateUserProfile,
+      settingsSectionRequest,
+      openSettingsSection,
       brief,
       saveBrief,
       setupOpen,
@@ -3290,6 +3545,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      fetchOutcomeEvidence,
       activePanel,
       openPanel,
       closePanel,
@@ -3348,6 +3604,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       refreshSegments,
       focusedEvidenceId,
       focusEvidence,
+      navigateTo,
       detail: regions.detail,
       openDetail,
       closeDetail: regions.closeDetail,
@@ -3360,6 +3617,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       saveSettings,
       displayName,
       setDisplayName,
+      userProfile,
+      updateUserProfile,
+      settingsSectionRequest,
+      openSettingsSection,
       brief,
       saveBrief,
       setupOpen,
@@ -3415,6 +3676,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      addStep,
+      addOutcome,
+      promoteEvidence,
+      createJob,
+      updateJob,
+      deleteJob,
+      updateStep,
+      deleteStep,
+      updateOutcome,
+      deleteOutcome,
+      deleteEvidence,
+      fetchOutcomeEvidence,
       activePanel,
       openPanel,
       closePanel,
@@ -3473,6 +3746,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       refreshSegments,
       focusedEvidenceId,
       focusEvidence,
+      navigateTo,
       regions.detail,
       openDetail,
       regions.closeDetail,

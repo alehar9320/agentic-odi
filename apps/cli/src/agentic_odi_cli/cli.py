@@ -33,6 +33,7 @@ from agentic_odi_cli.schedule import schedule_app
 from agentic_odi_cli.segments import segments_app
 from agentic_odi_cli.settings import settings_app
 from agentic_odi_cli.signals import signals_app
+from agentic_odi_cli.solutions import solutions_app
 from agentic_odi_cli.steps import steps_app
 from agentic_odi_cli.strategy import strategy_app
 from agentic_odi_cli.studies import studies_app
@@ -63,6 +64,11 @@ app.add_typer(
     candidates_app,
     name="candidates",
     help="Review outcome candidates proposed from interview quotes.",
+)
+app.add_typer(
+    solutions_app,
+    name="solutions",
+    help="Propose and review solutions for underserved outcomes.",
 )
 app.add_typer(customer_outcomes_app, name="customer-outcomes", help="Manage Customer Outcomes")
 app.add_typer(alternatives_app, name="alternatives", help="Record what customers use today.")
@@ -480,7 +486,7 @@ app.command(name="setup", help="Configure product baseline interactively.")(setu
 @app.command(name="summary")
 def summary(
     job_id: str = typer.Argument(..., help="Job ID"),
-    top: int = typer.Option(5, "--top", help="How many underserved outcomes to show."),
+    top: int = typer.Option(5, "--top", min=0, help="How many underserved outcomes to show."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
 ) -> None:
     """Summarize a Job's map coverage and its biggest opportunities."""

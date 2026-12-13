@@ -83,14 +83,14 @@ describe("the display face is self-hosted", () => {
   });
 });
 
-describe("the display face is applied at exactly four sites", () => {
-  it("uses var(--font-display) only for the wordmark, hero, lens title, and stat value", () => {
+describe("the display face is applied at exactly three sites", () => {
+  it("uses var(--font-display) only for the hero, lens title, and stat value", () => {
     const sites = Array.from(
       themeCss.matchAll(/([^{}]+)\{([^}]*font-family:\s*var\(--font-display\)[^}]*)\}/g),
       (match) => match[1].trim(),
     );
     expect(sites.sort()).toEqual(
-      [".brand__wordmark", ".hero__line", ".lens__title", ".ui-stat__value"].sort(),
+      [".hero__line", ".lens__title", ".ui-stat__value"].sort(),
     );
   });
 });

@@ -113,6 +113,11 @@ export const mdRemarkPlugins = [remarkGfm];
  * has to remember it: a claim marker is syntax, never prose.
  */
 export function Markdown({ source }: { source: string }): ReactNode {
+  // An empty part is not a paragraph. Rendering one leaves an empty paragraph
+  // in the transcript, which reads as a blank reply.
+  if (!source.trim()) {
+    return null;
+  }
   return (
     <div className="md">
       <ReactMarkdown remarkPlugins={mdRemarkPlugins} components={mdComponents}>

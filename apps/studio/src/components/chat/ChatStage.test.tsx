@@ -152,6 +152,36 @@ describe("ChatStage", () => {
     expect(container.querySelector(".chat__restore-note")).toBeNull();
   });
 
+  it("hides shortcut hint and model picker on an empty stage with an online model, and discloses them on typing", () => {
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.queryByText(/for commands/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Choose a model/i })).toBeNull();
+
+    const composer = screen.getByRole("textbox", { name: /message the studio/i });
+    fireEvent.change(composer, { target: { value: "Our onboarding" } });
+
+    expect(screen.getByText(/for commands/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Choose a model/i })).toBeInTheDocument();
+  });
+
+  it("keeps the offline Local guidance indicator visible on an empty stage", () => {
+    harness.state.llmHealth = { healthy: false, message: "offline" };
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    expect(screen.getByText("Local guidance")).toBeInTheDocument();
+    expect(screen.queryByText(/for commands/i)).toBeNull();
+  });
+
   it("shows a jump-to-latest control when the viewport is detached during a run", async () => {
     harness.state.messages = [
       { id: "u-1", parentId: null, role: "user", content: "An older question" },

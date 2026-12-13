@@ -8,7 +8,7 @@ bucketing precedence, and the rendering are all pinned against real shapes.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import pr_sweep
@@ -228,6 +228,52 @@ def test_a_green_pull_request_naming_no_merged_pr_is_mergeable() -> None:
     assert bucket(pr, SweepContext(now=NOW)) == "green-mergeable"
 
 
+def _pr_with_body(body: str) -> OpenPullRequest:
+    return OpenPullRequest(
+        number=2000,
+        title="",
+        created_at=NOW - timedelta(days=1),
+        updated_at=NOW - timedelta(hours=1),
+        is_draft=False,
+        mergeable="MERGEABLE",
+        base_ref="main",
+        head_ref="feat/w",
+        body=body,
+        files=(),
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Follow-up to #1090 (merged yesterday); fixes its regression.",
+        "Reverts #1090.",
+        "Depends on #1090, already merged.",
+        "Changelog: includes #1090 and #1101.",
+        "Not superseded by #1090; still needed.",
+        "Superseded by #1101, which is still open.",
+    ],
+)
+def test_a_mere_mention_of_a_merged_pr_is_not_superseded(body: str) -> None:
+    ctx = SweepContext(now=NOW, merged_numbers=MERGED)
+    assert bucket(_pr_with_body(body), ctx) == "green-mergeable"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Superseded by #1090, which already merged.",
+        "This supersedes #1090.",
+        "Replaced by #1090.",
+        "replaces #1090",
+        "Superseded by https://github.com/alehar9320/agentic-odi/pull/1090.",
+    ],
+)
+def test_an_explicit_supersession_declaration_is_superseded(body: str) -> None:
+    ctx = SweepContext(now=NOW, merged_numbers=MERGED)
+    assert bucket(_pr_with_body(body), ctx) == "green-superseded"
+
+
 def test_an_unknown_mergeable_state_is_needs_review() -> None:
     pr = OpenPullRequest(
         number=3,
@@ -304,7 +350,21 @@ def test_the_same_input_twice_gives_identical_output() -> None:
 # --- The command line --------------------------------------------------------
 
 
-def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[str]) -> None:
+class _FixedDateTime(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> _FixedDateTime:
+        fixed = cls(
+            NOW.year, NOW.month, NOW.day, NOW.hour, NOW.minute, NOW.second, tzinfo=timezone.utc
+        )
+        if tz is None:
+            return fixed.replace(tzinfo=None)
+        return fixed.astimezone(tz)
+
+
+def test_main_prints_the_table_from_the_fixtures(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d"]) == 0
     output = capsys.readouterr().out
 
@@ -312,7 +372,10 @@ def test_main_prints_the_table_from_the_fixtures(capsys: pytest.CaptureFixture[s
     assert "## green-mergeable" in output
 
 
-def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_json_prints_the_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
     assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
@@ -321,10 +384,12 @@ def test_main_json_prints_the_report(capsys: pytest.CaptureFixture[str]) -> None
 
 
 def test_main_buckets_a_superseded_pull_request_from_the_offline_fixtures(
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """End to end: the sibling merged fixture drives the superseded bucket."""
-    assert main(["--since", "10000d", "--json"], now=NOW) == 0
+    monkeypatch.setattr(pr_sweep, "datetime", _FixedDateTime)
+    assert main(["--since", "10000d", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
     assert payload["counts"]["green-superseded"] == 1

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useAui } from "@assistant-ui/react";
 
+import { createAttachmentAdapter } from "../../assistant/attachments";
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
 import { formatClockTime } from "../../lib/relativeTime";
 import type { ChatMessage } from "../../types";
@@ -909,5 +910,47 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     } finally {
       harness.state.streaming = false;
     }
+  });
+
+  it("renders sent user attachments and prepared thumbnails through AttachmentPrimitive (#859)", async () => {
+    const adapter = createAttachmentAdapter();
+    const image = new File(["png"], "wireframe.png", { type: "image/png" });
+    const gen = adapter.add({ file: image });
+    let pendingId = "";
+    if (Symbol.asyncIterator in gen) {
+      for await (const state of gen) {
+        pendingId = state.id;
+      }
+    }
+
+    const { container } = renderTurn([
+      {
+        id: "u-att-1",
+        parentId: null,
+        role: "user",
+        content: "See attached",
+        attachments: [
+          {
+            id: pendingId,
+            name: "wireframe.png",
+            contentType: "image/png",
+            size: image.size,
+          },
+          {
+            id: "restored-only",
+            name: "restored.md",
+            contentType: "text/markdown",
+            size: 1200,
+          },
+        ],
+      },
+    ]);
+
+    const chips = container.querySelectorAll(".message--user .attachment-chip");
+    expect(chips).toHaveLength(2);
+    expect(chips[0]?.textContent).toContain("wireframe.png");
+    expect(chips[0]?.querySelector("img.attachment-chip__thumb")).not.toBeNull();
+    expect(chips[1]?.textContent).toContain("restored.md");
+    expect(chips[1]?.querySelector("img.attachment-chip__thumb")).toBeNull();
   });
 });

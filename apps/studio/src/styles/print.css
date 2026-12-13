@@ -35,6 +35,7 @@
   /* Chrome: the bar, the rail, the composer, and anything floating over the
      page. The conversation and any docked lens are the document. */
   .bar,
+  .drawer,
   .rail,
   .composer,
   .chat__dock,
@@ -158,6 +159,7 @@
   body.brief-printing .stage__thread,
   body.brief-printing .chat,
   body.brief-printing .bar,
+  body.brief-printing .drawer,
   body.brief-printing .composer,
   body.brief-printing .rail,
   body.brief-printing .lens__head,

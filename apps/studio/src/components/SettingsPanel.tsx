@@ -12,6 +12,7 @@ import { ContextSection } from "./settings/sections/ContextSection";
 import { DataSection } from "./settings/sections/DataSection";
 import { InstallSection } from "./settings/sections/InstallSection";
 import { ModelSection } from "./settings/sections/ModelSection";
+import { ProfileSection } from "./settings/sections/ProfileSection";
 import { UpdatesSection } from "./settings/sections/UpdatesSection";
 
 /**
@@ -36,6 +37,9 @@ export function SettingsPanel() {
     saveSettings,
     displayName,
     setDisplayName,
+    userProfile,
+    updateUserProfile,
+    settingsSectionRequest,
     brief,
     openSetup,
     closeSetup,
@@ -68,6 +72,14 @@ export function SettingsPanel() {
   // Focus follows a deliberate jump, never the initial render — the lens header
   // already takes focus when Settings opens.
   const jumped = useRef(false);
+
+  const [lastRequestNonce, setLastRequestNonce] = useState<number | null>(
+    () => settingsSectionRequest?.nonce ?? null,
+  );
+  if (settingsSectionRequest && settingsSectionRequest.nonce !== lastRequestNonce) {
+    setLastRequestNonce(settingsSectionRequest.nonce);
+    setSection(settingsSectionRequest.id);
+  }
 
   useEffect(() => {
     if (jumped.current) {
@@ -125,6 +137,17 @@ export function SettingsPanel() {
       <div className="settings__pane" data-section={active.id} ref={paneRef} tabIndex={-1}>
         <p className="settings__blurb">{active.blurb}</p>
 
+        {active.id === "settings-profile" ? (
+          <ProfileSection
+            displayName={displayName}
+            setDisplayName={setDisplayName}
+            userProfile={userProfile}
+            updateUserProfile={updateUserProfile}
+            settings={settings}
+            saveSettings={saveSettings}
+          />
+        ) : null}
+
         {active.id === "settings-model" ? (
           <ModelSection
             settings={settings}
@@ -163,8 +186,6 @@ export function SettingsPanel() {
             <ContextSection
               brief={brief}
               openSetup={openSetup}
-              displayName={displayName}
-              setDisplayName={setDisplayName}
               closeSetup={closeSetup}
               clearChat={clearChat}
               refreshCanvas={refreshCanvas}

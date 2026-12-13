@@ -1,0 +1,8 @@
+{
+  "capability": "`MessageNotSentError` / `isMessageNotSentError`",
+  "group": "runtime-store-and-adapters",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Meaningful only if a send can be dropped. #410 removes the last drop; revisit afterwards, not before."
+}

@@ -17,10 +17,13 @@ const OBSERVATION_KINDS = new Set<ObservationKind>([
   "career",
   "opportunity",
   "business",
-  "stakeholder",
+  "customer",
   "constraint",
+  "decision",
+  "stakeholder",
   "evidence",
   "preference",
+  "other",
 ]);
 const OBSERVATION_STATUSES = new Set<ObservationStatus>([
   "suggested",
@@ -179,6 +182,7 @@ export class LocalMemoryService {
       ...(await this.owned()),
       id: newId(),
       kind: cleanKind(input.kind),
+      category: cleanKind(input.kind),
       text,
       data: cleanData(input.data),
       status: input.confirmed ? "confirmed" : "suggested",

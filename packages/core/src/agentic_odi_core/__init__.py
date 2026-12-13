@@ -15,6 +15,13 @@ from agentic_odi_core.alternatives import (
     render_alternative_lines,
     solution_label,
 )
+from agentic_odi_core.autocomplete import (
+    AutocompleteSuggestion,
+    JourneyStage,
+    JourneyState,
+    detect_journey_stage,
+    suggest_completion,
+)
 from agentic_odi_core.connection import MCPConnectionConfig
 from agentic_odi_core.contract import (
     RESOURCE_SPECS,
@@ -103,6 +110,7 @@ from agentic_odi_core.models import (
     AlternativeKind,
     AlternativeLink,
     BetRecord,
+    Brief,
     BusinessImpactCategory,
     BusinessValue,
     CandidateSolution,
@@ -267,6 +275,13 @@ from agentic_odi_core.steve_jobs import (
     generate_steve_jobs_response,
 )
 from agentic_odi_core.strategy import propose_strategy
+from agentic_odi_core.traceability import (
+    Objective,
+    compute_traceability_report,
+    normalize_objective,
+    objective_key,
+    objectives_from_v2mom,
+)
 from agentic_odi_core.trust import (
     ConfidenceClass,
     DeltaDirection,
@@ -289,6 +304,7 @@ from agentic_odi_core.trust import (
 )
 
 __all__ = [
+    "Brief",
     "Bet",
     "BetRecord",
     "BetTracker",
@@ -326,11 +342,8 @@ __all__ = [
     "CAPABILITIES",
     "CandidateExtractor",
     "CandidateOutcome",
-    "CandidateStatus",
     "CandidateAlreadyDecidedError",
     "CandidateNotFoundError",
-    "CandidateNotFoundError",
-    "CandidateStatus",
     "CONFIDENCE_WEIGHTS",
     "ClaimCheck",
     "ClaimCheckError",
@@ -348,6 +361,11 @@ __all__ = [
     "format_alternative_line",
     "render_alternative_lines",
     "solution_label",
+    "AutocompleteSuggestion",
+    "JourneyStage",
+    "JourneyState",
+    "detect_journey_stage",
+    "suggest_completion",
     "CustomerOutcomeNotFoundError",
     "CustomerValue",
     "DeltaDirection",
@@ -424,14 +442,11 @@ __all__ = [
     "HeuristicProposalStrategy",
     "LocalOpenAIEngine",
     "Objective",
-    "OnDeviceLLMEngine",
     "Outcome",
     "OutcomeAlignment",
-    "OutcomeCandidate",
     "OutcomeNotFoundError",
     "OutcomeProposal",
     "OutcomeStatementError",
-    "OnDeviceLLMEngine",
     "OpportunityInterval",
     "OutcomeDelta",
     "MIN_MEANINGFUL_N",
@@ -439,8 +454,6 @@ __all__ = [
     "AdvisoryDimension",
     "advisory_for",
     "n_advisory",
-    "Objective",
-    "RelationshipType",
     "ProposalStatus",
     "ProposalStrategy",
     "QuoteNotFoundError",

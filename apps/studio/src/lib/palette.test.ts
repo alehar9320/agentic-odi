@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { buildPaletteItems, GROUP_ORDER } from "./palette";
+import {
+  GROUP_ORDER,
+  buildPaletteItems,
+  groupPaletteItems,
+  paletteOptionId,
+} from "./palette";
 import { STUDIO_COMMANDS } from "./commands";
 
 describe("buildPaletteItems", () => {
@@ -125,5 +130,23 @@ describe("buildPaletteItems", () => {
     const recentsIndex = groups.indexOf("Recents");
     const exploreIndex = groups.indexOf("Explore");
     expect(recentsIndex).toBeLessThan(exploreIndex);
+  });
+});
+
+describe("groupPaletteItems / paletteOptionId", () => {
+  it("groups in GROUP_ORDER and matches the option ids the overlay renders", () => {
+    const items = buildPaletteItems("");
+    const groups = groupPaletteItems(items).map(([group]) => group);
+    const ranks = groups.map((group) => GROUP_ORDER.indexOf(group));
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+
+    const [firstGroup] = groupPaletteItems(items)[0];
+    expect(paletteOptionId("list", items, 0)).toBe(
+      `list-option-${firstGroup}-0`,
+    );
+  });
+
+  it("returns undefined when there is no active item", () => {
+    expect(paletteOptionId("list", [], 0)).toBeUndefined();
   });
 });

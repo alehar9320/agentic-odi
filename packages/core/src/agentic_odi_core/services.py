@@ -37,11 +37,13 @@ from agentic_odi_core.models import (
     V2MOM,
     Alternative,
     AlternativeLink,
+    Brief,
     BusinessValue,
     CandidateSolution,
     CandidateStatus,
     ClaimCheck,
     ClaimSkip,
+    Conversation,
     CustomerOutcome,
     CustomerValue,
     Evidence,
@@ -51,6 +53,11 @@ from agentic_odi_core.models import (
     Job,
     JobStage,
     Link,
+    Message,
+    MessageRole,
+    Observation,
+    ObservationCategory,
+    ObservationStatus,
     Outcome,
     OutcomeAlignment,
     OutcomeCandidate,
@@ -65,6 +72,7 @@ from agentic_odi_core.models import (
     SignalKind,
     Step,
     Strategy,
+    StrategyKind,
     Study,
     StudyStatus,
     compute_opportunity_score,
@@ -82,7 +90,7 @@ from agentic_odi_core.segmentation import (
     SegmentationStrategy,
     unclustered_outcomes,
 )
-from agentic_odi_core.similarity import normalize
+from agentic_odi_core.similarity import DUPLICATE_THRESHOLD, find_duplicate_groups, normalize
 from agentic_odi_core.stats import DEFAULT_SEED, opportunity_interval
 from agentic_odi_core.strategy import propose_strategy as build_strategy
 from agentic_odi_core.survey import SurveyPlan, aggregate_survey, parse_survey, plan_survey
@@ -171,6 +179,18 @@ class EvidenceNotFoundError(NotFoundError, ValueError):
     def __init__(self, evidence_id: str, hint: str | None = None) -> None:
         self.evidence_id = evidence_id
         super().__init__(evidence_id, "evidence", hint)
+
+
+class ConversationNotFoundError(NotFoundError):
+    def __init__(self, conversation_id: str) -> None:
+        self.conversation_id = conversation_id
+        super().__init__(conversation_id, "conversation")
+
+
+class ObservationNotFoundError(NotFoundError):
+    def __init__(self, observation_id: str) -> None:
+        self.observation_id = observation_id
+        super().__init__(observation_id, "observation")
 
 
 class ValueOutOfRangeError(ValidationError):
@@ -399,6 +419,14 @@ def _first_line(text: str) -> str:
     return ""
 
 
+_TITLE_LENGTH = 80
+
+
+def _now_iso() -> str:
+    """A JSON-safe timestamp, since updates travel to the event log as payloads."""
+    return datetime.now(timezone.utc).isoformat()
+
+
 def _describe_run_error(exc: BaseException, limit: int = 500) -> str:
     """The exception's type and message, truncated — never a traceback or payload.
 
@@ -623,23 +651,47 @@ class ODIService:
             updates["opportunity_score"] = compute_opportunity_score(importance, satisfaction)
         else:
             updates["opportunity_score"] = None
-        # A band describes one exact score and sample. When a caller changes the
-        # score without supplying a fresh band, the old band is stale: clear it in
-        # the same write rather than letting a new number carry an old range.
-        if "opportunity_low" not in updates and "opportunity_high" not in updates:
-            score_changed = (importance, satisfaction) != (
-                existing.importance,
-                existing.satisfaction,
+        # A band describes one exact score, method and sample. When any of
+        # those change, the old band is stale unless the caller supplied both
+        # endpoints fresh and the new score lies inside them: clear it in the
+        # same write rather than letting a new number carry an old range.
+        # Echoing a stale endpoint back (or only one side) does not describe
+        # the new score, so it clears exactly like an omission.
+        score_changed = (importance, satisfaction) != (
+            existing.importance,
+            existing.satisfaction,
+        )
+        method_changed = method != existing.score_method
+        sample_changed = (importance_n, satisfaction_n) != (
+            existing.importance_n,
+            existing.satisfaction_n,
+        )
+        if score_changed or method_changed or sample_changed:
+            new_score = updates["opportunity_score"]
+            supplied_low = updates.get("opportunity_low")
+            supplied_high = updates.get("opportunity_high")
+            fresh_band = (
+                "opportunity_low" in updates
+                and "opportunity_high" in updates
+                and supplied_low is not None
+                and supplied_high is not None
+                and new_score is not None
+                and supplied_low <= new_score <= supplied_high
             )
-            method_changed = method != existing.score_method
-            if existing.opportunity_low is not None and (score_changed or method_changed):
+            has_band = (
+                existing.opportunity_low is not None
+                or "opportunity_low" in updates
+                or "opportunity_high" in updates
+            )
+            if not fresh_band and has_band:
                 updates["opportunity_low"] = None
                 updates["opportunity_high"] = None
                 updates["interval_n"] = None
                 # The retained paired inputs described the band that was just
                 # invalidated. Keeping them would let a later reader reproduce a
                 # band for a score that no longer exists, so they go with it.
-                self.repo.delete_survey_input_set(outcome_id)
+                if existing.opportunity_low is not None:
+                    self.repo.delete_survey_input_set(outcome_id)
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
             raise OutcomeNotFoundError(outcome_id)
@@ -1052,6 +1104,20 @@ class ODIService:
         steps.sort(key=lambda s: (s.stage_index if s.stage_index is not None else 99, s.order))
         return page(steps, limit, offset)
 
+    def _require_step_of_job(self, job_id: str, step_id: str | None) -> None:
+        """A step given with a job must exist and belong to that job.
+
+        Mirrors `add_evidence`'s coherence rule: existence alone is not
+        enough, or Job A's outcome can attach to Job B's job-map step.
+        """
+        if step_id is None:
+            return
+        step = self.repo.get_step(step_id)
+        if step is None:
+            raise StepNotFoundError(step_id)
+        if step.job_id != job_id:
+            raise ValidationError("step_id does not belong to job_id")
+
     def add_outcome(
         self,
         job_id: str,
@@ -1069,8 +1135,7 @@ class ODIService:
     ) -> Outcome:
         if self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
-        if step_id is not None and self.repo.get_step(step_id) is None:
-            raise StepNotFoundError(step_id)
+        self._require_step_of_job(job_id, step_id)
         if importance is not None and not (1.0 <= importance <= 10.0):
             raise ValueOutOfRangeError("importance must be between 1.0 and 10.0")
         if satisfaction is not None and not (1.0 <= satisfaction <= 10.0):
@@ -1194,8 +1259,7 @@ class ODIService:
     ) -> CustomerOutcome:
         if self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
-        if step_id is not None and self.repo.get_step(step_id) is None:
-            raise StepNotFoundError(step_id)
+        self._require_step_of_job(job_id, step_id)
         if isinstance(customer_value, dict):
             cv = CustomerValue.model_validate(customer_value)
         else:
@@ -1341,6 +1405,57 @@ class ODIService:
         an empty inventory is never evidence that no solution exists.
         """
         return _solution_state(self.outcome_alternatives(outcome_id))
+
+    def add_solution(
+        self,
+        title: str,
+        hypothesis: str,
+        outcome_ids: list[str],
+        evidence_ids: list[str] | None = None,
+        strategy_path: str | None = None,
+    ) -> CandidateSolution:
+        """Propose a solution for one or more underserved outcomes (Stage 6).
+
+        The underserved gate lives here: at least one linked outcome must carry
+        an opportunity score above 10, otherwise the proposal is refused.
+        """
+        if not outcome_ids:
+            raise ValidationError("a solution must serve at least one outcome")
+        underserved = False
+        for outcome_id in outcome_ids:
+            outcome = self.repo.get_outcome(outcome_id)
+            if outcome is None:
+                raise NotFoundError(outcome_id, "Outcome")
+            importance = outcome.importance
+            satisfaction = outcome.satisfaction
+            if importance is None or satisfaction is None:
+                # An outcome with no recorded scores cannot be underserved.
+                continue
+            if compute_opportunity_score(importance, satisfaction) > 10:
+                underserved = True
+        if not underserved:
+            raise ValidationError(
+                "no linked outcome is underserved (opportunity score above 10); "
+                "refusing to record a solution for served outcomes"
+            )
+        path: StrategyKind | None = None
+        if strategy_path is not None:
+            try:
+                path = StrategyKind(strategy_path)
+            except ValueError:
+                valid = ", ".join(kind.value for kind in StrategyKind)
+                raise ValidationError(
+                    f"invalid strategy_path {strategy_path!r}; use one of: {valid}"
+                ) from None
+        solution = CandidateSolution(
+            title=title,
+            hypothesis=hypothesis,
+            outcome_ids=list(outcome_ids),
+            evidence_ids=list(evidence_ids or []),
+            status=CandidateStatus.PROPOSED,
+            strategy_path=path,
+        )
+        return self.repo.add_candidate(solution)
 
     def job_outcome_alternatives(
         self, job_id: str
@@ -1673,9 +1788,269 @@ class ODIService:
             raise CandidateNotFoundError(candidate_id)
         return candidate
 
+    def accept_candidate(
+        self,
+        candidate_id: str,
+        *,
+        importance: float,
+        satisfaction: float,
+        statement: str | None = None,
+        step_id: str | None = None,
+    ) -> tuple[OutcomeCandidate, Outcome, Evidence]:
+        """Turn one proposed candidate into exactly one outcome with its evidence.
+
+        The edited ``statement`` (or the proposed one) is validated *before* any
+        write, then ``add_outcome`` runs, then the verbatim quote is written as
+        an ``Evidence`` row, and only then is the candidate marked ``accepted``
+        with the new ``outcome_id``. If the evidence write fails the new outcome
+        is removed again, so a failure can never leave an accepted candidate
+        without evidence or an orphan outcome.
+
+        Accepting an already-accepted candidate is a no-op that returns what the
+        first acceptance produced, so a retry cannot duplicate either the
+        outcome or the evidence.
+        """
+        candidate = self.repo.get_outcome_candidate(candidate_id)
+        if candidate is None:
+            raise CandidateNotFoundError(candidate_id)
+
+        if candidate.status == CandidateStatus.ACCEPTED and candidate.outcome_id:
+            outcome = self.repo.get_outcome(candidate.outcome_id)
+            if outcome is not None:
+                return candidate, outcome, self._candidate_evidence(candidate)
+        if candidate.status is not CandidateStatus.PROPOSED:
+            raise ValidationError(
+                f"Outcome candidate {candidate_id} is {candidate.status.value}, not proposed"
+            )
+
+        quote = self.repo.get_quote(candidate.quote_id)
+        if quote is None:
+            raise QuoteNotFoundError(candidate.quote_id)
+        interview = self.repo.get_interview(candidate.interview_id)
+        if interview is None:
+            raise InterviewNotFoundError(candidate.interview_id)
+        if interview.job_id is None:
+            raise ValidationError(
+                f"Interview {interview.id} is not linked to a job, so a candidate cannot "
+                "become an outcome. Link the interview to a job first."
+            )
+
+        text = (statement or candidate.statement).strip()
+        verdict = evaluate_outcome_statement(text)
+        if not verdict["valid"]:
+            raise InvalidOutcomeStatementError(verdict)
+
+        outcome = self.add_outcome(
+            interview.job_id,
+            text,
+            importance=importance,
+            satisfaction=satisfaction,
+            step_id=step_id,
+        )
+        try:
+            evidence = self.add_evidence(
+                source_name=interview.title,
+                source_kind="interview",
+                name="quote",
+                content=quote.text,
+                item_type="manual",
+                raw={"interview_id": interview.id, "quote_id": quote.id},
+                outcome_id=outcome.id,
+            )
+        except Exception as exc:
+            log.warning(
+                "quote evidence could not be written; rolling back outcome %s (%s)",
+                outcome.id,
+                type(exc).__name__,
+            )
+            self.repo.delete_outcome(outcome.id)
+            raise
+        accepted = self.repo.update_outcome_candidate(
+            candidate.id,
+            {
+                "status": CandidateStatus.ACCEPTED,
+                "statement": text,
+                "outcome_id": outcome.id,
+            },
+        )
+        if accepted is None:  # the candidate existed a moment ago
+            raise CandidateNotFoundError(candidate.id)
+        return accepted, outcome, evidence
+
+    def reject_candidate(self, candidate_id: str, *, reason: str) -> OutcomeCandidate:
+        """Reject a candidate, keeping it and a nonblank reason.
+
+        The quote stays attached, so a rejected idea is still auditable. An
+        empty reason is refused without touching the store.
+        """
+        candidate = self.repo.get_outcome_candidate(candidate_id)
+        if candidate is None:
+            raise CandidateNotFoundError(candidate_id)
+        cleaned = (reason or "").strip()
+        if not cleaned:
+            raise ValidationError(
+                f"A rejection reason is required for outcome candidate {candidate_id}; "
+                "the reason is kept beside the candidate so the decision is defensible."
+            )
+        if candidate.status is CandidateStatus.ACCEPTED:
+            raise ValidationError(
+                f"Outcome candidate {candidate_id} was accepted; rejecting it would orphan "
+                "the outcome it produced."
+            )
+        rejected = self.repo.update_outcome_candidate(
+            candidate_id,
+            {"status": CandidateStatus.REJECTED, "decision_reason": cleaned},
+        )
+        if rejected is None:  # the candidate existed a moment ago
+            raise CandidateNotFoundError(candidate_id)
+        return rejected
+
+    def _candidate_evidence(self, candidate: OutcomeCandidate) -> Evidence:
+        """The evidence row acceptance wrote for a candidate."""
+        for item in self.repo.list_evidence(outcome_id=candidate.outcome_id):
+            if item.raw.get("quote_id") == candidate.quote_id:
+                return item
+        raise EvidenceNotFoundError(
+            candidate.outcome_id or candidate.id,
+            "Acceptance should have written one evidence row for this candidate.",
+        )
+
     def delete_candidate(self, candidate_id: str) -> None:
         if not self.repo.delete_outcome_candidate(candidate_id):
             raise CandidateNotFoundError(candidate_id)
+
+    def suggest_duplicate_groups(
+        self,
+        interview_id: str | None = None,
+        threshold: float = DUPLICATE_THRESHOLD,
+    ) -> list[list[str]]:
+        """Candidate id groups that look like the same need. Read-only.
+
+        Only candidates still ``proposed`` are compared -- an accepted, rejected
+        or merged candidate is a settled decision, not a merge source. Nothing is
+        written, so a suggestion can never itself change the store.
+        """
+        candidates = self.list_candidates(
+            interview_id=interview_id, status=CandidateStatus.PROPOSED
+        )
+        return find_duplicate_groups(candidates, threshold)
+
+    def merge_candidates(
+        self,
+        target_id: str,
+        merged_ids: list[str],
+    ) -> tuple[Outcome, list[Evidence], list[OutcomeCandidate]]:
+        """Absorb other candidates' quotes into one accepted outcome.
+
+        ``target_id`` is an **outcome** id -- the outcome a person already
+        accepted. Each id in ``merged_ids`` is a *proposed* candidate whose
+        verbatim quote is written as an additional ``Evidence`` row on that
+        outcome and then marked ``merged`` with ``merged_into=target_id``. No
+        second outcome is created, and the source candidate and its quote are
+        retained, so the original can be traced.
+
+        Everything is validated before any write: an unknown target, a source
+        that is accepted/rejected, or a source already merged elsewhere fails
+        without moving anything. A source already merged into this same target
+        is skipped, so repeating a merge changes nothing and duplicates no
+        evidence. If a write fails part-way, the evidence rows and candidate
+        updates made by this call are rolled back.
+        """
+        target = self.repo.get_outcome(target_id)
+        if target is None:
+            # A candidate id here is the common mistake: name it, rather than
+            # reporting a bare "outcome not found".
+            if self.repo.get_outcome_candidate(target_id) is not None:
+                raise ValidationError(
+                    f"{target_id} is a candidate, not an outcome; pass the outcome it was "
+                    "accepted into as the merge target."
+                )
+            raise OutcomeNotFoundError(target_id)
+
+        sources: list[OutcomeCandidate] = []
+        interviews: dict[str, Interview | None] = {}
+        seen: set[str] = set()
+        for candidate_id in merged_ids:
+            if candidate_id in seen:
+                continue
+            seen.add(candidate_id)
+            candidate = self.repo.get_outcome_candidate(candidate_id)
+            if candidate is None:
+                raise CandidateNotFoundError(candidate_id)
+            if candidate.status is CandidateStatus.MERGED:
+                if candidate.merged_into == target_id:
+                    continue  # already absorbed here; repeating changes nothing
+                raise ValidationError(
+                    f"Candidate {candidate_id} is already merged into "
+                    f"{candidate.merged_into}; only a proposed candidate can be merged."
+                )
+            if candidate.status is not CandidateStatus.PROPOSED:
+                raise ValidationError(
+                    f"Candidate {candidate_id} is {candidate.status.value}; "
+                    "only a proposed candidate can be merged."
+                )
+            interview = self.repo.get_interview(candidate.interview_id)
+            if interview is not None and interview.job_id and target.job_id != interview.job_id:
+                raise ValidationError(
+                    f"Candidate {candidate_id} belongs to job {interview.job_id}, but outcome "
+                    f"{target_id} belongs to job {target.job_id}."
+                )
+            interviews[candidate_id] = interview
+            sources.append(candidate)
+
+        written_evidence: list[Evidence] = []
+        merged: list[OutcomeCandidate] = []
+        try:
+            for candidate in sources:
+                quote = self.repo.get_quote(candidate.quote_id)
+                if quote is None:
+                    raise QuoteNotFoundError(candidate.quote_id)
+                interview = interviews.get(candidate.id)
+                source_name = interview.title if interview is not None else "Interview quote"
+                raw: dict[str, Any] = {
+                    "candidate_id": candidate.id,
+                    "quote_id": quote.id,
+                    "merged_from_candidate_id": candidate.id,
+                }
+                if interview is not None:
+                    raw["interview_id"] = interview.id
+                # ``add_evidence`` de-duplicates by fingerprint and returns an
+                # existing row instead of writing a second one. Track only the
+                # rows this call actually created, so a rollback cannot delete
+                # evidence that was already in the store.
+                existing = self.repo.get_evidence_by_fingerprint(
+                    "interview", source_name, "quote", quote.text, None, raw
+                )
+                if existing is None:
+                    written_evidence.append(
+                        self.add_evidence(
+                            source_name=source_name,
+                            source_kind="interview",
+                            name="quote",
+                            content=quote.text,
+                            item_type="manual",
+                            raw=raw,
+                            outcome_id=target_id,
+                        )
+                    )
+                updated = self.repo.update_outcome_candidate(
+                    candidate.id,
+                    {"status": CandidateStatus.MERGED, "merged_into": target_id},
+                )
+                if updated is None:  # the candidate existed a moment ago
+                    raise CandidateNotFoundError(candidate.id)
+                merged.append(updated)
+        except Exception as exc:  # noqa: BLE001 - roll back on every failure, then re-raise
+            log.warning("candidate merge rolled back after %s", type(exc).__name__)
+            for evidence in written_evidence:
+                self.repo.delete_evidence(evidence.id)
+            for candidate in merged:
+                self.repo.update_outcome_candidate(
+                    candidate.id,
+                    {"status": CandidateStatus.PROPOSED, "merged_into": None},
+                )
+            raise
+        return target, written_evidence, merged
 
     # -- Candidate solutions: the proposed bets that serve underserved outcomes.
 
@@ -1703,11 +2078,7 @@ class ODIService:
                 if job_outcomes.intersection(solution.outcome_ids)
             ]
         solutions.sort(key=lambda solution: solution.created_at, reverse=True)
-        if offset:
-            solutions = solutions[offset:]
-        if limit is not None:
-            solutions = solutions[:limit]
-        return solutions
+        return page(solutions, limit, offset)
 
     def update_solution(self, candidate_id: str, updates: dict[str, Any]) -> CandidateSolution:
         """Apply a status change (or another field) to a proposed solution."""
@@ -1971,6 +2342,152 @@ class ODIService:
 
     def compute_opportunity(self, importance: float, satisfaction: float) -> float:
         return compute_opportunity_score(importance, satisfaction)
+
+    def start_conversation(self, title: str | None = None) -> Conversation:
+        return self.repo.add_conversation(Conversation(title=title))
+
+    def list_conversations(self, limit: int | None = None, offset: int = 0) -> list[Conversation]:
+        return self.repo.list_conversations(limit=limit, offset=offset)
+
+    def get_conversation(self, conversation_id: str) -> Conversation:
+        conversation = self.repo.get_conversation(conversation_id)
+        if conversation is None:
+            raise ConversationNotFoundError(conversation_id)
+        return conversation
+
+    def conversation_thread(
+        self, conversation_id: str, limit: int | None = None, before: str | None = None
+    ) -> list[Message]:
+        """The thread oldest first — the order a reloaded transcript renders in."""
+        self.get_conversation(conversation_id)
+        return self.repo.list_messages(conversation_id, limit=limit, before=before)
+
+    def append_message(
+        self,
+        conversation_id: str,
+        role: MessageRole,
+        content: str = "",
+        parts: list[dict[str, Any]] | None = None,
+        tool_calls: list[dict[str, Any]] | None = None,
+        model: str | None = None,
+        tokens_in: int | None = None,
+        tokens_out: int | None = None,
+        message_id: str | None = None,
+        parent_id: str | None = None,
+    ) -> Message:
+        conversation = self.get_conversation(conversation_id)
+        message = self.repo.add_message(
+            Message(
+                id=message_id or str(uuid.uuid4()),
+                conversation_id=conversation_id,
+                parent_id=parent_id,
+                role=role,
+                content=content,
+                parts=list(parts or []),
+                tool_calls=list(tool_calls or []),
+                model=model,
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+            )
+        )
+        updates: dict[str, Any] = {"updated_at": _now_iso(), "head_id": message.id}
+        if conversation.title is None and role == "user":
+            title = _first_line(content)[:_TITLE_LENGTH]
+            if title:
+                updates["title"] = title
+        self.repo.update_conversation(conversation_id, updates)
+        return message
+
+    def update_conversation(self, conversation_id: str, updates: dict[str, Any]) -> Conversation:
+        updated = self.repo.update_conversation(
+            conversation_id, {**updates, "updated_at": _now_iso()}
+        )
+        if updated is None:
+            raise ConversationNotFoundError(conversation_id)
+        return updated
+
+    def delete_conversation(self, conversation_id: str) -> None:
+        if not self.repo.delete_conversation(conversation_id):
+            raise ConversationNotFoundError(conversation_id)
+
+    def remember(
+        self,
+        text: str,
+        category: ObservationCategory = "other",
+        conversation_id: str | None = None,
+        source_message_id: str | None = None,
+        data: dict[str, Any] | None = None,
+        confidence: float = 0.5,
+    ) -> Observation:
+        """Write what the agent learned as a proposal, never as a confirmed fact."""
+        stripped = text.strip()
+        if not stripped:
+            raise ValidationError("an observation needs text")
+        return self.repo.add_observation(
+            Observation(
+                text=stripped,
+                category=category,
+                conversation_id=conversation_id,
+                source_message_id=source_message_id,
+                data=dict(data or {}),
+                confidence=confidence,
+            )
+        )
+
+    def list_observations(
+        self, status: str | None = None, limit: int | None = None, offset: int = 0
+    ) -> list[Observation]:
+        return self.repo.list_observations(status=status, limit=limit, offset=offset)
+
+    def confirmed_observations(self) -> list[Observation]:
+        """The only observations an agent may carry forward into a prompt."""
+        return self.repo.list_observations(status="confirmed")
+
+    def get_observation(self, observation_id: str) -> Observation:
+        observation = self.repo.get_observation(observation_id)
+        if observation is None:
+            raise ObservationNotFoundError(observation_id)
+        return observation
+
+    def update_observation(self, observation_id: str, updates: dict[str, Any]) -> Observation:
+        updated = self.repo.update_observation(
+            observation_id, {**updates, "updated_at": _now_iso()}
+        )
+        if updated is None:
+            raise ObservationNotFoundError(observation_id)
+        return updated
+
+    def set_observation_status(self, observation_id: str, status: ObservationStatus) -> Observation:
+        if status not in ("confirmed", "dismissed", "proposed"):
+            raise ValidationError(f"unknown observation status: {status}")
+        return self.update_observation(observation_id, {"status": status})
+
+    def delete_observation(self, observation_id: str) -> None:
+        if not self.repo.delete_observation(observation_id):
+            raise ObservationNotFoundError(observation_id)
+
+    def save_brief(
+        self,
+        product_name: str = "",
+        product_url: str = "",
+        target_user: str = "",
+        job_statement: str = "",
+        core_problem: str = "",
+        v2mom: V2MOM | None = None,
+    ) -> Brief:
+        return self.repo.save_brief(
+            Brief(
+                product_name=product_name,
+                product_url=product_url,
+                target_user=target_user,
+                job_statement=job_statement,
+                core_problem=core_problem,
+                v2mom=v2mom,
+            )
+        )
+
+    def get_brief(self) -> Brief | None:
+        return self.repo.get_brief()
 
     def schedule_work(
         self,
@@ -2420,7 +2937,9 @@ class ODIService:
             return None
         resolved: list[dict[str, str]] = []
         seen: set[tuple[str, str]] = set()
-        for entry in objectives:
+        for index, entry in enumerate(objectives):
+            if not isinstance(entry, Mapping) or "field" not in entry or "text" not in entry:
+                raise ValidationError(f"objective link {index} must have 'field' and 'text'")
             field = str(entry["field"])
             objective = self._resolve_objective(field, str(entry["text"]))
             if (objective.field, objective.key) in seen:

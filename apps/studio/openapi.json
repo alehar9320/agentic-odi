@@ -503,6 +503,25 @@
         "title": "AttachmentRef",
         "type": "object"
       },
+      "BriefResponse": {
+        "description": "The standing brief, or null before anything was saved.",
+        "properties": {
+          "brief": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief"
+          }
+        },
+        "title": "BriefResponse",
+        "type": "object"
+      },
       "BusinessImpactCategory": {
         "enum": [
           "revenue_growth",
@@ -698,6 +717,7 @@
             "items": {
               "$ref": "#/components/schemas/AttachmentRef"
             },
+            "maxItems": 5,
             "title": "Attachments",
             "type": "array"
           },
@@ -744,6 +764,7 @@
             "items": {
               "$ref": "#/components/schemas/ChatMessage"
             },
+            "maxItems": 1000,
             "title": "Messages",
             "type": "array"
           },
@@ -1161,6 +1182,104 @@
           "satisfaction"
         ],
         "title": "CustomerValue",
+        "type": "object"
+      },
+      "DecideCandidateRequest": {
+        "description": "One reviewer decision on a candidate.\n\n``status`` is ``accepted``, ``rejected`` or ``merged``. Accepting requires\nthe importance and satisfaction the outcome contract needs; rejecting\nrequires a nonblank ``reason``; merging requires the accepted outcome id in\n``merged_into``. Omitting ``status`` edits the statement only.",
+        "properties": {
+          "importance": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "merged_into": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Into"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "satisfaction": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "rejected",
+                  "merged"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          }
+        },
+        "title": "DecideCandidateRequest",
         "type": "object"
       },
       "Direction": {
@@ -1736,6 +1855,17 @@
       },
       "ObservationCreateRequest": {
         "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "confidence": {
             "default": 0.6,
             "maximum": 1.0,
@@ -1761,17 +1891,24 @@
             "title": "Data"
           },
           "kind": {
-            "enum": [
-              "career",
-              "opportunity",
-              "business",
-              "stakeholder",
-              "constraint",
-              "evidence",
-              "preference"
+            "anyOf": [
+              {
+                "enum": [
+                  "career",
+                  "opportunity",
+                  "business",
+                  "stakeholder",
+                  "constraint",
+                  "evidence",
+                  "preference"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Kind",
-            "type": "string"
+            "title": "Kind"
           },
           "subject_id": {
             "anyOf": [
@@ -1811,7 +1948,6 @@
           }
         },
         "required": [
-          "kind",
           "text"
         ],
         "title": "ObservationCreateRequest",
@@ -1984,6 +2120,39 @@
           }
         },
         "title": "ObservationUpdateRequest",
+        "type": "object"
+      },
+      "OkResponse": {
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "title": "OkResponse",
+        "type": "object"
+      },
+      "OutcomeEvidenceResponse": {
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Result",
+            "type": "array"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "OutcomeEvidenceResponse",
         "type": "object"
       },
       "PromoteEvidenceRequest": {
@@ -2201,6 +2370,94 @@
         "title": "ScheduleWorkRequest",
         "type": "object"
       },
+      "SettingsResponse": {
+        "description": "The sidecar's non-secret settings, plus whether a key is set.",
+        "properties": {
+          "base_url": {
+            "default": "",
+            "title": "Base Url",
+            "type": "string"
+          },
+          "has_api_key": {
+            "default": false,
+            "title": "Has Api Key",
+            "type": "boolean"
+          },
+          "masked": {
+            "default": "",
+            "title": "Masked",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "model_key": {
+            "additionalProperties": true,
+            "title": "Model Key",
+            "type": "object"
+          }
+        },
+        "title": "SettingsResponse",
+        "type": "object"
+      },
+      "SettingsUpdateRequest": {
+        "description": "A partial edit of the sidecar's own settings; an omitted key is kept.",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "mcp_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Url"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "title": "SettingsUpdateRequest",
+        "type": "object"
+      },
       "ShareMintResponse": {
         "description": "The one time the raw token is shown. Only its hash is stored.",
         "properties": {
@@ -2275,6 +2532,174 @@
         "title": "SignalActionRequest",
         "type": "object"
       },
+      "StoreObservationCreateRequest": {
+        "description": "A fact the studio proposes about the person, in the store's vocabulary.",
+        "properties": {
+          "category": {
+            "default": "other",
+            "enum": [
+              "career",
+              "opportunity",
+              "business",
+              "customer",
+              "constraint",
+              "decision",
+              "stakeholder",
+              "evidence",
+              "preference",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "confidence": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "source_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Message Id"
+          },
+          "text": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "StoreObservationCreateRequest",
+        "type": "object"
+      },
+      "StoreObservationListResponse": {
+        "properties": {
+          "observations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Observations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "observations"
+        ],
+        "title": "StoreObservationListResponse",
+        "type": "object"
+      },
+      "StoreObservationResponse": {
+        "properties": {
+          "observation": {
+            "additionalProperties": true,
+            "title": "Observation",
+            "type": "object"
+          }
+        },
+        "required": [
+          "observation"
+        ],
+        "title": "StoreObservationResponse",
+        "type": "object"
+      },
+      "StoreObservationUpdateRequest": {
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "proposed",
+                  "confirmed",
+                  "dismissed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "StoreObservationUpdateRequest",
+        "type": "object"
+      },
       "StudioBrief": {
         "description": "The user's context, captured during first-run onboarding.",
         "properties": {
@@ -2315,6 +2740,143 @@
           }
         },
         "title": "StudioBrief",
+        "type": "object"
+      },
+      "ThesisEnvelope": {
+        "description": "One saved bet; ``None`` when the backend has no sidecar to write to.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThesisResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ThesisEnvelope",
+        "type": "object"
+      },
+      "ThesisListEnvelope": {
+        "description": "The bets saved against outcomes, newest first.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/ThesisResponse"
+            },
+            "title": "Result",
+            "type": "array"
+          }
+        },
+        "title": "ThesisListEnvelope",
+        "type": "object"
+      },
+      "ThesisRequest": {
+        "description": "A bet on one outcome.\n\nThe job and the scores come from the outcome the server looks up, so a\nnumber in this body is ignored: a browser cannot claim a score the store does\nnot hold. ``created_at`` is the idempotency key used when a thesis that lived\nin a browser is posted again.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "outcome_id": {
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "rationale": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "statement": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome_id",
+          "statement"
+        ],
+        "title": "ThesisRequest",
+        "type": "object"
+      },
+      "ThesisResponse": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "importance": {
+            "title": "Importance",
+            "type": "number"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "opportunity_score": {
+            "title": "Opportunity Score",
+            "type": "number"
+          },
+          "outcome_id": {
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "satisfaction": {
+            "title": "Satisfaction",
+            "type": "number"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "outcome_id",
+          "job_id",
+          "statement",
+          "rationale",
+          "importance",
+          "satisfaction",
+          "opportunity_score",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ThesisResponse",
         "type": "object"
       },
       "TraceabilityReportResponse": {
@@ -2779,6 +3341,96 @@
         "title": "V2MOM",
         "type": "object"
       },
+      "V2MOMRequest": {
+        "description": "The four lists and the statement, bounded like every other stored text.\n\n``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to\nfree text; an unbounded body is a body-size bug, so the contract names it.",
+        "properties": {
+          "measures": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "methods": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "obstacles": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Obstacles",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "vision": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Vision",
+            "type": "string"
+          }
+        },
+        "title": "V2MOMRequest",
+        "type": "object"
+      },
+      "V2MOMResponse": {
+        "properties": {
+          "measures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "obstacles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Obstacles",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "vision": {
+            "title": "Vision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vision",
+          "values",
+          "methods",
+          "obstacles",
+          "measures"
+        ],
+        "title": "V2MOMResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2853,6 +3505,28 @@
           "satisfaction"
         ],
         "title": "ValueMetric",
+        "type": "object"
+      },
+      "VisionEnvelope": {
+        "description": "One vision, or ``None`` before anyone has named it.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V2MOMResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "VisionEnvelope",
         "type": "object"
       }
     }
@@ -3251,6 +3925,276 @@
           }
         },
         "summary": "Resolve Approval"
+      }
+    },
+    "/api/brief": {
+      "get": {
+        "operationId": "get_brief_api_brief_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Brief"
+      },
+      "put": {
+        "operationId": "put_brief_api_brief_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioBrief"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Brief"
+      }
+    },
+    "/api/candidates": {
+      "get": {
+        "description": "List proposed candidates, filtered by interview and/or status.",
+        "operationId": "get_candidates_api_candidates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "interview_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interview Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Candidates Api Candidates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Candidates"
+      }
+    },
+    "/api/candidates/duplicates": {
+      "get": {
+        "description": "Suggest groups of proposed candidates that look like the same need.\n\nRead-only: nothing is written and nothing is merged. A match is a\nsuggestion; a person picks the target and merges the rest into it.",
+        "operationId": "get_duplicate_candidates_api_candidates_duplicates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "interview_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interview Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "threshold",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Threshold"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Duplicate Candidates Api Candidates Duplicates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Duplicate Candidates"
+      }
+    },
+    "/api/candidates/{candidate_id}": {
+      "patch": {
+        "description": "Accept, reject, merge, or edit one candidate without losing its evidence.\n\n``{\"status\": \"accepted\"}`` needs the outcome's importance and satisfaction;\n``{\"status\": \"rejected\"}`` needs a nonblank reason; ``{\"status\": \"merged\"}``\nneeds the accepted outcome id in ``merged_into``; omitting ``status`` edits\nthe statement only.",
+        "operationId": "patch_candidate_api_candidates__candidate_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideCandidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Patch Candidate Api Candidates  Candidate Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Candidate"
       }
     },
     "/api/canvas": {
@@ -5162,6 +6106,146 @@
         "summary": "Post Models"
       }
     },
+    "/api/observations": {
+      "get": {
+        "operationId": "list_store_observations_api_observations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreObservationListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Store Observations"
+      },
+      "post": {
+        "operationId": "create_store_observation_api_observations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreObservationCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreObservationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Store Observation"
+      }
+    },
+    "/api/observations/{observation_id}": {
+      "delete": {
+        "operationId": "delete_store_observation_api_observations__observation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "title": "Observation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Store Observation"
+      },
+      "patch": {
+        "operationId": "update_store_observation_api_observations__observation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "title": "Observation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreObservationUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreObservationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Store Observation"
+      }
+    },
     "/api/outcomes": {
       "get": {
         "operationId": "get_outcomes_api_outcomes_get",
@@ -5758,6 +6842,62 @@
           }
         },
         "summary": "Get Outcome Delta"
+      }
+    },
+    "/api/outcomes/{outcome_id}/evidence": {
+      "get": {
+        "description": "The verbatim evidence behind one outcome, read from ``list_evidence``.\n\nThe count a surface shows is the length of this list, never a stored\ncounter, so a second truth cannot drift from the first. An unknown outcome\nis a not-found error, distinct from an outcome that simply has no evidence.",
+        "operationId": "get_outcome_evidence_api_outcomes__outcome_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutcomeEvidenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Outcome Evidence"
       }
     },
     "/api/outcomes/{outcome_id}/existing-solution": {
@@ -6481,6 +7621,62 @@
           }
         },
         "summary": "Get Segments"
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "description": "The redacted settings: whether a key is set, never the key itself.",
+        "operationId": "get_settings_api_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Settings"
+      },
+      "post": {
+        "description": "Save the connection settings; a supplied key goes to the secret store.\n\nThe key is never written to ``studio.json``: it belongs to the write-only\nstore, so a settings form and the ``/settings/model-key`` route rotate the\nsame credential instead of two copies that can disagree.",
+        "operationId": "post_settings_api_settings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Settings"
       }
     },
     "/api/settings/model-key": {
@@ -7330,6 +8526,99 @@
         "summary": "Get Studies"
       }
     },
+    "/api/theses": {
+      "get": {
+        "operationId": "list_theses_api_theses_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThesisListEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Theses"
+      },
+      "post": {
+        "operationId": "create_thesis_api_theses_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThesisRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThesisEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Thesis"
+      }
+    },
+    "/api/theses/{thesis_id}": {
+      "delete": {
+        "operationId": "delete_thesis_api_theses__thesis_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thesis_id",
+            "required": true,
+            "schema": {
+              "title": "Thesis Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Thesis"
+      }
+    },
     "/api/traceability": {
       "get": {
         "description": "Orphans, unfunded objectives, and links the vision dropped.\n\nRead-only. With no objectives defined the report carries\n``objectives_defined: false`` and a message, not three empty sections that\nwould read as a clean bill of health.",
@@ -7375,6 +8664,60 @@
           }
         },
         "summary": "Get Traceability"
+      }
+    },
+    "/api/vision": {
+      "get": {
+        "operationId": "get_vision_api_vision_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Vision"
+      },
+      "put": {
+        "operationId": "put_vision_api_vision_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2MOMRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Vision"
       }
     },
     "/capabilities": {

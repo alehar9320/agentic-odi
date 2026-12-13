@@ -11,12 +11,15 @@ from typing import Any, Protocol, TypeVar
 from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
+    BRIEF_ID,
     V2MOM,
     Alternative,
     AlternativeLink,
     BetRecord,
+    Brief,
     CandidateSolution,
     CandidateStatus,
+    Conversation,
     CustomerOutcome,
     DecisionRecord,
     Evidence,
@@ -26,6 +29,8 @@ from agentic_odi_core.models import (
     Job,
     Link,
     MeasurementRecord,
+    Message,
+    Observation,
     Outcome,
     OutcomeCandidate,
     ScheduledWork,
@@ -152,15 +157,10 @@ def compute_evidence_fingerprint(
     ``url`` and ``raw`` describe the same customer quote / observation, so a
     repeat import or promotion must not create a duplicate evidence row.
     """
-    payload = "|".join(
-        [
-            source_kind,
-            source_name,
-            name,
-            content,
-            url or "",
-            json.dumps(raw or {}, sort_keys=True),
-        ]
+    payload = json.dumps(
+        [source_kind, source_name, name, content, url or "", raw or {}],
+        sort_keys=True,
+        separators=(",", ":"),
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -304,6 +304,7 @@ class Repository(Protocol):
         status: CandidateStatus | None = None,
         limit: int | None = None,
         offset: int = 0,
+        interview_id: str | None = None,
     ) -> list[ExtractedCandidate]: ...
     def update_extracted_candidate(
         self, candidate_id: str, updates: dict
@@ -397,6 +398,27 @@ class Repository(Protocol):
     ) -> OutcomeCandidate | None: ...
     def delete_outcome_candidate(self, candidate_id: str) -> bool: ...
 
+    def add_conversation(self, conversation: Conversation) -> Conversation: ...
+    def get_conversation(self, conversation_id: str) -> Conversation | None: ...
+    def list_conversations(
+        self, limit: int | None = None, offset: int = 0
+    ) -> list[Conversation]: ...
+    def update_conversation(self, conversation_id: str, updates: dict) -> Conversation | None: ...
+    def delete_conversation(self, conversation_id: str) -> bool: ...
+    def add_message(self, message: Message) -> Message: ...
+    def list_messages(
+        self, conversation_id: str, limit: int | None = None, before: str | None = None
+    ) -> list[Message]: ...
+    def save_brief(self, brief: Brief) -> Brief: ...
+    def get_brief(self) -> Brief | None: ...
+    def add_observation(self, observation: Observation) -> Observation: ...
+    def get_observation(self, observation_id: str) -> Observation | None: ...
+    def list_observations(
+        self, status: str | None = None, limit: int | None = None, offset: int = 0
+    ) -> list[Observation]: ...
+    def update_observation(self, observation_id: str, updates: dict) -> Observation | None: ...
+    def delete_observation(self, observation_id: str) -> bool: ...
+
     def last_event_id(self) -> int: ...
 
     def last_input_event_id(self) -> int: ...
@@ -449,6 +471,11 @@ class InMemoryRepository:
         #: generated id because a workspace has exactly one V2MOM.
         self.v2mom: dict[str, V2MOM] = {}
         self.studies: dict[str, Study] = {}
+        self.conversations: dict[str, Conversation] = {}
+        self.messages: dict[str, Message] = {}
+        self.observations: dict[str, Observation] = {}
+        #: A workspace holds one brief, keyed by the fixed name the model declares.
+        self.brief: dict[str, Brief] = {}
         self.interviews: dict[str, Interview] = {}
         self.quotes: dict[str, InterviewQuote] = {}
         self.links: dict[str, Link] = {}
@@ -821,12 +848,15 @@ class InMemoryRepository:
         status: CandidateStatus | None = None,
         limit: int | None = None,
         offset: int = 0,
+        interview_id: str | None = None,
     ) -> list[ExtractedCandidate]:
         items = list(self.extracted_candidates.values())
         if quote_id is not None:
             items = [c for c in items if c.quote_id == quote_id]
         if job_id is not None:
             items = [c for c in items if c.job_id == job_id]
+        if interview_id is not None:
+            items = [c for c in items if c.interview_id == interview_id]
         if status is not None:
             items = [c for c in items if c.status is status]
         return page(items, limit, offset)
@@ -1056,6 +1086,106 @@ class InMemoryRepository:
         self.segments[segment_id] = new_segment
         return new_segment
 
+    def add_conversation(self, conversation: Conversation) -> Conversation:
+        self._append_event()
+        self.conversations[conversation.id] = conversation
+        return conversation
+
+    def get_conversation(self, conversation_id: str) -> Conversation | None:
+        return self.conversations.get(conversation_id)
+
+    def list_conversations(self, limit: int | None = None, offset: int = 0) -> list[Conversation]:
+        items = sorted(self.conversations.values(), key=lambda item: item.updated_at, reverse=True)
+        return page(items, limit, offset)
+
+    def update_conversation(self, conversation_id: str, updates: dict) -> Conversation | None:
+        conversation = self.conversations.get(conversation_id)
+        if conversation is None:
+            return None
+        self._append_event()
+        current = conversation.model_dump()
+        current.update(updates)
+        self.conversations[conversation_id] = Conversation.model_validate(current)
+        return self.conversations[conversation_id]
+
+    def delete_conversation(self, conversation_id: str) -> bool:
+        if conversation_id not in self.conversations:
+            return False
+        self._append_event()
+        del self.conversations[conversation_id]
+        for message_id in [
+            message.id
+            for message in self.messages.values()
+            if message.conversation_id == conversation_id
+        ]:
+            del self.messages[message_id]
+        return True
+
+    def add_message(self, message: Message) -> Message:
+        self._append_event()
+        self.messages[message.id] = message
+        return message
+
+    def list_messages(
+        self, conversation_id: str, limit: int | None = None, before: str | None = None
+    ) -> list[Message]:
+        if limit is not None and limit < 0:
+            raise ValueError("limit must be >= 0")
+        items = [
+            message
+            for message in self.messages.values()
+            if message.conversation_id == conversation_id
+        ]
+        if before is not None:
+            ids = [message.id for message in items]
+            if before not in ids:
+                raise ValueError(f"unknown message: {before}")
+            items = items[: ids.index(before)]
+        if limit is not None:
+            items = items[-limit:] if limit else []
+        return items
+
+    def save_brief(self, brief: Brief) -> Brief:
+        self._append_event()
+        self.brief[BRIEF_ID] = brief
+        return brief
+
+    def get_brief(self) -> Brief | None:
+        return self.brief.get(BRIEF_ID)
+
+    def add_observation(self, observation: Observation) -> Observation:
+        self._append_event()
+        self.observations[observation.id] = observation
+        return observation
+
+    def get_observation(self, observation_id: str) -> Observation | None:
+        return self.observations.get(observation_id)
+
+    def list_observations(
+        self, status: str | None = None, limit: int | None = None, offset: int = 0
+    ) -> list[Observation]:
+        items = sorted(self.observations.values(), key=lambda item: item.created_at, reverse=True)
+        if status is not None:
+            items = [item for item in items if item.status == status]
+        return page(items, limit, offset)
+
+    def update_observation(self, observation_id: str, updates: dict) -> Observation | None:
+        observation = self.observations.get(observation_id)
+        if observation is None:
+            return None
+        self._append_event()
+        current = observation.model_dump()
+        current.update(updates)
+        self.observations[observation_id] = Observation.model_validate(current)
+        return self.observations[observation_id]
+
+    def delete_observation(self, observation_id: str) -> bool:
+        if observation_id not in self.observations:
+            return False
+        self._append_event()
+        del self.observations[observation_id]
+        return True
+
     def add_study(self, study: Study) -> Study:
         self._append_event()
         self.studies[study.id] = study
@@ -1181,7 +1311,13 @@ class InMemoryRepository:
         return new_interview
 
     def delete_interview(self, interview_id: str) -> list[str]:
-        """Delete an interview and cascade its quotes; return the removed quote ids."""
+        """Delete an interview and cascade its quotes; return the removed quote ids.
+
+        Evidence written from a quote **survives** the interview: the verbatim
+        content and the interview title stay readable, and only the
+        ``raw['quote_id']`` pointer is nulled, because the quote it named is
+        gone. A decision made from that evidence must outlive the file.
+        """
         if interview_id not in self.interviews:
             return []
         self._append_event()
@@ -1193,6 +1329,10 @@ class InMemoryRepository:
             c for c, v in self.outcome_candidates.items() if v.interview_id == interview_id
         ]:
             del self.outcome_candidates[candidate_id]
+
+        for evidence in self.evidence.values():
+            if evidence.raw.get("interview_id") == interview_id:
+                evidence.raw["quote_id"] = None
         return removed
 
     def add_quote(self, quote: InterviewQuote) -> InterviewQuote:
