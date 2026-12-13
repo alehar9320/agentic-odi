@@ -52,7 +52,7 @@ The detail is below; this is the shape the rest of the document explains.
 
 | Layer | Owns | Persists |
 |---|---|---|
-| `packages/core` | `Job`, `Step`, `Outcome`, `CustomerOutcome`, `Signal`, `Conversation`, `Message`, `Observation`, `Brief`, `ODIService`, repository protocol | SQLite event log + snapshots |
+| `packages/core` | `Job`, `Step`, `Outcome`, `CustomerOutcome`, `Decision`, `Bet`, `ScoreSnapshot`, `Segment`, `Strategy`, `Signal`, `Conversation`, `Message`, `Observation`, `Brief`, `ODIService`, repository protocol | SQLite event log + snapshots |
 | `apps/mcp-server` | MCP tool adapters over `ODIService` | `build_repository()` selects SQLite in production and in-memory for `AGENTIC_ODI_DB=:memory:` |
 | `apps/studio-api` | Studio API, canvas projection, chat tool loop, conversation history, PM memory | The same repository for the canvas, the brief and the agent-written observations; the Studio's own thread and memory panel in `~/.agentic-odi/studio.db`; the provider key in the profile directory's `studio-secrets.json` (`0600`) |
 | `packages/connectors` | Connector protocol, presets, record mapping | Shared `connectors.json` registry; ingested batches land in an in-process sink |
@@ -151,6 +151,10 @@ apps/studio SPA
   -> /api/chat
   -> stream_chat -> OpenAI-compatible LLM -> MCP tool calls
   -> StudioMemory (conversation turns + remembered observations)
+
+apps/studio SPA
+  -> GET /api/compare, /api/roadmap, /api/decisions, /api/segments
+  -> backend=local: ODIService -> Repository (pure derivation, no writes)
 
 apps/studio SPA
   -> POST /api/approvals/{id}

@@ -36,6 +36,9 @@ export class StudioBff {
     this.memory = new LocalMemoryService(store);
     this.chat = new ChatOrchestrator(store, this.data, this.memory);
     this.capabilities = capabilityRegistry;
+    // The registry's local rows must describe the store that actually opened,
+    // not the one hoped for: a memory fallback is session-only (#519).
+    capabilityRegistry.setLocalEngine(store.durable ? "indexeddb" : "memory");
   }
 
   /** True while a full origin has paused every local write. */

@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-101 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+130 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -167,14 +167,6 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `get_outcomes` | `read` | 2 | `job_id` | List the desired outcomes of a Job or step, one page at a time. |
 | `get_outcome` | `read` | 2 | `outcome_id` | Fetch one desired outcome by id. |
 | `update_outcome` | `write` | 2 | `outcome_id` | Edit an outcome's statement or scores. |
-| `get_outcome_history` | `read` | 4 | `outcome_id` | List the accepted score snapshots for an Outcome, oldest first. |
-| `get_outcome_delta` | `read` | 4 | `outcome_id` | The signed score change across an Outcome's recorded snapshots. |
-| `get_outcome_interval` | `read` | 4 | `outcome_id` | The stored band and its provenance for an Outcome, or a no-band result. |
-| `get_outcome_inputs` | `read` | 4 | `outcome_id` | The paired survey inputs a stored band was reproduced from, or a no-inputs result. |
-| `import_survey` | `write` | 4 | `rows` | Land a survey's per-outcome means, sample and band on matching Outcomes. |
-| `get_survey_import_plan` | `read` | 4 | `rows` | Plan a survey import without writing: every row's fate and line number. |
-| `commit_survey_import` | `write` | 4 | `rows` | Write a survey import only when every row resolves; otherwise refuse. |
-| `rank_outcomes` | `write` | 4 | `job_id` | Rank a Job's Outcomes by evidence strength into measured/thin/none sections. |
 | `delete_outcome` | `destructive` | 2 | `outcome_id` | Delete a desired outcome. |
 | `add_customer_outcome` | `write` | — | `job_id`, `customer_value`, `business_value` | Record a customer outcome with customer and business value. |
 | `get_customer_outcome` | `read` | — | `outcome_id` | Fetch one customer outcome by id. |
@@ -210,9 +202,41 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `update_candidate` | `write` | — | `candidate_id` | Update an outcome candidate's review state or statement. |
 | `delete_candidate` | `destructive` | — | `candidate_id` | Delete an OutcomeCandidate. |
 | `promote_evidence` | `write` | — | `evidence_id`, `target` | Promote a record into a Job, outcome, or customer outcome. |
+| `compare_outcomes` | `write` | 6 | `outcome_ids` |  |
+| `set_outcome_value` | `write` | 6 | `outcome_id`, `estimate` |  |
+| `get_roadmap` | `read` | 6 | `job_id` |  |
+| `record_decision` | `write` | 6 | — | Record a decision about a subject, with its rationale. |
+| `get_decision` | `read` | 6 | `decision_id` |  |
+| `list_decisions` | `read` | 6 | `job_id` |  |
+| `review_decision` | `write` | 6 | `decision_id`, `today` |  |
+| `render_memo` | `read` | 6 | `decision_id` |  |
+| `render_stakeholder_message` | `read` | 6 | `decision_id` |  |
+| `get_outcome_history` | `read` | 6 | `outcome_id` | List the accepted score snapshots for an Outcome, oldest first. |
+| `get_outcome_delta` | `read` | 6 | `outcome_id` | The signed score change across an Outcome's recorded snapshots. |
+| `get_outcome_interval` | `read` | 4 | `outcome_id` | The stored band and its provenance for an Outcome, or a no-band result. |
+| `get_outcome_inputs` | `read` | 4 | `outcome_id` | The paired survey inputs a stored band was reproduced from, or a no-inputs result. |
+| `import_survey` | `write` | 4 | `rows` | Land a survey's per-outcome means, sample and band on matching Outcomes. |
+| `get_survey_import_plan` | `read` | 4 | `rows` | Plan a survey import without writing: every row's fate and line number. |
+| `commit_survey_import` | `write` | 4 | `rows` | Write a survey import only when every row resolves; otherwise refuse. |
+| `rank_outcomes` | `write` | 4 | `job_id` | Rank a Job's Outcomes by evidence strength into measured/thin/none sections. |
+| `record_bet` | `write` | 6 | `decision_id`, `outcome_id`, `hypothesis`, `target`, `measure_by` |  |
+| `get_bet` | `read` | 6 | `bet_id` |  |
+| `list_bets` | `read` | 6 | — |  |
+| `advance_bet` | `write` | 6 | `bet_id`, `status` |  |
+| `add_segment` | `write` | 6 | `job_id`, `name`, `criterion`, `outcome_ids` |  |
+| `get_segment` | `read` | 6 | `segment_id` |  |
+| `list_segments` | `read` | 6 | — |  |
+| `delete_segment` | `destructive` | 6 | `segment_id` |  |
+| `suggest_segments` | `read` | 6 | `job_id` |  |
+| `accept_segment_candidate` | `write` | 6 | `job_id`, `fingerprint` |  |
+| `get_segment_profile` | `read` | 6 | `segment_id` |  |
+| `choose_strategy` | `write` | 6 | `segment_id`, `kind`, `rationale`, `expected_effect` |  |
+| `get_strategy` | `read` | 6 | — | Get the most recently recorded innovation strategy. |
+| `list_strategies` | `read` | 6 | — |  |
 | `evaluate_outcome` | `read` | 2 | `statement` | Check a statement against the ODI format before saving it. |
 | `get_odi_schema` | `read` | — | — | Return the canonical JSON schema for every ODI entity. |
 | `compute_opportunity` | `read` | 4 | `importance`, `satisfaction` | Score an importance and satisfaction pair. |
+| `explain_opportunity` | `read` | 4 | `importance`, `satisfaction` |  |
 | `get_odi_framework_guidelines` | `read` | — | — | Say which tool to use at each stage of ODI. |
 | `get_capabilities` | `read` | — | — | Describe what the assistant can help with. |
 | `get_capabilities_manifest` | `read` | — | — | Return the whole tool surface as machine-readable JSON. |
@@ -223,7 +247,6 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `merge_candidates` | `write` | 2 | `target_id`, `merged_ids` | Absorb proposed candidates' quotes as evidence on one accepted outcome. |
 | `get_outcome_score` | `read` | 4 | `outcome_id` | Read an outcome's scores as a sample; an unscored outcome reports nothing yet. |
 | `get_brief` | `read` | — | `subject_id` | Render the brief for a subject; every figure carries its basis. |
-| `record_decision` | `write` | — | `subject_id`, `choice`, `rationale` | Record a decision about a subject, with its rationale. |
 | `track_bet` | `write` | — | `decision_id`, `statement`, `metric` | Track a bet under a decision, with the metric that would move. |
 | `get_measurement` | `read` | — | `bet_id` | Read what a bet measured; an unmeasured bet reports nothing yet. |
 | `list_signals` | `read` | — | — | List recorded signals, newest first, one page at a time. |
@@ -237,7 +260,6 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `trigger_scheduled_work` | `write` | — | `work_id` | Dispatch a scheduled work item immediately. |
 | `segment_market` | `write` | 5 | — | Cluster the scored outcomes into outcome-based segments. |
 | `get_segments` | `read` | 5 | — | List the segments the market was divided into. |
-| `get_strategy` | `read` | 6 | — | Get the most recently recorded innovation strategy. |
 | `propose_strategy` | `write` | 6 | — | Recommend the one innovation path the segments support. |
 | `propose_outcome` | `write` | 2 | `evidence_id` | Propose a desired outcome mined from an evidence record. |
 | `list_proposals` | `read` | 2 | — | List outcome proposals, optionally filtered by status. |
@@ -254,6 +276,13 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `links_remove` | `write` | — | `link_id` | Remove a link by ID. |
 | `links_traverse` | `read` | — | `source_type`, `source_id` | List the links touching one entity, naming the other endpoint on each row. |
 | `links_suggest` | `read` | — | `source_type`, `source_id` | Propose the most likely typed links for one entity, ranked by lexical overlap. |
+| `add_theme` | `write` | 2 | `name` | Name a group of related outcomes, scoped to one Job or the workspace. |
+| `rename_theme` | `write` | 2 | `theme_id` | Rename a theme, edit its description or ordinal, or move it under another parent. |
+| `delete_theme` | `destructive` | 2 | `theme_id` | Delete a theme; its children move up and outcomes keep their other memberships. |
+| `list_themes` | `read` | 2 | — | List themes for a job, plus workspace themes that span jobs. |
+| `assign_theme` | `write` | 2 | `outcome_ids`, `theme_id` | File outcomes under a theme; the whole call is refused if any outcome is unknown. |
+| `unassign_theme` | `write` | 2 | `outcome_ids`, `theme_id` | Remove a theme from outcomes; their other memberships stay. |
+| `search_outcomes` | `read` | 2 | — |  |
 
 <!-- END GENERATED TOOLS -->
 

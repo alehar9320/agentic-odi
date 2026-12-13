@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import tarfile
 from pathlib import Path
@@ -26,6 +27,47 @@ def test_parse_version_pads_missing_components() -> None:
     assert update.parse_version("v2.1") == (2, 1, 0)
 
 
+def test_parse_version_ignores_prerelease_and_build_suffixes() -> None:
+    assert update.parse_version("v1.2.3-rc1") == (1, 2, 3)
+    assert update.parse_version("1.2.3+build.5") == (1, 2, 3)
+    assert update.parse_version("1.3.0-beta.1") == (1, 3, 0)
+
+
+def test_parse_version_keeps_every_component() -> None:
+    assert update.parse_version("1.2.3.4") == (1, 2, 3, 4)
+    assert update.is_newer("1.2.3.4", "1.2.3") is True
+    assert update.is_newer("1.2.3", "1.2.3.4") is False
+    assert update.is_newer("1.2.0", "1.2") is False
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["", "1.-2.3", "1_0.2.3", "1..2", "-1.2.3", "v"],
+    ids=["empty", "negative", "underscore", "empty-component", "leading-dash", "bare-v"],
+)
+def test_parse_version_rejects_invalid_versions(bad: str) -> None:
+    with pytest.raises(ValueError, match="invalid version"):
+        update.parse_version(bad)
+
+
+def test_latest_release_offers_a_prerelease_tag() -> None:
+    payload = json.dumps({"tag_name": "v1.3.0-beta.1"})
+
+    assert update.latest_release("1.2.0", fetch=lambda _u: payload) == "1.3.0-beta.1"
+
+
+def test_latest_release_fails_soft_on_a_malformed_tag() -> None:
+    payload = json.dumps({"tag_name": "garbage!!"})
+
+    assert update.latest_release("1.2.0", fetch=lambda _u: payload) is None
+
+
+def test_latest_release_fails_soft_on_a_malformed_current_version() -> None:
+    payload = json.dumps({"tag_name": "v0.2.0"})
+
+    assert update.latest_release("junk", fetch=lambda _u: payload) is None
+
+
 def test_perform_update_rejects_a_concurrent_lock(tmp_path: Path) -> None:
     archive, sha = _archive(tmp_path, "0.2.0")
     root = tmp_path / "install"
@@ -34,6 +76,33 @@ def test_perform_update_rejects_a_concurrent_lock(tmp_path: Path) -> None:
 
     with pytest.raises(update.UpdateError, match="already in progress"):
         update.perform_update("0.2.0", archive, sha, root)
+
+
+@pytest.mark.parametrize("evil", ["../victim", "a/b", "..\\victim", "..", ".", ""])
+def test_perform_update_rejects_traversal_versions(tmp_path: Path, evil: str) -> None:
+    archive, sha = _archive(tmp_path, "0.2.0")
+    root = tmp_path / "install"
+    victim = root / "victim"
+    victim.mkdir(parents=True)
+    (victim / "keep.txt").write_text("precious")
+
+    with pytest.raises(update.UpdateError):
+        update.perform_update(evil, archive, sha, root)
+
+    assert (victim / "keep.txt").read_text() == "precious"
+
+
+def test_perform_update_rejects_an_absolute_version_path(tmp_path: Path) -> None:
+    archive, sha = _archive(tmp_path, "0.2.0")
+    root = tmp_path / "install"
+    victim = tmp_path / "victim"
+    victim.mkdir(parents=True)
+    (victim / "keep.txt").write_text("precious")
+
+    with pytest.raises(update.UpdateError):
+        update.perform_update(str(victim), archive, sha, root)
+
+    assert (victim / "keep.txt").read_text() == "precious"
 
 
 def test_perform_update_replaces_a_file_with_a_directory(tmp_path: Path) -> None:

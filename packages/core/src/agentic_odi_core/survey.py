@@ -5,7 +5,7 @@ importance and a satisfaction value, and optionally names the respondent. This
 module is pure: it takes rows, not a path, so the same functions serve a CSV, a
 JSON payload and a test fixture.
 
-Provisional import policy (pending the B2 gate; see ``docs/superpowers/plans``):
+Provisional import policy (pending the B2 gate / ALH-25):
 
 * A row must carry both dimensions and both must be finite and in 1-10.
 * A respondent is identified by ``respondent_id`` when present, otherwise by the
@@ -364,6 +364,7 @@ def aggregate_survey(
     known_ids = known_ids or set()
 
     resolved: list[tuple[str, SurveyResponse]] = []
+    seen: set[tuple[str, str]] = set()
     for response in responses:
         if response.outcome_ref_kind == "outcome_id":
             outcome_id = response.outcome_ref
@@ -378,6 +379,18 @@ def aggregate_survey(
                     f"statement {response.outcome_ref!r} matched no outcome or more than "
                     "one; references must be exact"
                 )
+        # Parse-time dedupe keys on the raw ref, so the same respondent
+        # named by id and by statement slips past it. Resolution is where
+        # identity becomes comparable (plan_survey already dedupes here):
+        # a repeat for the resolved outcome is a conflict, not a second
+        # observation inflating the sample.
+        key = (outcome_id, response.respondent)
+        if key in seen:
+            raise ValidationError(
+                f"respondent {response.respondent!r} already answered for {outcome_id!r}; "
+                "a repeated respondent is a conflict, not an overwrite"
+            )
+        seen.add(key)
         resolved.append((outcome_id, response))
 
     return SurveyImportResult(
