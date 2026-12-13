@@ -362,8 +362,9 @@ def test_an_integral_float_count_is_accepted() -> None:
 
 
 def test_a_non_mapping_entry_fails_loud_naming_the_step() -> None:
+    malformed: dict[str, Any] = {"launch": 3}
     with pytest.raises(ValueError, match="launch"):
-        adjacent_conversions({"launch": 3})
+        adjacent_conversions(malformed)
 
 
 def test_a_non_mapping_summary_fails_loud() -> None:
