@@ -15,6 +15,7 @@ from agentic_odi_studio_api.studio.claims import (
 from agentic_odi_studio_api.studio.memory import (
     MAX_CONVERSATIONS,
     ConversationNotFoundError,
+    MemoryError,
     StudioMemory,
 )
 from fastapi.testclient import TestClient
@@ -286,6 +287,106 @@ def test_patching_an_unknown_conversation_is_a_404() -> None:
     response = client.patch("/api/conversations/missing", json={"head_id": "m-1"})
 
     assert response.status_code == 404
+
+
+def test_append_turn_rejects_a_parent_from_another_conversation() -> None:
+    memory = _memory()
+    first = memory.create_conversation()
+    second = memory.create_conversation()
+    memory.append_turn(first.id, "user", "in first", "m-1", None)
+    memory.append_turn(second.id, "user", "in second", "m-2", None)
+
+    with pytest.raises(MemoryError, match="unknown parent turn"):
+        memory.append_turn(first.id, "assistant", "reply", "m-3", "m-2")
+
+    assert [turn.message_id for turn in memory.list_turns(first.id)] == ["m-1"]
+
+
+def test_append_turn_rejects_a_dangling_parent() -> None:
+    memory = _memory()
+    conversation = memory.create_conversation()
+    memory.append_turn(conversation.id, "user", "list jobs", "m-1", None)
+
+    with pytest.raises(MemoryError, match="unknown parent turn"):
+        memory.append_turn(conversation.id, "assistant", "reply", "m-2", "nope")
+
+    assert [turn.message_id for turn in memory.list_turns(conversation.id)] == ["m-1"]
+
+
+def test_set_head_rejects_dangling_and_cross_conversation_heads() -> None:
+    memory = _memory()
+    first = memory.create_conversation()
+    second = memory.create_conversation()
+    memory.append_turn(first.id, "user", "in first", "m-1", None)
+    memory.append_turn(second.id, "user", "in second", "m-2", None)
+    memory.set_head(first.id, "m-1")
+
+    with pytest.raises(MemoryError, match="unknown head turn"):
+        memory.set_head(first.id, "does-not-exist")
+    with pytest.raises(MemoryError, match="unknown head turn"):
+        memory.set_head(first.id, "m-2")
+
+    assert memory.get_conversation(first.id).head_id == "m-1"  # type: ignore[union-attr]
+
+
+def test_set_head_none_clears_the_head() -> None:
+    memory = _memory()
+    conversation = memory.create_conversation()
+    memory.append_turn(conversation.id, "user", "list jobs", "m-1", None)
+
+    memory.set_head(conversation.id, None)
+
+    assert memory.get_conversation(conversation.id).head_id is None  # type: ignore[union-attr]
+
+
+def test_patching_a_dangling_head_is_a_422_and_persists_nothing() -> None:
+    memory = _memory()
+    conversation = memory.create_conversation()
+    memory.append_turn(conversation.id, "user", "list jobs", "m-1", None)
+    app = create_app(repo=InMemoryRepository(), memory=memory)
+    client = TestClient(app)
+
+    response = client.patch(
+        f"/api/conversations/{conversation.id}", json={"head_id": "does-not-exist"}
+    )
+
+    assert response.status_code == 422
+    assert memory.get_conversation(conversation.id).head_id == "m-1"  # type: ignore[union-attr]
+
+
+def test_legacy_synthesized_turn_ids_are_accepted_within_conversation(tmp_path) -> None:
+    path = tmp_path / "studio.db"
+    memory = StudioMemory(path)
+    first = memory.create_conversation("Legacy")
+    second = memory.create_conversation("Other legacy")
+    t1 = memory.append_turn(first.id, "user", "hello", None, None)
+    t2 = memory.append_turn(first.id, "assistant", "hi", None, None)
+    other = memory.append_turn(second.id, "user", "foreign", None, None)
+    modern = memory.append_turn(first.id, "user", "modern", "m-modern", f"turn-{t2}")
+
+    # Continuing from a synthesized legacy parent succeeds and chains properly.
+    t_next = memory.append_turn(first.id, "assistant", "continued", "m-next", f"turn-{t2}")
+    assert t_next > modern
+
+    # Selecting a synthesized legacy head via set_head and PATCH succeeds.
+    updated = memory.set_head(first.id, f"turn-{t1}")
+    assert updated.head_id == f"turn-{t1}"
+
+    app = create_app(repo=InMemoryRepository(), memory=memory)
+    client = TestClient(app)
+    response = client.patch(f"/api/conversations/{first.id}", json={"head_id": f"turn-{t2}"})
+    assert response.status_code == 200
+    assert response.json()["conversation"]["head_id"] == f"turn-{t2}"
+
+    # Cross-conversation, non-legacy, and non-canonical turn-N pointers stay rejected.
+    with pytest.raises(MemoryError, match="unknown parent turn"):
+        memory.append_turn(first.id, "user", "bad", "m-bad-1", f"turn-{other}")
+    with pytest.raises(MemoryError, match="unknown head turn"):
+        memory.set_head(first.id, f"turn-{other}")
+    with pytest.raises(MemoryError, match="unknown parent turn"):
+        memory.append_turn(first.id, "user", "bad", "m-bad-2", f"turn-{modern}")
+    with pytest.raises(MemoryError, match="unknown head turn"):
+        memory.set_head(first.id, f"turn-0{t1}")
 
 
 def test_deleting_a_conversation_takes_its_turns_with_it() -> None:
