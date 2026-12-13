@@ -93,6 +93,22 @@ def build_diff_args(base_ref: str, head_ref: str) -> list[str]:
     return ["git", "diff", "--name-status", f"{base_ref}...{head_ref}"]
 
 
+def _unquote_path(path: str) -> str:
+    """Unquote Git C-quoted paths (e.g. "docs/superpowers/specs/caf\303\251.md")."""
+    if path.startswith('"') and path.endswith('"'):
+        inner = path[1:-1]
+        try:
+            return (
+                inner.encode("ascii", "backslashreplace")
+                .decode("unicode_escape")
+                .encode("latin1", "replace")
+                .decode("utf-8", "replace")
+            )
+        except (UnicodeDecodeError, UnicodeEncodeError, ValueError):
+            return inner
+    return path
+
+
 def parse_name_status(output: str) -> list[tuple[str, str, str | None]]:
     """Parse ``git diff --name-status`` into (status, path, old_path) tuples."""
     entries: list[tuple[str, str, str | None]] = []
@@ -102,9 +118,9 @@ def parse_name_status(output: str) -> list[tuple[str, str, str | None]]:
         parts = line.split("\t")
         status = parts[0]
         if status.startswith("R") or status.startswith("C"):
-            entries.append((status, parts[2], parts[1]))
+            entries.append((status, _unquote_path(parts[2]), _unquote_path(parts[1])))
         else:
-            entries.append((status, parts[1], None))
+            entries.append((status, _unquote_path(parts[1]), None))
     return entries
 
 

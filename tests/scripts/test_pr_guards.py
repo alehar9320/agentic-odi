@@ -310,6 +310,18 @@ def test_parse_name_status_handles_renames() -> None:
     assert parsed == [("R100", "new.py", "old.py")]
 
 
+def test_parse_name_status_decodes_c_quoted_non_ascii_paths() -> None:
+    raw = 'A\t"docs/superpowers/specs/caf\\303\\251.md"\n'
+    parsed = parse_name_status(raw)
+    assert parsed == [("A", "docs/superpowers/specs/café.md", None)]
+
+    added_paths = [path for _status, path, _old in parsed]
+    errors = check_ephemeral_artifacts(added_paths)
+    assert len(errors) == 1
+    assert "café.md" in errors[0]
+    assert "ADR-0013" in errors[0]
+
+
 def test_parse_numstat_handles_binary_files() -> None:
     parsed = parse_numstat("10\t2\ta.py\n-\t-\tb.png\n")
 
