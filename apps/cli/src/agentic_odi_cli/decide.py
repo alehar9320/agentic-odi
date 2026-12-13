@@ -13,6 +13,7 @@ cannot be confused for each other.
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import subprocess  # nosec B404 - clipboard helpers resolved from a fixed candidate list
 from datetime import datetime, timezone
@@ -22,6 +23,8 @@ from typing import Any
 import typer
 
 from agentic_odi_cli.backend import run_tool
+
+log = logging.getLogger(__name__)
 
 decide_app = typer.Typer(help="Record a decision with its rejected options.")
 
@@ -185,6 +188,7 @@ def memo(
     try:
         decision = Decision.model_validate(raw_decision)
     except Exception as error:  # noqa: BLE001 - an unreadable record is "not found" here
+        log.warning("decision record unreadable for %s: %s", decision_id, error)
         typer.echo(f"Error: decision not found: {decision_id}", err=True)
         raise typer.Exit(code=1) from error
 
@@ -254,6 +258,7 @@ def _narrate_memo(memo: Any) -> Any:
     try:
         narrator = OpenAINarrator.from_env()
     except Exception as error:  # noqa: BLE001 - no provider is a drop, not a crash
+        log.warning("no narrator configured: %s", error)
         return Narrative(dropped=(DroppedSentence("", f"no narrator configured: {error}"),))
     return narrate_memo(memo, narrator)
 

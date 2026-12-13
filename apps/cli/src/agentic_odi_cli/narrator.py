@@ -15,6 +15,7 @@ an unchecked sentence. There are no retries: a bounded wait, then honesty.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from agentic_odi_core import (
@@ -23,6 +24,8 @@ from agentic_odi_core import (
     NarrativeDraft,
     NarratorError,
 )
+
+log = logging.getLogger(__name__)
 
 #: A person waiting for a terminal export should not wait long. The wait is
 #: bounded here rather than in the core so the guarantee stays pure.
@@ -142,6 +145,7 @@ class OpenAINarrator:
                 timeout=self._timeout,
             )
         except Exception as error:  # noqa: BLE001 - any transport failure is a drop
+            log.warning("narration model unavailable: %s", error)
             raise NarratorError(f"model unavailable: {error}") from error
         try:
             content = response.choices[0].message.content

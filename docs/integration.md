@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-120 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+122 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -209,6 +209,8 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `get_decision` | `read` | 6 | `decision_id` |  |
 | `list_decisions` | `read` | 6 | `job_id` |  |
 | `review_decision` | `write` | 6 | `decision_id`, `today` |  |
+| `render_memo` | `read` | 6 | `decision_id` |  |
+| `render_stakeholder_message` | `read` | 6 | `decision_id` |  |
 | `get_outcome_history` | `read` | 6 | `outcome_id` | List the accepted score snapshots for an Outcome, oldest first. |
 | `get_outcome_delta` | `read` | 6 | `outcome_id` | The signed score change across an Outcome's recorded snapshots. |
 | `get_outcome_interval` | `read` | 4 | `outcome_id` | The stored band and its provenance for an Outcome, or a no-band result. |

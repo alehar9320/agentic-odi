@@ -2026,7 +2026,7 @@ def render_memo(decision_id: str) -> str:
     try:
         memo = get_service().build_memo(decision_id)
     except MemoDecisionNotFoundError:
-        return f"Error: decision not found: {decision_id}"
+        return _decision_not_found(decision_id)
     return render_memo_text(memo)
 
 
@@ -2038,11 +2038,11 @@ def render_stakeholder_message(
     try:
         message = get_service().build_stakeholder_message(decision_id, channel=channel, link=link)
     except MemoDecisionNotFoundError:
-        return f"Error: decision not found: {decision_id}"
+        return _decision_not_found(decision_id)
     except MessageBudgetError as exc:
-        return f"Error: {exc}"
+        return _fail(exc)
     except (OdiError, ValueError) as exc:
-        return f"Error: {exc}"
+        return _fail(exc)
     return json.dumps(
         {
             "decision_id": decision_id,

@@ -191,6 +191,8 @@ from agentic_odi_studio_api.studio.sharing import (
     UnknownArtifactError,
 )
 
+log = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api")
 
 
@@ -1163,6 +1165,7 @@ async def post_decision_memo(body: RenderMemoRequest, request: Request) -> dict:
     try:
         memo = _service(request).build_memo(body.decision_id)
     except Exception as exc:  # noqa: BLE001
+        log.warning("memo build failed for decision %s: %s", body.decision_id, exc)
         raise _as_http_error(exc) from exc
     if body.format == "html":
         document = render_memo_html(
@@ -1214,6 +1217,7 @@ async def get_decision_message(
             decision_id, channel=channel, link=link
         )
     except Exception as exc:  # noqa: BLE001
+        log.warning("stakeholder message build failed for decision %s: %s", decision_id, exc)
         raise _as_http_error(exc) from exc
     return {
         "decision_id": decision_id,

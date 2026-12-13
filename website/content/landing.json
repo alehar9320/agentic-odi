@@ -238,6 +238,20 @@
         }
       },
       {
+        "type": "decision-memo",
+        "title": "Decision memo",
+        "blurb": "The one-page case assembled on read from the records: the decision, why now, the evidence, what it is worth and the bet. It exports as markdown or printable HTML, and a missing measurement is omitted with its reason, never a zero.",
+        "data": {
+          "title": "Publish a plugin faster",
+          "markdown": "# Decision memo\n\n## Decision\n\nPublish speed first.",
+          "source": "decision DEC-1",
+          "generated_at": "2026-10-29T12:00:00Z",
+          "schema_version": 4,
+          "filename": "decision-dec-1.md",
+          "drafted": true
+        }
+      },
+      {
         "type": "bet",
         "title": "Bet",
         "blurb": "A recorded expectation: the hypothesis, the outcome it targets, the baseline captured at creation, the target, and the date to look. The baseline is stored, never recomputed.",
