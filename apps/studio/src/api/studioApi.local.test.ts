@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, renameConversation, saveBrief, streamChat } from "./studioApi";
+import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchActiveConversationId, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, renameConversation, saveBrief, setActiveConversationId, streamChat } from "./studioApi";
 import type { OutboxRecord } from "../bff/store/types";
 
 const outbox: OutboxRecord[] = [];
@@ -13,6 +13,7 @@ const bff = {
     renameConversation: vi.fn(),
     deleteConversation: vi.fn(),
   },
+  store: { getPreference: vi.fn(), setPreference: vi.fn() },
   chat: { stream: vi.fn() },
   createJob: vi.fn(),
   addStep: vi.fn(),
@@ -78,12 +79,27 @@ beforeEach(() => {
   vi.mocked(bff.memory.listConversations).mockReset();
   vi.mocked(bff.memory.renameConversation).mockReset();
   vi.mocked(bff.memory.deleteConversation).mockReset();
+  vi.mocked(bff.store.getPreference).mockReset();
+  vi.mocked(bff.store.setPreference).mockReset();
   vi.mocked(bff.chat.stream).mockReset();
   vi.mocked(bff.createJob).mockReset();
   vi.mocked(bff.addStep).mockReset();
   vi.mocked(bff.addOutcome).mockReset();
   vi.mocked(bff.addEvidence).mockReset();
   vi.mocked(bff.deleteEvidence).mockReset();
+});
+
+describe("active conversation preference fallback", () => {
+  it("reads and writes the preference in IndexedDB when the sidecar is offline", async () => {
+    vi.mocked(fetch).mockResolvedValue(offlineResponse());
+    vi.mocked(bff.store.getPreference).mockResolvedValue("c-1");
+
+    await expect(fetchActiveConversationId()).resolves.toBe("c-1");
+    await setActiveConversationId("c-2");
+
+    expect(bff.store.getPreference).toHaveBeenCalledWith("active_conversation_id");
+    expect(bff.store.setPreference).toHaveBeenCalledWith("active_conversation_id", "c-2");
+  });
 });
 
 afterEach(() => {
