@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 
 import { isCommandDraft, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
 import { buildPaletteItems, paletteOptionId } from "../../lib/palette";
@@ -51,6 +51,9 @@ export function Composer({
   // Remember which draft was dismissed, so typing again re-opens the palette
   // without an effect that writes state on every keystroke.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  // The draft the Commands shortcut replaced with `/`, so cancelling the palette
+  // puts it back instead of eating what the person typed.
+  const seededDraftRef = useRef<string | null>(null);
 
   const offline = llmHealth.healthy === false;
   const [recents, setRecents] = useState(() => readPaletteRecents());
@@ -86,13 +89,16 @@ export function Composer({
       registerComposer({
         focus: () => inputRef.current?.focus(),
         startCommand: () => {
+          // An unsent draft is remembered, not thrown away: `/` seeds the palette
+          // and Escape restores the text (#1182).
+          seededDraftRef.current = value === "" ? null : value;
           onChange("/");
           setHighlight(0);
           setDismissedFor("");
           inputRef.current?.focus();
         },
       }),
-    [inputRef, onChange],
+    [inputRef, onChange, value],
   );
 
   const canSend = value.trim().length > 0 && !streaming;
@@ -109,6 +115,7 @@ export function Composer({
       addPaletteRecent(item.destination.panel);
       setRecents(readPaletteRecents());
     }
+    seededDraftRef.current = null;
     onChange("");
     setHighlight(0);
     setDismissedFor("");
@@ -148,6 +155,12 @@ export function Composer({
       }
       if (event.key === "Escape") {
         event.preventDefault();
+        const draft = seededDraftRef.current;
+        if (draft !== null && value === "/") {
+          seededDraftRef.current = null;
+          onChange(draft);
+          return;
+        }
         setDismissedFor(value);
         return;
       }

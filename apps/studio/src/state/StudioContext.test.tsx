@@ -127,6 +127,7 @@ let catalogFetches = 0;
 let featuredFetches = 0;
 let capabilityProbes = 0;
 let approvalCalls: Record<string, unknown>[] = [];
+let scoreCalls: unknown[] = [];
 let headPatches: Record<string, unknown>[] = [];
 /** When true, a memory write never reaches the sidecar and falls to the BFF. */
 let memoryWriteFails = false;
@@ -307,6 +308,22 @@ function route(
       });
     }
     return json({ jobs: [], steps: [], outcomes: [], source: "local", ...canvasRecords });
+  }
+  if (url.startsWith("/api/outcomes/score-batch")) {
+    scoreCalls.push(JSON.parse(String(init?.body ?? "[]")));
+    const [item] = JSON.parse(String(init?.body ?? "[]")) as Record<string, unknown>[];
+    return json({
+      ok: true,
+      results: [
+        {
+          outcome_id: item.outcome_id,
+          importance: item.importance,
+          satisfaction: item.satisfaction,
+          ok: true,
+          outcome: { id: item.outcome_id },
+        },
+      ],
+    });
   }
   if (writeFails && isCanvasWrite(url, init?.method)) {
     return new Response(JSON.stringify({ detail: "Sidecar unreachable" }), {
@@ -514,6 +531,53 @@ describe("StudioContext memory and resume", () => {
     );
 
     expect(result.current.focusedSubject).toEqual({ kind: "outcome", id: "O-9" });
+  });
+
+  it("opens the subject a shared address names, not only its lens", () => {
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({
+        schema_version: SESSION_SCHEMA_VERSION,
+        job_id: null,
+        step_id: null,
+        outcome_id: "O-9",
+      }),
+    );
+    window.history.replaceState({}, "", "/t/c-1/landscape/outcome/O-12");
+
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+
+    // The address wins over the stored session: the link names O-12.
+    expect(result.current.focusedSubject).toEqual({ kind: "outcome", id: "O-12" });
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}")).toMatchObject({
+      outcome_id: "O-12",
+    });
+  });
+
+  it("restores an evidence subject on back/forward", () => {
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+
+    act(() => {
+      window.history.replaceState({}, "", "/t/c-1/evidence/evidence/ev-7");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    expect(result.current.focusedSubject).toEqual({ kind: "evidence", id: "ev-7" });
+    expect(result.current.focusedEvidenceId).toBe("ev-7");
   });
 
   it("remembers the subject the user navigates to", () => {
@@ -3646,5 +3710,67 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+  });
+});
+
+describe("StudioContext scoring", () => {
+  beforeEach(() => {
+    bootCorrupt = false;
+    localStorage.clear();
+    chatBody = null;
+    chatStream = null;
+    chatFailure = null;
+    chatAttempts = 0;
+    chatAborts = false;
+    canvasFails = false;
+    connectorFetches = 0;
+    llmTransportFails = false;
+    llmHealthFetches = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)),
+    );
+    scoreCalls = [];
+    approvalCalls = [];
+    headPatches = [];
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("scores one outcome through the shared batch endpoint", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    let item: Awaited<ReturnType<typeof result.current.scoreOutcome>> | undefined;
+    await act(async () => {
+      item = await result.current.scoreOutcome({
+        outcome_id: "O-101",
+        importance: 9,
+        satisfaction: 3,
+      });
+    });
+
+    expect(item?.ok).toBe(true);
+    // One item per call: the same endpoint the CLI's `odi score` writes through.
+    expect(scoreCalls).toEqual([
+      [{ outcome_id: "O-101", importance: 9, satisfaction: 3 }],
+    ]);
+  });
+
+  it("carries a null pair so an unscored outcome can be restored", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    await act(async () => {
+      await result.current.scoreOutcome({
+        outcome_id: "O-101",
+        importance: null,
+        satisfaction: null,
+      });
+    });
+
+    expect(scoreCalls).toEqual([[{ outcome_id: "O-101", importance: null, satisfaction: null }]]);
   });
 });

@@ -7,6 +7,8 @@ import type {
   CanvasData,
   CanvasState,
   Outcome,
+  ScoreBatchItemResult,
+  ScoreOutcomePayload,
   StudioError,
 } from "../../types";
 
@@ -48,6 +50,12 @@ export interface CanvasActionsValue {
     outcomeId: string,
     payload: { statement?: string; importance?: number; satisfaction?: number },
   ) => Promise<Outcome | null>;
+  /**
+   * Score one outcome through the shared batch endpoint, one item per call.
+   * Returns the item's result so the caller can show the server's refusal
+   * verbatim; it never throws a refusal away as a generic error.
+   */
+  scoreOutcome: (item: ScoreOutcomePayload) => Promise<ScoreBatchItemResult>;
   deleteOutcome: (outcomeId: string) => Promise<void>;
   deleteEvidence: (evidenceId: string) => Promise<void>;
   promoteEvidence: (

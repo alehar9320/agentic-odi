@@ -210,3 +210,35 @@ def test_code_blocks_keep_every_byte():
     assert (
         compact_html(html).strip() == '<pre class="highlight"><code>a\n  b\n</code></pre><p>x</p>'
     )
+
+
+def test_compact_markup_preserves_spaces_between_inline_tags():
+    from build_site import _compact_markup
+
+    html = '<p>Use <a href="/x">the tool</a> <strong>daily</strong> now</p>'
+
+    assert _compact_markup(html) == html
+
+
+def test_compact_markup_preserves_spaces_around_inline_code():
+    from build_site import _compact_markup
+
+    html = "<p>Use <code>odi</code> now</p>"
+
+    assert _compact_markup(html) == html
+
+
+def test_compact_markup_drops_whitespace_between_block_tags():
+    from build_site import _compact_markup
+
+    html = "<div>\n  <p>one</p>\n  <p>two</p>\n</div>"
+
+    assert _compact_markup(html) == "<div><p>one</p><p>two</p></div>"
+
+
+def test_compact_markup_keeps_pre_content_byte_identical():
+    from build_site import _compact_markup
+
+    html = "<pre><code>a\n  b\n</code></pre>"
+
+    assert _compact_markup(html) == html

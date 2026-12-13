@@ -526,7 +526,7 @@ export function LeftDrawer({
           type="button"
           className="drawer__item"
           title="Open the command palette"
-          onClick={() => runNavAction(() => { startComposerCommand(); })}
+          onClick={() => runNavAction(() => startComposerCommand())}
         >
           <SearchIcon size={16} />
           <span className="drawer__item-label">Commands</span>

@@ -231,6 +231,18 @@ export function OpportunityLandscape() {
     setScoringOutcomeId(id);
     focusSubject("outcome", id);
   }
+  // The count of sources behind each outcome, read from the canvas evidence
+  // list (which is `list_evidence()`), never a stored counter. The canvas
+  // refreshes, so the count moves with the records.
+  const sourceCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of canvas?.evidence ?? []) {
+      if (item.outcome_id) {
+        counts.set(item.outcome_id, (counts.get(item.outcome_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [canvas?.evidence]);
 
   const activeOutcome = useMemo(() => {
     if (selectedOutcomeId) {
@@ -469,6 +481,7 @@ export function OpportunityLandscape() {
           outcomes={sortedOutcomes}
           evidence={evidence}
           selectedOutcomeId={selectedOutcomeId}
+          sourceCounts={sourceCounts}
           onSelectOutcome={toggleOutcome}
         />
       ) : sortedOutcomes.length ? (
@@ -1030,11 +1043,13 @@ function OpportunityTableView({
   outcomes,
   evidence,
   selectedOutcomeId,
+  sourceCounts,
   onSelectOutcome,
 }: {
   outcomes: Outcome[];
   evidence: Evidence[];
   selectedOutcomeId: string | null;
+  sourceCounts: Map<string, number>;
   onSelectOutcome: (id: string) => void;
 }) {
   return (
@@ -1048,6 +1063,7 @@ function OpportunityTableView({
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Opp. Score</th>
             <th style={{ padding: "10px 14px" }}>Band</th>
             <th style={{ padding: "10px 14px" }}>Sample</th>
+            <th style={{ padding: "10px 14px", textAlign: "center" }}>Sources</th>
             <th style={{ padding: "10px 14px", textAlign: "center" }}>Status</th>
             <th style={{ padding: "10px 14px" }}>Backed by</th>
             <th style={{ padding: "10px 14px" }}>Advances</th>
@@ -1144,6 +1160,9 @@ function OpportunityTableView({
                       </span>
                     ) : null;
                   })()}
+                </td>
+                <td style={{ padding: "10px 14px", textAlign: "center" }}>
+                  {outcome.id ? (sourceCounts.get(outcome.id) ?? 0) : 0}
                 </td>
                 <td style={{ padding: "10px 14px", textAlign: "center" }}>
 <span
