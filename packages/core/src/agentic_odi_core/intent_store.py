@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
-from agentic_odi_core.errors import ConflictError, StoreCorrupt, StoreError
+from agentic_odi_core.errors import (
+    ConflictError,
+    SchemaVersionError,
+    StoreCorrupt,
+    StoreError,
+)
 from agentic_odi_core.events import (
     DEFAULT_DEVICE,
     DEFAULT_WORKSPACE,
@@ -15,13 +22,13 @@ from agentic_odi_core.events import (
     new_event_id,
 )
 from agentic_odi_core.integrity import IntegrityResult, ensure_intact
+from agentic_odi_core.migrations import CURRENT_VERSION, MIGRATIONS, current_version, migrate
 
-_COLUMNS = {
-    "event_id": "TEXT",
-    "workspace_id": "TEXT NOT NULL DEFAULT 'local'",
-    "device_id": "TEXT NOT NULL DEFAULT 'local'",
-    "server_seq": "INTEGER",
-}
+#: The store's own file format version, read from the one shared migration
+#: ledger in :mod:`agentic_odi_core.migrations`.
+CURRENT_SCHEMA_VERSION = CURRENT_VERSION
+
+_UPGRADE_COMMAND = "odi update"
 
 
 class IntentStore:
@@ -34,26 +41,64 @@ class IntentStore:
         *,
         label: str = "Your database",
     ) -> None:
+        self._db_path = db_path
         self.conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
         self._closed = False
+        self._tx_depth = 0
+        self._pending_checkpoints: set[int] = set()
         try:
             # Gate the boot before anything else touches the file. A pragma or a
             # migration on a damaged file raises a bare DatabaseError; the gate
             # turns that into an actionable StoreCorrupt that names the file.
             self.integrity: IntegrityResult = ensure_intact(self.conn, db_path, label=label)
+            # Read the stamped version before any write. Switching to WAL would
+            # rewrite the file header, and a future-version refusal must leave the
+            # file byte-for-byte unchanged.
+            self.conn.execute("PRAGMA busy_timeout=5000;")
+            self._refuse_future_version(current_version(self.conn))
             # WAL lets readers and one writer work at once; the busy timeout makes
             # a second writer wait for the lock (the CLI, the sidecar, and a test
             # can all hold a connection to the same file) instead of raising
             # "database is locked" the moment the lock is taken.
             self.conn.execute("PRAGMA journal_mode=WAL;")
-            self.conn.execute("PRAGMA busy_timeout=5000;")
             self._init_db()
+        except sqlite3.OperationalError as exc:
+            self._close_quietly()
+            raise StoreError(self._unwritable_message(exc)) from exc
         except sqlite3.DatabaseError as exc:
-            self.conn.close()
+            self._close_quietly()
             raise StoreCorrupt(db_path, [str(exc)], label=label) from exc
         except BaseException:
-            self.conn.close()
+            self._close_quietly()
             raise
+
+    def _unwritable_message(self, exc: sqlite3.OperationalError) -> str:
+        return (
+            f"the store at {self._db_path} could not be opened for writing: {exc}. "
+            "Make the file and its directory writable, or point AGENTIC_ODI_DB at "
+            "another path."
+        )
+
+    def _refuse_future_version(self, version: int | None) -> None:
+        """Stop on a store from a newer build, before anything writes to it.
+
+        The refusal is a :class:`SchemaVersionError` rather than a bare
+        ``StoreError`` so a caller can tell "this build is too old" apart from
+        "this file is damaged" and point at ``odi update`` accordingly.
+        """
+        if version is not None and version > CURRENT_SCHEMA_VERSION:
+            raise SchemaVersionError(
+                f"the store at {self._db_path} was written by a newer build "
+                f"(schema v{version}); this build supports schema "
+                f"v{CURRENT_SCHEMA_VERSION}. Run `{_UPGRADE_COMMAND}` to upgrade, "
+                "or use the newer build."
+            )
+
+    def _close_quietly(self) -> None:
+        try:
+            self.conn.close()
+        except sqlite3.Error:
+            pass
 
     def _init_db(self) -> None:
         with self.conn:
@@ -71,7 +116,10 @@ class IntentStore:
                 )
                 """
             )
-            self._migrate_events_table()
+            # Numbered, recorded schema changes. A fresh file is already at the
+            # current shape, so the ladder is a no-op and user_version records
+            # which build wrote it; a legacy file upgrades in one transaction.
+            migrate(self.conn, MIGRATIONS, label="Your database")
             self.conn.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS events_event_id ON events(event_id)"
             )
@@ -92,23 +140,24 @@ class IntentStore:
                 """
             )
 
-    def _migrate_events_table(self) -> None:
-        existing = {row[1] for row in self.conn.execute("PRAGMA table_info(events)").fetchall()}
-        for column, definition in _COLUMNS.items():
-            if column not in existing:
-                self.conn.execute(f"ALTER TABLE events ADD COLUMN {column} {definition}")
+    def schema_version(self) -> int:
+        """The store's own file-format version, for a surface to report.
 
-        missing_ids = [
-            row[0]
-            for row in self.conn.execute(
-                "SELECT id FROM events WHERE event_id IS NULL OR event_id = ''"
-            ).fetchall()
-        ]
-        for row_id in missing_ids:
-            self.conn.execute(
-                "UPDATE events SET event_id = ? WHERE id = ?",
-                (new_event_id(), row_id),
-            )
+        Reads ``PRAGMA user_version`` without writing: a caller that only wants
+        to report the version must not trigger a migration.
+        """
+        return current_version(self.conn)
+
+    def ensure_version(self) -> int:
+        """Migrate the store to the current schema version and return it.
+
+        The shared ledger runs every step newer than the stamped version in one
+        transaction, so a failure leaves the version, the schema and the data
+        exactly as they were. A newer store is refused by name.
+        """
+        version = current_version(self.conn)
+        self._refuse_future_version(version)
+        return migrate(self.conn, MIGRATIONS, label="Your database")
 
     def append(
         self,
@@ -122,29 +171,98 @@ class IntentStore:
         resolved_id = event_id or new_event_id()
         timestamp = datetime.now(timezone.utc).isoformat()
         payload_json = json.dumps(payload)
-        with self.conn:
-            self.conn.execute(
-                """
-                INSERT OR IGNORE INTO events
-                    (event_id, workspace_id, device_id, timestamp, event_type, payload)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (resolved_id, workspace_id, device_id, timestamp, event_type, payload_json),
+        if self._tx_depth > 0:
+            # Inside write_transaction(): the enclosing block owns the commit,
+            # so a bare INSERT keeps the row (and the write lock) in its scope.
+            self._insert_event(
+                resolved_id, workspace_id, device_id, timestamp, event_type, payload_json
             )
-            row = self.conn.execute(
-                """
-                SELECT id, event_id, workspace_id, device_id, timestamp,
-                       event_type, payload, server_seq
-                FROM events WHERE event_id = ?
-                """,
-                (resolved_id,),
-            ).fetchone()
+            row = self._select_event(resolved_id)
+        else:
+            with self.conn:
+                self._insert_event(
+                    resolved_id, workspace_id, device_id, timestamp, event_type, payload_json
+                )
+                row = self._select_event(resolved_id)
 
         if row is None:
             raise StoreError(f"event {resolved_id} could not be stored")
         if row[2] != workspace_id:
             raise ConflictError(f"event_id {resolved_id} already belongs to another workspace")
         return self._to_event(row)
+
+    def _insert_event(
+        self,
+        event_id: str,
+        workspace_id: str,
+        device_id: str,
+        timestamp: str,
+        event_type: str,
+        payload_json: str,
+    ) -> None:
+        self.conn.execute(
+            """
+            INSERT OR IGNORE INTO events
+                (event_id, workspace_id, device_id, timestamp, event_type, payload)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (event_id, workspace_id, device_id, timestamp, event_type, payload_json),
+        )
+
+    def _select_event(self, event_id: str) -> tuple[Any, ...] | None:
+        return self.conn.execute(
+            """
+            SELECT id, event_id, workspace_id, device_id, timestamp,
+                   event_type, payload, server_seq
+            FROM events WHERE event_id = ?
+            """,
+            (event_id,),
+        ).fetchone()
+
+    @contextmanager
+    def write_transaction(self) -> Iterator[None]:
+        """Serialize a read-check-append sequence across connections.
+
+        ``BEGIN IMMEDIATE`` takes the database write lock before the first read,
+        so a caller that replays the snapshot, decides, and appends cannot be
+        overtaken by another connection between the read and the append. Only
+        the outermost block commits. A nested block runs under a savepoint, so
+        its failure rolls back exactly its own events and the outer block can
+        still decide whether to commit or abort.
+        """
+        outermost = self._tx_depth == 0
+        savepoint = f"odi_tx_{self._tx_depth}"
+        if outermost:
+            self.conn.execute("BEGIN IMMEDIATE")
+        else:
+            self.conn.execute(f"SAVEPOINT {savepoint}")
+        self._tx_depth += 1
+        committed_outer = False
+        try:
+            yield
+            if outermost:
+                self.conn.commit()
+                committed_outer = True
+            else:
+                self.conn.execute(f"RELEASE {savepoint}")
+                if self._tx_depth in self._pending_checkpoints:
+                    self._pending_checkpoints.discard(self._tx_depth)
+                    self._pending_checkpoints.add(self._tx_depth - 1)
+        except BaseException:
+            if outermost:
+                self._pending_checkpoints.clear()
+                if self.conn.in_transaction:
+                    self.conn.rollback()
+            else:
+                self._pending_checkpoints.discard(self._tx_depth)
+                self.conn.execute(f"ROLLBACK TO {savepoint}")
+                self.conn.execute(f"RELEASE {savepoint}")
+            raise
+        finally:
+            self._tx_depth -= 1
+        if committed_outer and self._pending_checkpoints:
+            self._pending_checkpoints.clear()
+            self.checkpoint("PASSIVE")
 
     def get_stream(
         self,
@@ -297,14 +415,23 @@ class IntentStore:
         ).fetchone()
         return int(row[0]) if row else 0
 
+    def _delete_rows(self, workspace_id: str | None) -> None:
+        if workspace_id is None:
+            self.conn.execute("DELETE FROM events")
+            self.conn.execute("DELETE FROM sync_state")
+        else:
+            self.conn.execute("DELETE FROM events WHERE workspace_id = ?", (workspace_id,))
+            self.conn.execute("DELETE FROM sync_state WHERE workspace_id = ?", (workspace_id,))
+
     def clear(self, *, workspace_id: str | None = None) -> None:
+        if self._tx_depth > 0:
+            # Inside write_transaction(): keep the delete inside the enclosing
+            # transaction and defer the WAL checkpoint until it commits.
+            self._delete_rows(workspace_id)
+            self._pending_checkpoints.add(self._tx_depth)
+            return
         with self.conn:
-            if workspace_id is None:
-                self.conn.execute("DELETE FROM events")
-                self.conn.execute("DELETE FROM sync_state")
-            else:
-                self.conn.execute("DELETE FROM events WHERE workspace_id = ?", (workspace_id,))
-                self.conn.execute("DELETE FROM sync_state WHERE workspace_id = ?", (workspace_id,))
+            self._delete_rows(workspace_id)
         # A bulk delete leaves a large log behind; fold it back now rather than
         # waiting for the next auto-checkpoint.
         self.checkpoint("PASSIVE")

@@ -41,6 +41,7 @@ const harness = vi.hoisted(() => ({
     deleteThesis: vi.fn(),
     focusedSubject: null,
     focusSubject: vi.fn(),
+    settings: { mcp_url: "http://localhost:8000/mcp" },
   },
 }));
 

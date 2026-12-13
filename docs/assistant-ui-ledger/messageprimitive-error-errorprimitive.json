@@ -1,0 +1,8 @@
+{
+  "capability": "`MessagePrimitive.Error` / `ErrorPrimitive`",
+  "group": "message-and-parts",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "`FailurePanel` already renders the structured error, the retry copy, and the Try again action from `metadata.custom.error`. Swapping adds nothing and loses the ODI failure language."
+}

@@ -1,12 +1,11 @@
 import { configure } from "@chromatic-com/vitest";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
 
 import "../../styles/theme.css";
 import { SuggestionPills } from "./composerParts";
 import { useStudio } from "../../state/StudioContext";
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
-import { vi } from "vitest";
 
 vi.mock("../../state/StudioContext", () => ({
   useStudio: vi.fn(),
@@ -14,10 +13,16 @@ vi.mock("../../state/StudioContext", () => ({
 
 configure({ title: "SuggestionPills" });
 
+const previousTheme = document.documentElement.className;
+
+afterEach(() => {
+  document.documentElement.className = previousTheme;
+});
+
 const stubContext = (overrides: Record<string, unknown> = {}) =>
   ({
     messages: [],
-    canvas: { jobs: [], outcomes: [] },
+    canvas: null,
     llmHealth: { healthy: true, message: "" },
     streaming: false,
     openPanel: vi.fn(),
@@ -27,54 +32,43 @@ const stubContext = (overrides: Record<string, unknown> = {}) =>
 
 function useTheme(theme: "theme-dark" | "theme-light") {
   document.documentElement.className = theme;
-  afterEach(() => {
-    document.documentElement.className = "";
-  });
 }
 
 async function renderPills() {
   vi.mocked(useStudio).mockReturnValue(stubContext());
-  const { container } = await render(
+  return render(
     <StudioRuntimeProvider>
       <SuggestionPills />
-    </StudioRuntimeProvider>
+    </StudioRuntimeProvider>,
   );
-  return container;
 }
 
-it("renders starter pills in dark theme", async () => {
+it("renders starter pills visibly in dark theme", async () => {
   useTheme("theme-dark");
-  const container = await renderPills();
+  const screen = await renderPills();
 
-  const pills = container.querySelectorAll(".suggestion.suggestion--card");
-  expect(pills.length).toBeGreaterThan(0);
-
-  const firstPill = pills[0] as HTMLElement;
-  const bgColor = getComputedStyle(firstPill).backgroundColor;
-  expect(bgColor).not.toBe("rgba(0, 0, 0, 0)");
-  expect(bgColor).not.toBe("transparent");
+  await expect
+    .element(screen.getByRole("button", { name: /Turn 40 interview notes into one bet/i }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("list")).toBeVisible();
 });
 
-it("renders starter pills in light theme", async () => {
+it("renders starter pills visibly in light theme", async () => {
   useTheme("theme-light");
-  const container = await renderPills();
+  const screen = await renderPills();
 
-  const pills = container.querySelectorAll(".suggestion.suggestion--card");
-  expect(pills.length).toBeGreaterThan(0);
-
-  const firstPill = pills[0] as HTMLElement;
-  const bgColor = getComputedStyle(firstPill).backgroundColor;
-  expect(bgColor).not.toBe("rgba(0, 0, 0, 0)");
-  expect(bgColor).not.toBe("transparent");
+  await expect
+    .element(screen.getByRole("button", { name: /Turn 40 interview notes into one bet/i }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("list")).toBeVisible();
 });
 
-it("renders stacked single column at 390px viewport", async () => {
+it("renders the starters as a single rail list above the composer", async () => {
   useTheme("theme-dark");
-  const container = await renderPills();
+  const { container } = await renderPills();
 
-  const pills = container.querySelectorAll(".suggestion.suggestion--card");
-  expect(pills.length).toBeGreaterThan(0);
-
-  const wrapper = container.querySelector(".composer__pills") as HTMLElement;
-  expect(wrapper).toBeTruthy();
+  const list = container.querySelector("ul.composer__starters");
+  expect(list).toBeTruthy();
+  expect(list?.querySelectorAll("li").length).toBe(3);
+  expect(container.querySelectorAll(".suggestion.suggestion--pill").length).toBe(3);
 });

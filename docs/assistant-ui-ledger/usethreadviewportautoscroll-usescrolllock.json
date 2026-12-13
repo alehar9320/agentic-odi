@@ -1,0 +1,8 @@
+{
+  "capability": "`useThreadViewportAutoScroll` / `useScrollLock`",
+  "group": "state-hooks-and-utilities",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "The viewport already owns auto-scroll, and the only overlay that could need a scroll lock is the lens rail, which does not scroll the thread."
+}
