@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 from agentic_odi_core import ODIService
-from agentic_odi_core.models import Outcome
 from agentic_odi_core.factory import build_repository
+from agentic_odi_core.models import Outcome
 from agentic_odi_core.spine_stages import (
     SpineStageError,
     StoreBetTracker,
