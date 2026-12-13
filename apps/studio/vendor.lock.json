@@ -1,6 +1,33 @@
 {
   "$comment": "Ledger for apps/studio/src/vendor. Rule 3 of docs/architecture/vendor.md: every vendored file carries a provenance header and an entry here, so its licence is auditable and a re-copy diff stays possible. `src/vendor/ledger.test.ts` fails the suite if a file in that tree is missing from both lists, or if a header stops agreeing with its entry. `tests/scripts/test_vendor_policy.py` holds every licence to the SPDX ids we may ship and keeps both sections sorted by path, so a refresh diffs as what changed rather than as a reordering. Upstream registry items have no commit, so `integrity` is the sha256 of the artefact fetched from `source` \u2014 the handle a refresh diffs against.",
   "vendored": {
+    "components/assistant/code-header.tsx": {
+      "source": "https://r.assistant-ui.com/markdown-text.json",
+      "retrievedBy": "copied CodeHeader from the assistant-ui `markdown-text` registry item",
+      "retrieved": "2026-11-26",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item markdown-text",
+      "integrity": "sha256-6a39a4bf858a78a952c9122a93bc5fd0891efd566fa7b517d43b33efdc128b07",
+      "localEdits": "extracted only the CodeHeader component because Markdown.tsx owns the remaining markdown elements; replaced TooltipIconButton with a plain button using lucide-react icons and @/hooks/use-copy-to-clipboard; replaced shadcn/tw-animate-css classes with Studio md-code-header classes so it styles via theme.css; scoped the copied confirmation to the code value that was copied so a streaming block can still be copied again once more tokens arrive"
+    },
+    "components/assistant/conversation-search.tsx": {
+      "source": "https://r.assistant-ui.com/elements-conversation-search.json",
+      "retrievedBy": "fetched the assistant-ui `elements-conversation-search` registry item",
+      "retrieved": "2026-11-30",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-conversation-search",
+      "integrity": "sha256-37c00290304b9ad73b3273dfefb717884cc4d2e07d278687459bbd5c59e605f1",
+      "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-conversation-search classes and added optional messageId/onClose plus Enter/Escape keyboard navigation while preserving SearchHit and ConversationSearch props"
+    },
+    "components/assistant/draft-restore.tsx": {
+      "source": "https://r.assistant-ui.com/elements-draft-restore.json",
+      "retrievedBy": "fetched the assistant-ui `elements-draft-restore` registry item",
+      "retrieved": "2026-11-30",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-draft-restore",
+      "integrity": "sha256-e28a02ee4278a006da96036befdb357ee5aae426215b4350b9ad52451fb3a6d3",
+      "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls"
+    },
     "components/assistant/thread.tsx": {
       "source": "https://r.assistant-ui.com/thread.json",
       "retrievedBy": "fetched the assistant-ui `thread` registry item",
@@ -39,6 +66,15 @@
       "integrity": "sha256-bdf118300491675f05a9181af491217ba690929338aefd108437c2b07d25432f",
       "localEdits": "the class-merger import moves from the \"cn\" package to \"@/lib/utils\"; the six-line header above it is ours",
       "ourCommit": "95ed73e"
+    },
+    "hooks/use-copy-to-clipboard.ts": {
+      "source": "https://r.assistant-ui.com/use-copy-to-clipboard.json",
+      "retrievedBy": "copied the assistant-ui `use-copy-to-clipboard` registry item",
+      "retrieved": "2026-11-26",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item use-copy-to-clipboard",
+      "integrity": "sha256-fa6b3e0631a82bd22b52b0794d66036e18964c4db1dcb55716773dbdf8b5421f",
+      "localEdits": "prepended the canonical provenance header"
     }
   },
   "firstParty": {

@@ -3,10 +3,12 @@ import { openDB, type IDBPDatabase } from "idb";
 import type { Notice } from "../../notices/types";
 import type { Observation, ScoreSnapshot } from "../../types";
 import { nowIso } from "../id";
+import { StorageWriteGuard } from "./storageFull";
 import {
   DB_NAME,
   DB_VERSION,
   migrationSteps,
+  runIdentityBackfill,
   type MetaValue,
   type StudioDb,
 } from "./migrations";
@@ -33,6 +35,7 @@ const DRAIN_LEASE_KEY = "drain_lease";
 export class IndexedDbLocalStore implements LocalStore {
   readonly durable = true;
   private readonly db: IDBPDatabase<StudioDb>;
+  private readonly guard = new StorageWriteGuard();
   private reloadNeeded = false;
   private readonly reloadListeners = new Set<(needsReload: boolean) => void>();
 
@@ -57,7 +60,14 @@ export class IndexedDbLocalStore implements LocalStore {
         }
       },
     });
-    return new IndexedDbLocalStore(db);
+    const store = new IndexedDbLocalStore(db);
+    // The identity backfill (#1294) runs on the open connection because an
+    // await inside the upgrade transaction would deactivate it. It runs on
+    // every open by design: a run that died partway through the stores left a
+    // marker in `meta`, and this call finishes the rest. A finished backfill
+    // costs one `meta` read.
+    await runIdentityBackfill(db);
+    return store;
   }
 
   get needsReload(): boolean {
@@ -82,13 +92,28 @@ export class IndexedDbLocalStore implements LocalStore {
     }
   }
 
+  get storageFull(): boolean {
+    return this.guard.storageFull;
+  }
+
+  subscribeStorageFull(listener: () => void): () => void {
+    return this.guard.subscribe(listener);
+  }
+
+  /** One write, guarded so a full origin pauses every later write. */
+  private write<T>(run: () => Promise<T>): Promise<T> {
+    return this.guard.run(run);
+  }
+
   async nextSeq(): Promise<number> {
-    const tx = this.db.transaction("meta", "readwrite");
-    const current = (await tx.store.get("seq"))?.value;
-    const next = (typeof current === "number" ? current : 0) + 1;
-    await tx.store.put({ key: "seq", value: next });
-    await tx.done;
-    return next;
+    return this.write(async () => {
+      const tx = this.db.transaction("meta", "readwrite");
+      const current = (await tx.store.get("seq"))?.value;
+      const next = (typeof current === "number" ? current : 0) + 1;
+      await tx.store.put({ key: "seq", value: next });
+      await tx.done;
+      return next;
+    });
   }
 
   async listJobs(): Promise<StoredJob[]> {
@@ -101,11 +126,15 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putJob(job: StoredJob): Promise<void> {
-    await this.db.put("jobs", job);
+    return this.write(async () => {
+      await this.db.put("jobs", job);
+    });
   }
 
   async deleteJob(id: string): Promise<void> {
-    await this.db.delete("jobs", id);
+    return this.write(async () => {
+      await this.db.delete("jobs", id);
+    });
   }
 
   async listSteps(jobId?: string): Promise<StoredStep[]> {
@@ -120,11 +149,15 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putStep(step: StoredStep): Promise<void> {
-    await this.db.put("steps", step);
+    return this.write(async () => {
+      await this.db.put("steps", step);
+    });
   }
 
   async deleteStep(id: string): Promise<void> {
-    await this.db.delete("steps", id);
+    return this.write(async () => {
+      await this.db.delete("steps", id);
+    });
   }
 
   async listOutcomes(jobId?: string): Promise<StoredOutcome[]> {
@@ -139,16 +172,22 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putOutcome(outcome: StoredOutcome): Promise<void> {
-    await this.db.put("outcomes", outcome);
+    return this.write(async () => {
+      await this.db.put("outcomes", outcome);
+    });
   }
 
   async deleteOutcome(id: string): Promise<void> {
-    await this.db.delete("outcomes", id);
+    return this.write(async () => {
+      await this.db.delete("outcomes", id);
+    });
   }
 
   async putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void> {
-    const seq = await this.nextSeq();
-    await this.db.put("score_snapshots", { ...snapshot, seq });
+    return this.write(async () => {
+      const seq = await this.nextSeq();
+      await this.db.put("score_snapshots", { ...snapshot, seq });
+    });
   }
 
   async listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]> {
@@ -159,10 +198,12 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async deleteScoreSnapshots(outcomeId: string): Promise<void> {
-    const tx = this.db.transaction("score_snapshots", "readwrite");
-    const keys = await tx.store.index("by-outcome").getAllKeys(outcomeId);
-    await Promise.all(keys.map((key) => tx.store.delete(key)));
-    await tx.done;
+    return this.write(async () => {
+      const tx = this.db.transaction("score_snapshots", "readwrite");
+      const keys = await tx.store.index("by-outcome").getAllKeys(outcomeId);
+      await Promise.all(keys.map((key) => tx.store.delete(key)));
+      await tx.done;
+    });
   }
 
   async listEvidence(jobId?: string): Promise<StoredEvidence[]> {
@@ -177,11 +218,15 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putEvidence(evidence: StoredEvidence): Promise<void> {
-    await this.db.put("evidence", evidence);
+    return this.write(async () => {
+      await this.db.put("evidence", evidence);
+    });
   }
 
   async deleteEvidence(id: string): Promise<void> {
-    await this.db.delete("evidence", id);
+    return this.write(async () => {
+      await this.db.delete("evidence", id);
+    });
   }
 
   async listObservations(): Promise<Observation[]> {
@@ -192,19 +237,27 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putObservation(observation: Observation): Promise<void> {
-    await this.db.put("observations", observation);
+    return this.write(async () => {
+      await this.db.put("observations", observation);
+    });
   }
 
   async deleteObservation(id: string): Promise<void> {
-    await this.db.delete("observations", id);
+    return this.write(async () => {
+      await this.db.delete("observations", id);
+    });
   }
 
   async clearObservations(): Promise<void> {
-    await this.db.clear("observations");
+    return this.write(async () => {
+      await this.db.clear("observations");
+    });
   }
 
   async enqueueOutbox(record: OutboxRecord): Promise<void> {
-    await this.db.put("outbox", record);
+    return this.write(async () => {
+      await this.db.put("outbox", record);
+    });
   }
 
   async getOutbox(id: string): Promise<OutboxRecord | undefined> {
@@ -212,11 +265,15 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putOutbox(record: OutboxRecord): Promise<void> {
-    await this.db.put("outbox", record);
+    return this.write(async () => {
+      await this.db.put("outbox", record);
+    });
   }
 
   async deleteOutbox(id: string): Promise<void> {
-    await this.db.delete("outbox", id);
+    return this.write(async () => {
+      await this.db.delete("outbox", id);
+    });
   }
 
   async listOutbox(): Promise<OutboxRecord[]> {
@@ -225,7 +282,9 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async clearOutbox(): Promise<void> {
-    await this.db.clear("outbox");
+    return this.write(async () => {
+      await this.db.clear("outbox");
+    });
   }
 
   async claimDrainLease(
@@ -233,50 +292,56 @@ export class IndexedDbLocalStore implements LocalStore {
     now: number,
     ttlMs: number,
   ): Promise<DrainLease | null> {
-    // One readwrite transaction over `meta` makes read-then-write atomic, so
-    // two tabs cannot both see an empty lease and both claim it.
-    const tx = this.db.transaction("meta", "readwrite");
-    const existing = (await tx.store.get(DRAIN_LEASE_KEY))?.value;
-    const lease = isLease(existing) ? existing : null;
-    if (lease && lease.holder !== holder && lease.expires_at > now) {
+    return this.write(async () => {
+      // One readwrite transaction over `meta` makes read-then-write atomic, so
+      // two tabs cannot both see an empty lease and both claim it.
+      const tx = this.db.transaction("meta", "readwrite");
+      const existing = (await tx.store.get(DRAIN_LEASE_KEY))?.value;
+      const lease = isLease(existing) ? existing : null;
+      if (lease && lease.holder !== holder && lease.expires_at > now) {
+        await tx.done;
+        return lease;
+      }
+      await tx.store.put({
+        key: DRAIN_LEASE_KEY,
+        value: { holder, expires_at: now + ttlMs },
+      });
       await tx.done;
-      return lease;
-    }
-    await tx.store.put({
-      key: DRAIN_LEASE_KEY,
-      value: { holder, expires_at: now + ttlMs },
+      return null;
     });
-    await tx.done;
-    return null;
   }
 
   async renewDrainLease(holder: string, now: number, ttlMs: number): Promise<boolean> {
-    const tx = this.db.transaction("meta", "readwrite");
-    const existing = (await tx.store.get(DRAIN_LEASE_KEY))?.value;
-    const lease = isLease(existing) ? existing : null;
-    if (!lease || lease.holder !== holder) {
+    return this.write(async () => {
+      const tx = this.db.transaction("meta", "readwrite");
+      const existing = (await tx.store.get(DRAIN_LEASE_KEY))?.value;
+      const lease = isLease(existing) ? existing : null;
+      if (!lease || lease.holder !== holder) {
+        await tx.done;
+        return false;
+      }
+      await tx.store.put({
+        key: DRAIN_LEASE_KEY,
+        value: { holder, expires_at: now + ttlMs },
+      });
       await tx.done;
-      return false;
-    }
-    await tx.store.put({
-      key: DRAIN_LEASE_KEY,
-      value: { holder, expires_at: now + ttlMs },
+      return true;
     });
-    await tx.done;
-    return true;
   }
 
   async releaseDrainLease(holder: string): Promise<boolean> {
-    const tx = this.db.transaction("meta", "readwrite");
-    const existing = (await tx.store.get(DRAIN_LEASE_KEY))?.value;
-    const lease = isLease(existing) ? existing : null;
-    if (!lease || lease.holder !== holder) {
+    return this.write(async () => {
+      const tx = this.db.transaction("meta", "readwrite");
+      const existing = (await tx.store.get(DRAIN_LEASE_KEY))?.value;
+      const lease = isLease(existing) ? existing : null;
+      if (!lease || lease.holder !== holder) {
+        await tx.done;
+        return false;
+      }
+      await tx.store.delete(DRAIN_LEASE_KEY);
       await tx.done;
-      return false;
-    }
-    await tx.store.delete(DRAIN_LEASE_KEY);
-    await tx.done;
-    return true;
+      return true;
+    });
   }
 
   async getDrainLease(): Promise<DrainLease | null> {
@@ -296,39 +361,45 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putConversation(conversation: StoredConversation): Promise<void> {
-    await this.db.put("conversations", conversation);
+    return this.write(async () => {
+      await this.db.put("conversations", conversation);
+    });
   }
 
   async setConversationHead(
     id: string,
     headId: string | null,
   ): Promise<StoredConversation> {
-    const conversation = await this.db.get("conversations", id);
-    if (!conversation) {
-      throw new Error(`Conversation ${id} not found`);
-    }
-    const now = nowIso();
-    const next: StoredConversation = {
-      ...conversation,
-      head_id: headId,
-      updated_at: now,
-    };
-    await this.db.put("conversations", next);
-    return next;
+    return this.write(async () => {
+      const conversation = await this.db.get("conversations", id);
+      if (!conversation) {
+        throw new Error(`Conversation ${id} not found`);
+      }
+      const now = nowIso();
+      const next: StoredConversation = {
+        ...conversation,
+        head_id: headId,
+        updated_at: now,
+      };
+      await this.db.put("conversations", next);
+      return next;
+    });
   }
 
   async renameConversation(id: string, title: string): Promise<StoredConversation> {
-    const conversation = await this.db.get("conversations", id);
-    if (!conversation) {
-      throw new Error(`Conversation ${id} not found`);
-    }
-    const next: StoredConversation = {
-      ...conversation,
-      title,
-      updated_at: nowIso(),
-    };
-    await this.db.put("conversations", next);
-    return next;
+    return this.write(async () => {
+      const conversation = await this.db.get("conversations", id);
+      if (!conversation) {
+        throw new Error(`Conversation ${id} not found`);
+      }
+      const next: StoredConversation = {
+        ...conversation,
+        title,
+        updated_at: nowIso(),
+      };
+      await this.db.put("conversations", next);
+      return next;
+    });
   }
 
   async listTurns(conversationId: string): Promise<StoredTurn[]> {
@@ -339,9 +410,13 @@ export class IndexedDbLocalStore implements LocalStore {
     return this.db.countFromIndex("turns", "by-conversation", conversationId);
   }
 
-  async appendTurn(turn: Omit<StoredTurn, "id">): Promise<StoredTurn> {
-    const id = await this.db.add("turns", turn as StoredTurn);
-    return { ...turn, id: Number(id) };
+  async appendTurn(
+    turn: Omit<StoredTurn, "id"> & { id?: string },
+  ): Promise<StoredTurn> {
+    return this.write(async () => {
+      const id = await this.db.add("turns", turn as StoredTurn);
+      return { ...turn, id: turn.id ?? String(id) };
+    });
   }
 
   async conversationTree(conversationId: string): Promise<{
@@ -371,22 +446,26 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async clearTurns(conversationId: string): Promise<void> {
-    const tx = this.db.transaction("turns", "readwrite");
-    const keys = await tx.store.index("by-conversation").getAllKeys(conversationId);
-    await Promise.all(keys.map((key) => tx.store.delete(key)));
-    await tx.done;
+    return this.write(async () => {
+      const tx = this.db.transaction("turns", "readwrite");
+      const keys = await tx.store.index("by-conversation").getAllKeys(conversationId);
+      await Promise.all(keys.map((key) => tx.store.delete(key)));
+      await tx.done;
+    });
   }
 
   async deleteConversation(id: string): Promise<void> {
-    // One transaction, so a conversation and its turns never diverge: a delete
-    // that removed the row but left its turns behind would resurrect them.
-    const tx = this.db.transaction(["conversations", "turns"], "readwrite");
-    const keys = await tx.objectStore("turns").index("by-conversation").getAllKeys(id);
-    await Promise.all([
-      tx.objectStore("conversations").delete(id),
-      ...keys.map((key) => tx.objectStore("turns").delete(key)),
-    ]);
-    await tx.done;
+    return this.write(async () => {
+      // One transaction, so a conversation and its turns never diverge: a delete
+      // that removed the row but left its turns behind would resurrect them.
+      const tx = this.db.transaction(["conversations", "turns"], "readwrite");
+      const keys = await tx.objectStore("turns").index("by-conversation").getAllKeys(id);
+      await Promise.all([
+        tx.objectStore("conversations").delete(id),
+        ...keys.map((key) => tx.objectStore("turns").delete(key)),
+      ]);
+      await tx.done;
+    });
   }
 
   async listInterviewDrafts(jobId?: string): Promise<InterviewDraft[]> {
@@ -401,11 +480,15 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putInterviewDraft(draft: InterviewDraft): Promise<void> {
-    await this.db.put("interview_drafts", draft);
+    return this.write(async () => {
+      await this.db.put("interview_drafts", draft);
+    });
   }
 
   async deleteInterviewDraft(id: string): Promise<void> {
-    await this.db.delete("interview_drafts", id);
+    return this.write(async () => {
+      await this.db.delete("interview_drafts", id);
+    });
   }
 
   async listNotices(): Promise<Notice[]> {
@@ -454,47 +537,51 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
-    // A snapshot is the ODI workspace, not the notice log: importing one
-    // replaces the workspace and leaves the history alone, which is what the
-    // in-memory store already does.
-    await this.clearWorkspace();
-    const tx = this.db.transaction(
-      [
-        "jobs",
-        "steps",
-        "outcomes",
-        "evidence",
-        "observations",
-        "conversations",
-        "turns",
-        "score_snapshots",
-      ],
-      "readwrite",
-    );
-    await Promise.all([
-      ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
-      ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
-      ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
-      ...(snapshot.evidence ?? []).map((record) =>
-        tx.objectStore("evidence").put(record),
-      ),
-      ...snapshot.observations.map((observation) =>
-        tx.objectStore("observations").put(observation),
-      ),
-      ...snapshot.conversations.map((conversation) =>
-        tx.objectStore("conversations").put(conversation),
-      ),
-      ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
-      ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
-        tx.objectStore("score_snapshots").put(scoreSnapshot),
-      ),
-    ]);
-    await tx.done;
+    return this.write(async () => {
+      // A snapshot is the ODI workspace, not the notice log: importing one
+      // replaces the workspace and leaves the history alone, which is what the
+      // in-memory store already does.
+      await this.clearWorkspace();
+      const tx = this.db.transaction(
+        [
+          "jobs",
+          "steps",
+          "outcomes",
+          "evidence",
+          "observations",
+          "conversations",
+          "turns",
+          "score_snapshots",
+        ],
+        "readwrite",
+      );
+      await Promise.all([
+        ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
+        ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
+        ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
+        ...(snapshot.evidence ?? []).map((record) =>
+          tx.objectStore("evidence").put(record),
+        ),
+        ...snapshot.observations.map((observation) =>
+          tx.objectStore("observations").put(observation),
+        ),
+        ...snapshot.conversations.map((conversation) =>
+          tx.objectStore("conversations").put(conversation),
+        ),
+        ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
+        ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
+          tx.objectStore("score_snapshots").put(scoreSnapshot),
+        ),
+      ]);
+      await tx.done;
+    });
   }
 
   async clearAll(): Promise<void> {
-    await this.clearWorkspace();
-    await this.db.clear("notices");
+    return this.write(async () => {
+      await this.clearWorkspace();
+      await this.db.clear("notices");
+    });
   }
 
   /** Every workspace store, leaving the notice history untouched. */

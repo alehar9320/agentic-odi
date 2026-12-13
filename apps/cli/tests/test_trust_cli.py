@@ -370,3 +370,35 @@ def test_survey_import_reports_an_unreadable_path(tmp_path):
     result = runner.invoke(app, ["--db", db, "survey", "import", str(missing)])
     assert result.exit_code != 0
     assert "cannot read" in result.output
+
+
+def test_survey_import_accepts_a_utf8_bom(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
+    job_id = _job_id(runner, db)
+    added = _add(runner, db, job_id)
+
+    csv_path = tmp_path / "responses.csv"
+    payload = "outcome_id,importance,satisfaction\n" + "".join(
+        f"{added['id']},8,4\n" for _ in range(40)
+    )
+    csv_path.write_bytes(b"\xef\xbb\xbf" + payload.encode("utf-8"))
+
+    result = runner.invoke(app, ["--db", db, "survey", "import", str(csv_path), "--json"])
+    assert result.exit_code == 0, result.output
+    updated = json.loads(result.output)
+    assert updated[added["id"]]["importance_n"] == 40
+
+
+def test_survey_import_refuses_a_non_utf8_file_without_a_traceback(tmp_path):
+    db = str(tmp_path / "odi.db")
+    runner = CliRunner()
+    csv_path = tmp_path / "responses.csv"
+    csv_path.write_bytes(b"outcome_id,importance,satisfaction\ncaf\xe9,8,4\n")
+
+    result = runner.invoke(app, ["--db", db, "survey", "import", str(csv_path)])
+    assert result.exit_code != 0
+    assert "cannot read" in result.output
+    assert "UTF-8" in result.output
+    assert "Traceback" not in result.output
+    assert "UnicodeDecodeError" not in result.output

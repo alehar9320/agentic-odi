@@ -1,18 +1,6 @@
-import type { ReactNode } from "react";
+import { Suspense, lazy, type ComponentType, type ReactNode } from "react";
 
 import type { WorkspacePanelId } from "../../types";
-import { BriefLens } from "../brief/BriefLens";
-import { Dashboard } from "../canvas/Dashboard";
-import { DirectCapture } from "../canvas/DirectCapture";
-import { EvidenceStream } from "../canvas/EvidenceStream";
-import { JobMap } from "../canvas/JobMap";
-import { MemoryPanel } from "../canvas/MemoryPanel";
-import { OpportunityLandscape } from "../canvas/OpportunityLandscape";
-import { SchedulePanel } from "../canvas/SchedulePanel";
-import { SegmentBoard } from "../canvas/SegmentBoard";
-import { CatchUpFeed } from "../notifications/CatchUpFeed";
-import { RecordsPanel } from "../records/RecordsPanel";
-import { SettingsPanel } from "../SettingsPanel";
 import {
   BellIcon,
   BoltIcon,
@@ -20,12 +8,48 @@ import {
   ClusterIcon,
   CompassIcon,
   FileIcon,
+  HistoryIcon,
   RouteIcon,
   SettingsIcon,
   SignalIcon,
   SparkIcon,
   TableIcon,
 } from "../icons";
+
+function lazyPanel(loader: () => Promise<ComponentType>) {
+  const LazyComponent = lazy(async () => ({ default: await loader() }));
+  return () => (
+    <Suspense fallback={<div className="lens__loading" role="status">Loading view…</div>}>
+      <LazyComponent />
+    </Suspense>
+  );
+}
+
+const BriefLens = lazyPanel(() => import("../brief/BriefLens").then((m) => m.BriefLens));
+const Dashboard = lazyPanel(() => import("../canvas/Dashboard").then((m) => m.Dashboard));
+const DirectCapture = lazyPanel(() =>
+  import("../canvas/DirectCapture").then((m) => m.DirectCapture),
+);
+const EvidenceStream = lazyPanel(() =>
+  import("../canvas/EvidenceStream").then((m) => m.EvidenceStream),
+);
+const JobMap = lazyPanel(() => import("../canvas/JobMap").then((m) => m.JobMap));
+const MemoryPanel = lazyPanel(() => import("../canvas/MemoryPanel").then((m) => m.MemoryPanel));
+const OpportunityLandscape = lazyPanel(() =>
+  import("../canvas/OpportunityLandscape").then((m) => m.OpportunityLandscape),
+);
+const SchedulePanel = lazyPanel(() =>
+  import("../canvas/SchedulePanel").then((m) => m.SchedulePanel),
+);
+const SegmentBoard = lazyPanel(() => import("../canvas/SegmentBoard").then((m) => m.SegmentBoard));
+const CatchUpFeed = lazyPanel(() =>
+  import("../notifications/CatchUpFeed").then((m) => m.CatchUpFeed),
+);
+const RecordsPanel = lazyPanel(() => import("../records/RecordsPanel").then((m) => m.RecordsPanel));
+const StudyInspector = lazyPanel(() =>
+  import("../studies/StudyInspector").then((m) => m.StudyInspector),
+);
+const SettingsPanel = lazyPanel(() => import("../SettingsPanel").then((m) => m.SettingsPanel));
 
 export interface PanelTalk {
   label: string;
@@ -77,6 +101,19 @@ export const WORKSPACE_PANELS: PanelDefinition[] = [
     talk: {
       label: "Ask what to look at",
       intent: "Looking at my dashboard, where should my attention go next, and why?",
+    },
+  },
+  {
+    id: "studies",
+    label: "Studies",
+    title: "Study inspector",
+    blurb: "One research wave: its status, dates, method notes, and the outcomes it measured.",
+    icon: <HistoryIcon />,
+    render: () => <StudyInspector />,
+    mode: "detail",
+    talk: {
+      label: "Ask about this study",
+      intent: "Looking at the study I have open, what did it measure and what evidence backs each outcome?",
     },
   },
   {

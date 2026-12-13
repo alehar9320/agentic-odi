@@ -149,7 +149,12 @@ export default defineConfig({
       stdout: "ignore",
       stderr: "pipe",
       timeout: 60_000,
-      env: { AGENTIC_ODI_STUDIO_TOKEN: E2E_TOKEN_FILE },
+      env: {
+        AGENTIC_ODI_STUDIO_TOKEN: E2E_TOKEN_FILE,
+        // Lift the daily signal cap across e2e runs and retries so catch-up
+        // inbox assertions stay deterministic.
+        AGENTIC_ODI_SIGNAL_BUDGET: "100000",
+      },
     },
     {
       command: "uv run python -m agentic_odi_studio_api.main",
@@ -168,6 +173,7 @@ export default defineConfig({
         // the package-relative path.
         AGENTIC_ODI_STUDIO_DIST: "apps/studio/dist",
         AGENTIC_ODI_STUDIO_TOKEN: E2E_TOKEN_FILE,
+        AGENTIC_ODI_SIGNAL_BUDGET: "100000",
       },
     },
     {
@@ -187,6 +193,7 @@ export default defineConfig({
         AGENTIC_ODI_STUDIO_DB: join(E2E_STATE, "studio-mcp.db"),
         AGENTIC_ODI_STUDIO_DIST: "apps/studio/dist",
         AGENTIC_ODI_STUDIO_TOKEN: E2E_TOKEN_FILE,
+        AGENTIC_ODI_SIGNAL_BUDGET: "100000",
       },
     },
   ],

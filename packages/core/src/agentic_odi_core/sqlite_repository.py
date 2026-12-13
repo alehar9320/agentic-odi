@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
@@ -16,12 +17,15 @@ from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE, Event
 from agentic_odi_core.intent_store import IntentStore
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
+    BRIEF_ID,
     V2MOM,
     Alternative,
     AlternativeLink,
     BetRecord,
+    Brief,
     CandidateSolution,
     CandidateStatus,
+    Conversation,
     CustomerOutcome,
     DecisionRecord,
     Evidence,
@@ -31,6 +35,8 @@ from agentic_odi_core.models import (
     Job,
     Link,
     MeasurementRecord,
+    Message,
+    Observation,
     Outcome,
     OutcomeCandidate,
     ScheduledWork,
@@ -53,6 +59,8 @@ from agentic_odi_core.repository import (
     sort_outcomes,
     unread_signals,
 )
+
+log = logging.getLogger(__name__)
 
 #: Writes that are derived from the store rather than inputs to it. Their own
 #: revision must not make a later derivation look stale. Signals are facts
@@ -117,6 +125,11 @@ class SQLiteRepository(Repository):
         self.candidates: dict[str, CandidateSolution] = {}
         self.v2mom: dict[str, V2MOM] = {}
         self.studies: dict[str, Study] = {}
+        self.conversations: dict[str, Conversation] = {}
+        self.messages: dict[str, Message] = {}
+        self.observations: dict[str, Observation] = {}
+        #: A workspace holds one brief, keyed by the fixed name the model declares.
+        self.brief: dict[str, Brief] = {}
         self.interviews: dict[str, Interview] = {}
         self.quotes: dict[str, InterviewQuote] = {}
         self.outcome_candidates: dict[str, OutcomeCandidate] = {}
@@ -125,6 +138,7 @@ class SQLiteRepository(Repository):
         self._last_input_event_id = 0
         self._legacy_method_ids = set()
         self._method_backfilled_ids = set()
+        self._warned_merge_drops: set[tuple[str, str, str]] = set()
         for ev in self.store.get_stream(workspace_id=self._workspace_id, replay_order=True):
             self._apply_event(ev)
 
@@ -347,6 +361,17 @@ class SQLiteRepository(Repository):
                 ]
             for candidate_id in candidate_cascade:
                 self.outcome_candidates.pop(candidate_id, None)
+            # Evidence is kept; only its quote pointer is nulled, so a decision
+            # made from the evidence survives the transcript being deleted.
+            evidence_cascade = p.get("cascaded_evidence_ids")
+            if evidence_cascade is None:
+                evidence_cascade = [
+                    k for k, v in self.evidence.items() if v.raw.get("interview_id") == interview_id
+                ]
+            for evidence_id in evidence_cascade:
+                evidence = self.evidence.get(evidence_id)
+                if evidence is not None:
+                    evidence.raw["quote_id"] = None
         elif et == "CANDIDATE_DELETED":
             self.candidates.pop(p["id"], None)
         elif et == "OUTCOME_CANDIDATE_DELETED":
@@ -377,6 +402,28 @@ class SQLiteRepository(Repository):
             self._merge_updates(self.proposals, p, OutcomeProposal)
         elif et == "V2MOM_UPDATED":
             self.v2mom[V2MOM_ID] = V2MOM.model_validate(p)
+        elif et == "CONVERSATION_CREATED":
+            self.conversations[p["id"]] = Conversation.model_validate(p)
+        elif et == "CONVERSATION_UPDATED":
+            self._merge_updates(self.conversations, p, Conversation)
+        elif et == "CONVERSATION_DELETED":
+            self.conversations.pop(p["id"], None)
+            for message_id in [
+                message.id
+                for message in self.messages.values()
+                if message.conversation_id == p["id"]
+            ]:
+                self.messages.pop(message_id, None)
+        elif et == "MESSAGE_CREATED":
+            self.messages[p["id"]] = Message.model_validate(p)
+        elif et == "BRIEF_SAVED":
+            self.brief[BRIEF_ID] = Brief.model_validate(p)
+        elif et == "OBSERVATION_CREATED":
+            self.observations[p["id"]] = Observation.model_validate(p)
+        elif et == "OBSERVATION_UPDATED":
+            self._merge_updates(self.observations, p, Observation)
+        elif et == "OBSERVATION_DELETED":
+            self.observations.pop(p["id"], None)
         elif et == "STUDY_CREATED":
             self.studies[p["id"]] = Study.model_validate(p)
         elif et == "STUDY_UPDATED":
@@ -423,17 +470,27 @@ class SQLiteRepository(Repository):
         ]:
             del self.alternative_links[key]
 
-    @staticmethod
-    def _merge_updates(entities: dict[str, Any], p: dict, model: type[BaseModel]) -> None:
+    def _warn_merge_drop(self, model: type[BaseModel], entity_id: Any, reason: str) -> None:
+        key = (model.__name__, str(entity_id), reason)
+        if key in self._warned_merge_drops:
+            return
+        self._warned_merge_drops.add(key)
+        log.warning("dropping replayed %s update for %s: %s", model.__name__, entity_id, reason)
+
+    def _merge_updates(self, entities: dict[str, Any], p: dict, model: type[BaseModel]) -> None:
         entity = entities.get(p["id"])
         if entity is None:
+            self._warn_merge_drop(model, p["id"], "missing entity")
             return
         current = entity.model_dump(mode="json", exclude_unset=True)
         current.update(p.get("updates", {}))
         try:
             entities[p["id"]] = model.model_validate(current)
         except ValidationError:
-            pass
+            # Replay must converge, not crash on one bad historical event --
+            # but the drop must be visible: log and snapshot disagreeing is
+            # exactly what an operator needs to see.
+            self._warn_merge_drop(model, p["id"], "failed validation")
 
     def last_event_id(self) -> int:
         """Rowid of the event most recently applied, 0 before any write."""
@@ -931,6 +988,7 @@ class SQLiteRepository(Repository):
         status: CandidateStatus | None = None,
         limit: int | None = None,
         offset: int = 0,
+        interview_id: str | None = None,
     ) -> list[ExtractedCandidate]:
         with self._lock:
             self._sync()
@@ -939,6 +997,8 @@ class SQLiteRepository(Repository):
                 items = [c for c in items if c.quote_id == quote_id]
             if job_id is not None:
                 items = [c for c in items if c.job_id == job_id]
+            if interview_id is not None:
+                items = [c for c in items if c.interview_id == interview_id]
             if status is not None:
                 items = [c for c in items if c.status is status]
             return page(items, limit, offset)
@@ -1287,6 +1347,183 @@ class SQLiteRepository(Repository):
             self._sync()
             return new_segment
 
+    def add_conversation(self, conversation: Conversation) -> Conversation:
+        with self._lock:
+            scoped = conversation.model_copy(
+                update={"workspace_id": self._workspace_id, "device_id": self._device_id}
+            )
+            self.store.append(
+                "CONVERSATION_CREATED",
+                scoped.model_dump(mode="json"),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return scoped
+
+    def get_conversation(self, conversation_id: str) -> Conversation | None:
+        with self._lock:
+            self._sync()
+            return self.conversations.get(conversation_id)
+
+    def list_conversations(self, limit: int | None = None, offset: int = 0) -> list[Conversation]:
+        with self._lock:
+            self._sync()
+            items = sorted(
+                self.conversations.values(), key=lambda item: item.updated_at, reverse=True
+            )
+            return page(items, limit, offset)
+
+    def update_conversation(self, conversation_id: str, updates: dict) -> Conversation | None:
+        with self._lock:
+            self._sync()
+            conversation = self.conversations.get(conversation_id)
+            if conversation is None:
+                return None
+            current = conversation.model_dump(exclude_unset=True)
+            current.update(updates)
+            try:
+                Conversation.model_validate(current)
+            except ValidationError:
+                return None
+            self.store.append(
+                "CONVERSATION_UPDATED",
+                {"id": conversation_id, "updates": updates},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return self.conversations.get(conversation_id)
+
+    def delete_conversation(self, conversation_id: str) -> bool:
+        with self._lock:
+            self._sync()
+            if conversation_id not in self.conversations:
+                return False
+            self.store.append(
+                "CONVERSATION_DELETED",
+                {"id": conversation_id},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return True
+
+    def add_message(self, message: Message) -> Message:
+        with self._lock:
+            scoped = message.model_copy(update={"workspace_id": self._workspace_id})
+            self.store.append(
+                "MESSAGE_CREATED",
+                scoped.model_dump(mode="json"),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return scoped
+
+    def list_messages(
+        self, conversation_id: str, limit: int | None = None, before: str | None = None
+    ) -> list[Message]:
+        if limit is not None and limit < 0:
+            raise ValueError("limit must be >= 0")
+        with self._lock:
+            self._sync()
+            items = [
+                message
+                for message in self.messages.values()
+                if message.conversation_id == conversation_id
+            ]
+            if before is not None:
+                ids = [message.id for message in items]
+                if before not in ids:
+                    raise ValueError(f"unknown message: {before}")
+                items = items[: ids.index(before)]
+            if limit is not None:
+                items = items[-limit:] if limit else []
+            return items
+
+    def save_brief(self, brief: Brief) -> Brief:
+        with self._lock:
+            self.store.append(
+                "BRIEF_SAVED",
+                brief.model_dump(mode="json"),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return brief
+
+    def get_brief(self) -> Brief | None:
+        with self._lock:
+            self._sync()
+            return self.brief.get(BRIEF_ID)
+
+    def add_observation(self, observation: Observation) -> Observation:
+        with self._lock:
+            scoped = observation.model_copy(update={"workspace_id": self._workspace_id})
+            self.store.append(
+                "OBSERVATION_CREATED",
+                scoped.model_dump(mode="json"),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return scoped
+
+    def get_observation(self, observation_id: str) -> Observation | None:
+        with self._lock:
+            self._sync()
+            return self.observations.get(observation_id)
+
+    def list_observations(
+        self, status: str | None = None, limit: int | None = None, offset: int = 0
+    ) -> list[Observation]:
+        with self._lock:
+            self._sync()
+            items = sorted(
+                self.observations.values(),
+                key=lambda item: item.created_at,
+                reverse=True,
+            )
+            if status is not None:
+                items = [item for item in items if item.status == status]
+            return page(items, limit, offset)
+
+    def update_observation(self, observation_id: str, updates: dict) -> Observation | None:
+        with self._lock:
+            self._sync()
+            observation = self.observations.get(observation_id)
+            if observation is None:
+                return None
+            current = observation.model_dump(exclude_unset=True)
+            current.update(updates)
+            try:
+                Observation.model_validate(current)
+            except ValidationError:
+                return None
+            self.store.append(
+                "OBSERVATION_UPDATED",
+                {"id": observation_id, "updates": updates},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return self.observations.get(observation_id)
+
+    def delete_observation(self, observation_id: str) -> bool:
+        with self._lock:
+            self._sync()
+            if observation_id not in self.observations:
+                return False
+            self.store.append(
+                "OBSERVATION_DELETED",
+                {"id": observation_id},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return True
+
     def add_study(self, study: Study) -> Study:
         with self._lock:
             self.store.append(
@@ -1499,12 +1736,18 @@ class SQLiteRepository(Repository):
             cascaded_candidates = [
                 c for c, v in self.outcome_candidates.items() if v.interview_id == interview_id
             ]
+            # Evidence survives, but its quote pointer is nulled: record which
+            # rows changed so replay reproduces the nulling, not just the delete.
+            cascaded_evidence = [
+                k for k, v in self.evidence.items() if v.raw.get("interview_id") == interview_id
+            ]
             self.store.append(
                 "INTERVIEW_DELETED",
                 {
                     "id": interview_id,
                     "cascaded_quote_ids": cascaded,
                     "cascaded_candidate_ids": cascaded_candidates,
+                    "cascaded_evidence_ids": cascaded_evidence,
                 },
                 workspace_id=self._workspace_id,
                 device_id=self._device_id,

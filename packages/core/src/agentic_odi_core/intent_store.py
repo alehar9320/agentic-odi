@@ -9,7 +9,12 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
-from agentic_odi_core.errors import ConflictError, StoreCorrupt, StoreError
+from agentic_odi_core.errors import (
+    ConflictError,
+    SchemaVersionError,
+    StoreCorrupt,
+    StoreError,
+)
 from agentic_odi_core.events import (
     DEFAULT_DEVICE,
     DEFAULT_WORKSPACE,
@@ -73,8 +78,14 @@ class IntentStore:
         )
 
     def _refuse_future_version(self, version: int | None) -> None:
+        """Stop on a store from a newer build, before anything writes to it.
+
+        The refusal is a :class:`SchemaVersionError` rather than a bare
+        ``StoreError`` so a caller can tell "this build is too old" apart from
+        "this file is damaged" and point at ``odi update`` accordingly.
+        """
         if version is not None and version > CURRENT_SCHEMA_VERSION:
-            raise StoreError(
+            raise SchemaVersionError(
                 f"the store at {self._db_path} was written by a newer build "
                 f"(schema v{version}); this build supports schema "
                 f"v{CURRENT_SCHEMA_VERSION}. Run `{_UPGRADE_COMMAND}` to upgrade, "

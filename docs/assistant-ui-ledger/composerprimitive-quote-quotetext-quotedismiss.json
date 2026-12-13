@@ -1,0 +1,8 @@
+{
+  "capability": "`ComposerPrimitive.Quote` / `.QuoteText` / `.QuoteDismiss`",
+  "group": "composer",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/ThreadComposer.tsx",
+  "delivered": "#435",
+  "notes": "Shows and clears the quote before send."
+}

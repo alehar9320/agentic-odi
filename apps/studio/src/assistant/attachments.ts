@@ -216,6 +216,15 @@ export async function prepareAttachment(file: File): Promise<ChatAttachment> {
   throw new AttachmentReadError(base.name);
 }
 
+export interface AttachmentAdapterOptions {
+  maxAttachments?: number;
+  getAttachmentCount?: () => number;
+}
+
+export interface StudioAttachmentAdapter extends AttachmentAdapter {
+  setAttachmentCountReader: (reader: (() => number) | null) => void;
+}
+
 /**
  * The adapter the runtime uses for `ComposerPrimitive.Attachments`.
  *
@@ -225,11 +234,30 @@ export async function prepareAttachment(file: File): Promise<ChatAttachment> {
  * status can change; the extraction is cached by the attachment id, so `send`
  * never reads the file a second time.
  */
-export function createAttachmentAdapter(): AttachmentAdapter {
+export function createAttachmentAdapter(
+  options: AttachmentAdapterOptions = {},
+): StudioAttachmentAdapter {
+  const maxAttachments = options.maxAttachments ?? MAX_ATTACHMENTS;
+  let getAttachmentCount = options.getAttachmentCount;
+  let inFlight = 0;
+
   return {
     accept: ATTACHMENT_ACCEPT,
 
+    setAttachmentCountReader(reader) {
+      getAttachmentCount = reader ?? options.getAttachmentCount;
+    },
+
     async *add({ file }): AsyncGenerator<PendingAttachment, void> {
+      const rejection = attachmentRejection(file);
+      if (rejection) {
+        throw new Error(rejection);
+      }
+      if ((getAttachmentCount?.() ?? 0) + inFlight >= maxAttachments) {
+        throw new Error(`${file.name} exceeds the ${maxAttachments}-file attachment limit.`);
+      }
+
+      inFlight += 1;
       const id = crypto.randomUUID();
       const chip = (status: PendingAttachment["status"]): PendingAttachment => ({
         id,
@@ -241,23 +269,34 @@ export function createAttachmentAdapter(): AttachmentAdapter {
       });
 
       try {
-        ATTACHMENTS.set(id, await prepareAttachment(file));
-      } catch (error) {
-        if (!(error instanceof AttachmentReadError)) {
-          throw error;
+        let ready: ChatAttachment | null = null;
+        let failedStatus: PendingAttachment["status"] | null = null;
+        try {
+          ready = await prepareAttachment(file);
+        } catch (error) {
+          if (!(error instanceof AttachmentReadError)) {
+            throw error;
+          }
+          // The chip carries the reason, so an oversized text file says which
+          // file and which limit, and a refused PDF says why, rather than the
+          // generic read failure.
+          failedStatus = {
+            type: "incomplete",
+            reason: "error",
+            message: error.code === "unreadable" ? ATTACHMENT_READ_FAILURE : error.message,
+          };
         }
-        // The chip carries the reason, so an oversized text file says which
-        // file and which limit, and a refused PDF says why, rather than the
-        // generic read failure.
-        yield chip({
-          type: "incomplete",
-          reason: "error",
-          message: error.code === "unreadable" ? ATTACHMENT_READ_FAILURE : error.message,
-        });
-        return;
+        if (ready) {
+          ATTACHMENTS.set(id, ready);
+          yield chip({ type: "requires-action", reason: "composer-send" });
+          return;
+        }
+        if (failedStatus) {
+          yield chip(failedStatus);
+        }
+      } finally {
+        inFlight = Math.max(0, inFlight - 1);
       }
-
-      yield chip({ type: "requires-action", reason: "composer-send" });
     },
 
     async remove(): Promise<void> {

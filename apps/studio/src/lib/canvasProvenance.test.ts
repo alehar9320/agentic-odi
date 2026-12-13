@@ -142,4 +142,9 @@ describe("kept by this browser caption", () => {
     expect(keptByBrowserCaption(canvas())).toBeNull();
     expect(keptByBrowserCaption(null)).toBeNull();
   });
+
+  it("says nothing in standalone web mode when no sidecar is expected", () => {
+    expect(keptByBrowserCaption(kept(true), false)).toBeNull();
+    expect(keptByBrowserCaption(kept(true), true)).toBe("Kept by this browser · will sync");
+  });
 });

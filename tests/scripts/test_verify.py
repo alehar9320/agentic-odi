@@ -22,6 +22,14 @@ def test_map_files_to_targets_mixed():
     assert targets["studio"] is True
 
 
+def test_map_files_to_targets_packaging_is_mapped_to_root_suite():
+    # A spec edit changes the shipped binary and nothing else; the root suite is
+    # the closest target, and the path must never read as unmapped.
+    targets = verify.map_files_to_targets(["packaging/pyinstaller/odi.spec"])
+    assert targets["unmapped"] == set()
+    assert targets["tests_root"] is True
+
+
 def test_map_files_to_targets_unmapped_raises_error_case():
     targets = verify.map_files_to_targets(["Makefile"])
     assert targets["unmapped"] == {"Makefile"}

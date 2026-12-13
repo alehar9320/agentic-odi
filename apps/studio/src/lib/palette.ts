@@ -2,7 +2,7 @@ import type { WorkspacePanelId } from "../types";
 import { STUDIO_COMMANDS } from "./commands";
 
 /** The slash-command ids that run a command rather than open a panel. */
-const COMMAND_IDS = new Set([
+export const PALETTE_COMMAND_IDS = new Set([
   "help",
   "new",
   "home",
@@ -15,10 +15,11 @@ const COMMAND_IDS = new Set([
 /**
  * Stable rank groups fall back to when score and registry order tie.
  * Order matches the first appearance of each category in STUDIO_COMMANDS.
+ * "Recents" is prepended so it always appears first when present.
  */
 export type PaletteGroup = string;
 
-export const GROUP_ORDER: PaletteGroup[] = ["Start", "Explore", "Act", "Studio"];
+export const GROUP_ORDER: PaletteGroup[] = ["Recents", "Start", "Explore", "Act", "Studio"];
 
 const groupRank = (group: PaletteGroup) => {
   const rank = GROUP_ORDER.indexOf(group);
@@ -48,19 +49,33 @@ export interface PaletteItem {
 /**
  * Build the deterministic palette index for a query.
  *
- * Pure in `query` and `disabled`: identical inputs always yield identical
- * output, in a stable order. Returns no items for an empty query. Disabled
- * items are preserved (not filtered) and carry a reason, so the overlay can
+ * Pure in `query`, `recents`, and `disabled`: identical inputs always yield identical
+ * output, in a stable order. When the query is empty, returns the recents group.
+ * Disabled items are preserved (not filtered) and carry a reason, so the overlay can
  * still show them without letting the user open them.
  */
 export function buildPaletteItems(
   query: string,
+  recents: ReadonlyArray<WorkspacePanelId> = [],
   disabled: ReadonlySet<string> = new Set(),
 ): PaletteItem[] {
-  const term = query.trim().toLowerCase().replace(/^\//, "");
-  if (!term) {
-    return [];
+  const trimmed = query.trim();
+  // Empty or whitespace-only query (including just "/")
+  if (!trimmed || trimmed === "/") {
+    if (recents.length > 0) {
+      return recents.map((panelId) => ({
+        id: panelId,
+        group: "Recents" as PaletteGroup,
+        title: panelId.charAt(0).toUpperCase() + panelId.slice(1),
+        keywords: [],
+        enabled: true,
+        destination: { kind: "panel", panel: panelId } as const,
+      }));
+    }
+    // No recents: fall through to show all commands
   }
+  
+  const term = trimmed.toLowerCase().replace(/^\//, "");
 
   const entries: Array<{
     item: PaletteItem;
@@ -68,7 +83,7 @@ export function buildPaletteItems(
     index: number;
   }> = [];
 
-  STUDIO_COMMANDS.forEach((command, index) => {
+  STUDIO_COMMANDS.forEach((command, commandIndex) => {
     const id = command.id;
     const plainId = id.replace(/^\//, "").toLowerCase();
     const title = command.label.toLowerCase();
@@ -88,7 +103,7 @@ export function buildPaletteItems(
       return;
     }
 
-    const isCommand = COMMAND_IDS.has(id);
+    const isCommand = PALETTE_COMMAND_IDS.has(id);
     const itemDisabled = disabled.has(id);
     entries.push({
       item: {
@@ -103,7 +118,7 @@ export function buildPaletteItems(
           : { kind: "panel", panel: id as WorkspacePanelId },
       },
       score,
-      index,
+      index: commandIndex,
     });
   });
 
@@ -115,4 +130,42 @@ export function buildPaletteItems(
   );
 
   return entries.map((entry) => entry.item);
+}
+/**
+ * The items grouped under their headings, in the one order the overlay renders.
+ *
+ * The component and the ARIA `aria-activedescendant` builder must agree on the
+ * option ids, so both read the order from here instead of grouping again.
+ */
+export function groupPaletteItems(
+  items: ReadonlyArray<PaletteItem>,
+): Array<[PaletteGroup, PaletteItem[]]> {
+  const groups = new Map<PaletteGroup, PaletteItem[]>();
+  for (const item of items) {
+    const groupItems = groups.get(item.group) ?? [];
+    groupItems.push(item);
+    groups.set(item.group, groupItems);
+  }
+  return Array.from(groups.entries()).sort(
+    ([a], [b]) => groupRank(a) - groupRank(b),
+  );
+}
+
+/** The DOM id of the active option, matching the id `CommandPalette` renders. */
+export function paletteOptionId(
+  listId: string,
+  items: ReadonlyArray<PaletteItem>,
+  activeIndex: number,
+): string | undefined {
+  const active = items[activeIndex];
+  if (!active) {
+    return undefined;
+  }
+  for (const [group, groupItems] of groupPaletteItems(items)) {
+    const indexInGroup = groupItems.findIndex((item) => item.id === active.id);
+    if (indexInGroup >= 0) {
+      return `${listId}-option-${group}-${indexInGroup}`;
+    }
+  }
+  return undefined;
 }

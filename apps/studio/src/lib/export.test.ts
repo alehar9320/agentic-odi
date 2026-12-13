@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ChatMessage } from "../types";
 import type { DecisionBrief } from "./brief";
@@ -8,7 +8,11 @@ import {
   briefFilename,
   briefToMarkdown,
   conversationToMarkdown,
+  downloadJson,
   exportFilename,
+  messageFilename,
+  messageToMarkdown,
+  workspaceExportFilename,
 } from "./export";
 
 const exportedAt = new Date("2026-10-24T12:00:00Z");
@@ -505,6 +509,36 @@ describe("conversationToMarkdown", () => {
     );
   });
 
+  it("names the workspace export by the day it was taken", () => {
+    expect(workspaceExportFilename(exportedAt)).toBe(
+      "agentic-odi-workspace-2026-10-24.json",
+    );
+  });
+
+  it("hands the workspace JSON to the browser's save dialog", async () => {
+    const anchor = document.createElement("a");
+    const click = vi.spyOn(anchor, "click").mockImplementation(() => {});
+    const createElement = vi
+      .spyOn(document, "createElement")
+      .mockReturnValue(anchor);
+    const createObjectURL = vi.fn(() => "blob:workspace");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+
+    downloadJson('{"version":1}', "agentic-odi-workspace-2026-10-24.json");
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(anchor.download).toBe("agentic-odi-workspace-2026-10-24.json");
+    expect(click).toHaveBeenCalledTimes(1);
+    // The shared download helper releases the blob one macrotask after the
+    // click, so Firefox and Safari do not cancel the save.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:workspace");
+
+    click.mockRestore();
+    createElement.mockRestore();
+    vi.unstubAllGlobals();
+  });
   describe("briefToMarkdown", () => {
     const minimalBrief: DecisionBrief = {
       schema_version: 1,
@@ -594,5 +628,47 @@ describe("brief document", () => {
     expect(briefFilename(exportedAt)).toBe(
       "agentic-odi-decision-brief-2026-10-24.md",
     );
+  });
+});
+
+describe("messageToMarkdown", () => {
+  it("exports a single assistant reply with claims, stripped markers, and surfaces", () => {
+    const markdown = messageToMarkdown(
+      {
+        id: "a-1",
+        parentId: "u-1",
+        role: "assistant",
+        content: "Rotation costs two engineer-days.",
+        parts: [
+          {
+            kind: "claims",
+            content: "Rotation costs two engineer-days. [[ev:e1]]",
+            claims: [
+              {
+                index: 0,
+                text: "Rotation costs two engineer-days.",
+                status: "cited",
+                evidence: [{ id: "e1", name: "Call with Acme", source_name: "Gong" }],
+              },
+            ],
+          },
+          { kind: "ui", id: "ui-1", node: surfaceCard() },
+        ],
+      },
+      exportedAt,
+    );
+
+    expect(markdown).toContain("# Agentic ODI reply");
+    expect(markdown).toContain("_Exported 2026-10-24._");
+    expect(markdown).toContain("_Citation labels name the record as it stood when the reply was written._");
+    expect(markdown).toContain(
+      "Rotation costs two engineer-days. (per Gong · Call with Acme, record e1)",
+    );
+    expect(markdown).not.toContain("[[ev:e1]]");
+    expect(markdown).toContain('"type": "outcome-card"');
+  });
+
+  it("formats reply filenames using ISO dates", () => {
+    expect(messageFilename(exportedAt)).toBe("agentic-odi-reply-2026-10-24.md");
   });
 });

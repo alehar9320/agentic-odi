@@ -32,13 +32,20 @@ export interface KeyFacts {
 export const APP_STORAGE_KEYS: readonly string[] = [
   "agentic-odi.changelog.read",
   "agentic-odi.evidence-order",
+  "studio.apiKey",
   "studio.brief",
+  "studio.conversationId",
   "studio.canvas",
+  "studio.composerDrafts.v1",
   "studio.displayName",
   "studio.guidance",
+  "studio.guidedTour.v1",
   "studio.intro",
+  "studio.layout.leftDrawerOpen",
   "studio.lensWidth",
   "studio.onboarding",
+  "studio.palette.recents",
+  "studio.profile",
   "studio.session",
   "studio.settings",
   "studio.settings.section",
@@ -50,6 +57,7 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "studio.token",
   "studio.update.autoCheck",
   "studio.update.skippedVersion",
+  "studio.workspace.id",
 ];
 
 /** Keys the app writes under a namespace it does not enumerate in advance. */
