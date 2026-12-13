@@ -153,6 +153,7 @@ class LocalBackend(Backend):
 
     def call(self, tool_name: str, args: dict[str, Any]) -> Any:
         from agentic_odi_core import OdiError, StoreCorrupt, StoreError
+        from agentic_odi_core.errors import MigrationError, SchemaVersionError
         from pydantic import ValidationError
 
         handler = _LOCAL_HANDLERS.get(tool_name)
@@ -160,9 +161,10 @@ class LocalBackend(Backend):
             raise NotImplementedError(f"Unknown tool: {tool_name}")
         try:
             return handler(self, args)
-        except StoreCorrupt as exc:
-            # A damaged file is a verdict about this store, not an
-            # availability problem: surface it plainly, never fall back.
+        except (StoreCorrupt, SchemaVersionError, MigrationError) as exc:
+            # A damaged file, a store from a newer build, or a failed migration
+            # is a verdict about this store, not an availability problem:
+            # surface it plainly, never answer from another store.
             raise BackendError(str(exc)) from exc
         except (sqlite3.OperationalError, OSError) as exc:
             raise StoreUnavailableError(str(exc) or "local store unavailable") from exc

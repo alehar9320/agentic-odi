@@ -263,6 +263,32 @@ def test_local_backend_keeps_corrupt_store_errors_plain(monkeypatch):
     assert not isinstance(exc_info.value, StoreUnavailableError)
 
 
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        "the store was written by a newer build (schema v9); this build supports schema v8.",
+        "migration to v9 failed: no step registered",
+    ],
+)
+def test_local_backend_keeps_upgrade_verdicts_plain(monkeypatch, verdict):
+    from agentic_odi_core.errors import MigrationError, SchemaVersionError
+
+    backend = LocalBackend(db_path=":memory:")
+    error_type = SchemaVersionError if "newer build" in verdict else MigrationError
+
+    def verdict_raiser(_self, _args):
+        raise error_type(verdict)
+
+    monkeypatch.setitem(backend_module._LOCAL_HANDLERS, "get_jobs", verdict_raiser)
+
+    # An upgrade verdict is about this store, so auto mode must surface it
+    # instead of answering from a different store.
+    with pytest.raises(BackendError, match="v9") as exc_info:
+        backend.call("get_jobs", {})
+
+    assert not isinstance(exc_info.value, StoreUnavailableError)
+
+
 def test_get_backend_rejects_unknown_backend():
     with pytest.raises(BackendError, match="unknown backend: warp"):
         get_backend(backend="warp")
