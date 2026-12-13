@@ -2076,6 +2076,7 @@ class SQLiteRepository(Repository):
                 with self.store.write_transaction():
                     yield
             except BaseException:
+                log.exception("transaction failed; reloaded the projection from the surviving log")
                 self._load_snapshot()
                 raise
 

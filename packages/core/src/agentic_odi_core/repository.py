@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import unicodedata
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -53,6 +54,8 @@ _Item = TypeVar("_Item")
 #: Characters a connector may wrap a quote in; stripped before fingerprinting so
 #: ``"Lost hours"`` and ``Lost hours`` identify the same customer sentence.
 _WRAPPING_QUOTES = "\"'“”‘’«»"
+
+log = logging.getLogger(__name__)
 
 #: A workspace has exactly one V2MOM, and the model carries no id, so the store
 #: keys it by this constant rather than a generated one.
@@ -1622,6 +1625,7 @@ class InMemoryRepository:
         try:
             yield
         except BaseException:
+            log.exception("transaction failed; restored the in-memory snapshot")
             vars(self).clear()
             vars(self).update(snapshot)
             raise
