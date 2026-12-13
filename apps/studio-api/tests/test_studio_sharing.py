@@ -21,6 +21,7 @@ from agentic_odi_studio_api.studio.sharing import (
     MAX_TTL_DAYS,
     ShareService,
     hash_token,
+    is_loopback_base,
 )
 from fastapi.testclient import TestClient
 
@@ -538,3 +539,36 @@ def test_a_configured_base_is_shareable(
     client, ids = _seeded()
     minted = _mint(client, "outcome", ids["outcome"])
     assert minted["shareable"] is True
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:8000",
+        "http://localhost.:8000",
+        "http://foo.localhost:8000",
+        "https://LOCALHOST:8000",
+        "http://127.0.0.1:8000",
+        "http://127.0.0.2:8000",
+        "http://127.1:8000",
+        "http://[::1]:8000",
+    ],
+)
+def test_loopback_spellings_are_loopback(url: str) -> None:
+    assert is_loopback_base(url) is True
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://odi.example.com",
+        "http://192.168.1.5:8000",
+        "http://8.8.8.8:8000",
+        "http://localhost.evil.com:8000",
+        "http://notlocalhost:8000",
+        "not-a-url",
+        "",
+    ],
+)
+def test_remote_spellings_are_not_loopback(url: str) -> None:
+    assert is_loopback_base(url) is False
