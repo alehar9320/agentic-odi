@@ -10,7 +10,8 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Literal, TypeVar
+from functools import wraps
+from typing import Any, Literal, TypeVar, cast
 
 from pydantic import ValidationError as PydanticValidationError
 
@@ -158,8 +159,26 @@ from agentic_odi_core.trust import (
 #: The two artifacts that carry a derivation stamp and a read-time ``stale`` flag.
 _Artifact = TypeVar("_Artifact", Segment, Strategy)
 
+_Method = TypeVar("_Method", bound=Callable[..., Any])
+
 
 log = logging.getLogger(__name__)
+
+
+def _transactional(method: _Method) -> _Method:
+    """Run a multi-event write as one atomic unit on the repository.
+
+    A workflow that writes several records through the repository would
+    otherwise leave the first ones behind when a later one fails. The
+    repository's ``transaction()`` makes the whole block all-or-nothing.
+    """
+
+    @wraps(method)
+    def wrapper(self: ODIService, *args: Any, **kwargs: Any) -> Any:
+        with self.repo.transaction():
+            return method(self, *args, **kwargs)
+
+    return cast(_Method, wrapper)
 
 
 class JobNotFoundError(NotFoundError):
@@ -883,6 +902,7 @@ class ODIService:
         if not ok:
             raise StepNotFoundError(step_id)
 
+    @_transactional
     def update_outcome(
         self,
         outcome_id: str,
@@ -1174,6 +1194,7 @@ class ODIService:
         plan = self.get_survey_import_plan(rows, confirmed_matches=confirmed_matches)
         return self.commit_survey_plan(plan)
 
+    @_transactional
     def commit_survey_plan(self, plan: SurveyPlan) -> dict[str, Outcome]:
         """Write an already-reviewed, fully-accepted plan (B2.2).
 
@@ -1214,6 +1235,7 @@ class ODIService:
             )
         return updated
 
+    @_transactional
     def import_survey(
         self,
         rows: list[dict[str, Any]],
@@ -2278,6 +2300,7 @@ class ODIService:
         )
         return find_duplicate_groups(candidates, threshold)
 
+    @_transactional
     def merge_candidates(
         self,
         target_id: str,
@@ -2343,56 +2366,44 @@ class ODIService:
 
         written_evidence: list[Evidence] = []
         merged: list[OutcomeCandidate] = []
-        try:
-            for candidate in sources:
-                quote = self.repo.get_quote(candidate.quote_id)
-                if quote is None:
-                    raise QuoteNotFoundError(candidate.quote_id)
-                interview = interviews.get(candidate.id)
-                source_name = interview.title if interview is not None else "Interview quote"
-                raw: dict[str, Any] = {
-                    "candidate_id": candidate.id,
-                    "quote_id": quote.id,
-                    "merged_from_candidate_id": candidate.id,
-                }
-                if interview is not None:
-                    raw["interview_id"] = interview.id
-                # ``add_evidence`` de-duplicates by fingerprint and returns an
-                # existing row instead of writing a second one. Track only the
-                # rows this call actually created, so a rollback cannot delete
-                # evidence that was already in the store.
-                existing = self.repo.get_evidence_by_fingerprint(
-                    "interview", source_name, "quote", quote.text, None, raw
-                )
-                if existing is None:
-                    written_evidence.append(
-                        self.add_evidence(
-                            source_name=source_name,
-                            source_kind="interview",
-                            name="quote",
-                            content=quote.text,
-                            item_type="manual",
-                            raw=raw,
-                            outcome_id=target_id,
-                        )
+        for candidate in sources:
+            quote = self.repo.get_quote(candidate.quote_id)
+            if quote is None:
+                raise QuoteNotFoundError(candidate.quote_id)
+            interview = interviews.get(candidate.id)
+            source_name = interview.title if interview is not None else "Interview quote"
+            raw: dict[str, Any] = {
+                "candidate_id": candidate.id,
+                "quote_id": quote.id,
+                "merged_from_candidate_id": candidate.id,
+            }
+            if interview is not None:
+                raw["interview_id"] = interview.id
+            # ``add_evidence`` de-duplicates by fingerprint and returns an
+            # existing row instead of writing a second one, so a failed merge
+            # cannot remove evidence that was already in the store.
+            existing = self.repo.get_evidence_by_fingerprint(
+                "interview", source_name, "quote", quote.text, None, raw
+            )
+            if existing is None:
+                written_evidence.append(
+                    self.add_evidence(
+                        source_name=source_name,
+                        source_kind="interview",
+                        name="quote",
+                        content=quote.text,
+                        item_type="manual",
+                        raw=raw,
+                        outcome_id=target_id,
                     )
-                updated = self.repo.update_outcome_candidate(
-                    candidate.id,
-                    {"status": CandidateStatus.MERGED, "merged_into": target_id},
                 )
-                if updated is None:  # the candidate existed a moment ago
-                    raise CandidateNotFoundError(candidate.id)
-                merged.append(updated)
-        except Exception as exc:  # noqa: BLE001 - roll back on every failure, then re-raise
-            log.warning("candidate merge rolled back after %s", type(exc).__name__)
-            for evidence in written_evidence:
-                self.repo.delete_evidence(evidence.id)
-            for candidate in merged:
-                self.repo.update_outcome_candidate(
-                    candidate.id,
-                    {"status": CandidateStatus.PROPOSED, "merged_into": None},
-                )
-            raise
+            updated = self.repo.update_outcome_candidate(
+                candidate.id,
+                {"status": CandidateStatus.MERGED, "merged_into": target_id},
+            )
+            if updated is None:  # the candidate existed a moment ago
+                raise CandidateNotFoundError(candidate.id)
+            merged.append(updated)
         return target, written_evidence, merged
 
     # -- Candidate solutions: the proposed bets that serve underserved outcomes.
@@ -2441,6 +2452,7 @@ class ODIService:
             )
         return updated
 
+    @_transactional
     def promote_evidence(
         self,
         evidence_id: str,

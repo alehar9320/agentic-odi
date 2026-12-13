@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime, timezone
 from typing import Any, Protocol, TypeVar
 
@@ -458,6 +460,10 @@ class Repository(Protocol):
     def integrity(self) -> str: ...
     def close(self) -> None: ...
     def health(self) -> bool: ...
+
+    def transaction(self) -> AbstractContextManager[None]:
+        """Run a multi-event write as one atomic unit (roll back on failure)."""
+        ...
 
     def add_v2mom(self, v2mom: V2MOM) -> V2MOM: ...
 
@@ -1600,3 +1606,22 @@ class InMemoryRepository:
     def health(self) -> bool:
         """An in-memory store is always reachable while the process is alive."""
         return True
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Snapshot the in-memory tables and restore them if the block fails.
+
+        The copies are shallow: repository writes replace a value or drop a
+        key, they never mutate a stored record in place, so a copy per table is
+        enough to restore the pre-block state.
+        """
+        snapshot = {
+            name: value.copy() if isinstance(value, (dict, list, set)) else value
+            for name, value in vars(self).items()
+        }
+        try:
+            yield
+        except BaseException:
+            vars(self).clear()
+            vars(self).update(snapshot)
+            raise

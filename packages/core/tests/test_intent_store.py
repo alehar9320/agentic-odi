@@ -246,3 +246,35 @@ def test_close_is_idempotent_and_a_late_checkpoint_is_safe(tmp_path: Path) -> No
     instance.close()
     instance.close()
     instance.checkpoint("PASSIVE")
+
+
+def test_a_second_append_inside_a_transaction_does_not_commit_the_first(store: IntentStore) -> None:
+    with pytest.raises(RuntimeError):
+        with store.write_transaction():
+            store.append("JOB_CREATED", {"id": "job-1"})
+            store.append("JOB_CREATED", {"id": "job-2"})
+            raise RuntimeError("the second row failed validation")
+
+    assert list(store.get_stream()) == []
+
+
+def test_nested_write_transactions_commit_once_at_the_outermost_block(store: IntentStore) -> None:
+    with store.write_transaction():
+        store.append("JOB_CREATED", {"id": "job-1"})
+        with store.write_transaction():
+            store.append("JOB_CREATED", {"id": "job-2"})
+        store.append("JOB_CREATED", {"id": "job-3"})
+
+    assert len(list(store.get_stream())) == 3
+
+
+def test_an_inner_transaction_failure_rolls_back_the_outer_block(store: IntentStore) -> None:
+    with pytest.raises(RuntimeError):
+        with store.write_transaction():
+            store.append("JOB_CREATED", {"id": "job-1"})
+            with store.write_transaction():
+                store.append("JOB_CREATED", {"id": "job-2"})
+                raise RuntimeError("the nested write failed")
+
+    assert list(store.get_stream()) == []
+    assert store.append("JOB_CREATED", {"id": "job-3"})["event_id"]

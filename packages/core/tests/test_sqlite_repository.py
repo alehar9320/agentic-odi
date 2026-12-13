@@ -976,3 +976,33 @@ def test_candidates_survive_a_reload_from_the_event_log(tmp_path) -> None:
     assert restored.evidence_ids == ["e-1"]
     assert [candidate.id for candidate in reopened.list_candidates()] == ["cand-1"]
     assert reopened.get_candidate("missing") is None
+
+
+def test_transaction_rolls_back_events_and_restores_the_projection(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path=db)
+    repo.add_job(Job(id="job-1", name="Onboard customers"))
+
+    with pytest.raises(RuntimeError):
+        with repo.transaction():
+            repo.add_job(Job(id="job-2", name="Onboard partners"))
+            raise RuntimeError("the second write failed")
+
+    assert repo.get_job("job-2") is None
+    assert [job.id for job in repo.list_jobs()] == ["job-1"]
+    reopened = SQLiteRepository(db_path=db)
+    assert [job.id for job in reopened.list_jobs()] == ["job-1"]
+
+
+def test_nested_transactions_do_not_deadlock_and_roll_back_cleanly(tmp_path) -> None:
+    repo = SQLiteRepository(db_path=str(tmp_path / "odi.db"))
+
+    with repo.transaction():
+        repo.add_job(Job(id="job-1", name="Onboard customers"))
+        with pytest.raises(RuntimeError):
+            with repo.transaction():
+                repo.add_job(Job(id="job-2", name="Onboard partners"))
+                raise RuntimeError("the nested write failed")
+        repo.add_job(Job(id="job-3", name="Onboard suppliers"))
+
+    assert [job.id for job in repo.list_jobs()] == ["job-1", "job-3"]
