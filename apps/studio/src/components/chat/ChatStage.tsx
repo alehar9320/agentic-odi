@@ -18,7 +18,7 @@ import {
 } from "../../lib/commands";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import type { StudioBrief, WorkspacePanelId } from "../../types";
+import type { WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
 import { BlockedReasonNote } from "../BlockedReasonNote";
@@ -138,15 +138,8 @@ export function ChatStage({
   const [searchOpen, setSearchOpen] = useState(false);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
 
-  // Reference mode: brief?.starter_reference is set when exploring a starter reference.
-  const starterReference = (brief as StudioBrief & { starter_reference?: StarterReference })?.starter_reference;
-
-  interface StarterReference {
-    slug: string;
-    title: string;
-    source_url: string;
-    source_label: string;
-  }
+  // Reference mode: the brief names the starter reference being explored.
+  const starterReference = brief?.starter_reference;
 
   async function handleStartOwnContext() {
     // Remove starter reference records (REF-*) and sample records (SAMPLE-*)
@@ -166,7 +159,7 @@ export function ChatStage({
     // Clear starter_reference from brief and save
     if (brief && starterReference) {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { starter_reference: _starterReference, ...briefWithoutStarter } = brief as StudioBrief & { starter_reference?: StarterReference };
+      const { starter_reference: _starterReference, ...briefWithoutStarter } = brief;
       saveBrief(briefWithoutStarter);
     }
     // Open IntroConversation directly on question 1 (own-context mode)

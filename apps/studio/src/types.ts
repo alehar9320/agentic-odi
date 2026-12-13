@@ -507,6 +507,17 @@ export interface V2Mom {
   measures?: string[];
 }
 
+/**
+ * Where a starter reference comes from. The Studio shows this next to the
+ * brief while the person explores it, so the provenance is never implied.
+ */
+export interface StarterReferenceRef {
+  slug: string;
+  title: string;
+  source_url: string;
+  source_label: string;
+}
+
 export interface StudioBrief {
   product_name: string;
   product_url?: string;
@@ -521,6 +532,8 @@ export interface StudioBrief {
   evidence_at_hand?: string[];
   job_id?: string;
   v2mom?: V2Mom;
+  /** The starter reference being explored, until the person starts their own. */
+  starter_reference?: StarterReferenceRef;
 }
 
 /**
