@@ -62,10 +62,12 @@ import {
   healthMcp,
   isStorageFull,
   listConversations as apiListConversations,
+  importInterview as apiImportInterview,
   markSignalRead as apiMarkSignalRead,
   promoteEvidence as apiPromoteEvidence,
   resolveApproval as apiResolveApproval,
   renameConversation as apiRenameConversation,
+  scoreOutcomes as apiScoreOutcomes,
   setConversationHead as apiSetConversationHead,
   saveModelKey as apiSaveModelKey,
   streamChat,
@@ -110,6 +112,8 @@ import { downloadJson, workspaceExportFilename } from "../lib/export";
 import type {
   AddConnectorPayload,
   AddOutcomePayload,
+  ScoreBatchItemResult,
+  ScoreOutcomePayload,
   AddStepPayload,
   CanvasData,
   CanvasState,
@@ -126,6 +130,8 @@ import type {
   CustomizeTarget,
   FocusSubject,
   Evidence,
+  ImportInterviewPayload,
+  ImportInterviewResult,
   MarketplaceListing,
   MarketplaceSearch,
   Observation,
@@ -550,6 +556,19 @@ export interface StudioContextValue {
     outcomeId: string,
     payload: { statement?: string; importance?: number; satisfaction?: number },
   ) => Promise<Outcome | null>;
+  /**
+   * Score one outcome through the shared batch endpoint, one item per call.
+   * Returns the item's result so the caller can show the server's refusal
+   * verbatim; it never throws a refusal away as a generic error.
+   */
+  scoreOutcome: (item: ScoreOutcomePayload) => Promise<ScoreBatchItemResult>;
+  /**
+   * Import an attached transcript through the shared importer, as one
+   * interview. Throws the server's refusal (naming the file and the reason) so
+   * the thread can render it verbatim; the parse runs before any write, so a
+   * refusal leaves no partial interview.
+   */
+  importInterview: (payload: ImportInterviewPayload) => Promise<ImportInterviewResult>;
   deleteOutcome: (outcomeId: string) => Promise<void>;
   deleteEvidence: (evidenceId: string) => Promise<void>;
   promoteEvidence: (
@@ -684,6 +703,8 @@ export type CanvasContextFields =
   | "updateStep"
   | "deleteStep"
   | "updateOutcome"
+  | "scoreOutcome"
+  | "importInterview"
   | "deleteOutcome"
   | "deleteEvidence"
   | "promoteEvidence";
@@ -1986,6 +2007,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [settings.mcp_url, pushToast, refreshCanvas],
   );
 
+  const scoreOutcome = useCallback(
+    async (item: ScoreOutcomePayload): Promise<ScoreBatchItemResult> => {
+      const response = await apiScoreOutcomes([item], settings.mcp_url);
+      const [result] = response.results;
+      if (!result) {
+        // The endpoint echoes one result per item; an empty answer is a
+        // transport surprise, not a silent success.
+        throw new Error("The scoring endpoint returned no result for the outcome.");
+      }
+      if (result.ok) {
+        await refreshCanvas();
+      }
+      return result;
+    },
+    [settings.mcp_url, refreshCanvas],
+  );
+
   const fetchOutcomeEvidence = useCallback(
     async (outcomeId: string): Promise<Evidence[]> => {
       const response = await apiFetchOutcomeEvidence(outcomeId, settings.mcp_url);
@@ -1994,7 +2032,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [settings.mcp_url],
   );
 
-    const closePanel = useCallback(() => {
+  const importInterview = useCallback(
+    async (payload: ImportInterviewPayload): Promise<ImportInterviewResult> => {
+      const result = await apiImportInterview(payload, settings.mcp_url);
+      // A new interview changes what the canvas knows, so refresh it the same
+      // way a captured outcome does.
+      await refreshCanvas();
+      return result;
+    },
+    [settings.mcp_url, refreshCanvas],
+  );
+
+  const closePanel = useCallback(() => {
     regions.closeDetail();
     if (conversationId) {
       navigateTo({ name: "thread", threadId: conversationId }, false);
@@ -3413,6 +3462,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       updateStep,
       deleteStep,
       updateOutcome,
+      scoreOutcome,
+      importInterview,
       deleteOutcome,
       deleteEvidence,
       promoteEvidence,
@@ -3685,6 +3736,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       updateStep,
       deleteStep,
       updateOutcome,
+      scoreOutcome,
+      importInterview,
       deleteOutcome,
       deleteEvidence,
       fetchOutcomeEvidence,
