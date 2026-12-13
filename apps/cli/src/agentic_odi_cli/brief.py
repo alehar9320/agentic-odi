@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import html
 import json
-import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -22,8 +21,6 @@ import typer
 from typer.core import TyperGroup
 
 from agentic_odi_cli.backend import run_tool
-
-log = logging.getLogger(__name__)
 
 
 class _BriefGroup(TyperGroup):
@@ -278,7 +275,6 @@ def _narrate(brief_inputs: dict[str, Any], *, narrator: Any = None) -> Any:
         try:
             narrator = OpenAINarrator.from_env()
         except Exception as error:  # noqa: BLE001 - no provider is a drop, not a crash
-            log.warning("no narrator configured: %s", error)
             return Narrative(dropped=(DroppedSentence("", f"no narrator configured: {error}"),))
     return render_narrative(_build_brief_input(brief_inputs), narrator)
 
