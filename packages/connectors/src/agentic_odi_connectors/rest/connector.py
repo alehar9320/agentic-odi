@@ -86,6 +86,10 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
+# Bound the default urllib transport like the canonical client: an endpoint
+# streaming unbounded bytes must not exhaust memory.
+MAX_RESPONSE_BYTES = 10_000_000
+
 
 def _default_fetch(
     method: str,
@@ -96,7 +100,32 @@ def _default_fetch(
 ) -> FetchResult:
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
     with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        return int(response.status), response.read()
+        payload = response.read(MAX_RESPONSE_BYTES + 1)
+        if len(payload) > MAX_RESPONSE_BYTES:
+            raise ValueError(f"response from {url} exceeds {MAX_RESPONSE_BYTES} bytes")
+        return int(response.status), payload
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """(scheme, host, effective port) for http(s) URLs, else ``None``."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    if scheme not in ("http", "https") or not host:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (scheme, host, port)
+
+
+def _same_origin(url: str, base: str) -> bool:
+    """True when ``url`` resolves to the configured origin (scheme+host+port)."""
+    origin = _origin(url)
+    return origin is not None and origin == _origin(base)
 
 
 def _lookup(payload: Any, path: str) -> Any:
@@ -148,10 +177,15 @@ class RestConnector(Connector):
         if not isinstance(value, str) or not value:
             return None
         if value.startswith(("http://", "https://")):
-            return value
-        # A relative cursor (e.g. "/records?page=2") is relative to the
-        # request that produced it, not to the process working directory.
-        return urllib.parse.urljoin(self.settings.url, value)
+            candidate = value
+        else:
+            # A relative cursor (e.g. "/records?page=2") is relative to the
+            # request that produced it, not to the process working directory.
+            candidate = urllib.parse.urljoin(self.settings.url, value)
+        # Pagination follows only the configured origin: a response naming
+        # another host (absolute or protocol-relative) ends paging instead
+        # of carrying the connector's credentials off-origin.
+        return candidate if _same_origin(candidate, self.settings.url) else None
 
     def _items(self, payload: Any) -> list[Any]:
         if self.settings.records_key:
@@ -236,7 +270,9 @@ class RestConnector(Connector):
         The id is appended to the base path and percent-encoded; any query
         string on the base URL is preserved.
         """
-        if external_id.startswith(("http://", "https://")):
+        if external_id.startswith(("http://", "https://")) and _same_origin(
+            external_id, self.settings.url
+        ):
             return external_id
         parts = urllib.parse.urlsplit(self.settings.url)
         path = parts.path.rstrip("/")

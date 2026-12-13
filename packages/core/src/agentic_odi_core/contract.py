@@ -27,14 +27,6 @@ class ToolName(str, Enum):
     GET_OUTCOMES = "get_outcomes"
     GET_OUTCOME = "get_outcome"
     UPDATE_OUTCOME = "update_outcome"
-    GET_OUTCOME_HISTORY = "get_outcome_history"
-    GET_OUTCOME_DELTA = "get_outcome_delta"
-    GET_OUTCOME_INTERVAL = "get_outcome_interval"
-    GET_OUTCOME_INPUTS = "get_outcome_inputs"
-    IMPORT_SURVEY = "import_survey"
-    GET_SURVEY_IMPORT_PLAN = "get_survey_import_plan"
-    COMMIT_SURVEY_IMPORT = "commit_survey_import"
-    RANK_OUTCOMES = "rank_outcomes"
     DELETE_OUTCOME = "delete_outcome"
     ADD_CUSTOMER_OUTCOME = "add_customer_outcome"
     GET_CUSTOMER_OUTCOME = "get_customer_outcome"
@@ -70,6 +62,37 @@ class ToolName(str, Enum):
     UPDATE_CANDIDATE = "update_candidate"
     DELETE_CANDIDATE = "delete_candidate"
     PROMOTE_EVIDENCE = "promote_evidence"
+    COMPARE_OUTCOMES = "compare_outcomes"
+    SET_OUTCOME_VALUE = "set_outcome_value"
+    GET_ROADMAP = "get_roadmap"
+    RECORD_DECISION = "record_decision"
+    GET_DECISION = "get_decision"
+    LIST_DECISIONS = "list_decisions"
+    REVIEW_DECISION = "review_decision"
+    RENDER_MEMO = "render_memo"
+    RENDER_STAKEHOLDER_MESSAGE = "render_stakeholder_message"
+    GET_OUTCOME_HISTORY = "get_outcome_history"
+    GET_OUTCOME_DELTA = "get_outcome_delta"
+    GET_OUTCOME_INTERVAL = "get_outcome_interval"
+    GET_OUTCOME_INPUTS = "get_outcome_inputs"
+    IMPORT_SURVEY = "import_survey"
+    GET_SURVEY_IMPORT_PLAN = "get_survey_import_plan"
+    COMMIT_SURVEY_IMPORT = "commit_survey_import"
+    RANK_OUTCOMES = "rank_outcomes"
+    RECORD_BET = "record_bet"
+    GET_BET = "get_bet"
+    LIST_BETS = "list_bets"
+    ADVANCE_BET = "advance_bet"
+    ADD_SEGMENT = "add_segment"
+    GET_SEGMENT = "get_segment"
+    LIST_SEGMENTS = "list_segments"
+    DELETE_SEGMENT = "delete_segment"
+    SUGGEST_SEGMENTS = "suggest_segments"
+    ACCEPT_SEGMENT_CANDIDATE = "accept_segment_candidate"
+    GET_SEGMENT_PROFILE = "get_segment_profile"
+    CHOOSE_STRATEGY = "choose_strategy"
+    GET_STRATEGY = "get_strategy"
+    LIST_STRATEGIES = "list_strategies"
     EVALUATE_OUTCOME = "evaluate_outcome"
     GET_ODI_SCHEMA = "get_odi_schema"
     COMPUTE_OPPORTUNITY = "compute_opportunity"
@@ -83,7 +106,6 @@ class ToolName(str, Enum):
     MERGE_CANDIDATES = "merge_candidates"
     SCORE_OUTCOME = "get_outcome_score"
     RENDER_BRIEF = "get_brief"
-    RECORD_DECISION = "record_decision"
     TRACK_BET = "track_bet"
     MEASURE_BET = "get_measurement"
     LIST_SIGNALS = "list_signals"
@@ -97,7 +119,6 @@ class ToolName(str, Enum):
     TRIGGER_SCHEDULED_WORK = "trigger_scheduled_work"
     SEGMENT_MARKET = "segment_market"
     GET_SEGMENTS = "get_segments"
-    GET_STRATEGY = "get_strategy"
     PROPOSE_STRATEGY = "propose_strategy"
     PROPOSE_OUTCOME = "propose_outcome"
     LIST_PROPOSALS = "list_proposals"
@@ -140,9 +161,11 @@ class ToolSpec:
 def _derive_effect(name: str) -> ToolEffect:
     """Derive a tool's effect from its name.
 
-    get_*/list_*/suggest_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    get_*/list_*/suggest_*/render_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    A renderer projects what is already recorded and writes nothing, so it is
+    read-only by the same rule that governs a getter.
     """
-    if name.startswith(("get_", "list_", "suggest_")):
+    if name.startswith(("get_", "list_", "suggest_", "render_")):
         return ToolEffect.READ
     if name.startswith("delete_"):
         return ToolEffect.DESTRUCTIVE
@@ -294,84 +317,13 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "importance_n",
             "satisfaction_n",
             "score_method",
+            "at",
             "note",
             "objectives",
         ),
         required=("outcome_id",),
         returns="The updated Outcome.",
         stage="2",
-    ),
-    ToolName.GET_OUTCOME_HISTORY.value: ToolSpec(
-        name="get_outcome_history",
-        summary="List the accepted score snapshots for an Outcome, oldest first.",
-        effect=_derive_effect("get_outcome_history"),
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-        returns="A list of score snapshots, oldest first.",
-        stage="4",
-    ),
-    ToolName.GET_OUTCOME_DELTA.value: ToolSpec(
-        name="get_outcome_delta",
-        summary="The signed score change across an Outcome's recorded snapshots.",
-        effect=_derive_effect("get_outcome_delta"),
-        arguments=("outcome_id", "since"),
-        required=("outcome_id",),
-        returns="The signed importance/satisfaction/opportunity deltas and a direction.",
-        stage="4",
-    ),
-    ToolName.GET_OUTCOME_INTERVAL.value: ToolSpec(
-        name="get_outcome_interval",
-        summary="The stored band and its provenance for an Outcome, or a no-band result.",
-        effect=_derive_effect("get_outcome_interval"),
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-        returns="The band's bounds, sample, seed, confidence, method, computed-at and staleness.",
-        stage="4",
-    ),
-    ToolName.GET_OUTCOME_INPUTS.value: ToolSpec(
-        name="get_outcome_inputs",
-        summary="The paired survey inputs a stored band was reproduced from, or a no-inputs result.",
-        effect=_derive_effect("get_outcome_inputs"),
-        arguments=("outcome_id",),
-        required=("outcome_id",),
-        returns="The de-identified paired inputs and their versioned input ref, or null.",
-        stage="4",
-    ),
-    ToolName.IMPORT_SURVEY.value: ToolSpec(
-        name="import_survey",
-        summary="Land a survey's per-outcome means, sample and band on matching Outcomes.",
-        effect=_derive_effect("import_survey"),
-        arguments=("rows",),
-        required=("rows",),
-        returns="The updated Outcomes keyed by id.",
-        stage="4",
-    ),
-    ToolName.GET_SURVEY_IMPORT_PLAN.value: ToolSpec(
-        name="get_survey_import_plan",
-        summary="Plan a survey import without writing: every row's fate and line number.",
-        effect=_derive_effect("get_survey_import_plan"),
-        arguments=("rows", "confirmed_matches"),
-        required=("rows",),
-        returns="Per-row accepted/unmatched/ambiguous/invalid reports with line numbers.",
-        stage="4",
-    ),
-    ToolName.COMMIT_SURVEY_IMPORT.value: ToolSpec(
-        name="commit_survey_import",
-        summary="Write a survey import only when every row resolves; otherwise refuse.",
-        effect=ToolEffect.WRITE,
-        arguments=("rows", "confirmed_matches"),
-        required=("rows",),
-        returns="The updated Outcomes keyed by id, or a refusal naming the unresolved rows.",
-        stage="4",
-    ),
-    ToolName.RANK_OUTCOMES.value: ToolSpec(
-        name="rank_outcomes",
-        summary="Rank a Job's Outcomes by evidence strength into measured/thin/none sections.",
-        effect=_derive_effect("rank_outcomes"),
-        arguments=("job_id",),
-        required=("job_id",),
-        returns="The measured/thin/none sections with per-outcome score, band, sample and method.",
-        stage="4",
     ),
     ToolName.DELETE_OUTCOME.value: ToolSpec(
         name="delete_outcome",
@@ -727,6 +679,389 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         returns="A verdict with coded issues and suggestions.",
         stage="2",
     ),
+    ToolName.COMPARE_OUTCOMES.value: ToolSpec(
+        name="compare_outcomes",
+        summary=(
+            "Align two or three outcomes on the same axes: one row per metric, "
+            "one column per outcome. Never names a winner."
+        ),
+        effect=_derive_effect("compare_outcomes"),
+        arguments=("outcome_ids",),
+        required=("outcome_ids",),
+        returns=(
+            "Aligned rows over the given column order. A metric nobody measured "
+            "renders 'not measured'; a real 0 stays 0."
+        ),
+        stage="6",
+    ),
+    ToolName.SET_OUTCOME_VALUE.value: ToolSpec(
+        name="set_outcome_value",
+        summary=(
+            "Record what an outcome is worth, with its unit and its basis. A "
+            "market or pilot estimate requires a source; a cleared estimate "
+            "clears its companions."
+        ),
+        effect=_derive_effect("set_outcome_value"),
+        arguments=("outcome_id", "estimate", "unit", "basis", "n", "source"),
+        required=("outcome_id", "estimate"),
+        returns=(
+            "The updated Outcome. An outcome with no estimate is 'unsized'; "
+            "value is never derived from the opportunity score."
+        ),
+        stage="6",
+    ),
+    ToolName.GET_ROADMAP.value: ToolSpec(
+        name="get_roadmap",
+        summary=(
+            "Derive a job's outcome roadmap from its recorded decisions: one "
+            "entry per chosen outcome, grouped by the quarter its decision was "
+            "made. Undecided outcomes are excluded and counted."
+        ),
+        effect=_derive_effect("get_roadmap"),
+        arguments=("job_id", "horizon", "today"),
+        required=("job_id",),
+        returns=(
+            "The roadmap entries in date order plus the excluded count and its "
+            "reason. A baseline nobody measured renders 'not measured'."
+        ),
+        stage="6",
+    ),
+    ToolName.RECORD_DECISION.value: ToolSpec(
+        name="record_decision",
+        summary="Record a decision: a job decision with chosen and rejected outcomes, or a subject decision with a choice and rationale.",
+        effect=_derive_effect("record_decision"),
+        arguments=(
+            "subject_id",
+            "choice",
+            "rationale",
+            "job_id",
+            "chosen_outcome_ids",
+            "decided_by",
+            "decided_at",
+            "rejected",
+            "confidence",
+            "supersedes",
+        ),
+        required=(),
+        returns="The recorded decision.",
+        stage="6",
+    ),
+    ToolName.GET_DECISION.value: ToolSpec(
+        name="get_decision",
+        summary="Get a single recorded decision by ID.",
+        effect=_derive_effect("get_decision"),
+        arguments=("decision_id",),
+        required=("decision_id",),
+        returns="The Decision, or an error string if not found.",
+        stage="6",
+    ),
+    ToolName.LIST_DECISIONS.value: ToolSpec(
+        name="list_decisions",
+        summary="List a job's decision history, oldest first.",
+        effect=_derive_effect("list_decisions"),
+        arguments=("job_id", "limit", "offset"),
+        required=("job_id",),
+        returns="An ordered list of Decisions, including superseded ones.",
+        stage="6",
+    ),
+    ToolName.REVIEW_DECISION.value: ToolSpec(
+        name="review_decision",
+        summary=(
+            "Re-examine a past decision against today's numbers. Each chosen "
+            "outcome is improved, degraded, no change, no evidence, or orphaned."
+        ),
+        effect=_derive_effect("review_decision"),
+        arguments=("decision_id", "today"),
+        required=("decision_id", "today"),
+        returns=(
+            "The review: days elapsed and, per chosen outcome, its state. A "
+            "missing measurement is 'no evidence', never 'no change'."
+        ),
+        stage="6",
+    ),
+    ToolName.GET_OUTCOME_INTERVAL.value: ToolSpec(
+        name="get_outcome_interval",
+        summary="The stored band and its provenance for an Outcome, or a no-band result.",
+        effect=_derive_effect("get_outcome_interval"),
+        arguments=("outcome_id",),
+        required=("outcome_id",),
+        returns="The band's bounds, sample, seed, confidence, method, computed-at and staleness.",
+        stage="4",
+    ),
+    ToolName.GET_OUTCOME_INPUTS.value: ToolSpec(
+        name="get_outcome_inputs",
+        summary="The paired survey inputs a stored band was reproduced from, or a no-inputs result.",
+        effect=_derive_effect("get_outcome_inputs"),
+        arguments=("outcome_id",),
+        required=("outcome_id",),
+        returns="The de-identified paired inputs and their versioned input ref, or null.",
+        stage="4",
+    ),
+    ToolName.IMPORT_SURVEY.value: ToolSpec(
+        name="import_survey",
+        summary="Land a survey's per-outcome means, sample and band on matching Outcomes.",
+        effect=_derive_effect("import_survey"),
+        arguments=("rows",),
+        required=("rows",),
+        returns="The updated Outcomes keyed by id.",
+        stage="4",
+    ),
+    ToolName.GET_SURVEY_IMPORT_PLAN.value: ToolSpec(
+        name="get_survey_import_plan",
+        summary="Plan a survey import without writing: every row's fate and line number.",
+        effect=_derive_effect("get_survey_import_plan"),
+        arguments=("rows", "confirmed_matches"),
+        required=("rows",),
+        returns="Per-row accepted/unmatched/ambiguous/invalid reports with line numbers.",
+        stage="4",
+    ),
+    ToolName.COMMIT_SURVEY_IMPORT.value: ToolSpec(
+        name="commit_survey_import",
+        summary="Write a survey import only when every row resolves; otherwise refuse.",
+        effect=ToolEffect.WRITE,
+        arguments=("rows", "confirmed_matches"),
+        required=("rows",),
+        returns="The updated Outcomes keyed by id, or a refusal naming the unresolved rows.",
+        stage="4",
+    ),
+    ToolName.RANK_OUTCOMES.value: ToolSpec(
+        name="rank_outcomes",
+        summary="Rank a Job's Outcomes by evidence strength into measured/thin/none sections.",
+        effect=_derive_effect("rank_outcomes"),
+        arguments=("job_id",),
+        required=("job_id",),
+        returns="The measured/thin/none sections with per-outcome score, band, sample and method.",
+        stage="4",
+    ),
+    ToolName.RENDER_MEMO.value: ToolSpec(
+        name="render_memo",
+        summary=(
+            "Assemble the decision memo from what is already recorded: the "
+            "decision, why now, the evidence with citations, the rejected "
+            "options, the value, the success criteria and bet, and the holes."
+        ),
+        effect=ToolEffect.READ,
+        arguments=("decision_id",),
+        required=("decision_id",),
+        returns=(
+            "The rendered memo markdown. A missing section is omitted with a "
+            "one-line reason; no number is invented and none is rendered as zero."
+        ),
+        stage="6",
+    ),
+    ToolName.RENDER_STAKEHOLDER_MESSAGE.value: ToolSpec(
+        name="render_stakeholder_message",
+        summary=(
+            "Cut a decision's memo to a short, pasteable stakeholder message "
+            "within a channel's word budget: what we found, what we are doing, "
+            "what it is worth, the largest unknown, and a link."
+        ),
+        effect=ToolEffect.READ,
+        arguments=("decision_id", "channel", "link"),
+        required=("decision_id",),
+        returns=(
+            "The message body and word count. The largest unknown is never "
+            "dropped; a budget that cannot fit it fails rather than omitting it."
+        ),
+        stage="6",
+    ),
+    ToolName.GET_OUTCOME_HISTORY.value: ToolSpec(
+        name="get_outcome_history",
+        summary="Every recorded score snapshot for an outcome, oldest first.",
+        effect=_derive_effect("get_outcome_history"),
+        arguments=("outcome_id",),
+        required=("outcome_id",),
+        returns="The snapshots in chronological order; empty when nothing is recorded.",
+        stage="6",
+    ),
+    ToolName.GET_OUTCOME_DELTA.value: ToolSpec(
+        name="get_outcome_delta",
+        summary=(
+            "The signed change for an outcome between the nearest snapshot at or "
+            "before 'since' (or the earliest) and the latest."
+        ),
+        effect=_derive_effect("get_outcome_delta"),
+        arguments=("outcome_id", "since"),
+        required=("outcome_id",),
+        returns=(
+            "Signed importance, satisfaction and opportunity deltas plus a "
+            "direction. A metric nobody measured is null, never 0."
+        ),
+        stage="6",
+    ),
+    ToolName.RECORD_BET.value: ToolSpec(
+        name="record_bet",
+        summary=(
+            "Record a bet: a hypothesis with a baseline captured at creation, a "
+            "target, and a date to look at the number."
+        ),
+        effect=_derive_effect("record_bet"),
+        arguments=(
+            "decision_id",
+            "outcome_id",
+            "hypothesis",
+            "target",
+            "measure_by",
+            "baseline",
+        ),
+        required=("decision_id", "outcome_id", "hypothesis", "target", "measure_by"),
+        returns="The created Bet, with its baseline stored rather than recomputed.",
+        stage="6",
+    ),
+    ToolName.GET_BET.value: ToolSpec(
+        name="get_bet",
+        summary="Get a single bet by ID.",
+        effect=_derive_effect("get_bet"),
+        arguments=("bet_id",),
+        required=("bet_id",),
+        returns="The Bet, or an error string if not found.",
+        stage="6",
+    ),
+    ToolName.LIST_BETS.value: ToolSpec(
+        name="list_bets",
+        summary="List bets, filtered by job or decision.",
+        effect=_derive_effect("list_bets"),
+        arguments=("job_id", "decision_id", "limit", "offset"),
+        required=(),
+        returns="The bets in creation order.",
+        stage="6",
+    ),
+    ToolName.ADVANCE_BET.value: ToolSpec(
+        name="advance_bet",
+        summary=(
+            "Move a bet to a new status. planned -> running -> measured, or "
+            "planned -> abandoned. An illegal transition is refused and names "
+            "the legal ones."
+        ),
+        effect=_derive_effect("advance_bet"),
+        arguments=("bet_id", "status", "at"),
+        required=("bet_id", "status"),
+        returns="The updated Bet.",
+        stage="6",
+    ),
+    ToolName.ADD_SEGMENT.value: ToolSpec(
+        name="add_segment",
+        summary=(
+            "Create a segment: a named group of a job's outcomes defined by the "
+            "outcomes it cares about. No demographic fields exist, by design."
+        ),
+        effect=_derive_effect("add_segment"),
+        arguments=("job_id", "name", "criterion", "outcome_ids", "notes", "origin"),
+        required=("job_id", "name", "criterion", "outcome_ids"),
+        returns=(
+            "The created Segment. A member that is missing or belongs to another "
+            "job is refused before any write."
+        ),
+        stage="6",
+    ),
+    ToolName.GET_SEGMENT.value: ToolSpec(
+        name="get_segment",
+        summary="Get a single segment by ID.",
+        effect=_derive_effect("get_segment"),
+        arguments=("segment_id",),
+        required=("segment_id",),
+        returns="The Segment, or an error string if not found.",
+        stage="6",
+    ),
+    ToolName.LIST_SEGMENTS.value: ToolSpec(
+        name="list_segments",
+        summary="List segments, optionally filtered by job.",
+        effect=_derive_effect("list_segments"),
+        arguments=("job_id", "limit", "offset"),
+        required=(),
+        returns="The segments in creation order.",
+        stage="6",
+    ),
+    ToolName.DELETE_SEGMENT.value: ToolSpec(
+        name="delete_segment",
+        summary=(
+            "Delete a segment. Outcomes are never touched — only the lens on them is removed."
+        ),
+        effect=_derive_effect("delete_segment"),
+        arguments=("segment_id",),
+        required=("segment_id",),
+        returns="Nothing on success; an error string if not found.",
+        stage="6",
+    ),
+    ToolName.SUGGEST_SEGMENTS.value: ToolSpec(
+        name="suggest_segments",
+        summary=(
+            "Propose segment candidates from the scores: deterministic groups over "
+            "band and importance decile. Persists nothing."
+        ),
+        effect=_derive_effect("suggest_segments"),
+        arguments=("job_id",),
+        required=("job_id",),
+        returns=(
+            "The candidates with their member outcomes and a stable fingerprint, "
+            "or a reason no group clears the bar. Writes nothing."
+        ),
+        stage="6",
+    ),
+    ToolName.ACCEPT_SEGMENT_CANDIDATE.value: ToolSpec(
+        name="accept_segment_candidate",
+        summary=(
+            "Accept a suggested candidate into a segment, matched by its stable "
+            "fingerprint. A stale fingerprint is refused; a repeat accept is "
+            "idempotent."
+        ),
+        effect=_derive_effect("accept_segment_candidate"),
+        arguments=("job_id", "fingerprint", "name", "criterion"),
+        required=("job_id", "fingerprint"),
+        returns="The created (or already-created) Segment.",
+        stage="6",
+    ),
+    ToolName.GET_SEGMENT_PROFILE.value: ToolSpec(
+        name="get_segment_profile",
+        summary=(
+            "Read a segment's servability: counts and the top underserved and "
+            "overserved outcomes, kept separate. A ratio of nothing is null, "
+            "never 0."
+        ),
+        effect=_derive_effect("get_segment_profile"),
+        arguments=("segment_id",),
+        required=("segment_id",),
+        returns="The segment profile, including any missing members as gaps.",
+        stage="6",
+    ),
+    ToolName.CHOOSE_STRATEGY.value: ToolSpec(
+        name="choose_strategy",
+        summary=(
+            "Record a strategy for a segment. Each kind has a guardrail that names "
+            "the missing condition; new-market is refused while alternatives "
+            "evidence is absent."
+        ),
+        effect=_derive_effect("choose_strategy"),
+        arguments=(
+            "segment_id",
+            "kind",
+            "rationale",
+            "expected_effect",
+            "chosen_at",
+            "rejected",
+        ),
+        required=("segment_id", "kind", "rationale", "expected_effect"),
+        returns="The recorded Strategy, or an error naming the unmet condition.",
+        stage="6",
+    ),
+    ToolName.GET_STRATEGY.value: ToolSpec(
+        name="get_strategy",
+        summary="Get a single strategy by ID, or the most recently recorded one.",
+        effect=_derive_effect("get_strategy"),
+        arguments=("strategy_id",),
+        required=(),
+        returns="The Strategy, or null if none was recorded.",
+        stage="6",
+    ),
+    ToolName.LIST_STRATEGIES.value: ToolSpec(
+        name="list_strategies",
+        summary="List strategies, optionally filtered by segment.",
+        effect=_derive_effect("list_strategies"),
+        arguments=("segment_id", "limit", "offset"),
+        required=(),
+        returns="The strategies in creation order.",
+        stage="6",
+    ),
     ToolName.GET_ODI_SCHEMA.value: ToolSpec(
         name="get_odi_schema",
         summary="Get the canonical JSON schema for all ODI entities.",
@@ -824,15 +1159,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("subject_id",),
         required=("subject_id",),
         returns="The brief document for the subject.",
-        stage=None,
-    ),
-    ToolName.RECORD_DECISION.value: ToolSpec(
-        name="record_decision",
-        summary="Record a decision about a subject, with its rationale.",
-        effect=_derive_effect("record_decision"),
-        arguments=("subject_id", "choice", "rationale"),
-        required=("subject_id", "choice", "rationale"),
-        returns="The recorded decision.",
         stage=None,
     ),
     ToolName.TRACK_BET.value: ToolSpec(
@@ -937,14 +1263,6 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("job_id",),
         returns="A list of Segments. Empty until segment_market has run.",
         stage="5",
-    ),
-    ToolName.GET_STRATEGY.value: ToolSpec(
-        name="get_strategy",
-        summary="Get the most recently recorded innovation strategy.",
-        effect=_derive_effect("get_strategy"),
-        arguments=(),
-        returns="The Strategy with its rejected alternatives, or null if none was recorded.",
-        stage="6",
     ),
     ToolName.PROPOSE_STRATEGY.value: ToolSpec(
         name="propose_strategy",

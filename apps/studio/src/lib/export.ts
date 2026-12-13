@@ -440,8 +440,21 @@ export function briefFilename(exportedAt: Date = new Date()): string {
 }
 
 /** Hand a Markdown file to the browser's save dialog. */
-export function downloadMarkdown(markdown: string, filename: string): void {
-  downloadFile(markdown, filename, "text/markdown;charset=utf-8");
+export function downloadMarkdown(
+  markdown: string,
+  filename: string,
+  mime = "text/markdown;charset=utf-8",
+): void {
+  const blob = new Blob([markdown], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 export function downloadJson(json: string, filename: string): void {
