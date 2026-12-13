@@ -116,12 +116,12 @@ asyncio.run(main())
 
 ## 1. The brief
 
-The CLI renders it with `brief`; the MCP tool `get_brief` returns the same
-object. Each figure carries its **basis** — the words that say where the number
+The CLI renders the job case with `brief export` and one outcome's brief with
+`brief <outcome-id>`; the MCP tool `get_brief` returns the same object. Each figure carries its **basis** — the words that say where the number
 came from.
 
 ```bash
-agentic-odi brief <outcome-id>
+agentic-odi brief export --job-id <job-id>
 ```
 
 ```

@@ -467,6 +467,36 @@ number with nothing behind it says so rather than borrowing a measured claim's
 look. On the card the indicator is itself the control that reveals the linked
 quotes, through the same reveal path the **Evidence** button drives.
 
+#### Provenance travels with the number
+
+An opportunity score nobody can trace is an opinion with a decimal point. Every
+outcome a person accepts from a candidate carries at least one `Evidence` row
+whose `content` is the quote **verbatim** — never paraphrased or summarised —
+with `source_kind: "interview"` and the interview title as `source_name`. The
+`raw` payload holds `{interview_id, quote_id}` so the row can point back at the
+sentence it came from.
+
+The outcome detail card and the landscape row show a **source count**, and that
+count is the length of `list_evidence(outcome_id=...)`, read live through
+`GET /api/outcomes/{id}/evidence`. It is never a stored counter: a
+denormalised count is a second truth that can drift from the records it claims
+to summarise. Opening the count lists each source with the quote beside it.
+
+Deleting an interview **keeps** the evidence. The quote text and the interview
+title stay readable, and only `raw["quote_id"]` is nulled, because the quote it
+named is gone; `raw["interview_id"]` stays as an unavailable historical id. The
+`INTERVIEW_DELETED` event records which evidence rows were changed
+(`cascaded_evidence_ids`), so a replay reproduces the nulled link rather than
+resurrecting it. A decision made from a quote must outlive the transcript, and
+the dangling link is the honest representation of that.
+
+The evidence row carries no speaker or date of its own. Once the interview is
+deleted those stay **visibly unknown**; the studio does not invent attribution
+from a record that is gone. The three states — no evidence, an unknown outcome,
+and a failed fetch — are distinct: an empty outcome says *nothing yet*, an
+unknown id is a not-found error, and a failed read says so without rendering as
+empty.
+
 ### The thread is the room
 
 Capture, scoring, simulation, and decisions are conversations. The storefront
@@ -793,8 +823,18 @@ link it did not make, and the sheet says when a link cannot be revoked.
 
 The copilot does not only talk. When a surface carries the evidence better than a
 paragraph, the agent renders one **inline in the conversation**: a scored
+outcome, a ranked opportunity board, the factual review case for a job, a
+two-outcome comparison, the outcome roadmap derived from recorded decisions, a
+before/after simulation of a bet, a customer quote with its lineage, the
+eight-stage job map, an opportunity thesis, a decision record, the review of a past decision, a tracked bet, or a segment profile.
+Three properties keep this safe and cheap to extend:
+
+- **The catalog is closed and owned by the SPA.**
+  `apps/studio/src/ui/catalog.ts` declares nine primitives and thirteen cards, their
 outcome, a ranked opportunity board, a before/after simulation of a bet, a
 customer quote with its lineage, the eight-stage job map, an opportunity thesis,
+a decision record, an outcome-based segment, the strategy it implies, or the
+candidate review queue with each proposal beside the sentence it came from.
 a decision record, an outcome-based segment, the strategy it implies, or a
 finding with the number and the step behind it.
 Three properties keep this safe and cheap to extend:
@@ -828,6 +868,30 @@ A surface is one node tree, streamed as one event:
   }
 }
 ```
+
+The decision-review card closes the loop: a recorded decision re-examined against
+today's numbers, one row per chosen outcome, each reading improved, degraded, no
+change, no evidence, or orphaned. A missing measurement is `no evidence`, never
+`no change`; an outcome that no longer exists is `orphaned`, never a crash. It is
+the same projection `odi review show` renders.
+
+The bet card is a recorded expectation: the hypothesis, the outcome it targets,
+the baseline captured at creation, the target, and the date to look. The baseline
+is stored at creation and never recomputed from the live score, so the starting
+point cannot drift.
+
+The segment-profile card is the strategy view: a segment's members, how many are
+measured, and the underserved and overserved halves kept separate. An empty
+segment reports zeroed counts; a segment with no scored outcome reports its ratio
+as `not measured`, never `0`, and says why. It is the same projection
+`odi segments profile` renders.
+
+The roadmap card is the decision artifact, drawn: one row per outcome a
+recorded decision chose, grouped by the quarter of its decision date, each row
+naming its statement, baseline, target, and decision id. It is the same
+derivation `odi roadmap show` renders, so the doc and the card cannot disagree
+about a period. It always shows how many outcomes it left out and why — a
+baseline nobody measured reads `not measured`, never `0`.
 
 The opportunity thesis is the intent-first card: one opportunity with its
 importance, satisfaction, the gap in plain words, the thesis itself, and the
