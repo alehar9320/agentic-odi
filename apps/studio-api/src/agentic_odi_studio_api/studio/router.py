@@ -1004,7 +1004,7 @@ async def get_roadmap(
         if today:
             arguments["today"] = today
         result = await call_mcp_tool(
-            _require_mcp_url(mcp_url), ToolName.GET_ROADMAP.value, arguments
+            _require_mcp_url(mcp_url or ""), ToolName.GET_ROADMAP.value, arguments
         )
         return _json_or_raw(result)
     try:
