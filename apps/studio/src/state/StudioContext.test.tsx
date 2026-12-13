@@ -127,6 +127,7 @@ let catalogFetches = 0;
 let featuredFetches = 0;
 let capabilityProbes = 0;
 let approvalCalls: Record<string, unknown>[] = [];
+let scoreCalls: unknown[] = [];
 let headPatches: Record<string, unknown>[] = [];
 /** When true, a memory write never reaches the sidecar and falls to the BFF. */
 let memoryWriteFails = false;
@@ -307,6 +308,22 @@ function route(
       });
     }
     return json({ jobs: [], steps: [], outcomes: [], source: "local", ...canvasRecords });
+  }
+  if (url.startsWith("/api/outcomes/score-batch")) {
+    scoreCalls.push(JSON.parse(String(init?.body ?? "[]")));
+    const [item] = JSON.parse(String(init?.body ?? "[]")) as Record<string, unknown>[];
+    return json({
+      ok: true,
+      results: [
+        {
+          outcome_id: item.outcome_id,
+          importance: item.importance,
+          satisfaction: item.satisfaction,
+          ok: true,
+          outcome: { id: item.outcome_id },
+        },
+      ],
+    });
   }
   if (writeFails && isCanvasWrite(url, init?.method)) {
     return new Response(JSON.stringify({ detail: "Sidecar unreachable" }), {

@@ -693,6 +693,7 @@ export type CanvasContextFields =
   | "updateStep"
   | "deleteStep"
   | "updateOutcome"
+  | "scoreOutcome"
   | "deleteOutcome"
   | "deleteEvidence"
   | "promoteEvidence";
