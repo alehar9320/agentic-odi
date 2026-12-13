@@ -3237,14 +3237,13 @@ describe("Studio render budget (#502)", () => {
   // What they say: a keystroke renders the composer twice and nothing else; a
   // streamed reply renders the composer five times and the rest of the screen
   // twice; one health flip reaches every surface, and turns a single boolean
-  // into five renders of the banner area. The composer's health number is 2,
-  // not 1: the local-AI status pill now keeps its Radix Popover.Root mounted
-  // while closed (so opening/closing keeps focus continuity instead of
-  // remounting the trigger), and that mounted root commits once extra when
-  // the pill flips level. Typing and streaming budgets are unchanged.
+  // into five renders of the banner area. The composer's health number stays
+  // 1: the local-AI status pill mounts its Radix Popover.Root on the first
+  // open and keeps it mounted after that, so a health flip still commits the
+  // composer once while the pill has never been opened.
   const STREAM_BUDGET = { banners: 2, composer: 5, landscape: 2, rail: 2 };
   const TYPING_BUDGET = { banners: 0, composer: 40, landscape: 0, rail: 0 };
-  const HEALTH_BUDGET = { banners: 5, composer: 2, landscape: 1, rail: 1 };
+  const HEALTH_BUDGET = { banners: 5, composer: 1, landscape: 1, rail: 1 };
 
   it("streams forty deltas within its budget", async () => {
     chatStream = streamOfDeltas(40);
