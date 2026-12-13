@@ -375,26 +375,59 @@ def test_next_url_rejects_cross_origin_cursors() -> None:
 
 
 def test_default_fetch_bounds_response_reads(monkeypatch) -> None:
+    import asyncio
+
     import agentic_odi_connectors.rest.connector as rest_connector
+    import httpx
+    from agentic_odi_connectors.http import ConnectorHTTPClient
 
-    class _Response:
-        status = 200
-
-        def read(self, size=-1):
-            return b"x" * 100 if not size or size < 0 else b"x" * size
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
+    oversized = b"x" * (rest_connector.MAX_RESPONSE_BYTES + 1)
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=oversized))
     monkeypatch.setattr(
-        rest_connector.urllib.request, "urlopen", lambda req, timeout=None: _Response()
+        rest_connector,
+        "new_http_client",
+        lambda **_: ConnectorHTTPClient(transport=transport),
     )
 
     with pytest.raises(ValueError, match="exceeds"):
+        asyncio.run(rest_connector._default_fetch("GET", "https://api.example/x", {}, None, 1.0))
+
+
+def test_default_fetch_reads_through_the_shared_client(monkeypatch) -> None:
+    import asyncio
+
+    import agentic_odi_connectors.rest.connector as rest_connector
+    import httpx
+    from agentic_odi_connectors.http import ConnectorHTTPClient
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(201, content=b'{"ok": true}'))
+    monkeypatch.setattr(
+        rest_connector,
+        "new_http_client",
+        lambda **_: ConnectorHTTPClient(transport=transport),
+    )
+
+    status, body = asyncio.run(
         rest_connector._default_fetch("GET", "https://api.example/x", {}, None, 1.0)
+    )
+
+    assert status == 201
+    assert body == b'{"ok": true}'
+
+
+@pytest.mark.parametrize("bad_url", ["file:///etc/passwd", "ftp://example.com/x", "not-a-url"])
+def test_settings_reject_non_http_urls(bad_url: str) -> None:
+    with pytest.raises(ValueError):
+        RestConnectorSettings(url=bad_url)
+
+
+def test_default_fetch_rejects_a_file_url() -> None:
+    import asyncio
+
+    import agentic_odi_connectors.rest.connector as rest_connector
+
+    with pytest.raises(ValueError, match="http"):
+        asyncio.run(rest_connector._default_fetch("GET", "file:///etc/passwd", {}, None, 1.0))
 
 
 @pytest.mark.asyncio

@@ -8,13 +8,14 @@ injectable so tests never touch the network.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from agentic_odi_connectors.http import new_http_client
 from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
@@ -86,24 +87,42 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
-# Bound the default urllib transport like the canonical client: an endpoint
-# streaming unbounded bytes must not exhaust memory.
+# Bound the default transport: an endpoint streaming unbounded bytes must not
+# exhaust memory.
 MAX_RESPONSE_BYTES = 10_000_000
 
 
-def _default_fetch(
+def validate_http_url(url: str) -> str:
+    """Return ``url`` when it is an absolute http(s) URL, else raise.
+
+    ``urllib`` and httpx both accept ``file://``, so a connector pointed at one
+    would read the host's disk instead of a remote feed.
+    """
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        raise ValueError(f"connector url must be an absolute http(s) URL, got {url!r}")
+    return url
+
+
+async def _default_fetch(
     method: str,
     url: str,
     headers: dict[str, str],
     body: bytes | None,
     timeout: float,
 ) -> FetchResult:
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        payload = response.read(MAX_RESPONSE_BYTES + 1)
-        if len(payload) > MAX_RESPONSE_BYTES:
-            raise ValueError(f"response from {url} exceeds {MAX_RESPONSE_BYTES} bytes")
-        return int(response.status), payload
+    """Fetch over the shared connector client, streaming a bounded body."""
+    validate_http_url(url)
+    async with new_http_client() as client:
+        async with client.stream(
+            method, url, headers=headers, content=body, timeout=timeout
+        ) as response:
+            payload = bytearray()
+            async for chunk in response.aiter_bytes():
+                payload.extend(chunk)
+                if len(payload) > MAX_RESPONSE_BYTES:
+                    raise ValueError(f"response from {url} exceeds {MAX_RESPONSE_BYTES} bytes")
+            return response.status_code, bytes(payload)
 
 
 def _origin(url: str) -> tuple[str, str, int] | None:
@@ -153,20 +172,28 @@ class RestConnector(Connector):
         self.name = name
         self.settings = settings
         self.kind = kind or type(self).kind
-        self._fetch = fetcher or _default_fetch
+        self._fetcher = fetcher
 
-    def _request(self, url: str | None = None) -> FetchResult:
+    async def _request(self, url: str | None = None) -> FetchResult:
         body = None
         headers = dict(self.settings.headers)
         if self.settings.json_body is not None:
             body = json.dumps(self.settings.json_body).encode("utf-8")
             headers.setdefault("Content-Type", "application/json")
-        return self._fetch(
-            self.settings.method,
-            url or self.settings.url,
-            headers,
-            body,
-            self.settings.timeout,
+        target = url or self.settings.url
+        if self._fetcher is not None:
+            # Injected transports stay synchronous; run them off the event loop
+            # so a slow double never blocks other connector work.
+            return await asyncio.to_thread(
+                self._fetcher,
+                self.settings.method,
+                target,
+                headers,
+                body,
+                self.settings.timeout,
+            )
+        return await _default_fetch(
+            self.settings.method, target, headers, body, self.settings.timeout
         )
 
     def _next_url(self, payload: Any) -> str | None:
@@ -243,7 +270,7 @@ class RestConnector(Connector):
         """
         url = self._item_url(external_id)
         try:
-            status, body = self._request(url)
+            status, body = await self._request(url)
         except Exception:  # noqa: BLE001
             return None
         if not 200 <= status < 300:
@@ -291,7 +318,7 @@ class RestConnector(Connector):
         if cached is not None:
             return cached
         try:
-            status, _ = self._request()
+            status, _ = await self._request()
         except Exception as exc:  # noqa: BLE001
             result = HealthStatus(ok=False, message=str(exc))
         else:
@@ -310,7 +337,7 @@ class RestConnector(Connector):
         seen: set[str] = set()
         for _ in range(MAX_PAGES):
             try:
-                status, body = self._request(url)
+                status, body = await self._request(url)
             except Exception as exc:  # noqa: BLE001
                 batch.errors.append(str(exc))
                 return batch

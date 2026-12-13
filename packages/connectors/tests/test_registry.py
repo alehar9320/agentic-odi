@@ -108,3 +108,29 @@ def test_load_roundtrip(tmp_path: Path) -> None:
 
     assert len(loaded) == 1
     assert loaded[0].name == "gong"
+
+
+def test_save_writes_owner_only_permissions(tmp_path: Path) -> None:
+    registry = _registry(tmp_path)
+    registry.add(
+        ConnectorConfig(
+            name="gong",
+            kind="mcp",
+            settings={"url": "http://localhost:1/mcp", "headers": {"Authorization": "Bearer s"}},
+        )
+    )
+
+    assert registry.path.stat().st_mode & 0o777 == 0o600
+    assert [item.name for item in tmp_path.iterdir()] == ["connectors.json"]
+
+
+def test_save_leaves_no_temp_file_behind(tmp_path: Path) -> None:
+    registry = _registry(tmp_path)
+    registry.add(
+        ConnectorConfig(name="gong", kind="mcp", settings={"url": "http://localhost:1/mcp"})
+    )
+    registry.add(
+        ConnectorConfig(name="zoom", kind="mcp", settings={"url": "http://localhost:2/mcp"})
+    )
+
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["connectors.json"]

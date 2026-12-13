@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import urllib.parse
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ConfigurationError(ValueError):
@@ -113,6 +114,19 @@ class RestConnectorSettings(BaseModel):
     timeout: float = 10.0
     item_type: ItemType = "resource"
     pagination: PaginationSettings | None = None
+
+    @field_validator("url")
+    @classmethod
+    def _require_http_url(cls, value: str) -> str:
+        """Reject non-HTTP schemes so a config cannot read local files.
+
+        ``urllib`` happily opens ``file://`` URLs, so a connector pointed at
+        one would read the host's disk rather than a remote feed.
+        """
+        parts = urllib.parse.urlsplit(value)
+        if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+            raise ValueError(f"url must be an absolute http(s) URL, got {value!r}")
+        return value
 
 
 class ConnectorConfig(BaseModel):

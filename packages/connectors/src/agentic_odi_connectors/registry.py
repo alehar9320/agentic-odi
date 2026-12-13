@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -74,8 +77,24 @@ class ConnectorRegistry:
         return [ConnectorConfig.model_validate(item) for item in raw_connectors]
 
     def _save(self, connectors: list[ConnectorConfig]) -> None:
+        """Write the registry atomically, readable only by its owner.
+
+        The file holds connector credentials (headers, tokens), so it is
+        created ``0o600`` and swapped in with ``os.replace`` — a crash mid-write
+        must not leave a truncated registry or a world-readable secret file.
+        """
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"connectors": [item.model_dump(mode="json") for item in connectors]}
-        with self.path.open("w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
-            handle.write("\n")
+        data = json.dumps(payload, indent=2) + "\n"
+        fd, tmp_name = tempfile.mkstemp(dir=self.path.parent, prefix=".connectors-", suffix=".tmp")
+        try:
+            os.chmod(tmp_name, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, self.path)
+        finally:
+            # After a successful replace the temp name no longer exists.
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)

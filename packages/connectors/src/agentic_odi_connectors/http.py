@@ -23,7 +23,8 @@ import asyncio
 import math
 import os
 import random
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
@@ -203,6 +204,16 @@ class ConnectorHTTPClient:
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
         return await self._request("POST", url, **kwargs)
 
+    @asynccontextmanager
+    async def stream(self, method: str, url: str, **kwargs: Any) -> AsyncIterator[httpx.Response]:
+        """Stream one response so the caller can bound the body it reads.
+
+        Streaming spends no retry budget: the body is consumed as it arrives,
+        so a retry could not replay it.
+        """
+        async with self.client.stream(method, url, **kwargs) as response:
+            yield response
+
     async def aclose(self) -> None:
         await self.client.aclose()
 
@@ -213,15 +224,19 @@ class ConnectorHTTPClient:
         await self.aclose()
 
 
-def new_http_client() -> ConnectorHTTPClient:
+def new_http_client(*, transport: httpx.AsyncBaseTransport | None = None) -> ConnectorHTTPClient:
     """Build a new client from the connector HTTP environment variables.
 
     This is a factory: each call returns a distinct client with its own
     connection pool. The caller owns it and must close it — prefer
     ``async with new_http_client() as client:`` so the pool is released.
+
+    ``transport`` overrides the default network transport, so a test can
+    exercise the real client against ``httpx.MockTransport``.
     """
     return ConnectorHTTPClient(
         pool_size=_env_int(POOL_SIZE_ENV, DEFAULT_POOL_SIZE, minimum=1),
         timeout=_env_float(TIMEOUT_ENV, DEFAULT_TIMEOUT, minimum=0.001),
         retries=_env_int(RETRIES_ENV, DEFAULT_RETRIES, minimum=0),
+        transport=transport,
     )
