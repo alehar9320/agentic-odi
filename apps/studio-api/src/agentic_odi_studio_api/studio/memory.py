@@ -1163,28 +1163,23 @@ class StudioMemory:
         another: two jobs can carry the same outcome statement.
         """
         statement_hash = _statement_hash(statement)
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM score_plans WHERE conversation_id = ? AND statement_hash = ? "
+                "ORDER BY updated_at DESC",
+                (conversation_id, statement_hash),
+            ).fetchall()
+        plans = [self._score_plan_from_row(row) for row in rows]
         # A plan opened for one job answers only that job's score; a plan opened
         # for the conversation (no job) answers any job's score for the
         # statement. The reverse never holds, or two jobs' answers would merge.
-        job_clause = "job_id IS NULL" if job_id is None else "(job_id IS NULL OR job_id = ?)"
-        job_args: tuple[str, ...] = () if job_id is None else (job_id,)
-        with self._lock:
-            still_open = self._connection.execute(
-                "SELECT 1 FROM score_plans WHERE conversation_id = ? AND statement_hash = ? "
-                f"AND {job_clause} AND status = 'open' AND expires_at > ? LIMIT 1",
-                (conversation_id, statement_hash, *job_args, _now()),
-            ).fetchone()
-            if still_open is not None:
-                return None
-            row = self._connection.execute(
-                "SELECT * FROM score_plans WHERE conversation_id = ? AND statement_hash = ? "
-                f"AND {job_clause} AND status != 'open' ORDER BY updated_at DESC LIMIT 1",
-                (conversation_id, statement_hash, *job_args),
-            ).fetchone()
-        if row is None:
+        covers = [plan for plan in plans if plan.job_id is None or plan.job_id == job_id]
+        if any(plan.status == "open" and not plan.is_expired() for plan in covers):
             return None
-        plan = self._score_plan_from_row(row)
-        return None if plan.is_expired() else plan
+        for plan in covers:
+            if plan.status != "open" and not plan.is_expired():
+                return plan
+        return None
 
     def recent_resolved_score_plans(self, conversation_id: str, limit: int = 5) -> list[ScorePlan]:
         """The latest resolved plans, newest first, so the model can read them.
