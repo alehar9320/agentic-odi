@@ -228,6 +228,11 @@ describe("toCsv", () => {
     expect(csv).toContain("\"'=a,b\"");
   });
 
+  it("doubles an inner quote after the protective apostrophe", () => {
+    const csv = toCsv([shortRow(['="a'])]);
+    expect(csv).toContain("\"'=\"\"a\"");
+  });
+
   // The header promises a column count; a record missing a cell must keep the other
   // columns lined up rather than shifting them left.
   it("writes an empty cell, never the word undefined, when a record is short", () => {
