@@ -140,6 +140,12 @@ def test_search_refuses_an_empty_query(
         service.search(query)
 
 
+@pytest.mark.parametrize("limits", [{"per_group_limit": 0}, {"scan_limit": 0}])
+def test_search_refuses_nonpositive_limits(service: ODIService, limits: dict[str, int]) -> None:
+    with pytest.raises(ValidationError, match="positive"):
+        service.search(NEEDLE, **limits)
+
+
 def test_search_with_no_match_returns_no_groups(service: ODIService) -> None:
     service.add_job("Rotate a leaked secret")
 
@@ -227,6 +233,28 @@ def test_search_snippet_is_bounded_around_the_match(service: ODIService) -> None
     assert "needlephrase" in hit["snippet"]
     assert len(hit["snippet"]) <= 162
     assert hit["snippet"].startswith("…")
+
+
+def test_search_snippet_falls_back_to_the_head_when_only_the_source_matches(
+    service: ODIService,
+) -> None:
+    # The needle lands only in the evidence ``source_name`` (an extra), so it
+    # never appears in the ``label — body`` text the snippet is cut from; a
+    # long text then falls back to its bounded head instead of a window.
+    service.add_evidence(
+        source_name="needlephrase archive",
+        source_kind="mcp",
+        name="Long evidence " + "word " * 60,
+        content="filler " * 60,
+    )
+
+    result = service.search("needlephrase")
+
+    (hit,) = _groups_by_kind(result)["evidence"]["hits"]
+    assert hit["score"] == 25
+    assert hit["snippet"].startswith("Long evidence")
+    assert len(hit["snippet"]) == 161
+    assert hit["snippet"].endswith("…")
 
 
 def test_search_caps_each_group_and_reports_truncation(service: ODIService) -> None:

@@ -782,27 +782,35 @@ class ODIService:
             for job in jobs:
                 for outcome in self.repo.get_outcomes(job.id):
                     yield "outcome", outcome.id, outcome.statement, "", ()
-            for record in self.repo.list_evidence():
-                yield "evidence", record.id, record.name, record.content, (record.source_name,)
-            for record in self.repo.list_observations():
-                yield "observation", record.id, record.text, "", ()
-            for record in jobs:
-                yield "job", record.id, record.name, record.description or "", ()
-            for record in self.repo.list_steps():
+            for evidence in self.repo.list_evidence():
+                yield (
+                    "evidence",
+                    evidence.id,
+                    evidence.name,
+                    evidence.content,
+                    (evidence.source_name,),
+                )
+            for observation in self.repo.list_observations():
+                yield "observation", observation.id, observation.text, "", ()
+            for job in jobs:
+                yield "job", job.id, job.name, job.description or "", ()
+            for step in self.repo.list_steps():
                 yield (
                     "step",
-                    record.id,
-                    record.name,
-                    record.stage.value if record.stage is not None else "",
+                    step.id,
+                    step.name,
+                    step.stage.value if step.stage is not None else "",
                     (),
                 )
-            for record in self.repo.list_segments():
+            for segment in self.repo.list_segments():
                 body = " ".join(
-                    part for part in (record.people, record.job_statement, record.rationale) if part
+                    part
+                    for part in (segment.people, segment.job_statement, segment.rationale)
+                    if part
                 )
-                yield "segment", record.id, record.name, body, ()
-            for record in self.repo.list_strategies():
-                yield "strategy", record.id, record.kind.value, record.thesis, ()
+                yield "segment", segment.id, segment.name, body, ()
+            for strategy in self.repo.list_strategies():
+                yield "strategy", strategy.id, strategy.kind.value, strategy.thesis, ()
 
         hits_by_kind: dict[str, list[dict[str, Any]]] = {kind: [] for kind in _SEARCH_KIND_ORDER}
         totals: dict[str, int] = {kind: 0 for kind in _SEARCH_KIND_ORDER}
