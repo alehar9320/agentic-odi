@@ -621,6 +621,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/decisions/memo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Decision Memo
+         * @description Assemble the decision memo from what is already recorded.
+         *
+         *     A read-only projection: it writes nothing and invokes no provider. Every
+         *     section is a projection of rows that already exist; a missing one is omitted
+         *     with a one-line reason, never placeholder prose and never a zero.
+         *
+         *     ``format=html`` returns the same facts as a standalone, printable document
+         *     that carries the supplied timestamp and the store's schema version, so the
+         *     Studio's download action and the CLI export share one projection.
+         */
+        post: operations["post_decision_memo_api_decisions_memo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/decisions/review": {
         parameters: {
             query?: never;
@@ -639,6 +667,30 @@ export interface paths {
          *     ``today`` is supplied so the elapsed-days figure is reproducible.
          */
         post: operations["post_decision_review_api_decisions_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/{decision_id}/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Decision Message
+         * @description Cut the decision's memo to a short, pasteable stakeholder message.
+         *
+         *     A read-only projection: it writes nothing and sends nothing. The largest
+         *     unknown is never dropped for length; a budget that cannot fit it is a 422,
+         *     not a silently caveat-free message.
+         */
+        get: operations["get_decision_message_api_decisions__decision_id__message_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3246,6 +3298,27 @@ export interface components {
             reason: string;
         };
         /**
+         * RenderMemoRequest
+         * @description Assemble the decision memo from what is already recorded.
+         */
+        RenderMemoRequest: {
+            /** Decision Id */
+            decision_id: string;
+            /**
+             * Format
+             * @default md
+             * @enum {string}
+             */
+            format: "md" | "html";
+            /** Generated At */
+            generated_at?: string | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+        };
+        /**
          * ReviewDecisionRequest
          * @description Re-examine a past decision against today's numbers.
          */
@@ -5176,6 +5249,41 @@ export interface operations {
             };
         };
     };
+    post_decision_memo_api_decisions_memo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenderMemoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     post_decision_review_api_decisions_review_post: {
         parameters: {
             query?: never;
@@ -5188,6 +5296,43 @@ export interface operations {
                 "application/json": components["schemas"]["ReviewDecisionRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_decision_message_api_decisions__decision_id__message_get: {
+        parameters: {
+            query?: {
+                channel?: string;
+                link?: string | null;
+                mcp_url?: string;
+            };
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

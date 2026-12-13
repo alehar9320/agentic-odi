@@ -2862,6 +2862,46 @@
         "title": "RejectedOptionRequest",
         "type": "object"
       },
+      "RenderMemoRequest": {
+        "description": "Assemble the decision memo from what is already recorded.",
+        "properties": {
+          "decision_id": {
+            "minLength": 1,
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "format": {
+            "default": "md",
+            "enum": [
+              "md",
+              "html"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id"
+        ],
+        "title": "RenderMemoRequest",
+        "type": "object"
+      },
       "ReviewDecisionRequest": {
         "description": "Re-examine a past decision against today's numbers.",
         "properties": {
@@ -6134,6 +6174,47 @@
         "summary": "Post Decision"
       }
     },
+    "/api/decisions/memo": {
+      "post": {
+        "description": "Assemble the decision memo from what is already recorded.\n\nA read-only projection: it writes nothing and invokes no provider. Every\nsection is a projection of rows that already exist; a missing one is omitted\nwith a one-line reason, never placeholder prose and never a zero.\n\n``format=html`` returns the same facts as a standalone, printable document\nthat carries the supplied timestamp and the store's schema version, so the\nStudio's download action and the CLI export share one projection.",
+        "operationId": "post_decision_memo_api_decisions_memo_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderMemoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Decision Memo Api Decisions Memo Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Decision Memo"
+      }
+    },
     "/api/decisions/review": {
       "post": {
         "description": "Re-examine a past decision against today's numbers.\n\nA read-only projection: it writes nothing, not even a review record. Each\nchosen outcome is improved, degraded, no change, no evidence, or orphaned.\n``today`` is supplied so the elapsed-days figure is reproducible.",
@@ -6173,6 +6254,84 @@
           }
         },
         "summary": "Post Decision Review"
+      }
+    },
+    "/api/decisions/{decision_id}/message": {
+      "get": {
+        "description": "Cut the decision's memo to a short, pasteable stakeholder message.\n\nA read-only projection: it writes nothing and sends nothing. The largest\nunknown is never dropped for length; a budget that cannot fit it is a 422,\nnot a silently caveat-free message.",
+        "operationId": "get_decision_message_api_decisions__decision_id__message_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "title": "Decision Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "slack",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "link",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Link"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Mcp Url",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Decision Message Api Decisions  Decision Id  Message Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Decision Message"
       }
     },
     "/api/diagnostics": {

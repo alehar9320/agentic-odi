@@ -1426,6 +1426,25 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["proposal_id"],
                 "type": "object",
             },
+            "render_memo": {
+                "additionalProperties": False,
+                "properties": {"decision_id": {"type": "string"}},
+                "required": ["decision_id"],
+                "type": "object",
+            },
+            "render_stakeholder_message": {
+                "additionalProperties": False,
+                "properties": {
+                    "channel": {"default": "slack", "type": "string"},
+                    "decision_id": {"type": "string"},
+                    "link": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                },
+                "required": ["decision_id"],
+                "type": "object",
+            },
             "review_decision": {
                 "additionalProperties": False,
                 "properties": {
@@ -2752,6 +2771,22 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The rejected OutcomeProposal.",
                 "stage": "2",
                 "summary": "Reject a proposal; nothing is written to the ODI store.",
+            },
+            "render_memo": {
+                "arguments": ["decision_id"],
+                "effect": "read",
+                "required": ["decision_id"],
+                "returns": "The rendered memo markdown. A missing section is omitted with a one-line reason; no number is invented and none is rendered as zero.",
+                "stage": "6",
+                "summary": "Assemble the decision memo from what is already recorded: the decision, why now, the evidence with citations, the rejected options, the value, the success criteria and bet, and the holes.",
+            },
+            "render_stakeholder_message": {
+                "arguments": ["channel", "decision_id", "link"],
+                "effect": "read",
+                "required": ["decision_id"],
+                "returns": "The message body and word count. The largest unknown is never dropped; a budget that cannot fit it fails rather than omitting it.",
+                "stage": "6",
+                "summary": "Cut a decision's memo to a short, pasteable stakeholder message within a channel's word budget: what we found, what we are doing, what it is worth, the largest unknown, and a link.",
             },
             "review_decision": {
                 "arguments": ["decision_id", "today"],

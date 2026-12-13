@@ -39,6 +39,8 @@ from agentic_odi_core import (
     JobNotFoundError,
     JobStage,
     Link,
+    MemoDecisionNotFoundError,
+    MessageBudgetError,
     OdiError,
     ODIService,
     Outcome,
@@ -81,6 +83,9 @@ from agentic_odi_core import (
 )
 from agentic_odi_core import (
     reject_candidate as reject_candidate_impl,
+)
+from agentic_odi_core import (
+    render_memo as render_memo_text,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
@@ -2013,6 +2018,41 @@ def review_decision(decision_id: str, today: str) -> str:
         ],
     }
     return json.dumps(payload)
+
+
+@mcp.tool
+def render_memo(decision_id: str) -> str:
+    """Assemble the decision memo from what is already recorded."""
+    try:
+        memo = get_service().build_memo(decision_id)
+    except MemoDecisionNotFoundError:
+        return _decision_not_found(decision_id)
+    return render_memo_text(memo)
+
+
+@mcp.tool
+def render_stakeholder_message(
+    decision_id: str, channel: str = "slack", link: str | None = None
+) -> str:
+    """Cut a decision's memo to a short, pasteable stakeholder message."""
+    try:
+        message = get_service().build_stakeholder_message(decision_id, channel=channel, link=link)
+    except MemoDecisionNotFoundError:
+        return _decision_not_found(decision_id)
+    except MessageBudgetError as exc:
+        return _fail(exc)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return json.dumps(
+        {
+            "decision_id": decision_id,
+            "channel": message.channel,
+            "subject": message.subject,
+            "body": message.body,
+            "word_count": message.word_count,
+            "dropped": list(message.dropped),
+        }
+    )
 
 
 @mcp.tool
