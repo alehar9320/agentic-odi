@@ -654,6 +654,25 @@ def test_http_helpers_surface_an_http_error_status(monkeypatch, tmp_path):
     assert "server boom" in payload
 
 
+def test_http_helpers_never_echo_the_token_from_an_error_body(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(
+            {"error": {"message": "bad header: Bearer tok123"}}, status_code=401
+        ),
+    )
+
+    ok, payload = doctor._get("http://x", 0.01)
+
+    assert ok is False
+    assert "tok123" not in payload
+    assert "***" in payload
+
+
 def test_studio_api_warns_with_the_status_when_the_probe_is_rejected(monkeypatch):
     studio = doctor.StudioState(reachable=True)
     monkeypatch.setattr(doctor, "_get", lambda url, timeout: (False, "HTTP 401: Unauthorized"))
