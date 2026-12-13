@@ -174,7 +174,7 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
         log.warning("MCP canvas hydration failed entirely: %s", exc)
         warnings.append(f"MCP hydration error: {exc}")
 
-    if not jobs:
+    if not jobs and not scheduled_work and not evidence:
         # The server answered: either it has no work, or nothing it sent was
         # usable. Both are empty, not the prototype dressed up as the user's.
         return {
@@ -182,6 +182,7 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
             "steps": [],
             "outcomes": [],
             "evidence": [],
+            "scheduled_work": [],
             "source": "mcp",
             "warnings": warnings,
             "provenance": _provenance(
