@@ -6,6 +6,7 @@ import pytest
 from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import JobNotFoundError, ODIService
+from pydantic import ValidationError as PydanticValidationError
 
 
 def _service_with_job() -> tuple[ODIService, str]:
@@ -155,7 +156,7 @@ def test_a_score_edit_clears_the_stale_band() -> None:
     assert edited.opportunity_score == 11.0
 
 
-def _banded_outcome() -> tuple[ODIService, str]:
+def _banded_outcome_with_inputs() -> tuple[ODIService, str]:
     """An outcome with a stored band and its 40 retained paired inputs (B3/B3.1)."""
     service, job_id = _service_with_job()
     outcome = service.add_outcome(
@@ -169,10 +170,11 @@ def _banded_outcome() -> tuple[ODIService, str]:
 
 
 def test_a_rejected_update_does_not_delete_retained_survey_inputs() -> None:
-    service, outcome_id = _banded_outcome()
+    service, outcome_id = _banded_outcome_with_inputs()
     assert service.get_outcome_inputs(outcome_id) is not None
 
-    with pytest.raises(Exception) as caught:
+    # The repository validates the merged record and raises before any write.
+    with pytest.raises(PydanticValidationError) as caught:
         service.update_outcome(outcome_id, {"importance": 9.0, "importance_n": 0})
 
     assert "importance_n" in str(caught.value)
@@ -186,9 +188,9 @@ def test_a_rejected_update_does_not_delete_retained_survey_inputs() -> None:
 
 
 def test_a_rejected_satisfaction_update_does_not_delete_retained_inputs() -> None:
-    service, outcome_id = _banded_outcome()
+    service, outcome_id = _banded_outcome_with_inputs()
 
-    with pytest.raises(Exception) as caught:
+    with pytest.raises(PydanticValidationError) as caught:
         service.update_outcome(outcome_id, {"satisfaction": 9.0, "satisfaction_n": 0})
 
     assert "satisfaction_n" in str(caught.value)
@@ -202,7 +204,7 @@ def test_a_rejected_satisfaction_update_does_not_delete_retained_inputs() -> Non
 
 
 def test_an_accepted_score_edit_deletes_the_retained_survey_inputs() -> None:
-    service, outcome_id = _banded_outcome()
+    service, outcome_id = _banded_outcome_with_inputs()
 
     service.update_outcome(outcome_id, {"importance": 9.0})
 
@@ -211,7 +213,7 @@ def test_an_accepted_score_edit_deletes_the_retained_survey_inputs() -> None:
 
 
 def test_an_accepted_method_change_deletes_the_retained_survey_inputs() -> None:
-    service, outcome_id = _banded_outcome()
+    service, outcome_id = _banded_outcome_with_inputs()
 
     service.update_outcome(outcome_id, {"score_method": "import"})
 
