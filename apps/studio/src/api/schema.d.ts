@@ -1635,6 +1635,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session/conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Active Conversation
+         * @description Return the active thread remembered by this local Studio sidecar.
+         */
+        get: operations["get_active_conversation_api_session_conversation_get"];
+        /**
+         * Put Active Conversation
+         * @description Remember or clear the active thread for clients of this sidecar.
+         */
+        put: operations["put_active_conversation_api_session_conversation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -2601,6 +2625,16 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** ConversationPreferenceResponse */
+        ConversationPreferenceResponse: {
+            /** Conversation Id */
+            conversation_id?: string | null;
+        };
+        /** ConversationPreferenceUpdate */
+        ConversationPreferenceUpdate: {
+            /** Conversation Id */
+            conversation_id?: string | null;
         };
         /** ConversationResponse */
         ConversationResponse: {
@@ -7521,6 +7555,59 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_active_conversation_api_session_conversation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPreferenceResponse"];
+                };
+            };
+        };
+    };
+    put_active_conversation_api_session_conversation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationPreferenceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPreferenceResponse"];
                 };
             };
             /** @description Validation Error */
