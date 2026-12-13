@@ -1278,6 +1278,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/contract/test_workflow_analysis.py` | — no direct source pair |
 | `tests/e2e/__init__.py` | — no direct source pair |
 | `tests/e2e/test_spine.py` | `packages/core/src/agentic_odi_core/factory.py` |
+| `tests/scripts/test_addressing_ai_review_comments_skill.py` | — no direct source pair |
 | `tests/scripts/test_artifact_a11y.py` | `scripts/artifact_a11y.py` |
 | `tests/scripts/test_artifact_inventory.py` | `scripts/artifact_renderers.py` |
 | `tests/scripts/test_assistant_ui_ledger.py` | `scripts/assistant_ui_ledger.py`<br>`scripts/doc_check.py` |
