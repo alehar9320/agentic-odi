@@ -10,9 +10,10 @@ BASE_URL_DEFAULT="https://github.com/alehar9320/agentic-odi/releases"
 API_BASE_DEFAULT="https://api.github.com/repos/alehar9320/agentic-odi"
 
 # Pinned updater pubkey (minisign base64 line). Must match
-# apps/studio/src-tauri/tauri.conf.json plugins.updater.pubkey and
-# UPDATE_SIGNING_PUBKEY in apps/cli/src/agentic_odi_cli/update.py;
-# scripts/tests/install_e2e.sh asserts the tauri.conf.json equality.
+# apps/studio/src-tauri/tauri.conf.json plugins.updater.pubkey;
+# scripts/tests/install_e2e.sh and tests/scripts/test_installer_signature_pins.py
+# assert the equality. The CLI updater does not verify signatures yet, so it
+# holds no second copy of the key to drift from this one.
 UPDATE_PUBKEY="RWRkysDP8OfRuHp1s4+h23VFsa/hrj48dNCX3PduOW1xVVNQewjjVZL7"
 
 # The download directory must outlive main() so the EXIT trap can clean it up
