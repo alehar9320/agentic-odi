@@ -45,7 +45,7 @@ from agentic_odi_core.memo import (
     render_memo_markdown,
     render_stakeholder_message,
 )
-from agentic_odi_core.models import Decision, Evidence, Outcome, Rejection
+from agentic_odi_core.models import Bet, Decision, Evidence, Outcome, Rejection
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.schema import SCHEMA_VERSION
 from agentic_odi_core.services import ODIService
@@ -779,17 +779,19 @@ def test_a_bet_for_another_chosen_outcome_is_not_hidden() -> None:
         decided_at="2026-01-02T00:00:00Z",
     )
 
-    class _BetForOut2:
-        outcome_id = "out-2"
-        hypothesis = "Install failures halve"
-        target = 2.0
-        measure_by = "2026-05-01"
-
+    bet_record = Bet(
+        decision_id="dec-1",
+        outcome_id="out-2",
+        hypothesis="Install failures halve",
+        baseline=3.0,
+        target=2.0,
+        measure_by="2026-05-01",
+    )
     memo = build_memo(
         decision,
         outcomes=_UNSIZED_OUTCOMES,
         evidence=(),
-        bets=(_BetForOut2(),),
+        bets=(bet_record,),
     )
     assert memo.bet is not None
     assert memo.bet.outcome_id == "out-2"
