@@ -7,6 +7,7 @@ import sqlite3
 
 import pytest
 from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -16,6 +17,7 @@ from agentic_odi_core.models import (
     CustomerValue,
     Direction,
     Evidence,
+    Interview,
     Job,
     Link,
     Outcome,
@@ -28,6 +30,7 @@ from agentic_odi_core.models import (
     Strategy,
     StrategyKind,
 )
+from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 
@@ -1006,3 +1009,89 @@ def test_nested_transactions_do_not_deadlock_and_roll_back_cleanly(tmp_path) -> 
         repo.add_job(Job(id="job-3", name="Onboard suppliers"))
 
     assert [job.id for job in repo.list_jobs()] == ["job-1", "job-3"]
+
+
+def test_clear_inside_transaction_rolls_back_on_error(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path=db)
+    repo.add_job(Job(id="job-1", name="Onboard customers"))
+
+    with pytest.raises(RuntimeError):
+        with repo.transaction():
+            repo.clear()
+            assert repo.list_jobs() == []
+            raise RuntimeError("abort clear")
+
+    assert repo.store.conn.in_transaction is False
+    assert [job.id for job in repo.list_jobs()] == ["job-1"]
+    reopened = SQLiteRepository(db_path=db)
+    assert [job.id for job in reopened.list_jobs()] == ["job-1"]
+
+
+def test_in_memory_transaction_rolls_back_in_place_mutations_and_logs_only_class(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo = InMemoryRepository()
+    signal = Signal(
+        id="sig-1",
+        kind=SignalKind.OUTCOME_SCORED,
+        title="Outcome scored",
+        subject_kind="outcome",
+        subject_id="out-1",
+        fingerprint="fp-1",
+    )
+    repo.add_signal(signal)
+    repo.add_interview(
+        Interview(
+            id="int-1", job_id="job-1", title="Customer call", participant_label="Participant 1"
+        )
+    )
+    repo.add_evidence(
+        Evidence(
+            id="ev-1",
+            source_kind="interview",
+            source_name="call",
+            name="quote",
+            content="took too long",
+            raw={"interview_id": "int-1", "quote_id": "q-1"},
+        )
+    )
+    caplog.set_level(logging.WARNING, logger="agentic_odi_core.repository")
+
+    with pytest.raises(OdiValidationError):
+        with repo.transaction():
+            repo.mark_signal_read("sig-1")
+            repo.dismiss_signal("sig-1")
+            repo.delete_interview("int-1")
+            raise OdiValidationError("respondent 'alice@example.com' already answered")
+
+    restored_signal = repo.get_signal("sig-1")
+    assert restored_signal is not None
+    assert restored_signal.read_at is None
+    assert restored_signal.dismissed_at is None
+    assert repo.get_interview("int-1") is not None
+    restored_evidence = repo.get_evidence("ev-1")
+    assert restored_evidence is not None
+    assert restored_evidence.raw["quote_id"] == "q-1"
+    assert len(caplog.records) == 1
+    assert "ValidationError" in caplog.records[0].getMessage()
+    assert "alice@example.com" not in caplog.records[0].getMessage()
+    assert caplog.records[0].exc_info is None
+
+
+def test_sqlite_transaction_rollback_logs_only_class_without_message(
+    tmp_path, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo = SQLiteRepository(db_path=str(tmp_path / "odi.db"))
+    caplog.set_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository")
+
+    with pytest.raises(OdiValidationError):
+        with repo.transaction():
+            repo.add_job(Job(id="job-1", name="Onboard customers"))
+            raise OdiValidationError("respondent 'alice@example.com' already answered")
+
+    assert repo.list_jobs() == []
+    assert len(caplog.records) == 1
+    assert "ValidationError" in caplog.records[0].getMessage()
+    assert "alice@example.com" not in caplog.records[0].getMessage()
+    assert caplog.records[0].exc_info is None

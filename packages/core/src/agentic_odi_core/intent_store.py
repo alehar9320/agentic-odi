@@ -45,6 +45,7 @@ class IntentStore:
         self.conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
         self._closed = False
         self._tx_depth = 0
+        self._pending_checkpoints: set[int] = set()
         try:
             # Gate the boot before anything else touches the file. A pragma or a
             # migration on a damaged file raises a bare DatabaseError; the gate
@@ -236,23 +237,32 @@ class IntentStore:
         else:
             self.conn.execute(f"SAVEPOINT {savepoint}")
         self._tx_depth += 1
+        committed_outer = False
         try:
             yield
-        except BaseException:
-            self._tx_depth -= 1
             if outermost:
+                self.conn.commit()
+                committed_outer = True
+            else:
+                self.conn.execute(f"RELEASE {savepoint}")
+                if self._tx_depth in self._pending_checkpoints:
+                    self._pending_checkpoints.discard(self._tx_depth)
+                    self._pending_checkpoints.add(self._tx_depth - 1)
+        except BaseException:
+            if outermost:
+                self._pending_checkpoints.clear()
                 if self.conn.in_transaction:
                     self.conn.rollback()
             else:
+                self._pending_checkpoints.discard(self._tx_depth)
                 self.conn.execute(f"ROLLBACK TO {savepoint}")
                 self.conn.execute(f"RELEASE {savepoint}")
             raise
-        else:
+        finally:
             self._tx_depth -= 1
-            if outermost:
-                self.conn.commit()
-            else:
-                self.conn.execute(f"RELEASE {savepoint}")
+        if committed_outer and self._pending_checkpoints:
+            self._pending_checkpoints.clear()
+            self.checkpoint("PASSIVE")
 
     def get_stream(
         self,
@@ -405,14 +415,23 @@ class IntentStore:
         ).fetchone()
         return int(row[0]) if row else 0
 
+    def _delete_rows(self, workspace_id: str | None) -> None:
+        if workspace_id is None:
+            self.conn.execute("DELETE FROM events")
+            self.conn.execute("DELETE FROM sync_state")
+        else:
+            self.conn.execute("DELETE FROM events WHERE workspace_id = ?", (workspace_id,))
+            self.conn.execute("DELETE FROM sync_state WHERE workspace_id = ?", (workspace_id,))
+
     def clear(self, *, workspace_id: str | None = None) -> None:
+        if self._tx_depth > 0:
+            # Inside write_transaction(): keep the delete inside the enclosing
+            # transaction and defer the WAL checkpoint until it commits.
+            self._delete_rows(workspace_id)
+            self._pending_checkpoints.add(self._tx_depth)
+            return
         with self.conn:
-            if workspace_id is None:
-                self.conn.execute("DELETE FROM events")
-                self.conn.execute("DELETE FROM sync_state")
-            else:
-                self.conn.execute("DELETE FROM events WHERE workspace_id = ?", (workspace_id,))
-                self.conn.execute("DELETE FROM sync_state WHERE workspace_id = ?", (workspace_id,))
+            self._delete_rows(workspace_id)
         # A bulk delete leaves a large log behind; fold it back now rather than
         # waiting for the next auto-checkpoint.
         self.checkpoint("PASSIVE")

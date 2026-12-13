@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import logging
@@ -1614,18 +1615,20 @@ class InMemoryRepository:
     def transaction(self) -> Iterator[None]:
         """Snapshot the in-memory tables and restore them if the block fails.
 
-        The copies are shallow: repository writes replace a value or drop a
-        key, they never mutate a stored record in place, so a copy per table is
-        enough to restore the pre-block state.
+        Uses a deep snapshot so in-place mutations to stored records (such as
+        ``Signal.read_at`` or ``Evidence.raw``) are also rolled back.
         """
         snapshot = {
-            name: value.copy() if isinstance(value, (dict, list, set)) else value
+            name: copy.deepcopy(value) if isinstance(value, (dict, list, set)) else value
             for name, value in vars(self).items()
         }
         try:
             yield
-        except BaseException:
-            log.exception("transaction failed; restored the in-memory snapshot")
+        except BaseException as exc:
+            log.warning(
+                "in-memory transaction rolled back (%s)",
+                type(exc).__name__,
+            )
             vars(self).clear()
             vars(self).update(snapshot)
             raise

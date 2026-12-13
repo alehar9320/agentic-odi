@@ -2075,8 +2075,11 @@ class SQLiteRepository(Repository):
             try:
                 with self.store.write_transaction():
                     yield
-            except BaseException:
-                log.exception("transaction failed; reloaded the projection from the surviving log")
+            except BaseException as exc:
+                log.warning(
+                    "sqlite transaction rolled back (%s)",
+                    type(exc).__name__,
+                )
                 self._load_snapshot()
                 raise
 
