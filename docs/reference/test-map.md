@@ -163,6 +163,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_roadmap.py` | C7 / C7.2 (ALH-38, ALH-160): the roadmap derivation endpoint. |
 | `apps/studio-api/tests/test_studio_router.py` | Tests for successful passthrough responses from the Studio router. |
 | `apps/studio-api/tests/test_studio_schedule_retry.py` | The schedule route tells the truth about a failed run, not just its status. |
+| `apps/studio-api/tests/test_studio_search.py` | ``GET /api/search``: grouped, bounded search over every stored artifact (#538). |
 | `apps/studio-api/tests/test_studio_secrets.py` | The model key leaves the browser for the sidecar's write-only store. |
 | `apps/studio-api/tests/test_studio_segments.py` | Stages 5 and 6 through the sidecar: the same records under both backends. |
 | `apps/studio-api/tests/test_studio_settings.py` | The settings surface owns no secret; the write-only store does. |
@@ -480,6 +481,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_schema.py` | — |
 | `packages/core/tests/test_schema_version.py` | ALH-53 / F1 — a schema version you can migrate. |
 | `packages/core/tests/test_score_history.py` | A score keeps its history, so "did it move?" is a subtraction. |
+| `packages/core/tests/test_search.py` | Cross-artifact search over the ODI store (#538, epic #325). |
 | `packages/core/tests/test_segmentation.py` | Tests for Stage 5: outcome-based segmentation. |
 | `packages/core/tests/test_segments_service.py` | Tests for the Stage 5 and Stage 6 service surface. |
 | `packages/core/tests/test_segments_staleness.py` | Tests for the staleness rule on derived artifacts. |

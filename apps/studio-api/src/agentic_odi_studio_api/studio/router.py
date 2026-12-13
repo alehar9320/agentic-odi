@@ -147,6 +147,7 @@ from agentic_odi_studio_api.studio.schemas import (
     SaveConfigRequest,
     ScheduleWorkRequest,
     ScoreItem,
+    SearchResponseOut,
     SetOutcomeValueRequest,
     SettingsResponse,
     SettingsUpdateRequest,
@@ -725,6 +726,27 @@ def featured_marketplace(
         cached=False,
         types=CONNECTION_TYPES,
     )
+
+
+@router.get("/search", response_model=SearchResponseOut)
+def search_artifacts(
+    request: Request,
+    q: str = Query(
+        description="Case-insensitive substring to match against every stored artifact."
+    ),
+) -> SearchResponseOut:
+    # The local store only: there is no MCP search tool in the contract, and
+    # #538 scopes this route to ODIService.search (#539 owns the UI).
+    if not q.strip():
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message="q must not be empty",
+                suggestion="Pass a non-empty q, e.g. /api/search?q=secret.",
+            ),
+            status_code=400,
+        )
+    return SearchResponseOut(**_service(request).search(q))
 
 
 @router.get("/connectors")
