@@ -15,6 +15,7 @@ from agentic_odi_core.models import (
     V2MOM,
     Alternative,
     AlternativeLink,
+    Bet,
     BetRecord,
     Brief,
     BusinessValue,
@@ -24,6 +25,7 @@ from agentic_odi_core.models import (
     Conversation,
     CustomerOutcome,
     CustomerValue,
+    Decision,
     DecisionRecord,
     Evidence,
     ExtractedCandidate,
@@ -48,6 +50,12 @@ from agentic_odi_core.models import (
     ValueMetric,
 )
 
+#: The version of the canonical entity schema. It is stamped on exported
+#: artifacts (M3-11.2/ALH-171) so a file says which shape it was read from. It
+#: is a code-owned constant, not a measurement: bump it when a persisted field's
+#: meaning changes.
+SCHEMA_VERSION = 1
+
 _SCHEMA_MODELS: dict[str, type[BaseModel]] = {
     "Job": Job,
     "Step": Step,
@@ -57,9 +65,12 @@ _SCHEMA_MODELS: dict[str, type[BaseModel]] = {
     "CustomerValue": CustomerValue,
     "BusinessValue": BusinessValue,
     "CustomerOutcome": CustomerOutcome,
+    "Decision": Decision,
     "Alternative": Alternative,
     "AlternativeLink": AlternativeLink,
     "Evidence": Evidence,
+    "ScoreSnapshot": ScoreSnapshot,
+    "Bet": Bet,
     "OutcomeCandidate": OutcomeCandidate,
     "ExtractedCandidate": ExtractedCandidate,
     "DecisionRecord": DecisionRecord,
@@ -71,7 +82,6 @@ _SCHEMA_MODELS: dict[str, type[BaseModel]] = {
     "Study": Study,
     "V2MOM": V2MOM,
     "ScheduledWork": ScheduledWork,
-    "ScoreSnapshot": ScoreSnapshot,
     "SurveyInputSet": SurveyInputSet,
     "Interview": Interview,
     "InterviewQuote": InterviewQuote,
