@@ -328,7 +328,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/boot.test.ts` | — |
 | `apps/studio/src/lib/brandCopy.test.ts` | The name appears once, in the bar. This test is what keeps it that way. |
 | `apps/studio/src/lib/brief.test.ts` | The decision brief is the document a review reads, so these tests hold it to |
-| `apps/studio/src/lib/canvasProvenance.test.ts` | — |
+| `apps/studio/src/lib/canvasProvenance.test.ts` | A live board in IndexedDB and a live board on a sidecar both carry |
 | `apps/studio/src/lib/changelogRead.test.ts` | — |
 | `apps/studio/src/lib/commands.test.ts` | — |
 | `apps/studio/src/lib/cspViolation.test.ts` | — |
