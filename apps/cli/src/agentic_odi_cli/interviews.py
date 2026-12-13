@@ -13,9 +13,14 @@ from typing import Any
 
 import typer
 
-from agentic_odi_cli.backend import run_tool
+from agentic_odi_cli.backend import BackendError, call_tool, run_tool
+from agentic_odi_cli.prompt import EndOfInput as _EndOfInput
+from agentic_odi_cli.prompt import read_line as _read_line
+from agentic_odi_cli.prompt import read_score as _read_score
+from agentic_odi_cli.prompt import warn as _warn
 from agentic_odi_cli.render import (
     render_candidate,
+    render_candidate_acceptance,
     render_candidate_list,
     render_candidate_merge,
     render_deleted,
@@ -23,6 +28,8 @@ from agentic_odi_cli.render import (
     render_interview,
     render_interview_list,
     render_quote_list,
+    render_review_prompt,
+    render_review_summary,
     render_saved,
 )
 
@@ -277,14 +284,18 @@ def delete_candidate(
 
 @candidates_app.command("accept")
 def accept_candidate(
-    candidate_id: str = typer.Argument(..., help="Candidate ID"),
-    importance: float = typer.Option(..., min=1.0, max=10.0, help="Importance score (1-10)"),
-    satisfaction: float = typer.Option(..., min=1.0, max=10.0, help="Satisfaction score (1-10)"),
-    statement: str | None = typer.Option(None, help="An edited statement to accept instead."),
-    step_id: str | None = typer.Option(None, help="Optional Step ID to attach the outcome to."),
+    candidate_id: str = typer.Argument(..., help="Outcome candidate ID"),
+    importance: float = typer.Option(..., help="Importance score, 1.0 to 10.0"),
+    satisfaction: float = typer.Option(..., help="Current satisfaction, 1.0 to 10.0"),
+    statement: str | None = typer.Option(None, help="Edit the statement before accepting"),
+    step_id: str | None = typer.Option(None, help="Job-map Step the new outcome belongs to"),
     json_output: bool = JSON_OPTION,
 ) -> None:
-    """Accept a candidate, creating exactly one Outcome."""
+    """Accept a candidate into exactly one outcome, with its quote as evidence.
+
+    The statement is validated before anything is written; accepting twice
+    returns the first outcome, so a retry never duplicates it.
+    """
     args: dict[str, Any] = {
         "candidate_id": candidate_id,
         "importance": importance,
@@ -294,37 +305,44 @@ def accept_candidate(
         args["statement"] = statement
     if step_id is not None:
         args["step_id"] = step_id
-    outcome = run_tool("accept_candidate", args)
-    if json_output:
-        typer.echo(json.dumps(outcome, indent=2))
-    else:
-        typer.echo(
-            f"Outcome created: {outcome.get('id') if isinstance(outcome, dict) else outcome}"
-        )
+    typer.echo(render_candidate_acceptance(run_tool("accept_candidate", args), as_json=json_output))
 
 
 @candidates_app.command("reject")
 def reject_candidate(
-    candidate_id: str = typer.Argument(..., help="Candidate ID"),
-    reason: str = typer.Option(..., help="Why the candidate is rejected (required)."),
+    candidate_id: str = typer.Argument(..., help="Outcome candidate ID"),
+    reason: str = typer.Option(..., help="Why the candidate is rejected (required)"),
     json_output: bool = JSON_OPTION,
 ) -> None:
-    """Reject a candidate. The reason is required and kept."""
-    candidate = run_tool("reject_candidate", {"candidate_id": candidate_id, "reason": reason})
-    typer.echo(render_candidate(candidate, as_json=json_output))
+    """Reject a candidate, keeping it and the reason beside its quote."""
+    typer.echo(
+        render_candidate(
+            run_tool("reject_candidate", {"candidate_id": candidate_id, "reason": reason}),
+            as_json=json_output,
+        )
+    )
 
 
 @candidates_app.command("merge")
-def merge_candidate(
-    candidate_id: str = typer.Argument(..., help="Candidate ID"),
-    merged_into: str = typer.Option(..., help="The existing Outcome ID to fold into."),
+def merge_candidates(
+    target_id: str = typer.Argument(..., help="Outcome ID to merge evidence into"),
+    merged_ids: list[str] = typer.Argument(  # noqa: B008
+        ..., help="Proposed candidate IDs to absorb"
+    ),
     json_output: bool = JSON_OPTION,
 ) -> None:
-    """Fold a candidate into an existing Outcome. Creates no outcome."""
-    candidate = run_tool(
-        "merge_candidate", {"candidate_id": candidate_id, "merged_into": merged_into}
+    """Merge proposed candidates' evidence into one accepted outcome.
+
+    The target is an accepted outcome; each source candidate's verbatim quote is
+    added as evidence on it and the candidate is marked ``merged``. No second
+    outcome is created and the sources and quotes are retained.
+    """
+    typer.echo(
+        render_candidate_merge(
+            run_tool("merge_candidates", {"target_id": target_id, "merged_ids": merged_ids}),
+            as_json=json_output,
+        )
     )
-    typer.echo(render_candidate(candidate, as_json=json_output))
 
 
 @candidates_app.command("duplicates")
@@ -370,3 +388,267 @@ def absorb_candidates(
             as_json=json_output,
         )
     )
+
+
+def _proposed_candidates(interview_id: str) -> list[dict[str, Any]]:
+    candidates = call_tool("list_candidates", {"interview_id": interview_id, "status": "proposed"})
+    return candidates if isinstance(candidates, list) else []
+
+
+def _quote_index(interview_id: str) -> dict[str, dict[str, Any]]:
+    quotes = call_tool("list_quotes", {"interview_id": interview_id})
+    if not isinstance(quotes, list):
+        return {}
+    return {quote["id"]: quote for quote in quotes}
+
+
+def _accept_one(
+    candidate_id: str,
+    *,
+    importance: float,
+    satisfaction: float,
+    statement: str | None = None,
+) -> str | None:
+    """Accept one candidate; return the server's reason on refusal, else None."""
+    args: dict[str, Any] = {
+        "candidate_id": candidate_id,
+        "importance": importance,
+        "satisfaction": satisfaction,
+    }
+    if statement is not None:
+        args["statement"] = statement
+    try:
+        _accept_candidate_outcome(args)
+    except BackendError as exc:
+        return str(exc)
+    return None
+
+
+def _accept_candidate_outcome(args: dict[str, Any]) -> str:
+    """Accept a candidate and return the new outcome's ID, raising on refusal."""
+    result = call_tool("accept_candidate", args)
+    if isinstance(result, dict):
+        outcome = result.get("outcome")
+        if isinstance(outcome, dict) and outcome.get("id"):
+            return str(outcome["id"])
+    return ""
+
+
+@interviews_app.command("review")
+def review(
+    interview_id: str = typer.Argument(..., help="Interview ID to review"),
+    yes: bool = typer.Option(
+        False,
+        "--yes",
+        "-y",
+        help="Accept every proposed candidate without prompting (for scripts)",
+    ),
+    importance: float | None = typer.Option(
+        None, help="Importance for --yes acceptance, 1.0 to 10.0"
+    ),
+    satisfaction: float | None = typer.Option(
+        None, help="Satisfaction for --yes acceptance, 1.0 to 10.0"
+    ),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Work an interview's proposed candidates at the keyboard.
+
+    Keys: ``a`` accept, ``e`` edit-and-accept, ``m`` merge into an accepted
+    outcome, ``r`` reject with a reason, ``s`` skip, ``q`` quit. Each prompt
+    shows the statement beside the quote it came from. Every decision goes
+    through the same service the API uses, so a keypress and a click cannot
+    diverge. Skip, quit, and end-of-input preserve every remaining candidate;
+    nothing is accepted on ``q``.
+
+    ``--yes`` is explicit human-issued batch consent: it accepts only the
+    candidates still ``proposed``, needs ``--importance`` and ``--satisfaction``
+    (scores are never invented), and reports the success and failure counts.
+    """
+    if yes and (importance is None or satisfaction is None):
+        typer.secho(
+            "Error: --yes needs --importance and --satisfaction; scores are never invented.",
+            fg="red",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
+    proposed = _proposed_candidates(interview_id)
+    if not proposed:
+        message = f"Nothing to review: no proposed candidates for interview {interview_id}."
+        if json_output:
+            typer.echo(
+                json.dumps(
+                    {
+                        "interview_id": interview_id,
+                        "accepted": 0,
+                        "merged": 0,
+                        "rejected": 0,
+                        "skipped": 0,
+                        "failed": 0,
+                        "results": [],
+                        "message": message,
+                    },
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            typer.echo(message)
+        return
+
+    quotes = _quote_index(interview_id)
+    summary: dict[str, Any] = {
+        "interview_id": interview_id,
+        "accepted": 0,
+        "merged": 0,
+        "rejected": 0,
+        "skipped": 0,
+        "failed": 0,
+        "results": [],
+    }
+
+    if yes:
+        for candidate in proposed:
+            candidate_id = candidate["id"]
+            reason = _accept_one(
+                candidate_id,
+                importance=importance,  # type: ignore[arg-type]
+                satisfaction=satisfaction,  # type: ignore[arg-type]
+            )
+            if reason is None:
+                summary["accepted"] += 1
+                summary["results"].append({"id": candidate_id, "action": "accepted"})
+            else:
+                summary["failed"] += 1
+                summary["results"].append(
+                    {"id": candidate_id, "action": "failed", "reason": reason}
+                )
+        _emit_review(summary, as_json=json_output)
+        return
+
+    total = len(proposed)
+    quiet = json_output
+    for position, candidate in enumerate(proposed, start=1):
+        candidate_id = candidate["id"]
+        quote = quotes.get(candidate.get("quote_id", ""))
+        if not quiet:
+            typer.echo(render_review_prompt(position, total, candidate, quote), err=True)
+        try:
+            action = _review_one(
+                candidate,
+                importance=importance,
+                satisfaction=satisfaction,
+                quiet=quiet,
+            )
+        except _EndOfInput:
+            summary["skipped"] += total - position + 1
+            break
+        if action == "quit":
+            summary["skipped"] += total - position + 1
+            break
+        if action == "accepted":
+            summary["accepted"] += 1
+        elif action == "merged":
+            summary["merged"] += 1
+        elif action == "rejected":
+            summary["rejected"] += 1
+        else:
+            summary["skipped"] += 1
+        summary["results"].append({"id": candidate_id, "action": action})
+
+    _emit_review(summary, as_json=json_output)
+
+
+def _review_one(
+    candidate: dict[str, Any],
+    *,
+    importance: float | None,
+    satisfaction: float | None,
+    quiet: bool = False,
+) -> str:
+    """Prompt for one candidate's decision until it is made or the person quits.
+
+    A refused decision shows the server's reason and re-prompts, so a blank
+    reject reason or an invalid edit stays for correction rather than silently
+    dropping the candidate.
+    """
+    candidate_id = candidate["id"]
+    while True:
+        key = (
+            _read_line("a=accept  e=edit  m=merge  r=reject  s=skip  q=quit › ", quiet=quiet)
+            .strip()
+            .lower()
+        )
+        if key == "":
+            key = "s"
+        if key in {"q", "quit"}:
+            return "quit"
+        if key in {"s", "skip"}:
+            return "skipped"
+        if key in {"a", "accept"}:
+            if _do_accept(candidate_id, importance, satisfaction, statement=None, quiet=quiet):
+                return "accepted"
+            continue
+        if key in {"e", "edit"}:
+            edited = _read_line("new statement: ", quiet=quiet).strip()
+            if not edited:
+                _warn("Error: a statement must not be blank.", quiet=quiet)
+                continue
+            if _do_accept(candidate_id, importance, satisfaction, statement=edited, quiet=quiet):
+                return "accepted"
+            continue
+        if key in {"r", "reject"}:
+            reason = _read_line("reason: ", quiet=quiet).strip()
+            try:
+                call_tool("reject_candidate", {"candidate_id": candidate_id, "reason": reason})
+            except BackendError as exc:
+                _warn(f"Error: {exc}", quiet=quiet)
+                continue
+            return "rejected"
+        if key in {"m", "merge"}:
+            target = _read_line("merge into outcome id: ", quiet=quiet).strip()
+            if not target:
+                _warn("Error: a merge needs an explicit target outcome.", quiet=quiet)
+                continue
+            try:
+                call_tool("merge_candidates", {"target_id": target, "merged_ids": [candidate_id]})
+            except BackendError as exc:
+                _warn(f"Error: {exc}", quiet=quiet)
+                continue
+            return "merged"
+        _warn(f"Unknown key: {key!r}. Use a, e, m, r, s, or q.", quiet=quiet)
+
+
+def _do_accept(
+    candidate_id: str,
+    importance: float | None,
+    satisfaction: float | None,
+    *,
+    statement: str | None,
+    quiet: bool = False,
+) -> bool:
+    """Accept one candidate, showing the server's reason and returning success."""
+    try:
+        imp = _read_score("importance", importance, quiet=quiet)
+        sat = _read_score("satisfaction", satisfaction, quiet=quiet)
+    except ValueError:
+        _warn("Error: scores must be numbers between 1.0 and 10.0.", quiet=quiet)
+        return False
+    args: dict[str, Any] = {"candidate_id": candidate_id, "importance": imp, "satisfaction": sat}
+    if statement is not None:
+        args["statement"] = statement
+    try:
+        outcome_id = _accept_candidate_outcome(args)
+    except BackendError as exc:
+        _warn(f"Error: {exc}", quiet=quiet)
+        return False
+    if not quiet and outcome_id:
+        typer.echo(f"Accepted into outcome {outcome_id}.", err=True)
+    return True
+
+
+def _emit_review(summary: dict[str, Any], *, as_json: bool) -> None:
+    if as_json:
+        typer.echo(json.dumps(summary, indent=2, ensure_ascii=False))
+    else:
+        typer.echo(render_review_summary(summary))

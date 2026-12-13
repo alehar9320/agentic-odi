@@ -75,6 +75,23 @@ async def test_list_and_get_candidate_cover_the_error_branches():
 
 
 @pytest.mark.asyncio
+async def test_list_candidates_honours_interview_filter_in_extracted_branch():
+    async with Client(mcp) as client:
+        job_id = await _job(client)
+        await _extract(client, job_id)
+
+        contradictory = await client.call_tool(
+            "list_candidates", {"quote_id": "q1", "interview_id": "IV-BOGUS"}
+        )
+        assert json.loads(contradictory.content[0].text) == []  # type: ignore[index]
+
+        scoped = await client.call_tool(
+            "list_candidates", {"job_id": job_id, "interview_id": "IV-BOGUS"}
+        )
+        assert json.loads(scoped.content[0].text) == []  # type: ignore[index]
+
+
+@pytest.mark.asyncio
 async def test_accept_creates_one_outcome_and_refuses_a_second_decision():
     async with Client(mcp) as client:
         job_id = await _job(client)
