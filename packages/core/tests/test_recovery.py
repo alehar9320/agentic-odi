@@ -122,6 +122,38 @@ def test_restore_refuses_a_corrupt_backup(tmp_path: Path) -> None:
     assert not (tmp_path / "odi.db.pre-restore").exists()
 
 
+def test_integrity_ok_rejects_an_empty_file(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.db"
+    empty.write_bytes(b"")
+
+    assert _integrity_ok(empty) is False
+    assert _integrity_ok(tmp_path / "missing.db") is False
+
+
+def test_restore_refuses_an_empty_backup(tmp_path: Path) -> None:
+    db = tmp_path / "odi.db"
+    _make_database(db)
+    empty = tmp_path / "empty.db"
+    empty.write_bytes(b"")
+
+    with pytest.raises(ValueError, match="integrity check"):
+        restore_database(empty, str(db))
+
+    assert _rows(db) == [(1,)]
+    assert not (tmp_path / "odi.db.pre-restore").exists()
+
+
+def test_snapshot_of_an_empty_source_fails_and_leaves_no_destination(tmp_path: Path) -> None:
+    source = tmp_path / "empty.db"
+    source.write_bytes(b"")
+    dest = tmp_path / "snapshot.db"
+
+    with pytest.raises(RuntimeError, match="integrity check"):
+        snapshot_database(source, dest)
+
+    assert not dest.exists()
+
+
 def test_restore_is_verified_after_the_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
