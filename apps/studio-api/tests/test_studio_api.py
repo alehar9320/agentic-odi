@@ -648,6 +648,28 @@ def test_parse_changelog_accepts_standard_keepachangelog_format() -> None:
     ]
 
 
+def test_parse_changelog_preserves_date_with_compare_links_and_url_parentheses() -> None:
+    content = (
+        "## [1.2.3](https://example.test/a_(b)) (2024-01-01)\n\n"
+        "- item one\n\n"
+        "## [1.2.2](https://example.test/compare/v1.2.1...v1.2.2) (2023-12-31)\n\n"
+        "- item two\n"
+    )
+
+    assert parse_changelog_markdown(content) == [
+        {
+            "version": "1.2.3",
+            "date": "2024-01-01",
+            "categories": [{"name": "General", "items": ["item one"]}],
+        },
+        {
+            "version": "1.2.2",
+            "date": "2023-12-31",
+            "categories": [{"name": "General", "items": ["item two"]}],
+        },
+    ]
+
+
 def test_get_changelog_returns_empty_when_no_file_found(monkeypatch) -> None:
     monkeypatch.setattr(changelog_module, "find_changelog_path", lambda: None)
 

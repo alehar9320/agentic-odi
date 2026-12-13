@@ -8,10 +8,8 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-VERSION_HEADER_RE = re.compile(
-    r"^##\s+\[?v?([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)?)\]?"
-    r"(?:\([^)]*\))?\s*(?:[-–—]\s*)?(?:\(?([0-9]{4}-[0-9]{2}-[0-9]{2})\)?)?"
-)
+VERSION_HEADER_RE = re.compile(r"^##\s+\[?v?([0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)?)\]?")
+HEADER_DATE_RE = re.compile(r"^\s*(?:[-–—]\s*)?\(?([0-9]{4}-[0-9]{2}-[0-9]{2})\)?")
 ITEM_RE = re.compile(r"^[-*]\s+(?:(?:\*\*(.*?)\:\*\*\s+)?(.*))")
 
 
@@ -23,6 +21,22 @@ def find_changelog_path() -> Path | None:
         if candidate.is_file():
             return candidate
     return None
+
+
+def _extract_header_date(line: str, header_end: int) -> str:
+    rest = line[header_end:]
+    if line[header_end - 1 : header_end] == "]" and rest.startswith("("):
+        depth = 0
+        for idx, ch in enumerate(rest):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    rest = rest[idx + 1 :]
+                    break
+    date_match = HEADER_DATE_RE.match(rest)
+    return date_match.group(1) if date_match else ""
 
 
 def parse_changelog_markdown(content: str) -> list[dict]:
@@ -37,10 +51,11 @@ def parse_changelog_markdown(content: str) -> list[dict]:
 
         header_match = VERSION_HEADER_RE.match(line)
         if header_match:
-            version, date = header_match.groups()
+            version = header_match.group(1)
+            date = _extract_header_date(line, header_match.end())
             current_release = {
                 "version": version,
-                "date": date or "",
+                "date": date,
                 "categories": {},
             }
             releases.append(current_release)
