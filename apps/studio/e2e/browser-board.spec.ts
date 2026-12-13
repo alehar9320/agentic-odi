@@ -130,7 +130,7 @@ async function finishTheContextWizard(page: Page): Promise<string> {
 /** The first minute, end to end: a job and an outcome, captured by hand. */
 async function captureJobAndOutcome(page: Page): Promise<{ job: string; outcome: string }> {
   await offlineNotice(page).getByRole("button", { name: "Capture an outcome" }).click();
-  const panel = page.getByRole("complementary", { name: "Capture by hand" });
+  const panel = page.getByRole("complementary", { name: "Add what you heard" });
   await expect(panel).toBeVisible();
 
   await panel.getByLabel("Job name").fill(JOB);
