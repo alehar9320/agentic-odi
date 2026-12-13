@@ -1,6 +1,54 @@
 {
   "components": {
     "schemas": {
+      "AcceptSegmentCandidateRequest": {
+        "description": "Accept a suggested candidate, matched by its stable fingerprint.",
+        "properties": {
+          "criterion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criterion"
+          },
+          "fingerprint": {
+            "minLength": 1,
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "job_id",
+          "fingerprint"
+        ],
+        "title": "AcceptSegmentCandidateRequest",
+        "type": "object"
+      },
       "AddAlternativeRequest": {
         "properties": {
           "job_id": {
@@ -327,6 +375,62 @@
         "title": "AddOutcomeRequest",
         "type": "object"
       },
+      "AddSegmentRequest": {
+        "description": "Create a segment from its member outcomes.",
+        "properties": {
+          "criterion": {
+            "minLength": 1,
+            "title": "Criterion",
+            "type": "string"
+          },
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/SegmentOrigin",
+            "default": "manual"
+          },
+          "outcome_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Outcome Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "job_id",
+          "name",
+          "criterion",
+          "outcome_ids"
+        ],
+        "title": "AddSegmentRequest",
+        "type": "object"
+      },
       "AddStepRequest": {
         "properties": {
           "allow_empty_job_map": {
@@ -368,6 +472,35 @@
           "order"
         ],
         "title": "AddStepRequest",
+        "type": "object"
+      },
+      "AdvanceBetRequest": {
+        "description": "Advance a bet. The bet is named by the path, so it is not in the body.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BetStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "AdvanceBetRequest",
         "type": "object"
       },
       "ApprovalDecisionRequest": {
@@ -502,6 +635,17 @@
         ],
         "title": "AttachmentRef",
         "type": "object"
+      },
+      "BetStatus": {
+        "description": "A bet's lifecycle. ``measured`` and ``abandoned`` are terminal.",
+        "enum": [
+          "planned",
+          "running",
+          "measured",
+          "abandoned"
+        ],
+        "title": "BetStatus",
+        "type": "string"
       },
       "BriefResponse": {
         "description": "The standing brief, or null before anything was saved.",
@@ -794,6 +938,56 @@
           "mcp_url"
         ],
         "title": "ChatRequest",
+        "type": "object"
+      },
+      "ChooseStrategyRequest": {
+        "description": "Record a strategy for a segment.",
+        "properties": {
+          "chosen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen At"
+          },
+          "expected_effect": {
+            "minLength": 1,
+            "title": "Expected Effect",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StrategyKind"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "rationale": {
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "rejected": {
+            "description": "The paths this one beat: [{\"kind\": \"disruptive\", \"why\": \"...\"}]",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rejected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "rationale",
+          "expected_effect"
+        ],
+        "title": "ChooseStrategyRequest",
         "type": "object"
       },
       "ClaimCheck": {
@@ -1281,6 +1475,15 @@
         },
         "title": "DecideCandidateRequest",
         "type": "object"
+      },
+      "DecisionConfidence": {
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "title": "DecisionConfidence",
+        "type": "string"
       },
       "Direction": {
         "enum": [
@@ -2280,6 +2483,170 @@
         "title": "ProposeStrategyRequest",
         "type": "object"
       },
+      "RecordBetRequest": {
+        "description": "Record a bet: a hypothesis with its baseline captured at creation.",
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "decision_id": {
+            "minLength": 1,
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "hypothesis": {
+            "minLength": 1,
+            "title": "Hypothesis",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "measure_by": {
+            "minLength": 1,
+            "title": "Measure By",
+            "type": "string"
+          },
+          "outcome_id": {
+            "minLength": 1,
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "number"
+          }
+        },
+        "required": [
+          "decision_id",
+          "outcome_id",
+          "hypothesis",
+          "target",
+          "measure_by"
+        ],
+        "title": "RecordBetRequest",
+        "type": "object"
+      },
+      "RecordDecisionRequest": {
+        "description": "Record a decision, optionally naming the one it supersedes.",
+        "properties": {
+          "chosen_outcome_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Chosen Outcome Ids",
+            "type": "array"
+          },
+          "claim_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "$ref": "#/components/schemas/DecisionConfidence",
+            "default": "medium"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "minLength": 1,
+            "title": "Decided By",
+            "type": "string"
+          },
+          "importance": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "rationale": {
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedOptionRequest"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "satisfaction": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes"
+          }
+        },
+        "required": [
+          "job_id",
+          "chosen_outcome_ids",
+          "rationale",
+          "decided_by"
+        ],
+        "title": "RecordDecisionRequest",
+        "type": "object"
+      },
       "RejectProposalRequest": {
         "description": "Reject a proposal.",
         "properties": {
@@ -2290,6 +2657,57 @@
           }
         },
         "title": "RejectProposalRequest",
+        "type": "object"
+      },
+      "RejectedOptionRequest": {
+        "description": "One option a decision considered and turned down, with its reason.",
+        "properties": {
+          "outcome_id": {
+            "minLength": 1,
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome_id"
+        ],
+        "title": "RejectedOptionRequest",
+        "type": "object"
+      },
+      "ReviewDecisionRequest": {
+        "description": "Re-examine a past decision against today's numbers.",
+        "properties": {
+          "decision_id": {
+            "minLength": 1,
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "today": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today"
+          }
+        },
+        "required": [
+          "decision_id"
+        ],
+        "title": "ReviewDecisionRequest",
         "type": "object"
       },
       "SaveConfigRequest": {
@@ -2368,6 +2786,90 @@
           "schedule_expression"
         ],
         "title": "ScheduleWorkRequest",
+        "type": "object"
+      },
+      "SegmentOrigin": {
+        "description": "Where a segment came from: typed by hand, or accepted from a suggestion.",
+        "enum": [
+          "manual",
+          "candidate"
+        ],
+        "title": "SegmentOrigin",
+        "type": "string"
+      },
+      "SetOutcomeValueRequest": {
+        "description": "Record what an opportunity is worth, with its unit and its basis.\n\n``estimate=None`` clears the value and its companions. A ``market`` or\n``pilot`` basis requires a ``source`` — enforced by the model, mirrored here.",
+        "properties": {
+          "basis": {
+            "default": "estimate",
+            "enum": [
+              "estimate",
+              "market",
+              "pilot"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "n": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "currency",
+                  "users",
+                  "accounts",
+                  "hours"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "title": "SetOutcomeValueRequest",
         "type": "object"
       },
       "SettingsResponse": {
@@ -2699,6 +3201,16 @@
         },
         "title": "StoreObservationUpdateRequest",
         "type": "object"
+      },
+      "StrategyKind": {
+        "description": "Stage 6's three strategic paths.",
+        "enum": [
+          "differentiated",
+          "disruptive",
+          "new_market"
+        ],
+        "title": "StrategyKind",
+        "type": "string"
       },
       "StudioBrief": {
         "description": "The user's context, captured during first-run onboarding.",
@@ -3174,6 +3686,17 @@
       },
       "UpdateOutcomeRequest": {
         "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
           "importance": {
             "anyOf": [
               {
@@ -3205,7 +3728,6 @@
           "note": {
             "anyOf": [
               {
-                "maxLength": 500,
                 "type": "string"
               },
               {
@@ -3927,6 +4449,180 @@
         "summary": "Resolve Approval"
       }
     },
+    "/api/bets": {
+      "get": {
+        "operationId": "get_bets_api_bets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "decision_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Bets Api Bets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Bets"
+      },
+      "post": {
+        "description": "Record a bet, capturing its baseline at creation.",
+        "operationId": "post_bet_api_bets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordBetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Bet Api Bets Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Bet"
+      }
+    },
+    "/api/bets/{bet_id}/advance": {
+      "post": {
+        "description": "Move a bet to a new status, refusing an illegal transition.",
+        "operationId": "post_bet_advance_api_bets__bet_id__advance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bet_id",
+            "required": true,
+            "schema": {
+              "title": "Bet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvanceBetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Bet Advance Api Bets  Bet Id  Advance Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Bet Advance"
+      }
+    },
     "/api/brief": {
       "get": {
         "operationId": "get_brief_api_brief_get",
@@ -4318,6 +5014,65 @@
           }
         },
         "summary": "Post Chat"
+      }
+    },
+    "/api/compare": {
+      "get": {
+        "description": "Align two or three outcomes on shared axes, one row per metric.\n\nThe ids are taken explicitly and in order, so the surface cannot compare a\ndifferent set than the one the user saw. A missing metric renders the\nliteral ``not measured``; a real recorded ``0`` stays ``0``.",
+        "operationId": "get_compare_api_compare_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "outcome_ids",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Outcome Ids",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Compare Api Compare Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Compare"
       }
     },
     "/api/config": {
@@ -5049,6 +5804,147 @@
         "summary": "Get Data Status"
       }
     },
+    "/api/decisions": {
+      "get": {
+        "description": "The decision history for a job, oldest first, superseded entries kept.",
+        "operationId": "get_decisions_api_decisions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Decisions Api Decisions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Decisions"
+      },
+      "post": {
+        "description": "Record a decision, optionally superseding an earlier one.\n\nThe transport is all this adds: the service validates the rationale, the\nchosen and rejected ids, and the supersession, so the CLI and this route\ncannot disagree about what a valid decision is.",
+        "operationId": "post_decision_api_decisions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Decision Api Decisions Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Decision"
+      }
+    },
+    "/api/decisions/review": {
+      "post": {
+        "description": "Re-examine a past decision against today's numbers.\n\nA read-only projection: it writes nothing, not even a review record. Each\nchosen outcome is improved, degraded, no change, no evidence, or orphaned.\n``today`` is supplied so the elapsed-days figure is reproducible.",
+        "operationId": "post_decision_review_api_decisions_review_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Decision Review Api Decisions Review Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Decision Review"
+      }
+    },
     "/api/diagnostics": {
       "get": {
         "description": "Return diagnostic metadata only; never return database paths or records.",
@@ -5706,6 +6602,48 @@
           }
         },
         "summary": "Patch Job"
+      }
+    },
+    "/api/jobs/{job_id}/segment-candidates": {
+      "get": {
+        "description": "Propose segment candidates from the scores. Writes nothing.",
+        "operationId": "get_segment_candidates_api_jobs__job_id__segment_candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Segment Candidates Api Jobs  Job Id  Segment Candidates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Segment Candidates"
       }
     },
     "/api/llm/chat": {
@@ -6772,7 +7710,7 @@
     },
     "/api/outcomes/{outcome_id}/delta": {
       "get": {
-        "description": "Return the signed change across an outcome's snapshots (B6.1).\n\n``since`` chooses the baseline (the last snapshot at or before it; the\nearliest when omitted). ``direction`` is the product's sign rule, so a\nconsumer never invents an \"improvement\" from a bare number.",
+        "description": "Return the signed change across an outcome's snapshots (B6.1).\n\n``since`` chooses the baseline (the last snapshot at or before it; the\nearliest when omitted). ``direction`` is the product's sign rule, so a\nconsumer never invents an \"improvement\" from a bare number. An outcome\nwith no recorded history has no delta: ``null``, never a fabricated zero.",
         "operationId": "get_outcome_delta_api_outcomes__outcome_id__delta_get",
         "parameters": [
           {
@@ -6822,9 +7760,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Outcome Delta Api Outcomes  Outcome Id  Delta Get",
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Outcome Delta Api Outcomes  Outcome Id  Delta Get"
                 }
               }
             },
@@ -7131,6 +8076,58 @@
         "summary": "Get Outcome Interval"
       }
     },
+    "/api/outcomes/{outcome_id}/value": {
+      "patch": {
+        "description": "Record what an opportunity is worth, with its unit and its basis (W1).\n\nA separate route, not a patch field, because setting a value is a distinct\nact from editing a statement and the basis rules differ. A market or pilot\nbasis without a source is refused by the service, so the API and CLI agree.",
+        "operationId": "set_outcome_value_api_outcomes__outcome_id__value_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOutcomeValueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Outcome Value Api Outcomes  Outcome Id  Value Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Outcome Value"
+      }
+    },
     "/api/proposals": {
       "get": {
         "description": "List outcome proposals, optionally filtered by status.",
@@ -7321,6 +8318,90 @@
           }
         },
         "summary": "Reject Proposal Api"
+      }
+    },
+    "/api/roadmap": {
+      "get": {
+        "description": "The derived outcome roadmap for a job, from its recorded decisions.\n\nA view over the decision log, not a store: entries are grouped by the\nquarter of the decision date in UTC. Undecided outcomes are excluded and\ncounted, and a baseline nobody measured renders ``not measured`` — never\n``0``. ``today`` pins the window so a caller's view is reproducible.",
+        "operationId": "get_roadmap_api_roadmap_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "horizon",
+            "required": false,
+            "schema": {
+              "default": 4,
+              "title": "Horizon",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "today",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Today"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Roadmap Api Roadmap Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Roadmap"
       }
     },
     "/api/schedule": {
@@ -7555,6 +8636,47 @@
         "summary": "Post Trigger Scheduled Work"
       }
     },
+    "/api/segment-candidates/accept": {
+      "post": {
+        "description": "Accept a suggested candidate into a segment.",
+        "operationId": "post_accept_segment_candidate_api_segment_candidates_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptSegmentCandidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Accept Segment Candidate Api Segment Candidates Accept Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Accept Segment Candidate"
+      }
+    },
     "/api/segments": {
       "get": {
         "description": "Stage 5's segments, same records under both backends.\n\nEmpty until the agent has run ``segment_market``: a segment is derived from\nscored outcomes, never typed in.",
@@ -7621,6 +8743,268 @@
           }
         },
         "summary": "Get Segments"
+      },
+      "post": {
+        "description": "Create a segment from its member outcomes.",
+        "operationId": "post_segment_api_segments_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSegmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Segment Api Segments Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Segment"
+      }
+    },
+    "/api/segments/{segment_id}": {
+      "delete": {
+        "description": "Delete a segment. Outcomes are never touched.",
+        "operationId": "delete_segment_api_segments__segment_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Segment Api Segments  Segment Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Segment"
+      },
+      "get": {
+        "operationId": "get_segment_api_segments__segment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Segment Api Segments  Segment Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Segment"
+      }
+    },
+    "/api/segments/{segment_id}/profile": {
+      "get": {
+        "description": "Read a segment's servability: underserved vs overserved, kept separate.",
+        "operationId": "get_segment_profile_api_segments__segment_id__profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Segment Profile Api Segments  Segment Id  Profile Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Segment Profile"
+      }
+    },
+    "/api/segments/{segment_id}/strategy": {
+      "post": {
+        "description": "Record a strategy for a segment, refusing one its data does not support.",
+        "operationId": "post_strategy_api_segments__segment_id__strategy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseStrategyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Strategy Api Segments  Segment Id  Strategy Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Strategy"
       }
     },
     "/api/settings": {
@@ -8359,6 +9743,73 @@
           }
         },
         "summary": "Patch Step"
+      }
+    },
+    "/api/strategies": {
+      "get": {
+        "operationId": "get_strategies_api_strategies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "segment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Segment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Strategies Api Strategies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Strategies"
       }
     },
     "/api/strategy": {

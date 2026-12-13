@@ -44,6 +44,7 @@ ALLOWED_CAP = 77
 #: that moves leaves the old key stale and the new site unlisted, so both fail
 #: and the next person re-reviews rather than inheriting a silent gap.
 ALLOWED: dict[str, str] = {
+    "packages/core/tests/test_roadmap.py::test_roadmap_entry_is_frozen_and_carries_the_decision_id#1": "asserts the frozen assignment raises; the handler is the check",
     "apps/cli/src/agentic_odi_cli/backend.py::_call_mcp#1": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py::ChatConfig.from_env#1": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py::handle_command#1": "reviewed 2026-11-16; optional context",
@@ -77,7 +78,6 @@ ALLOWED: dict[str, str] = {
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_outcome#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::patch_outcome#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_outcome_history#1": "reviewed 2026-11-20; inherited from main",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_outcome_delta#1": "reviewed 2026-11-20; inherited from main",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_outcome_interval#1": "reviewed 2026-11-20; inherited from main",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_outcome_inputs#1": "reviewed 2026-11-20; inherited from main",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::delete_outcome#1": "reviewed 2026-11-16; optional context",
