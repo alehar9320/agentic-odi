@@ -4591,7 +4591,11 @@ button.message__tag:hover {
     height: 40px;
   }
 
+  /* Below 720px the starters stay one swipeable row of cards (the grid above
+     would stack three 132px cards and bury the composer); the three-column
+     grid only applies at >=720px. */
   .composer__starters {
+    display: flex;
     flex-wrap: nowrap;
     justify-content: flex-start;
     gap: var(--space-2);
@@ -4627,6 +4631,13 @@ button.message__tag:hover {
     -webkit-line-clamp: unset;
     overflow: visible;
     white-space: nowrap;
+  }
+
+  .suggestion--card {
+    flex: 0 0 auto;
+    width: min(240px, 76vw);
+    max-width: none;
+    min-height: 0;
   }
 
   .bar--minimal {

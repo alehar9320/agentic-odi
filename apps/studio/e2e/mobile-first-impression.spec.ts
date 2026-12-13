@@ -31,17 +31,28 @@ test.describe("mobile first-impression layout", () => {
       expect(shellBox!.height).toBeGreaterThanOrEqual(88);
       expect(inputBox!.height).toBeGreaterThanOrEqual(48);
 
-      // Suggestions must stay a single compact horizontal row, smaller than the composer.
-      expect(startersBox!.height).toBeLessThanOrEqual(60);
-      expect(shellBox!.height).toBeGreaterThan(startersBox!.height);
+      // Starter cards (#600) must stay a single compact horizontal row on
+      // mobile — one card tall, never three stacked cards burying the
+      // composer. The >=720px three-column grid does not apply here.
+      expect(startersBox!.height).toBeLessThanOrEqual(160);
 
-      // Every starter pill stays single-line.
-      const pills = page.locator(".composer__starters .suggestion--pill");
-      await expect(pills).toHaveCount(3);
+      const cards = page.locator(".composer__starters .suggestion--card");
+      await expect(cards).toHaveCount(3);
+      await expect(
+        page.locator(".composer__starters .suggestion--pill"),
+      ).toHaveCount(0);
       for (let i = 0; i < 3; i += 1) {
-        const pillBox = await pills.nth(i).boundingBox();
-        expect(pillBox).not.toBeNull();
-        expect(pillBox!.height).toBeLessThanOrEqual(44);
+        const cardBox = await cards.nth(i).boundingBox();
+        expect(cardBox).not.toBeNull();
+        expect(cardBox!.height).toBeLessThanOrEqual(160);
+        if (i === 0) {
+          // The first card is fully on screen and on the same row as the rest.
+          expect(cardBox!.x).toBeGreaterThanOrEqual(0);
+          expect(cardBox!.x + cardBox!.width).toBeLessThanOrEqual(viewport.width);
+        } else {
+          const firstBox = await cards.nth(0).boundingBox();
+          expect(Math.abs(cardBox!.y - firstBox!.y)).toBeLessThanOrEqual(1);
+        }
       }
     });
   }
