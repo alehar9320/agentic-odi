@@ -1833,7 +1833,9 @@ async def score_batch(
                 result = await call_mcp_tool(target, ToolName.UPDATE_OUTCOME.value, args)
             except Exception as exc:  # noqa: BLE001
                 logging.exception("score-batch MCP update failed for outcome %s", item.outcome_id)
-                results.append(_score_result(item, ok=False, error=str(exc)))
+                results.append(
+                    _score_result(item, ok=False, error=_as_http_error(exc).error.message)
+                )
                 continue
             results.append(_score_result(item, ok=True, outcome=_json_or_raw(result)))
         return {"ok": True, "results": results}
