@@ -95,11 +95,6 @@ def _day_matches(day: datetime, parsed) -> bool:
     return True
 
 
-def _cron_matches(dt: datetime, parsed) -> bool:
-    minute, hour = parsed[0], parsed[1]
-    return dt.minute in minute and dt.hour in hour and _day_matches(dt, parsed)
-
-
 def _parse_relative(expr: str) -> timedelta:
     # +1h, +30m, +1d, +2w, +45s, +1h30m
     body = expr[1:]
