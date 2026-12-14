@@ -20,9 +20,11 @@ SUPPORTED_FORMATS = ("md", "txt", "vtt", "srt")
 _MARKDOWN_SPEAKER = re.compile(r"^\*\*(?P<speaker>[^*]+):?\*\*:?\s*(?P<text>.*)$")
 _PLAIN_SPEAKER = re.compile(r"^(?P<speaker>[A-Za-z][\w .'\-]{0,40}):\s*(?P<text>.*)$")
 
-# ``00:01:02.500 --> 00:01:05.000`` (VTT) or ``00:01:02,500 --> 00:01:05,000`` (SRT).
+# ``00:01:02.500 --> 00:01:05.000`` (VTT) or ``00:01:02,500 --> 00:01:05,000`` (SRT);
+# the hours component is optional, so ``01:02.500`` (MM:SS.mmm) is valid too.
 _CUE_TIME = re.compile(
-    r"(?P<start>\d{1,2}:\d{2}:\d{2}[.,]\d{3})\s*-->\s*(?P<end>\d{1,2}:\d{2}:\d{2}[.,]\d{3})"
+    r"(?P<start>(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})\s*-->\s*"
+    r"(?P<end>(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})"
 )
 _VTT_SPEAKER = re.compile(r"^<v\s+(?P<speaker>[^>]+)>(?P<text>.*)$")
 
@@ -55,7 +57,12 @@ def _clean_speaker(text: str) -> str:
 
 
 def _time_to_ms(value: str) -> int:
-    hours, minutes, rest = value.split(":")
+    parts = value.split(":")
+    if len(parts) == 2:
+        hours = "0"
+        minutes, rest = parts
+    else:
+        hours, minutes, rest = parts
     seconds, millis = re.split(r"[.,]", rest)
     return int(hours) * 3_600_000 + int(minutes) * 60_000 + int(seconds) * 1000 + int(millis)
 
@@ -174,7 +181,7 @@ def detect_format(text: str, filename: str | None = None) -> str:
     # A cue arrow means a cue transcript. Malformed timing still routes to the
     # cue parser, which rejects it rather than reading the file as prose.
     if "-->" in text:
-        return "srt" if re.search(r"\d{1,2}:\d{2}:\d{2},\d{3}\s*-->", text) else "vtt"
+        return "srt" if re.search(r"(?:\d{1,2}:)?\d{2}:\d{2},\d{3}\s*-->", text) else "vtt"
     for line in text.splitlines():
         stripped = line.strip()
         if _MARKDOWN_SPEAKER.match(stripped) or _PLAIN_SPEAKER.match(stripped):
@@ -201,9 +208,30 @@ def parse_transcript(text: str, fmt: str) -> list[Turn]:
     return turns
 
 
+def _timestamp_in_range(value: str) -> bool:
+    """True when a matched timestamp names a possible clock reading.
+
+    Seconds are always < 60. Minutes are < 60 when an hours component is
+    present; without one, minutes >= 60 is the legitimate long-form
+    spelling (``90:00.000``).
+    """
+    parts = value.split(":")
+    seconds = int(re.split(r"[.,]", parts[-1])[0])
+    if seconds >= 60:
+        return False
+    return len(parts) == 2 or int(parts[1]) < 60
+
+
 def _check_cue_timing(text: str) -> None:
     """Reject a cue whose timing is malformed, naming the line."""
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        if "-->" in line and not _CUE_TIME.search(line):
+        if "-->" not in line:
+            continue
+        cue = _CUE_TIME.search(line)
+        if (
+            cue is None
+            or not _timestamp_in_range(cue.group("start"))
+            or not _timestamp_in_range(cue.group("end"))
+        ):
             raise TranscriptFormatError("malformed cue timing", line=number)
