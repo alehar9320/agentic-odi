@@ -1819,9 +1819,22 @@ def import_outcomes_api(
         report = import_outcomes(parse_outcome_table(file), target, job_id=job_id, dry_run=dry_run)
     except StudioHTTPError:
         raise
-    except Exception as exc:  # noqa: BLE001
+    except JobNotFoundError:
+        # Rebuilt from the request's own id, so the answer carries no
+        # exception text the store happened to raise with.
+        raise _as_http_error(JobNotFoundError(job_id)) from None
+    except OdiError as exc:
+        status = error_status(exc)
+        raise StudioHTTPError(
+            StudioError(code=code_for_status(status), message=str(exc)),
+            status_code=status,
+        ) from exc
+    except Exception:  # noqa: BLE001
         logging.exception('@router.post("/outcomes/import")')
-        raise _as_http_error(exc) from exc
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.INTERNAL, message="Import failed unexpectedly."),
+            status_code=500,
+        ) from None
     return report.as_dict()
 
 
