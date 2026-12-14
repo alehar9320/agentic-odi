@@ -500,14 +500,21 @@ export function OpportunityLandscape() {
           listed here with the one action that fixes that. Nothing is invented to
           fill the gap: the count and the statements come from the store. */}
       {viewMode === "matrix" && canvasState.kind !== "error" && unscoredOutcomes.length > 0 ? (
-        <section className="unscored-list" aria-label="Not scored outcomes" style={{ marginTop: 24 }}>
-          <h2 className="catchup-title">{`Not scored (${unscoredOutcomes.length})`}</h2>
+        <section className="unscored-list" aria-label="Not plotted outcomes" style={{ marginTop: 24 }}>
+          <h2 className="catchup-title">{`Not plotted — missing ratings (${unscoredOutcomes.length})`}</h2>
           <p className="caption">
-            These outcomes have no importance and satisfaction recorded, so the matrix
-            cannot place them. Add ratings to plot each one.
+            These outcomes are missing a rating the matrix needs to place them. Add
+            ratings to plot each one.
           </p>
           <ul className="stack" style={{ listStyle: "none", margin: "12px 0 0", padding: 0 }}>
-            {unscoredOutcomes.map((outcome, index) => (
+            {unscoredOutcomes.map((outcome, index) => {
+              const missing = [
+                !hasScore(outcome.importance) && "importance",
+                !hasScore(outcome.satisfaction) && "satisfaction",
+              ]
+                .filter(Boolean)
+                .join(" and ");
+              return (
               <li
                 key={outcome.id ?? index}
                 style={{
@@ -520,11 +527,9 @@ export function OpportunityLandscape() {
                   borderRadius: 8,
                 }}
               >
-                <span
-                  style={{ color: "var(--studio-text)" }}
-                  title={outcome.id || undefined}
-                >
-                  {outcome.statement ?? "Untitled outcome"}
+                <span style={{ color: "var(--studio-text)" }}>
+                  {outcome.id} — {outcome.statement ?? "Outcome"} ·{" "}
+                  {missing ? `missing ${missing}` : "missing opportunity score"}
                 </span>
                 <button
                   type="button"
@@ -535,7 +540,8 @@ export function OpportunityLandscape() {
                   Score me
                 </button>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </section>
       ) : null}
@@ -692,9 +698,11 @@ export function OpportunityPlot({
         satisfaction,
         score,
         underserved: isUnderserved(score),
-        // Map (satisfaction, importance) into the 500x360 viewBox.
-        cx: plotX(satisfaction),
-        cy: plotY(importance),
+        // Map (satisfaction, importance) into the 500x360 viewBox. The
+        // transform clamps to the 0..10 axes; the stored ratings stay
+        // unclamped on the plot for the aria label and sr-only list.
+        cx: plotX(Math.min(Math.max(satisfaction, 0), 10)),
+        cy: plotY(Math.min(Math.max(importance, 0), 10)),
       };
     });
 
@@ -707,10 +715,13 @@ export function OpportunityPlot({
     : plotted;
 
   const underservedCount = plotted.filter((plot) => plot.underserved).length;
-  const importances = plotted.map((plot) => plot.importance);
-  const minImportance = importances.length ? Math.min(...importances) : 0;
-  const maxImportance = importances.length ? Math.max(...importances) : 0;
-  const summary = `${plotted.length} outcomes, ${underservedCount} of them underserved, spanning importance ${minImportance} to ${maxImportance}.`;
+  // The remainder the summary names: outcomes missing a rating the plot
+  // needs. They stay reachable in the not-plotted list below the matrix.
+  const unplotted = outcomes.filter(
+    (outcome) => !hasScore(outcome.importance) || !hasScore(outcome.satisfaction),
+  );
+  const summary = `${plotted.length} outcomes plotted, ${underservedCount} of them underserved, ${unplotted.length} not plotted because a rating is missing.`;
+  const nothingPlottable = plotted.length === 0 && outcomes.length > 0;
 
   // One tab stop for the whole plot; the arrow keys carry focus from there.
   const rovingId =
@@ -801,6 +812,7 @@ export function OpportunityPlot({
           className="opportunity-matrix__plot"
           style={{ position: "relative", width: "100%", aspectRatio: "500 / 360", minHeight: 320 }}
         >
+          {!nothingPlottable ? (
           <svg
             role="img"
             aria-labelledby="opportunity-map-title"
@@ -939,6 +951,11 @@ export function OpportunityPlot({
               );
             })}
           </svg>
+          ) : (
+            <p className="caption" role="status">
+              Nothing can be plotted until an outcome has both ratings.
+            </p>
+          )}
 
           {rendered.map((plot) => {
             const { outcome } = plot;
