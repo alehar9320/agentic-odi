@@ -1,4 +1,6 @@
 import { render, screen, fireEvent, within, act } from "@testing-library/react";
+
+import { searchOutcomes } from "../../api/studioApi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -12,6 +14,7 @@ import type { CanvasState, Thesis } from "../../types";
 import { OpportunityLandscape, OpportunityPlot, plotX, plotY } from "./OpportunityLandscape";
 
 vi.mock("../../api/studioApi", () => ({
+  searchOutcomes: vi.fn(),
   fetchOutcomeHistory: vi.fn().mockResolvedValue([]),
   fetchOutcomeInterval: vi.fn().mockResolvedValue({ outcome_id: "", band: null }),
   fetchOutcomeAlternatives: vi.fn().mockResolvedValue([]),
@@ -154,7 +157,7 @@ describe("OpportunityLandscape Data Visualization", () => {
     render(<OpportunityLandscape />);
 
     expect(screen.getByPlaceholderText(/Search opportunities/i)).toBeDisabled();
-    expect(screen.getByLabelText(/Show Underserved Only/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Score band/i)).toBeDisabled();
   });
 
   it("selects an outcome from a keyboard-focused table row", () => {
@@ -194,13 +197,11 @@ describe("OpportunityLandscape Data Visualization", () => {
     fireEvent.keyDown(row, { key: " " });
     expect(row).toHaveAttribute("aria-selected", "false");
   });
-  it("toggles underserved filter checkbox", () => {
+  it("offers a score band instead of the underserved checkbox", () => {
     render(<OpportunityLandscape />);
-    const checkbox = screen.getByLabelText(/Show Underserved Only/i);
-    expect(checkbox).not.toBeChecked();
-
-    fireEvent.click(checkbox);
-    expect(checkbox).toBeChecked();
+    const band = screen.getByLabelText(/Score band/i);
+    expect(screen.queryByLabelText(/Show Underserved Only/i)).toBeNull();
+    expect(band).toBeInTheDocument();
   });
 
   it("counts the sources behind each outcome from the evidence list, not a stored counter", () => {
@@ -1277,5 +1278,120 @@ describe("OpportunityPlot highlight", () => {
     );
 
     expect(container.querySelectorAll(".matrix-node--highlighted")).toHaveLength(0);
+  });
+});
+
+describe("OpportunityLandscape store-backed narrowing (#680)", () => {
+  const searchMock = vi.mocked(searchOutcomes);
+  const serverItem = {
+    id: "O-900",
+    statement: "Minimize the server-side statement",
+    importance: 9,
+    satisfaction: 2,
+    opportunity_score: 16,
+  };
+  const facets = { stage: { Define: 2 }, theme: {}, confidence: { scored: 1, unscored: 0 } };
+
+  function renderLive() {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: { ...mockCanvasData, source: "mcp" },
+    } as unknown as CanvasState;
+    render(<OpportunityLandscape />);
+  }
+
+  beforeEach(() => {
+    searchMock.mockReset();
+    searchMock.mockResolvedValue({ items: [serverItem], total: 1, facets });
+    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+  });
+
+  it("says a demonstration board cannot be narrowed and never asks the store", async () => {
+    render(<OpportunityLandscape />);
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    expect(
+      await screen.findByText(/demonstration board cannot be narrowed/i),
+    ).toBeInTheDocument();
+    expect(searchMock).not.toHaveBeenCalled();
+  });
+
+  it("issues the search text to the store and draws the server answer", async () => {
+    renderLive();
+    fireEvent.change(screen.getByPlaceholderText(/Search opportunities/i), {
+      target: { value: "server-side" },
+    });
+
+    expect((await screen.findAllByText(/server-side statement/i)).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "server-side" }),
+      expect.any(String),
+    );
+  });
+
+  it("sends the underserved band as min_score=10", async () => {
+    renderLive();
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    expect((await screen.findAllByText(/server-side statement/i)).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledWith(
+      expect.objectContaining({ minScore: 10 }),
+      expect.any(String),
+    );
+  });
+
+  it("shows the server failure panel and retries the same query", async () => {
+    searchMock
+      .mockRejectedValueOnce(new Error("sidecar down"))
+      .mockResolvedValue({ items: [serverItem], total: 1, facets });
+    renderLive();
+    fireEvent.change(screen.getByPlaceholderText(/Search opportunities/i), {
+      target: { value: "server-side" },
+    });
+
+    expect(await screen.findByText(/could not be completed/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+
+    expect((await screen.findAllByText(/server-side statement/i)).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("pages from the store total", async () => {
+    searchMock.mockResolvedValue({ items: [serverItem], total: 120, facets });
+    renderLive();
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    expect(await screen.findByText(/Page 1 of 3/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Next page/i }));
+
+    await vi.waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ offset: 50 }),
+        expect.any(String),
+      ),
+    );
+  });
+
+  it("narrows by a stage facet supplied by the sidecar", async () => {
+    renderLive();
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    const facet = await screen.findByRole("button", { name: /Define \(2\)/ });
+    fireEvent.click(facet);
+
+    await vi.waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ stage: "Define" }),
+        expect.any(String),
+      ),
+    );
   });
 });
