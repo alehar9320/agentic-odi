@@ -79,7 +79,7 @@
   </div>
   <ul class="themmtree">
     {% for row in data.themes %}
-    <li class="themmtree__row{% if row.parent_id %} themmtree__row--child{% endif %}">
+    <li class="themmtree__row{% if row.get('parent_id') %} themmtree__row--child{% endif %}">
       <span class="themmtree__name">{{ row.name }}</span>
       <span class="themmtree__counts">
         <span>{{ row.outcomes }} outcome{{ "" if row.outcomes == 1 else "s" }}</span>

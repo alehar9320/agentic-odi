@@ -175,8 +175,8 @@ measured == 0` → `nothing measured yet`; a top of `None` prints no score colum
 `OutcomeQuery.include_children: bool = False`. When true and `theme_ids` is non-empty,
 `search_outcomes` expands the list through the same `subtree_ids` before matching, after the
 existing unknown-theme validation. The thread is one boolean end to end: MCP `search_outcomes`'s
-twelfth argument, `GET /api/outcomes/search?include_children=`, `BulkQuery.include_children` so
-the bulk dialog cannot quietly narrow a different set from the visible search, and the Studio's
+twelfth argument, `GET /api/outcomes/search`'s `include_children` parameter, so the API cannot quietly
+narrow a different set from the visible search, and the Studio's
 theme facet, whose chip for a theme that has children offers *incl. subthemes* and shows it on the
 active-filter row. Facet counts keep their present meaning; a `skip="theme"` recount is untouched
 by an id the theme dimension is not filtering on.

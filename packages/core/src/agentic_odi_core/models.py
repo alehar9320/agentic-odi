@@ -203,6 +203,8 @@ def explain_opportunity_score(
         "inputs_present": inputs_present,
         "method": "importance + max(importance - satisfaction, 0)",
     }
+
+
 def is_scored(outcome: Outcome) -> bool:
     """Whether an outcome has a score at all: both importance and satisfaction recorded.
 
