@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.10+ (stdlib `csv`, `zipfile`, `xml.etree` for the fixtures), `openpyxl` behind `[project.optional-dependencies] xlsx`, Typer, FastAPI + `python-multipart`, pytest, React/TS artifacts regenerated only.
 
-**Spec:** `docs/superpowers/specs/2026-11-04-alh-223-xlsx-import-design.md`
+**Spec:** `docs/architecture/2026-11-04-alh-223-xlsx-import-design.md`
 
 ## Global Constraints
 
