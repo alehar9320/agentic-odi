@@ -1060,7 +1060,6 @@ export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme
   }
   return getJson<Theme[]>(`/api/themes?${params.toString()}`);
 }
-}
 
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
 export async function fetchStrategy(mcpUrl: string): Promise<Strategy | null> {
