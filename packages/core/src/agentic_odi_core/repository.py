@@ -12,6 +12,8 @@ from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime, timezone
 from typing import Any, Protocol, TypeVar
 
+from pydantic import ValidationError as PydanticValidationError
+
 from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
@@ -573,23 +575,35 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = job.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = job_id
-        new_job = job.model_validate(current)
+        new_job = self._validate_update(type(job), current)
+        # Validate before spending an event id: a rejected update must not
+        # advance the revision a later derivation would read.
+        self._append_event()
         self.jobs[job_id] = new_job
         return new_job
 
     def delete_job(self, job_id: str) -> bool:
         if job_id not in self.jobs:
             return False
+        deleted_steps = {k for k, v in self.steps.items() if v.job_id == job_id}
+        deleted_outcomes = {k for k, v in self.outcomes.items() if v.job_id == job_id}
+        deleted_ids = {job_id} | deleted_steps | deleted_outcomes
+        deleted_ids |= {k for k, v in self.customer_outcomes.items() if v.job_id == job_id}
+        deleted_ids |= {k for k, v in self.extracted_candidates.items() if v.job_id == job_id}
+        deleted_ids |= {
+            k for k, v in self.decision_records.items() if v.subject_id in deleted_outcomes
+        }
+        deleted_ids |= {k for k, v in self.decisions.items() if v.job_id == job_id}
+        deleted_ids |= {k for k, v in self.bet_records.items() if v.decision_id in deleted_ids}
+        deleted_ids |= {k for k, v in self.bets.items() if v.decision_id in deleted_ids}
+        deleted_ids |= {k for k, v in self.measurements.items() if v.bet_id in deleted_ids}
         self._append_event()
         del self.jobs[job_id]
-        deleted_steps = {k for k, v in self.steps.items() if v.job_id == job_id}
         for key in deleted_steps:
             del self.steps[key]
-        deleted_outcomes = {k for k, v in self.outcomes.items() if v.job_id == job_id}
         for key in deleted_outcomes:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.job_id == job_id]:
@@ -634,6 +648,7 @@ class InMemoryRepository:
                 c for c, v in self.outcome_candidates.items() if v.interview_id == key
             ]:
                 del self.outcome_candidates[candidate_key]
+        self._drop_links_for_ids(deleted_ids)
         return True
 
     def add_step(self, step: Step) -> Step:
@@ -656,20 +671,32 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = step.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = step_id
-        new_step = step.model_validate(current)
+        new_step = self._validate_update(type(step), current)
+        # Validate before spending an event id: a rejected update must not
+        # advance the revision a later derivation would read.
+        self._append_event()
         self.steps[step_id] = new_step
         return new_step
 
     def delete_step(self, step_id: str) -> bool:
         if step_id not in self.steps:
             return False
+        step_outcome_ids = {k for k, v in self.outcomes.items() if v.step_id == step_id}
+        deleted_ids = {step_id} | step_outcome_ids
+        deleted_ids |= {k for k, v in self.customer_outcomes.items() if v.step_id == step_id}
+        deleted_ids |= {k for k, v in self.extracted_candidates.items() if v.step_id == step_id}
+        deleted_ids |= {
+            k for k, v in self.decision_records.items() if v.subject_id in step_outcome_ids
+        }
+        deleted_ids |= {k for k, v in self.bet_records.items() if v.decision_id in deleted_ids}
+        deleted_ids |= {k for k, v in self.bets.items() if v.decision_id in deleted_ids}
+        deleted_ids |= {k for k, v in self.measurements.items() if v.bet_id in deleted_ids}
         self._append_event()
         del self.steps[step_id]
-        for key in [k for k, v in self.outcomes.items() if v.step_id == step_id]:
+        for key in step_outcome_ids:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
             del self.customer_outcomes[key]
@@ -691,6 +718,7 @@ class InMemoryRepository:
                 current["step_id"] = None
                 self.evidence[key] = Evidence.model_validate(current)
         self._drop_orphan_survey_input_sets()
+        self._drop_links_for_ids(deleted_ids)
         return True
 
     def list_steps(self, limit: int | None = None, offset: int = 0) -> list[Step]:
@@ -748,11 +776,13 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = outcome.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = outcome_id
-        new_outcome = outcome.model_validate(current)
+        new_outcome = self._validate_update(type(outcome), current)
+        # Validate before spending an event id: a rejected update must not
+        # advance the revision a later derivation would read.
+        self._append_event()
         self.outcomes[outcome_id] = new_outcome
         return new_outcome
 
@@ -912,6 +942,22 @@ class InMemoryRepository:
             if k[0] not in self.outcomes or k[1] not in self.alternatives
         ]:
             del self.alternative_links[key]
+
+    def _validate_update(self, model: type[Any], current: dict[str, Any]) -> Any:
+        """Validate a merged update, raising the domain error callers can report."""
+        try:
+            return model.model_validate(current)
+        except PydanticValidationError as exc:
+            raise ValidationError(str(exc)) from exc
+
+    def _drop_links_for_ids(self, deleted_ids: set[str]) -> None:
+        """Drop typed links whose source or target was deleted."""
+        for link_id in [
+            k
+            for k, link in self.links.items()
+            if link.source_id in deleted_ids or link.target_id in deleted_ids
+        ]:
+            del self.links[link_id]
 
     def add_evidence(self, evidence: Evidence) -> Evidence:
         self._append_event()
