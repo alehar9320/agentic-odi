@@ -72,6 +72,37 @@ jobs:
       - name: Verify the coverage map is up to date
         run: uv run python scripts/coverage_map.py --check
 
+      # macOS and Windows checkouts are case-insensitive: two tracked paths whose
+      # names differ only by case collapse into one there, so `tsc` fails on the
+      # Tauri release runners (TS1149/TS1261/TS2305) while this Linux job stays green.
+      - name: Verify no case-only path collisions
+        run: |
+          python3 - <<'PY'
+          import collections
+          import os
+          import subprocess
+          import sys
+
+          files = subprocess.check_output(["git", "ls-files"]).decode().splitlines()
+          groups = collections.defaultdict(list)
+          for path in files:
+              directory, name = os.path.split(path)
+              stem, _ext = os.path.splitext(name)
+              groups[(directory.lower(), stem.lower())].append((stem, path))
+
+          collisions = [
+              sorted(p for _, p in members)
+              for members in groups.values()
+              if len({stem for stem, _ in members}) > 1
+          ]
+          if collisions:
+              print("case-only path collisions (ambiguous on case-insensitive filesystems):")
+              for group in sorted(collisions):
+                  print("  " + "  <->  ".join(group))
+              sys.exit(1)
+          print("OK: no case-only path collisions")
+          PY
+
   typecheck:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
