@@ -379,6 +379,8 @@ def test_load_profile_fallback_reads_the_shared_config_dir(monkeypatch, tmp_path
     loaded = probes._load_profile_fallback()
     assert loaded.get("model") == "shared-model"
     assert loaded.get("base_url") == "http://localhost:8001/v1"
+
+
 def test_probe_llm_health_fingerprints_off_the_event_loop_thread(monkeypatch) -> None:
     main_thread = threading.get_ident()
     fingerprint_threads: list[int] = []

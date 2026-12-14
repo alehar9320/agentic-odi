@@ -983,6 +983,8 @@ def test_a_turn_for_an_unknown_study_still_answers_and_records_nothing(monkeypat
 
     assert any(name == "message" for name, _ in events)
     assert service.list_study_usage("STUDY-MISSING") == []
+
+
 class _HangCallMcp(_Mcp):
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
         await asyncio.sleep(10)
