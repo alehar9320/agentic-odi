@@ -93,6 +93,7 @@ class ConnectorRegistry:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp_path, self.path)
-        except BaseException:
+        finally:
+            # After a successful replace the temp name is already gone; on any
+            # failure this drops the partial file before the error propagates.
             temp_path.unlink(missing_ok=True)
-            raise
