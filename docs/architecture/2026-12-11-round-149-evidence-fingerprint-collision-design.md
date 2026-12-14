@@ -7,10 +7,16 @@
 content-defining fields by joining them with `"|"`:
 
 ```python
-payload = "|".join([
-    source_kind, source_name, name, content, url or "",
-    json.dumps(raw or {}, sort_keys=True),
-])
+payload = "|".join(
+    [
+        source_kind,
+        source_name,
+        name,
+        content,
+        url or "",
+        json.dumps(raw or {}, sort_keys=True),
+    ]
+)
 return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 ```
 
