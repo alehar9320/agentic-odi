@@ -90,8 +90,10 @@ only in `apps/studio/src/components/notifications/__fixtures__/signals.ts`,
 imported by tests, never by the app.
 
 A signal and the write it announces land together or not at all (#473).
-These service methods run inside `Repository.transaction()` (the
-`@_transactional` decorator in `services.py`): `promote_evidence`,
+These service methods run inside `Repository.transaction()` in
+`services.py` — the `@_transactional` decorator, or an explicit
+`with self.repo.transaction():` where the method validates its input
+first so a rejected record never opens a boundary: `promote_evidence`,
 `add_job`, `update_outcome`, `update_step`, `save_segment`, survey
 import/commit, and candidate merge. Methods outside that list (for
 example `add_step`, `add_evidence`, `propose_strategy`) still write
