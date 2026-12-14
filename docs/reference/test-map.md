@@ -525,6 +525,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_study.py` | A Study is one named pass over a Job, and running it again makes a wave. |
 | `packages/core/tests/test_survey.py` | Survey import (B2) against a hand-computed fixture. |
 | `packages/core/tests/test_survey_input_retention.py` | B3.1: retained paired survey inputs survive a reload and reproduce a band. |
+| `packages/core/tests/test_theme_rollup.py` | ALH-163 (M2-01.2) — a theme tree that carries its own counts. |
 | `packages/core/tests/test_themes.py` | ALH-65 (M2-01) — themes group outcomes into a named two-level tree. |
 | `packages/core/tests/test_traceability.py` | Traceability: orphans, unfunded objectives, and drift. |
 | `packages/core/tests/test_transcript.py` | A2 — transcript parsing (pure), ahead of persistence. |
