@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-122 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+128 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -275,6 +275,12 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `links_remove` | `write` | — | `link_id` | Remove a link by ID. |
 | `links_traverse` | `read` | — | `source_type`, `source_id` | List the links touching one entity, naming the other endpoint on each row. |
 | `links_suggest` | `read` | — | `source_type`, `source_id` | Propose the most likely typed links for one entity, ranked by lexical overlap. |
+| `add_theme` | `write` | 2 | `name` | Name a group of related outcomes, scoped to one Job or the workspace. |
+| `rename_theme` | `write` | 2 | `theme_id` | Rename a theme, edit its description or ordinal, or move it under another parent. |
+| `delete_theme` | `destructive` | 2 | `theme_id` | Delete a theme; its children move up and outcomes keep their other memberships. |
+| `list_themes` | `read` | 2 | — | List themes for a job, plus workspace themes that span jobs. |
+| `assign_theme` | `write` | 2 | `outcome_ids`, `theme_id` | File outcomes under a theme; the whole call is refused if any outcome is unknown. |
+| `unassign_theme` | `write` | 2 | `outcome_ids`, `theme_id` | Remove a theme from outcomes; their other memberships stay. |
 
 <!-- END GENERATED TOOLS -->
 

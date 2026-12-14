@@ -258,9 +258,10 @@ def _get(url: str, timeout: float) -> tuple[bool, Any]:
     except httpx.HTTPError as exc:
         return False, f"{type(exc).__name__}: {exc}"
     try:
-        return True, response.json()
+        payload: Any = response.json()
     except ValueError:
-        return True, response.text
+        payload = response.text
+    return response.status_code < 400, payload
 
 
 def _post(url: str, body: dict[str, Any], timeout: float) -> tuple[bool, Any]:
@@ -269,21 +270,25 @@ def _post(url: str, body: dict[str, Any], timeout: float) -> tuple[bool, Any]:
     except httpx.HTTPError as exc:
         return False, f"{type(exc).__name__}: {exc}"
     try:
-        return True, response.json()
+        payload: Any = response.json()
     except ValueError:
-        return True, response.text
+        payload = response.text
+    return response.status_code < 400, payload
 
 
 def _url_port(url: str) -> int | None:
-    parts = urllib.parse.urlsplit(url)
     try:
+        parts = urllib.parse.urlsplit(url)
         return parts.port or (443 if parts.scheme == "https" else 80)
     except ValueError:
         return None
 
 
 def _url_host(url: str) -> str | None:
-    return urllib.parse.urlsplit(url).hostname
+    try:
+        return urllib.parse.urlsplit(url).hostname
+    except ValueError:
+        return None
 
 
 @dataclass
