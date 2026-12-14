@@ -777,7 +777,7 @@ def add_customer_outcome(
         return _fail(JobNotFoundError(job_id), f"Error: Job with ID {job_id} not found.")
     except StepNotFoundError:
         return _step_not_found(step_id)
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return f"Customer outcome created successfully: {co.model_dump_json()}"
 
@@ -859,7 +859,7 @@ def update_customer_outcome(
         co2 = get_service().update_customer_outcome(outcome_id, updates)
     except CustomerOutcomeNotFoundError:
         return _fail(CustomerOutcomeNotFoundError(outcome_id), _cust_not_found(outcome_id))
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return f"Customer outcome updated successfully: {co2.model_dump_json()}"
 
@@ -891,7 +891,7 @@ def add_alternative(
         alternative = get_service().add_alternative(job_id, name, kind, notes, source_kind)
     except JobNotFoundError:
         return job_not_found(job_id)
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return json.dumps(alternative.model_dump())
 
@@ -964,7 +964,7 @@ def link_alternative(
         return _outcome_not_found(outcome_id)
     except AlternativeNotFoundError as exc:
         return _fail(exc, f"Error: Alternative with ID {alternative_id} not found.")
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return json.dumps(link.model_dump())
 
@@ -974,7 +974,7 @@ def unlink_alternative(outcome_id: str, alternative_id: str) -> str:
     """Remove one Alternative-to-Outcome link; both records stay."""
     try:
         get_service().unlink_alternative(outcome_id, alternative_id)
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return json.dumps({"outcome_id": outcome_id, "alternative_id": alternative_id})
 
@@ -1262,7 +1262,7 @@ def get_outcome_delta(outcome_id: str, since: str | None = None) -> str:
         delta = get_service().get_outcome_delta(outcome_id, since)
     except OutcomeNotFoundError:
         return _outcome_not_found(outcome_id)
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps(
         {
@@ -1350,7 +1350,7 @@ def import_survey(rows: list[dict[str, Any]]) -> str:
         updated = get_service().import_survey(rows)
     except OutcomeNotFoundError as exc:
         return _fail(exc)
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps({outcome_id: outcome.model_dump() for outcome_id, outcome in updated.items()})
 
@@ -2713,7 +2713,7 @@ def propose_outcome(evidence_id: str) -> str:
         return _fail(
             EvidenceNotFoundError(evidence_id), f"Error: evidence {evidence_id} not found."
         )
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps(proposal.model_dump(mode="json"))
 
@@ -2751,7 +2751,7 @@ def approve_proposal(
         outcome = get_service().approve_proposal(
             proposal_id, statement=statement, importance=importance, satisfaction=satisfaction
         )
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     except InvalidOutcomeStatementError as exc:
         return _fail(exc)
@@ -2763,7 +2763,7 @@ def reject_proposal(proposal_id: str) -> str:
     """Reject a proposal. Nothing is written to the ODI store."""
     try:
         proposal = get_service().reject_proposal(proposal_id)
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps(proposal.model_dump(mode="json"))
 
@@ -2868,7 +2868,7 @@ async def links_add(
             external_id=external_id,
             preview=preview,
         )
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     try:
         created = get_repository().add_link(link)
