@@ -6,7 +6,7 @@ Two unvalidated hops turn a docs front-matter value into an arbitrary
 filesystem write during the website build (which CI and
 `verify.py --changed/--default` run on every PR):
 
-1. `scripts/docs_index.collect_guides()` (`docs_index.py:122`) takes
+1. `collect_guides()` in `docs_index.py` (`docs_index.py:122`) takes
    `slug = fm.get("slug", path.stem)` with **no validation and no
    duplicate check**. A guide with `slug: ../../../pwned` in front matter
    flows through verbatim.
@@ -18,7 +18,7 @@ filesystem write during the website build (which CI and
 
 Verified first-hand on `origin/main` (40aa5cdd9) in a temp sandbox:
 stubbing `_render_site` to return exactly the key a
-`../../../pwned` slug produces (`docs/../../../pwned/index.html`) made
+`../../../pwned` slug produces (the docs page key resolved three levels up, `pwned/index.html` outside the output dir) made
 `build(out)` write **outside** the output directory (`<tmp-parent>/pwned/index.html`,
 content `PWNED`), returning success. Bounded only by the fixed
 `/index.html` suffix: a crafted docs change (plus regenerated `nav.json`,
