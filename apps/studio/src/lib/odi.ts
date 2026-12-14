@@ -24,27 +24,23 @@ export function opportunityScore(importance: number, satisfaction: number): numb
 }
 
 export interface OpportunityScoreExplanation {
-  importance: number | null;
-  satisfaction: number | null;
   gap: number | null;
   score: number | null;
   threshold: number;
   underserved: boolean;
   min_score: number;
   max_score: number;
-  inputs_present: boolean;
-  method: string;
 }
 
 const round4 = (value: number): number => Math.round(value * 10000) / 10000;
 
 /** The algebra behind a score, mirroring core's `explain_opportunity_score`
- * key for key (#499): absent inputs report as absent, never as zeros. */
+ * for the keys the panel reads (#499): absent inputs report as absent, never
+ * as zeros. */
 export function explainOpportunityScore(
   importance: number | null | undefined,
   satisfaction: number | null | undefined,
 ): OpportunityScoreExplanation {
-  const inputsPresent = importance != null && satisfaction != null;
   let gap: number | null = null;
   let score: number | null = null;
   if (importance != null && satisfaction != null) {
@@ -54,16 +50,12 @@ export function explainOpportunityScore(
     );
   }
   return {
-    importance: importance ?? null,
-    satisfaction: satisfaction ?? null,
     gap,
     score,
     threshold: UNDERSERVED_THRESHOLD,
     underserved: score !== null && score > UNDERSERVED_THRESHOLD,
     min_score: 1,
     max_score: 19,
-    inputs_present: inputsPresent,
-    method: "importance + max(importance - satisfaction, 0)",
   };
 }
 
@@ -72,8 +64,16 @@ export function satisfactionAtThreshold(importance: number): number {
   return 2 * importance - UNDERSERVED_THRESHOLD;
 }
 
-/** Importance at which the score crosses the threshold, satisfaction fixed. */
+/** Importance at which the score crosses the threshold, satisfaction fixed.
+ *
+ * Below the threshold the crossing sits in the gap regime, at the midpoint of
+ * satisfaction and the threshold. At or above it, satisfaction no longer lifts
+ * the score — the score is the importance itself — so the crossing is the
+ * threshold, not a point above it. */
 export function importanceForThreshold(satisfaction: number): number {
+  if (satisfaction >= UNDERSERVED_THRESHOLD) {
+    return UNDERSERVED_THRESHOLD;
+  }
   return (UNDERSERVED_THRESHOLD + satisfaction) / 2;
 }
 
