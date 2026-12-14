@@ -29,6 +29,9 @@ function stripOutcome(outcome: StoredOutcome): Outcome {
   return {
     id: outcome.id,
     job_id: outcome.job_id,
+    // Kept in the canvas: sample cleanup needs it to see a foreign outcome
+    // that hangs off the sample step before it deletes that step.
+    step_id: outcome.step_id ?? null,
     statement: outcome.statement,
     importance: outcome.importance,
     satisfaction: outcome.satisfaction,
