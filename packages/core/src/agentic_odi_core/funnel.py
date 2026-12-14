@@ -297,7 +297,7 @@ def stats(
         summary[name] = {
             "counts": len(matching),
             "first_seen": min(timed, key=lambda pair: pair[0])[1] if timed else None,
-            "last_seen": max(timed, key=lambda pair: pair[0])[1] if timed else None,
+            "last_seen": max(reversed(timed), key=lambda pair: pair[0])[1] if timed else None,
         }
     return summary
 

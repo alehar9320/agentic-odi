@@ -412,8 +412,8 @@ def test_stats_bounds_are_chronological_not_append_ordered(store) -> None:
 
 
 def test_stats_bounds_compare_instants_across_offsets(store) -> None:
-    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T01:00:00+01:00"})
     store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T00:30:00+00:00"})
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T01:00:00+01:00"})
 
     launch = stats(store)["launch"]
 
@@ -430,3 +430,14 @@ def test_stats_unparseable_timestamps_count_but_do_not_bound(store) -> None:
     assert launch["counts"] == 2
     assert launch["first_seen"] == "2026-01-01T00:00:00+00:00"
     assert launch["last_seen"] == "2026-01-01T00:00:00+00:00"
+
+
+def test_stats_bounds_tie_breaking_and_z_suffix(store) -> None:
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T00:00:00Z"})
+    store.append(FUNNEL_EVENT, {"name": "launch", "at": "2026-01-01T00:00:00"})
+
+    launch = stats(store)["launch"]
+
+    assert launch["counts"] == 2
+    assert launch["first_seen"] == "2026-01-01T00:00:00Z"
+    assert launch["last_seen"] == "2026-01-01T00:00:00"
