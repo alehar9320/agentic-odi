@@ -1,4 +1,9 @@
-import { groupCapabilities, type Capability } from "../../../bff/capabilities/registry";
+import {
+  LOCAL_EVICTION_REASON,
+  LOCAL_SESSION_ONLY_REASON,
+  groupCapabilities,
+  type Capability,
+} from "../../../bff/capabilities/registry";
 import { blockedReason } from "../../../lib/blockedReason";
 import type { ConnectorListItem, ConnectorPreset, StudioConfig, StudioError } from "../../../types";
 import { FailurePanel } from "../../FailurePanel";
@@ -24,6 +29,28 @@ const AREA_LABELS: Record<ConnectorPreset["area"], string> = {
 };
 
 type Reach = boolean | null;
+
+/**
+ * The sentence beside a capability row (#517): the one blocked-reason
+ * vocabulary, unless the probe already composed a more specific cause.
+ * The session-only store (#519), the eviction risk on an otherwise durable
+ * store, the host-policy refusal naming its origin (#1295), and the
+ * device-only endpoint each carry a fact the generic per-capability
+ * sentence does not, so those pass through verbatim. Any other probe
+ * detail is raw and stays hidden behind the generic sentence.
+ */
+function specificReason(capability: Capability): string | null {
+  const reason = capability.reason;
+  if (
+    reason === LOCAL_SESSION_ONLY_REASON ||
+    reason === LOCAL_EVICTION_REASON ||
+    reason?.startsWith("This hosted page can only call approved model providers.") ||
+    reason?.startsWith("This endpoint is on your machine.")
+  ) {
+    return reason;
+  }
+  return null;
+}
 
 interface ConnectionsSectionProps {
   settings: StudioConfig;
@@ -158,16 +185,17 @@ export function ConnectionsSection({
                 : isSidecarOptional
                   ? "optional (local service)"
                   : "unavailable";
+          const rowSpecificReason = specificReason(capability);
           return (
             <li key={capability.id}>
               <StatusDot tone={tone} />
               <span>{capability.label}</span>
               <span className="connection-list__value">
                 {statusLabel}
-                {capability.status !== "available" ? (
+                {capability.status !== "available" || rowSpecificReason !== null ? (
                   <span className="connection-list__blocked">
                     {" "}
-                    — {blockedReason(capability.id).sentence}
+                    — {rowSpecificReason ?? blockedReason(capability.id).sentence}
                   </span>
                 ) : null}
               </span>
