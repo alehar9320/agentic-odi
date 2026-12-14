@@ -504,6 +504,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_schema_version.py` | ALH-53 / F1 — a schema version you can migrate. |
 | `packages/core/tests/test_score_history.py` | A score keeps its history, so "did it move?" is a subtraction. |
 | `packages/core/tests/test_search.py` | Cross-artifact search over the ODI store (#538, epic #325). |
+| `packages/core/tests/test_segment_profile.py` | A segment's servability is a pure projection of its stored membership. |
 | `packages/core/tests/test_segmentation.py` | Tests for Stage 5: outcome-based segmentation. |
 | `packages/core/tests/test_segments_service.py` | Tests for the Stage 5 and Stage 6 service surface. |
 | `packages/core/tests/test_segments_staleness.py` | Tests for the staleness rule on derived artifacts. |
@@ -523,6 +524,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_study.py` | A Study is one named pass over a Job, and running it again makes a wave. |
 | `packages/core/tests/test_survey.py` | Survey import (B2) against a hand-computed fixture. |
 | `packages/core/tests/test_survey_input_retention.py` | B3.1: retained paired survey inputs survive a reload and reproduce a band. |
+| `packages/core/tests/test_theme_rollup.py` | ALH-163 (M2-01.2) — a theme tree that carries its own counts. |
 | `packages/core/tests/test_themes.py` | ALH-65 (M2-01) — themes group outcomes into a named two-level tree. |
 | `packages/core/tests/test_traceability.py` | Traceability: orphans, unfunded objectives, and drift. |
 | `packages/core/tests/test_transcript.py` | A2 — transcript parsing (pure), ahead of persistence. |
