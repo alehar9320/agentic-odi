@@ -525,6 +525,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_segments_staleness.py` | Tests for the staleness rule on derived artifacts. |
 | `packages/core/tests/test_service.py` | Tests for the core ODIService layer. |
 | `packages/core/tests/test_settings.py` | Strict boolean settings, read in one place (issue #1084). |
+| `packages/core/tests/test_sidecar_token.py` | One sidecar-token loader for every local process (#704). |
 | `packages/core/tests/test_signal_inbox.py` | Signals: fingerprint dedupe, emissions from real mutations, the attention budget. |
 | `packages/core/tests/test_similarity.py` | Tests for the statement normaliser and similarity score. |
 | `packages/core/tests/test_spine.py` | The spine seam refuses rather than fabricating, and reports its gaps. |
