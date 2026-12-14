@@ -78,6 +78,8 @@ describe("SuggestionPills starters", () => {
   });
 
   it("renders the starters as cards in a list with data-tour", () => {
+    const studio = stubContext();
+    vi.mocked(useStudio).mockReturnValue(studio);
     renderPills();
 
     const list = screen.getByRole("list");
@@ -94,6 +96,11 @@ describe("SuggestionPills starters", () => {
     const landscape = screen.getByRole("button", { name: "Where to focus" });
     expect(landscape).toHaveClass("composer__starter--link");
     expect(list.contains(landscape)).toBe(false);
+
+    // It opens the landscape panel and never sends a starter prompt.
+    fireEvent.click(landscape);
+    expect(studio.openPanel).toHaveBeenCalledWith("landscape");
+    expect(studio.sendMessage).not.toHaveBeenCalled();
   });
 
   it("hides starter pills once a conversation has messages", () => {
