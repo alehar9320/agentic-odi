@@ -183,4 +183,6 @@ def test_corrupt_sqlite_update_event_replays_with_a_warning(tmp_path, caplog) ->
         repo.reload()
 
     assert "dropping replayed Job update" in caplog.text
-    assert repo.get_job(job.id).name == "Pass on life lessons"
+    job_after = repo.get_job(job.id)
+    assert job_after is not None
+    assert job_after.name == "Pass on life lessons"
