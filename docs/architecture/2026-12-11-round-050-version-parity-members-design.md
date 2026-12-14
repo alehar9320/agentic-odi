@@ -22,7 +22,7 @@ shape as rounds 29 (schema registry) and 35 (verify selection).
 
 Verified by construction on `origin/main` (40aa5cdd9): a synthetic
 workspace (the test suite's `_clean_workspace` fixture) extended with a
-new member `packages/newpkg` whose pyproject declares a drifted version
+new member package `newpkg` whose pyproject declares a drifted version
 reports no drift, because neither the script nor the fixture's member
 set includes it. The reproduction is pinned as the RED test in this
 round's plan (temp-dir only).
