@@ -198,12 +198,15 @@ export type SegmentVerdict = "underserved" | "overserved" | "appropriately_serve
  * a candidate segment. The `basis` field (#475) will name the derivation more
  * precisely; it is deliberately not added here.
  */
+export type SegmentBasis = "job_step_inference" | "research_evidence";
+
 export interface Segment {
   id: string;
   job_id?: string | null;
   name: string;
   people: string;
   people_inferred?: boolean;
+  basis?: SegmentBasis;
   job_statement: string;
   outcome_ids: string[];
   verdict?: SegmentVerdict | null;
@@ -254,6 +257,7 @@ export interface Strategy {
   id: string;
   kind: StrategyKind;
   segment_id?: string | null;
+  basis?: SegmentBasis;
   thesis: string;
   bets: string[];
   rejected: RejectedPath[];
