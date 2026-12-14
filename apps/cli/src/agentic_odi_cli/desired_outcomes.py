@@ -19,8 +19,6 @@ from agentic_odi_cli.backend import run_tool
 from agentic_odi_cli.render import (
     render_deleted,
     render_outcome,
-    render_deleted,
-    render_outcome,
     render_outcome_delta,
     render_outcome_list,
     render_saved,

@@ -3222,7 +3222,7 @@ def search_outcomes(
 ) -> str:
     """Narrow the outcome library; the reply also carries the facet counts."""
     try:
-        result = service.search_outcomes(
+        result = get_service().search_outcomes(
             text=text,
             stage=stage,
             theme_ids=theme_ids,
@@ -3238,6 +3238,8 @@ def search_outcomes(
     except OdiError as exc:
         return f"Error: {exc}"
     return json.dumps(result)
+
+
 DEFAULT_PORT = 8000
 
 
