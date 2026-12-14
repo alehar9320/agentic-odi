@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 
 import pytest
+from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.models import (
     Bet,
     BusinessImpactCategory,
@@ -31,7 +32,6 @@ from agentic_odi_core.models import (
 )
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.sqlite_repository import SQLiteRepository
-from pydantic import ValidationError
 
 
 @pytest.fixture(params=["memory", "sqlite"])
@@ -95,7 +95,7 @@ def test_invalid_job_update_raises_without_advancing_the_revision(repo) -> None:
     job, _step, _outcome = _seed(repo)
     before = repo.last_event_id()
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(OdiValidationError):
         repo.update_job(job.id, {"name": 12345})
 
     assert repo.last_event_id() == before
@@ -123,7 +123,7 @@ def test_invalid_customer_outcome_update_raises_without_advancing_the_revision(r
     )
     before = repo.last_event_id()
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(OdiValidationError):
         repo.update_customer_outcome(outcome.id, {"customer_value": "banana"})
 
     assert repo.last_event_id() == before

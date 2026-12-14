@@ -32,7 +32,6 @@ from agentic_odi_core.models import (
 )
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.sqlite_repository import SQLiteRepository
-from pydantic import ValidationError
 
 
 def _customer_outcome(job_id: str, *, outcome_id: str = "co-1") -> CustomerOutcome:
@@ -152,7 +151,7 @@ def test_update_customer_outcome_raises_for_invalid_update(tmp_path) -> None:
 
     # #1420: invalid input must be distinguishable from "not found" — a
     # partial CustomerValue payload raises instead of returning None.
-    with pytest.raises(ValidationError):
+    with pytest.raises(OdiValidationError):
         repo.update_customer_outcome("co-1", {"customer_value": {"importance": 99.0}})
 
 
