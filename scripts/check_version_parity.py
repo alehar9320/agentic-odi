@@ -92,6 +92,25 @@ def _version_on_a_line(path: Path, pattern: re.Pattern[str], what: str) -> str:
     raise AssertionError(f"no {what} in {path}")
 
 
+def _strip_toml_comment(line: str) -> str:
+    """Drop a trailing ``#`` comment, keeping a ``#`` inside a quoted string.
+
+    A comment may quote a path that is no longer a member ("was
+    ``packages/oldpkg``"), and reading that quote as a member would fail the
+    check on nothing worse than a comment.
+    """
+    quote = ""
+    for index, char in enumerate(line):
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return line[:index]
+    return line
+
+
 def _workspace_pyprojects(root: Path) -> tuple[str, ...]:
     """Root pyproject plus each declared workspace member's pyproject.
 
@@ -99,7 +118,8 @@ def _workspace_pyprojects(root: Path) -> tuple[str, ...]:
     the same declaration uv consumes — so a new member is parity-checked
     from day one instead of escaping via a stale hardcoded list. A
     missing section or members list fails loud rather than silently
-    narrowing the checked set.
+    narrowing the checked set. Comments are ignored, and a glob member is
+    refused: expanding one here would check nothing when the paths move.
     """
     root_pyproject = root / "pyproject.toml"
     in_workspace = False
@@ -116,12 +136,19 @@ def _workspace_pyprojects(root: Path) -> tuple[str, ...]:
             section_lines.append(line)
     if not found_section:
         raise AssertionError(f"no [tool.uv.workspace] section in {root_pyproject}")
-    match = re.search(r"members\s*=\s*\[(.*?)\]", "\n".join(section_lines), re.DOTALL)
+    body = "\n".join(_strip_toml_comment(line) for line in section_lines)
+    match = re.search(r"members\s*=\s*\[(.*?)\]", body, re.DOTALL)
     if not match:
         raise AssertionError(f"no [tool.uv.workspace] members in {root_pyproject}")
     members = re.findall(r"[\"']([^\"']+)[\"']", match.group(1))
     if not members:
         raise AssertionError(f"no [tool.uv.workspace] members in {root_pyproject}")
+    for member in members:
+        if any(char in member for char in "*?["):
+            raise AssertionError(
+                f"glob workspace member {member!r} in {root_pyproject}: glob members are not "
+                "supported here, list each member path exactly as uv expands it"
+            )
     return ("pyproject.toml", *(f"{member}/pyproject.toml" for member in members))
 
 

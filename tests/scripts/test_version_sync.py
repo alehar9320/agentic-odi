@@ -334,6 +334,51 @@ def test_a_new_workspace_member_is_checked_against_the_release(tmp_path: Path) -
     ]
 
 
+def test_a_comment_holding_a_quoted_path_is_not_a_member(tmp_path: Path) -> None:
+    import check_version_parity
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "9.9.9"\n\n[tool.uv.workspace]\nmembers = [\n'
+        '    # was "packages/oldpkg"\n'
+        '    "packages/core",\n]\n',
+        encoding="utf-8",
+    )
+
+    assert check_version_parity._workspace_pyprojects(tmp_path) == (
+        "pyproject.toml",
+        "packages/core/pyproject.toml",
+    )
+
+
+def test_a_trailing_comment_after_a_member_is_ignored(tmp_path: Path) -> None:
+    import check_version_parity
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "9.9.9"\n\n[tool.uv.workspace]\nmembers = [\n'
+        '    "packages/core",  # was "packages/oldpkg"\n'
+        '    "apps/cli",\n]\n',
+        encoding="utf-8",
+    )
+
+    assert check_version_parity._workspace_pyprojects(tmp_path) == (
+        "pyproject.toml",
+        "packages/core/pyproject.toml",
+        "apps/cli/pyproject.toml",
+    )
+
+
+def test_a_glob_member_is_refused_by_name(tmp_path: Path) -> None:
+    import check_version_parity
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nversion = "9.9.9"\n\n[tool.uv.workspace]\nmembers = ["packages/*"]\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(AssertionError, match=r"glob workspace member 'packages/\*'"):
+        check_version_parity._workspace_pyprojects(tmp_path)
+
+
 def test_no_cli_source_line_hardcodes_a_user_agent_version() -> None:
     # `onboard.UA` is built from `version.__version__`; a literal here would let
     # outbound requests name a build that never made the call.
