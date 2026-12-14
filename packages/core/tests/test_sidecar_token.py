@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+from pathlib import Path
 
 import pytest
 from agentic_odi_core.sidecar_token import (
@@ -79,6 +80,21 @@ def test_auth_headers_only_go_to_loopback_carriers(token_home) -> None:
 
 
 def test_auth_headers_absent_without_a_token(token_home) -> None:
+    assert sidecar_auth_headers("http://127.0.0.1:8000/mcp") is None
+
+
+def test_auth_headers_absent_when_the_token_cannot_be_read(token_home, monkeypatch) -> None:
+    """An unreadable token file degrades to an anonymous call, never a crash."""
+    token_home.write_text("unreadable-token\n", encoding="utf-8")
+    real_read_text = Path.read_text
+
+    def refuse(self: Path, *args, **kwargs):
+        if self == token_home:
+            raise PermissionError("denied")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+
     assert sidecar_auth_headers("http://127.0.0.1:8000/mcp") is None
 
 
