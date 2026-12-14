@@ -89,6 +89,19 @@ Nothing in the Studio can fabricate a signal: the three example signals live
 only in `apps/studio/src/components/notifications/__fixtures__/signals.ts`,
 imported by tests, never by the app.
 
+A signal and the write it announces land together or not at all (#473):
+service methods that write an entity and emit its signal run inside
+`Repository.transaction()` (the `@_transactional` decorator in
+`services.py`; `promote_evidence`, `add_job`, `update_outcome`,
+`update_step`, `save_segment`, survey import/commit, candidate merge).
+On SQLite the block is one `BEGIN IMMEDIATE` transaction
+(`IntentStore.write_transaction` in `intent_store.py`) — the single
+writer serializes concurrent batches and readers see all-or-none; on
+failure the projection is re-read from the surviving log. InMemory
+snapshots its tables and restores them on failure. A signal can
+therefore never exist for a write that did not happen, and a failed
+promotion leaves no outcome, link, or `EVIDENCE_PROMOTED` signal behind.
+
 ## Surfaces
 
 - **MCP tools:** `list_signals`, `mark_signal_read`, `dismiss_signal`.

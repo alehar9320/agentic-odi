@@ -762,6 +762,7 @@ class ODIService:
     def count_unread_signals(self) -> int:
         return self.repo.count_unread_signals()
 
+    @_transactional
     def add_job(self, name: str, description: str | None = None) -> Job:
         job = Job(name=name, description=description)
         job = self.repo.add_job(job)
@@ -900,6 +901,7 @@ class ODIService:
         if not ok:
             raise JobNotFoundError(job_id)
 
+    @_transactional
     def update_step(self, step_id: str, updates: dict[str, Any]) -> Step:
         res = self.repo.update_step(step_id, updates)
         if not res:
