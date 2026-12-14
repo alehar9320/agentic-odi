@@ -3137,8 +3137,8 @@ def add_theme(
             description=description,
             ordinal=ordinal,
         )
-    except JobNotFoundError:
-        return job_not_found(job_id or "")
+    except JobNotFoundError as exc:
+        return _fail(exc, job_not_found(job_id or ""))
     except OdiError as exc:
         return _fail(exc)
     return json.dumps(theme.model_dump(mode="json"))
