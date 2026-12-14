@@ -64,6 +64,7 @@ export interface Outcome {
   interval_confidence_level?: number | null;
   interval_computed_at?: string | null;
   claim_check?: ClaimCheck | null;
+  theme_ids?: string[];
   evidence?: string;
   telemetry?: string;
   /** The V2MOM methods and measures this outcome advances. Empty means the outcome is unlinked. */
@@ -218,6 +219,15 @@ export interface Segment {
  * account of how the pass was run, when they have given it.
  */
 export type StudyStatus = "planned" | "fielding" | "closed";
+export interface Theme {
+  id: string;
+  job_id?: string | null;
+  parent_id?: string | null;
+  name: string;
+  description?: string | null;
+  ordinal: number;
+}
+
 
 export interface Study {
   id: string;
@@ -281,7 +291,11 @@ export interface CanvasData {
   /** Captured research records, in capture order until the user reorders them. */
   evidence?: Evidence[];
   scheduled_work?: ScheduledWork[];
-  source: "mcp" | "seed" | "local";
+  /**
+   * Who is keeping this board. `local` is the sidecar's own repository;
+   * `browser` is the store inside this tab, with nobody else holding a copy.
+   */
+  source: "mcp" | "seed" | "local" | "browser";
   /** Why the board is not what the server actually holds, when the sidecar knows. */
   warnings?: string[];
   provenance?: CanvasProvenance;

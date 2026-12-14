@@ -1201,6 +1201,40 @@
         "title": "ConversationModel",
         "type": "object"
       },
+      "ConversationPreferenceResponse": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "title": "ConversationPreferenceResponse",
+        "type": "object"
+      },
+      "ConversationPreferenceUpdate": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "title": "ConversationPreferenceUpdate",
+        "type": "object"
+      },
       "ConversationResponse": {
         "properties": {
           "conversation": {
@@ -3610,6 +3644,69 @@
           }
         },
         "title": "StudioBrief",
+        "type": "object"
+      },
+      "Theme": {
+        "description": "A named branch of the outcome library — one level of a shallow tree.\n\nA theme groups outcomes by what they are about, so a library of 150 stays\nnavigable. The tree is two levels at most: a theme either stands alone or\nhangs under one parent, and a child of a child is refused. The parent\nitself lives in the store, so \"same scope, one level deep\" is the service's\ncheck; the model owns the one cycle it can see from inside a single row — a\ntheme cannot be its own parent.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What belongs under this theme, in the researcher's words",
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Job this theme organizes, or None for a workspace-wide theme that outcomes of any job may join",
+            "title": "Job Id"
+          },
+          "name": {
+            "description": "Short human label for the theme",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "ordinal": {
+            "default": 0,
+            "description": "Display order among its siblings",
+            "minimum": 0.0,
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The theme one level above this one, if any",
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "Theme",
         "type": "object"
       },
       "ThesisEnvelope": {
@@ -9627,6 +9724,62 @@
         "summary": "Post Strategy"
       }
     },
+    "/api/session/conversation": {
+      "get": {
+        "description": "Return the active thread remembered by this local Studio sidecar.",
+        "operationId": "get_active_conversation_api_session_conversation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPreferenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Active Conversation"
+      },
+      "put": {
+        "description": "Remember or clear the active thread for clients of this sidecar.",
+        "operationId": "put_active_conversation_api_session_conversation_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationPreferenceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPreferenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Active Conversation"
+      }
+    },
     "/api/settings": {
       "get": {
         "description": "The redacted settings: whether a key is set, never the key itself.",
@@ -10595,6 +10748,73 @@
           }
         },
         "summary": "Get Studies"
+      }
+    },
+    "/api/themes": {
+      "get": {
+        "description": "M2's theme tree, same records under both backends.\n\nEmpty until the agent has run ``add_theme``: a theme names groups of\noutcomes, it is never typed into the canvas.",
+        "operationId": "get_themes_api_themes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Theme"
+                  },
+                  "title": "Response Get Themes Api Themes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Themes"
       }
     },
     "/api/theses": {

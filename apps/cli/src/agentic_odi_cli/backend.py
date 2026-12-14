@@ -1599,10 +1599,13 @@ class LocalBackend(Backend):
         from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
 
         threshold = args.get("threshold")
-        groups = self.service.suggest_duplicate_groups(
-            args.get("interview_id"),
-            DUPLICATE_THRESHOLD if threshold is None else float(threshold),
-        )
+        try:
+            groups = self.service.suggest_duplicate_groups(
+                args.get("interview_id"),
+                DUPLICATE_THRESHOLD if threshold is None else float(threshold),
+            )
+        except ValueError as exc:
+            raise BackendError(str(exc)) from exc
         return {"groups": groups}
 
     def _merge_candidates(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1768,6 +1771,47 @@ class LocalBackend(Backend):
     def _list_studies(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         studies = self.service.list_studies(job_id=args.get("job_id"))
         return [study.model_dump(mode="json") for study in studies]
+
+    def _add_theme(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import JobNotFoundError, job_not_found
+
+        job_id = args.get("job_id")
+        try:
+            theme = self.service.add_theme(
+                name=args["name"],
+                job_id=job_id,
+                parent_id=args.get("parent_id"),
+                description=args.get("description"),
+                ordinal=args.get("ordinal", 0),
+            )
+        except JobNotFoundError:
+            raise BackendError(job_not_found(job_id or "")) from None
+        return theme.model_dump(mode="json")
+
+    def _rename_theme(self, args: dict[str, Any]) -> dict[str, Any]:
+        theme = self.service.rename_theme(
+            args["theme_id"],
+            name=args.get("name"),
+            description=args.get("description"),
+            ordinal=args.get("ordinal"),
+            parent_id=args.get("parent_id"),
+        )
+        return theme.model_dump(mode="json")
+
+    def _delete_theme(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.service.delete_theme(args["theme_id"])
+
+    def _list_themes(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        themes = self.service.list_themes(job_id=args.get("job_id"))
+        return [theme.model_dump(mode="json") for theme in themes]
+
+    def _assign_theme(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        outcomes = self.service.assign_theme(args["outcome_ids"], args["theme_id"])
+        return [outcome.model_dump(mode="json") for outcome in outcomes]
+
+    def _unassign_theme(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        outcomes = self.service.unassign_theme(args["outcome_ids"], args["theme_id"])
+        return [outcome.model_dump(mode="json") for outcome in outcomes]
 
     def _get_strategy(self, args: dict[str, Any]) -> dict[str, Any] | None:
         from agentic_odi_core import strategy_not_found
@@ -2073,6 +2117,12 @@ _LOCAL_HANDLERS = {
     "links_remove": LocalBackend._links_remove,
     "links_traverse": LocalBackend._links_traverse,
     "links_suggest": LocalBackend._links_suggest,
+    "add_theme": LocalBackend._add_theme,
+    "rename_theme": LocalBackend._rename_theme,
+    "delete_theme": LocalBackend._delete_theme,
+    "list_themes": LocalBackend._list_themes,
+    "assign_theme": LocalBackend._assign_theme,
+    "unassign_theme": LocalBackend._unassign_theme,
     "get_health": LocalBackend._get_health,
 }
 

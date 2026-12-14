@@ -78,6 +78,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_steps_cli.py` | — |
 | `apps/cli/tests/test_studies_cli.py` | Tests for the studies CLI group (ALH-69, M2-05). |
 | `apps/cli/tests/test_summary_cli.py` | Tests for the `odi summary` report. |
+| `apps/cli/tests/test_themes_cli.py` | ALH-65 (M2-01) — the ``themes`` CLI group over the local backend. |
 | `apps/cli/tests/test_trust_cli.py` | Tests for the trust surfaces: survey import, deltas, top and coverage. |
 | `apps/cli/tests/test_update.py` | — |
 | `apps/cli/tests/test_update_check.py` | — |
@@ -106,6 +107,7 @@ isolation, and coverage rules stay in
 | `apps/mcp-server/tests/test_signals.py` | The three signal tools round-trip through the live MCP registry. |
 | `apps/mcp-server/tests/test_spine_tools.py` | The spine and candidate tools over the MCP boundary. |
 | `apps/mcp-server/tests/test_studio_token.py` | Tests for the MCP server's sidecar-token issuance and its file mode. |
+| `apps/mcp-server/tests/test_theme_tools.py` | ALH-65 (M2-01) — themes round-trip through the live MCP registry. |
 | `apps/mcp-server/tests/test_tool_branches.py` | Branch coverage for MCP tool prompts, errors, and full updates. |
 | `apps/mcp-server/tests/test_tool_progress.py` | Long tools report progress so the Studio can stop looking hung. |
 | `apps/mcp-server/tests/test_tool_spec_validation.py` | Startup validation refuses a contract that the server cannot serve. |
@@ -173,6 +175,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_sharing.py` | The scoped share token: one artifact, read-only, expiring, revocable. |
 | `apps/studio-api/tests/test_studio_signals.py` | The four signal routes answer under both the local and the mcp backend. |
 | `apps/studio-api/tests/test_studio_studies.py` | Studies through the sidecar: the same records under both backends. |
+| `apps/studio-api/tests/test_studio_themes.py` | ALH-65 (M2-01) — themes through the sidecar: the same records under both backends. |
 | `apps/studio-api/tests/test_studio_traceability.py` | The traceability route and the alignment routes. |
 | `apps/studio-api/tests/test_studio_ui_spec.py` | Tests for the catalog-driven UI validator. |
 | `apps/studio-api/tests/test_studio_vision.py` | Vision and the bets saved against it survive the browser (#312). |
@@ -330,7 +333,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/boot.test.ts` | — |
 | `apps/studio/src/lib/brandCopy.test.ts` | The name appears once, in the bar. This test is what keeps it that way. |
 | `apps/studio/src/lib/brief.test.ts` | The decision brief is the document a review reads, so these tests hold it to |
-| `apps/studio/src/lib/canvasProvenance.test.ts` | — |
+| `apps/studio/src/lib/canvasProvenance.test.ts` | A live board in IndexedDB and a live board on a sidecar both carry |
 | `apps/studio/src/lib/changelogRead.test.ts` | — |
 | `apps/studio/src/lib/commands.test.ts` | — |
 | `apps/studio/src/lib/cspViolation.test.ts` | — |
@@ -508,6 +511,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_study.py` | A Study is one named pass over a Job, and running it again makes a wave. |
 | `packages/core/tests/test_survey.py` | Survey import (B2) against a hand-computed fixture. |
 | `packages/core/tests/test_survey_input_retention.py` | B3.1: retained paired survey inputs survive a reload and reproduce a band. |
+| `packages/core/tests/test_themes.py` | ALH-65 (M2-01) — themes group outcomes into a named two-level tree. |
 | `packages/core/tests/test_traceability.py` | Traceability: orphans, unfunded objectives, and drift. |
 | `packages/core/tests/test_transcript.py` | A2 — transcript parsing (pure), ahead of persistence. |
 | `packages/core/tests/test_trust_pillar.py` | The Pillar-2 (ALH-7) integration contract, end to end over one store. |
@@ -525,6 +529,7 @@ isolation, and coverage rules stay in
 | `tests/e2e/__init__.py` | — |
 | `tests/e2e/test_spine.py` | End-to-end proof: one quote travels the whole spine and survives a reopen. |
 | `tests/scripts/conftest.py` | Make the standalone scripts in scripts/ importable under pytest. |
+| `tests/scripts/test_addressing_ai_review_comments_skill.py` | Contract and unit tests for the addressing-ai-review-comments skill. |
 | `tests/scripts/test_artifact_a11y.py` | The shared structural audit for artifact HTML (issue ALH-238). |
 | `tests/scripts/test_artifact_inventory.py` | The renderer inventory and the gate that keeps it true. |
 | `tests/scripts/test_assistant_ui_ledger.py` | Tests for the per-capability assistant-ui ledger in scripts/assistant_ui_ledger.py. |
