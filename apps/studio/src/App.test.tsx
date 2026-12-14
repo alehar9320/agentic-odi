@@ -191,7 +191,7 @@ describe("studio shell", () => {
     expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
     // The first run offers a situation the person recognises, not our nouns.
     expect(
-      screen.getByRole("button", { name: /sort through customer notes/i }),
+      await screen.findByRole("button", { name: /sort through customer notes/i }),
     ).toBeInTheDocument();
     // The classic UI is secondary: no workspace surface until you ask for one.
     expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
@@ -360,7 +360,7 @@ describe("studio shell", () => {
 
     const composer = await screen.findByRole("textbox", { name: /message the studio/i });
     expect(
-      screen.getByRole("button", { name: /sort through customer notes/i }),
+      await screen.findByRole("button", { name: /sort through customer notes/i }),
     ).toBeInTheDocument();
 
     fireEvent.change(composer, { target: { value: "Where do I start?" } });
