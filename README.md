@@ -253,6 +253,11 @@ or `AGENTIC_ODI_MCP_PORT=8010`. The flag wins over the environment variable.
 - **Desktop app:** `npm --prefix apps/studio run tauri dev`.
 - **No model? No problem.** Without an OpenAI-compatible LLM every job, step,
   and outcome stays editable by hand. See [Local LLM Backend](docs/local-llm.md).
+- **Bring a research file in.** `odi desired-outcomes import outcomes.csv --job-id
+  <id>` files a spreadsheet of outcomes row by row through the same door as `add`: a
+  row the CLI would refuse is refused with its line number in the file and the rest
+  still land, `--dry-run` prints the run without writing it, and a theme name that
+  matches nothing — or matches two — leaves its rows unfiled and says which lines.
 - **A real conversation runtime.** The Studio uses assistant-ui over its
   sidecar-owned transcript, with attachments, tool traces under one foldable
   work row per turn, opt-in approvals for
@@ -358,12 +363,13 @@ soon". See [External Connectors](docs/connectors.md).
 | [Integrate an Agent](docs/integration.md) | Connect an external agent over MCP: connect, read, write under consent, and errors. |
 | [The ODI Spine](docs/architecture/spine.md) | Quote to candidate to outcome to score to brief to decision to bet to measure. |
 | [Deployment](docs/deployment.md) | The project site, the hosted server, and the Worker. |
-| [Development](docs/development.md) | Lint, types, frontend checks, and the coverage map. |
+| [Development](docs/development.md) | Lint, types, and frontend checks. |
 | [The assistant-ui ledger](docs/assistant-ui-ledger.md) | Every assistant-ui capability, and the one honest state it is in. |
 | [Agent Assignment](docs/agents.md) | Which agents take issues, how to claim one, and when a claim expires. |
 | [Roadmap](docs/roadmap.md) | Where to see what shipped, what is in review, and what is queued. |
 | [Superpowers](docs/superpowers.md) | Pi, OpenCode, and Freebuff integration. |
 | [Configuration](docs/reference/configuration.md) | Every environment variable, its default, and the form it accepts. |
+| [Test Coverage Map](docs/test-coverage.md) | Every test file and the source it exercises. |
 <!-- END GENERATED: docs -->
 
 Every guide is also published on the
