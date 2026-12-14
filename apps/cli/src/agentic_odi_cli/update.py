@@ -35,19 +35,34 @@ class UpdateError(Exception):
     """Raised when an update cannot be performed."""
 
 
-def parse_version(s: str) -> tuple[int, int, int]:
-    """Parse a version string into a ``(major, minor, patch)`` tuple."""
-    cleaned = s.strip().lstrip("v")
-    parts = cleaned.split(".")[:3]
-    nums = [int(p) for p in parts]
+def parse_version(s: str) -> tuple[int, ...]:
+    """Parse a version string into numeric components, zero-padded to three.
+
+    A ``-prerelease``/``+build`` suffix is dropped (precedence is decided on
+    the numeric core), every component is kept, and anything that is not a
+    non-empty run of ASCII digits is rejected by name.
+    """
+    cleaned = s.strip()
+    if cleaned[:1] in ("v", "V"):
+        cleaned = cleaned[1:]
+    core = cleaned.split("-", 1)[0].split("+", 1)[0]
+    parts = core.split(".")
+    if not core or any(not part.isascii() or not part.isdigit() for part in parts):
+        raise ValueError(f"invalid version: {s!r}")
+    nums = [int(part) for part in parts]
     while len(nums) < 3:
         nums.append(0)
-    return (nums[0], nums[1], nums[2])
+    return tuple(nums)
 
 
 def is_newer(latest: str, current: str) -> bool:
     """Return True if ``latest`` is strictly newer than ``current``."""
-    return parse_version(latest) > parse_version(current)
+    latest_nums = parse_version(latest)
+    current_nums = parse_version(current)
+    width = max(len(latest_nums), len(current_nums))
+    padded_latest = latest_nums + (0,) * (width - len(latest_nums))
+    padded_current = current_nums + (0,) * (width - len(current_nums))
+    return padded_latest > padded_current
 
 
 def asset_name(version: str, os_name: str, arch: str) -> str:
@@ -116,6 +131,12 @@ def perform_update(
     install_root: Path,
 ) -> Path:
     """Verify, extract, and atomically activate ``version``; return its dir."""
+    # The version names a directory this function recursively deletes and
+    # replaces, so it must be one plain path segment: separators, ``.``/
+    # ``..``, absolute paths, and the empty string would let a crafted
+    # version (CLI flag or release tag) escape ``versions/`` entirely.
+    if not version or version in {".", ".."} or "/" in version or "\\" in version:
+        raise UpdateError(f"invalid version: {version!r}")
     install_root = Path(install_root)
     versions = install_root / "versions"
     versions.mkdir(parents=True, exist_ok=True)
@@ -125,8 +146,10 @@ def perform_update(
         if not verify_checksum(archive_path, expected_sha):
             raise UpdateError(f"checksum mismatch for {archive_path.name}")
 
-        tmp_dir = Path(tempfile.mkdtemp(prefix=".extract-", dir=versions))
         final_dir = versions / version
+        if final_dir.resolve().parent != versions.resolve():
+            raise UpdateError(f"invalid version: {version!r}")
+        tmp_dir = Path(tempfile.mkdtemp(prefix=".extract-", dir=versions))
         try:
             extract_archive(archive_path, tmp_dir)
             if final_dir.is_symlink() or final_dir.is_file():
@@ -189,12 +212,12 @@ def latest_release(current: str, *, fetch: Callable[[str], str] | None = None) -
     try:
         payload = json.loads(fetcher(RELEASES_API))
         tag = str(payload["tag_name"]).strip()
+        latest = tag.lstrip("v")
+        if is_newer(latest, current):
+            return latest
+        return None
     except Exception:  # noqa: BLE001
         return None
-    latest = tag.lstrip("v")
-    if is_newer(latest, current):
-        return latest
-    return None
 
 
 def _parse_checksums(text: str, filename: str) -> str | None:

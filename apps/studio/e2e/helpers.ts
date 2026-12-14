@@ -58,13 +58,23 @@ const SUGGESTION_SETTLE_MS = 2_000;
  *
  * A fresh studio with no connectors also offers one in a modal. That is real
  * product behavior, so it is dismissed the way a user would.
+ *
+ * `keepFirstRunDoor` leaves the stage's "start with you and your team" offer
+ * standing, for a test that has to finish the context wizard itself. The
+ * `firstRunWizard:off` flag still applies, so nothing auto-opens over it.
  */
-export async function openStudio(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    window.localStorage.setItem("studio.setupDismissed", "1");
+export async function openStudio(
+  page: Page,
+  options: { keepFirstRunDoor?: boolean } = {},
+): Promise<void> {
+  const dismissSetup = !options.keepFirstRunDoor;
+  await page.addInitScript((dismiss) => {
+    if (dismiss) {
+      window.localStorage.setItem("studio.setupDismissed", "1");
+    }
     window.localStorage.setItem("studio.layout.leftDrawerOpen", "true");
     window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
-  });
+  }, dismissSetup);
   await page.goto("/?flags=firstRunWizard:off,guidedTour:off");
   await waitForStudioReady(page);
 }
@@ -132,6 +142,17 @@ export async function dismissConnectorSuggestion(page: Page): Promise<void> {
     );
   if (!offered) {
     return;
+  }
+  // The guided tour auto-starts shortly after first paint when no dialog is
+  // present yet, so an offer that renders later opens underneath the tour
+  // overlay, whose stage intercepts the click on "Not now" until the test
+  // times out. The tour allows closing (`allowClose`), so dismiss it the
+  // way a person would — Escape — before answering the offer. Specs that
+  // go through `openStudio` have the tour switched off and never see it.
+  const overlay = page.locator(".driver-overlay").first();
+  if (await overlay.isVisible()) {
+    await page.keyboard.press("Escape");
+    await expect(overlay).toBeHidden({ timeout: 5_000 });
   }
   await suggestion.getByRole("button", { name: "Not now" }).click();
   await expect(suggestion).toBeHidden();
