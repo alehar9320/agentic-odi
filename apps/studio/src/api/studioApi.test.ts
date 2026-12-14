@@ -154,6 +154,22 @@ describe("mcp passthrough writes", () => {
   });
 });
 
+
+/** A stream that delivers one chunk, then drops like a dead socket. */
+function droppingStream(encoder: TextEncoder, chunk: string): ReadableStream<Uint8Array> {
+  let pulls = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulls += 1;
+      if (pulls === 1) {
+        controller.enqueue(encoder.encode(chunk));
+      } else {
+        controller.error(new TypeError("socket dropped"));
+      }
+    },
+  });
+}
+
 describe("streamChat", () => {
   const frame =
     'event: status\ndata: {"phase":"health_check"}\n\n' +
@@ -232,6 +248,98 @@ describe("streamChat", () => {
     );
 
     expect(seen).toEqual(["status", "delta", "delta", "message"]);
+  });
+
+  it("flushes a final unterminated frame when the stream ends", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response('event: message\ndata: {"content":"tail"}', {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          }),
+      ),
+    );
+
+    const seen: string[] = [];
+    await streamChat(
+      { base_url: "", api_key: "", model: "", mcp_url: "", messages: [] },
+      (event) => seen.push(`${event.event}:${String(event.data.content ?? "")}`),
+    );
+
+    expect(seen).toEqual(["message:tail"]);
+  });
+
+  it("resumes after the sidecar stream drops, delivering each frame once", async () => {
+    const encoder = new TextEncoder();
+    const first =
+      'retry: 1\nid: a1:1\nevent: status\ndata: {"phase":"model"}\n\n' +
+      'id: a1:2\nevent: delta\ndata: {"text":"Hel"}\n\n';
+    const rest =
+      'id: a1:3\nevent: delta\ndata: {"text":"lo"}\n\n' +
+      'id: a1:4\nevent: message\ndata: {"content":"Hello"}\n\n';
+    const calls: { url: string; lastEventId: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: String(input),
+          lastEventId: (init?.headers as Record<string, string> | undefined)?.["Last-Event-ID"],
+        });
+        if (calls.length === 1) {
+          const body = droppingStream(encoder, first);
+          return new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        }
+        return new Response(rest, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const seen: string[] = [];
+    await streamChat(
+      { base_url: "", api_key: "", model: "", mcp_url: "", messages: [], assistant_id: "a1" },
+      (event) => seen.push(`${event.event}:${event.id ?? ""}`),
+    );
+
+    expect(seen).toEqual(["status:a1:1", "delta:a1:2", "delta:a1:3", "message:a1:4"]);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].url).toContain("/api/chat/streams/a1");
+    expect(calls[1].lastEventId).toBe("a1:2");
+  });
+
+  it("reports one error instead of resuming forever when the sidecar stays down", async () => {
+    const encoder = new TextEncoder();
+    const first = 'retry: 1\nid: a1:1\nevent: delta\ndata: {"text":"Hel"}\n\n';
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) {
+          const body = droppingStream(encoder, first);
+          return new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        }
+        throw new TypeError("sidecar down");
+      }),
+    );
+
+    const seen: string[] = [];
+    await streamChat(
+      { base_url: "", api_key: "", model: "", mcp_url: "", messages: [], assistant_id: "a1" },
+      (event) => seen.push(event.event),
+    );
+
+    expect(seen).toEqual(["delta", "error"]);
+    expect(calls).toBe(4);
   });
 
   it("displays the server-provided message verbatim (no client-side fallback)", async () => {

@@ -2426,6 +2426,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       const assistantId = crypto.randomUUID();
       const turnStartedAt = Date.now();
       let streamFrames = 0;
+      let lastSeq = 0;
       const history: ChatMessage[] =
         existingUserMessage && base.at(-1)?.id === existingUserMessage.id
           ? base
@@ -2606,6 +2607,17 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       };
 
       const handleEvent = (event: RawSseEvent) => {
+        // A resumed stream may overlap frames already applied; sequence
+        // numbers in the frame id make replay safe to apply twice (#344).
+        if (event.id) {
+          const seq = Number(event.id.slice(event.id.lastIndexOf(":") + 1));
+          if (Number.isInteger(seq)) {
+            if (seq <= lastSeq) {
+              return;
+            }
+            lastSeq = seq;
+          }
+        }
         streamFrames += 1;
         switch (event.event) {
           case "status": {

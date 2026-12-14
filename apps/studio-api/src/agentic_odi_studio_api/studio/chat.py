@@ -206,6 +206,152 @@ def _error_frame(problem: StudioError, request_id: str) -> str:
     return _sse("error", {"error": body.model_dump(mode="json"), "request_id": request_id})
 
 
+#: Stream resumption (#344): a turn runs into a per-assistant ring buffer so a
+#: client whose socket drops can replay the frames it missed instead of
+#: losing the turn. In-process only — a sidecar restart loses the buffer, and
+#: the resume endpoint then says so honestly rather than inventing frames.
+RESUME_RETRY_MS = 1500
+RESUME_BUFFER_MAX_BYTES = 512 * 1024
+RESUME_BUFFER_TTL_SECONDS = 120.0
+
+
+class TurnStreamBuffer:
+    """Frames of one turn, addressable by sequence number for replay."""
+
+    def __init__(self, assistant_id: str) -> None:
+        self.assistant_id = assistant_id
+        self.frames: list[tuple[int, str]] = []
+        self.nbytes = 0
+        self.done = False
+        self.expired = False
+        self.finished_at: float | None = None
+        self.task: asyncio.Task[None] | None = None
+        self._changed = asyncio.Condition()
+
+    @property
+    def last_seq(self) -> int:
+        return self.frames[-1][0] if self.frames else 0
+
+    async def append(self, seq: int, rendered: str) -> None:
+        async with self._changed:
+            self.frames.append((seq, rendered))
+            self.nbytes += len(rendered.encode())
+            if self.nbytes > RESUME_BUFFER_MAX_BYTES:
+                # Retention bound: past it the turn is no longer resumable,
+                # and the resume endpoint must say so instead of replaying
+                # a partial history as if it were whole.
+                self.expired = True
+                self.frames = []
+                self.nbytes = 0
+            self._changed.notify_all()
+
+    async def finish(self) -> None:
+        async with self._changed:
+            self.done = True
+            self.finished_at = time.monotonic()
+            self._changed.notify_all()
+
+    def is_expired(self, now: float | None = None) -> bool:
+        if self.expired:
+            return True
+        if self.done and self.finished_at is not None:
+            return (now or time.monotonic()) - self.finished_at > RESUME_BUFFER_TTL_SECONDS
+        return False
+
+
+async def pump_turn(buffer: TurnStreamBuffer, frames: AsyncIterator[str]) -> None:
+    """Drain one turn's frames into its buffer, stamping ``id``/``retry`` lines.
+
+    ``stream_chat`` already renders failures as ``error`` frames, so anything
+    escaping here is machinery failure: log it and finish the buffer so
+    drainers end instead of hanging.
+    """
+    seq = 0
+    try:
+        async for frame in frames:
+            seq += 1
+            rendered = frame
+            if seq == 1:
+                rendered = f"retry: {RESUME_RETRY_MS}\n" + rendered
+            rendered = f"id: {buffer.assistant_id}:{seq}\n" + rendered
+            await buffer.append(seq, rendered)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.warning(
+            "turn pump failed (assistant_id=%s, error=%s)",
+            buffer.assistant_id,
+            type(exc).__name__,
+        )
+    finally:
+        await buffer.finish()
+
+
+async def drain_turn(buffer: TurnStreamBuffer, after_seq: int = 0) -> AsyncIterator[str]:
+    """Yield buffered frames with ``seq > after_seq``, then tail until done."""
+    cursor = after_seq
+    while True:
+        pending = [(seq, text) for seq, text in buffer.frames if seq > cursor]
+        if pending:
+            for seq, text in pending:
+                cursor = seq
+                yield text
+            continue
+        if buffer.done or buffer.expired:
+            return
+        async with buffer._changed:
+            if any(seq > cursor for seq, _ in buffer.frames) or buffer.done or buffer.expired:
+                continue
+            await buffer._changed.wait()
+
+
+_TURN_STREAMS: dict[str, TurnStreamBuffer] = {}
+
+
+def get_turn_stream(assistant_id: str) -> TurnStreamBuffer | None:
+    """The live or retained buffer for a turn, purging it once expired."""
+    buffer = _TURN_STREAMS.get(assistant_id)
+    if buffer is None:
+        return None
+    if buffer.is_expired():
+        del _TURN_STREAMS[assistant_id]
+        return None
+    return buffer
+
+
+def start_turn_stream(assistant_id: str, frames: AsyncIterator[str]) -> TurnStreamBuffer:
+    """Start pumping a turn into a fresh buffer registered under its id."""
+    buffer = TurnStreamBuffer(assistant_id)
+    _TURN_STREAMS[assistant_id] = buffer
+    buffer.task = asyncio.create_task(pump_turn(buffer, frames))
+    return buffer
+
+
+def parse_last_event_seq(header: str | None, assistant_id: str) -> int:
+    """Sequence in a ``Last-Event-ID: {assistant_id}:{seq}`` header, else 0."""
+    if not header:
+        return 0
+    prefix = f"{assistant_id}:"
+    if header.startswith(prefix):
+        tail = header[len(prefix) :]
+        if tail.isdigit():
+            return int(tail)
+    return 0
+
+
+def not_resumable_frame(request_id: str = "") -> str:
+    """The one error frame an unknown or expired stream id answers with."""
+    return _error_frame(
+        StudioError(
+            code=StudioErrorCode.INTERNAL,
+            message="That reply is no longer resumable — it may have finished or expired.",
+            suggestion="Ask again — your question is still here.",
+            retryable=True,
+        ),
+        request_id,
+    )
+
+
 def _attachment_block(attachments: list[AttachmentRef]) -> str:
     """The readable part of the user's attachments, bounded and labelled."""
     blocks: list[str] = []
@@ -480,7 +626,12 @@ def _persist_turn(
     stacking new ones. A failure to remember never breaks the reply, but it is
     logged: a turn the store lost is otherwise invisible.
     """
-    if memory is None or conversation_id is None or not content.strip():
+    if memory is None or conversation_id is None:
+        return None
+    # An empty assistant turn is still persisted when it carries the client's
+    # message id (#344): a resumed stream updates that row rather than
+    # inserting a second one. Other blank rows keep being skipped.
+    if not content.strip() and not (role == "assistant" and message_id):
         return None
     try:
         turns = memory.list_turns(conversation_id)
@@ -1364,7 +1515,17 @@ async def stream_chat(
 
 __all__ = [
     "REMEMBER_TOOL",
+    "RESUME_BUFFER_MAX_BYTES",
+    "RESUME_BUFFER_TTL_SECONDS",
+    "RESUME_RETRY_MS",
     "SYSTEM_PROMPT",
+    "TurnStreamBuffer",
+    "drain_turn",
+    "get_turn_stream",
+    "not_resumable_frame",
     "offline_fallback",
+    "parse_last_event_seq",
+    "pump_turn",
+    "start_turn_stream",
     "stream_chat",
 ]
