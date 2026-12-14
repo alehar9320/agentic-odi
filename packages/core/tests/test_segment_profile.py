@@ -107,7 +107,28 @@ def test_a_missing_member_is_counted_in_the_total_and_named_in_the_gaps() -> Non
     assert profile.gaps == ("2 stored member(s) no longer resolve: gone-a, gone-b.",)
 
 
-def test_top_lists_are_ranked_and_capped_at_the_top_three() -> None:
+def test_top_lists_are_ranked_by_score() -> None:
+    profile = _profile(
+        [
+            _outcome("u-12", 12.0),
+            _outcome("u-20", 20.0),
+            _outcome("u-15", 15.0),
+            _outcome("o-9", 9.0),
+            _outcome("o-1", 1.0),
+            _outcome("o-5", 5.0),
+        ]
+    )
+
+    assert [entry.outcome_id for entry in profile.top_underserved] == ["u-20", "u-15", "u-12"]
+    assert [entry.score for entry in profile.top_underserved] == [20.0, 15.0, 12.0]
+    assert all(entry.band == "underserved" for entry in profile.top_underserved)
+
+    assert [entry.outcome_id for entry in profile.top_overserved] == ["o-1", "o-5", "o-9"]
+    assert [entry.score for entry in profile.top_overserved] == [1.0, 5.0, 9.0]
+    assert all(entry.band == "overserved" for entry in profile.top_overserved)
+
+
+def test_top_lists_are_capped_at_top_limit() -> None:
     profile = _profile(
         [
             _outcome("u-12", 12.0),
@@ -122,14 +143,10 @@ def test_top_lists_are_ranked_and_capped_at_the_top_three() -> None:
     )
 
     assert len(profile.top_underserved) == TOP_LIMIT
-    assert [entry.outcome_id for entry in profile.top_underserved] == ["u-20", "u-15", "u-12"]
-    assert [entry.score for entry in profile.top_underserved] == [20.0, 15.0, 12.0]
-    assert all(entry.band == "underserved" for entry in profile.top_underserved)
+    assert "u-11" not in [entry.outcome_id for entry in profile.top_underserved]
 
     assert len(profile.top_overserved) == TOP_LIMIT
-    assert [entry.outcome_id for entry in profile.top_overserved] == ["o-1", "o-2", "o-5"]
-    assert [entry.score for entry in profile.top_overserved] == [1.0, 2.0, 5.0]
-    assert all(entry.band == "overserved" for entry in profile.top_overserved)
+    assert "o-9" not in [entry.outcome_id for entry in profile.top_overserved]
 
 
 def test_top_entries_break_score_ties_by_outcome_id() -> None:
