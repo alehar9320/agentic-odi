@@ -113,9 +113,15 @@ def sidecar_auth_headers(url: str) -> dict[str, str] | None:
 
     The token is the credential for this machine's API, so a foreign or
     LAN URL must never receive it — the same origin rule the sidecar's
-    MCP client applies.
+    MCP client applies. A token file that cannot be read is treated as
+    absent: a client degrades to an anonymous call instead of failing
+    before it sends anything.
     """
-    token = load_sidecar_token()
+    try:
+        token = load_sidecar_token()
+    except OSError as exc:
+        log.warning("could not read the sidecar token (%s)", type(exc).__name__)
+        return None
     if token and is_loopback_url(url):
         return {"Authorization": f"Bearer {token}"}
     return None

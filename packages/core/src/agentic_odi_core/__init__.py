@@ -335,13 +335,6 @@ from agentic_odi_core.services import (
     manual_claim_check,
     require_claim_check,
 )
-from agentic_odi_core.sidecar_token import (
-    is_loopback_url,
-    issue_sidecar_token,
-    load_sidecar_token,
-    sidecar_auth_headers,
-    sidecar_token_path,
-)
 from agentic_odi_core.spine import (
     DEMO_SEAM,
     SEAM_OWNERS,
@@ -682,11 +675,6 @@ __all__ = [
     "StoreCorrupt",
     "StoreError",
     "StudioError",
-    "issue_sidecar_token",
-    "is_loopback_url",
-    "load_sidecar_token",
-    "sidecar_auth_headers",
-    "sidecar_token_path",
     "StudioErrorCode",
     "TERMINAL_BET_STATUSES",
     "TraceLink",
