@@ -584,6 +584,9 @@ class InMemoryRepository:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.job_id == job_id]:
             del self.customer_outcomes[key]
+        for key in [k for k, v in self.extracted_candidates.items() if v.job_id == job_id]:
+            del self.extracted_candidates[key]
+        self._cascade_decisions()
         for key in [k for k, v in self.alternatives.items() if v.job_id == job_id]:
             del self.alternatives[key]
         self._drop_orphan_alternative_links()
@@ -612,6 +615,7 @@ class InMemoryRepository:
         ]:
             del self.bets[key]
         self.score_snapshots = [s for s in self.score_snapshots if s.outcome_id in self.outcomes]
+        self._drop_orphan_survey_input_sets()
         for key in [k for k, v in self.interviews.items() if v.job_id == job_id]:
             del self.interviews[key]
             for quote_key in [q for q, v in self.quotes.items() if v.interview_id == key]:
@@ -659,6 +663,9 @@ class InMemoryRepository:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
             del self.customer_outcomes[key]
+        for key in [k for k, v in self.extracted_candidates.items() if v.step_id == step_id]:
+            del self.extracted_candidates[key]
+        self._cascade_decisions()
         for key in [
             k
             for k, v in self.bets.items()
@@ -673,6 +680,7 @@ class InMemoryRepository:
                 current = ev.model_dump(exclude_unset=True)
                 current["step_id"] = None
                 self.evidence[key] = Evidence.model_validate(current)
+        self._drop_orphan_survey_input_sets()
         return True
 
     def list_steps(self, limit: int | None = None, offset: int = 0) -> list[Step]:
@@ -752,6 +760,11 @@ class InMemoryRepository:
                     current = ev.model_dump(exclude_unset=True)
                     current["outcome_id"] = None
                     self.evidence[key] = Evidence.model_validate(current)
+            for key in [
+                k for k, v in self.extracted_candidates.items() if v.outcome_id == outcome_id
+            ]:
+                del self.extracted_candidates[key]
+            self._cascade_decisions()
             return True
         return False
 
@@ -852,6 +865,30 @@ class InMemoryRepository:
 
     def unlink_alternative(self, outcome_id: str, alternative_id: str) -> bool:
         return self.alternative_links.pop((outcome_id, alternative_id), None) is not None
+
+    def _cascade_decisions(self) -> None:
+        """Drop decisions whose subject is gone, and their bets and measurements.
+
+        Mirrors SQLite replay: a decision names an outcome as its subject;
+        when that outcome is deleted the decision (and everything measured
+        against it) is removed with it rather than left dangling.
+        """
+        orphaned = [
+            k for k, d in self.decision_records.items() if d.subject_id not in self.outcomes
+        ]
+        for decision_id in orphaned:
+            del self.decision_records[decision_id]
+        for key in [
+            k for k, b in self.bet_records.items() if b.decision_id not in self.decision_records
+        ]:
+            del self.bet_records[key]
+        for key in [k for k, m in self.measurements.items() if m.bet_id not in self.bet_records]:
+            del self.measurements[key]
+
+    def _drop_orphan_survey_input_sets(self) -> None:
+        """Drop retained inputs whose outcome no longer exists (mirrors replay)."""
+        for outcome_id in [k for k in self.survey_input_sets if k not in self.outcomes]:
+            del self.survey_input_sets[outcome_id]
 
     def _drop_orphan_alternative_links(self) -> None:
         """Drop links whose outcome or alternative no longer exists.
@@ -1555,13 +1592,15 @@ class InMemoryRepository:
 
     def clear(self) -> None:
         #: The event-sourced store empties its log and restarts numbering, so the
-        #: counter starts over with it.
+        #: counter starts over with it. Every state dict declared in __init__
+        #: is emptied here, in declaration order -- a field added there
+        #: without a clear here resurrects on reload (parity-pinned).
         self._last_event_id = 0
         self._last_input_event_id = 0
         self.jobs.clear()
-        self.scheduled_work.clear()
         self.steps.clear()
         self.outcomes.clear()
+        self.proposals.clear()
         self.customer_outcomes.clear()
         self.alternatives.clear()
         self.alternative_links.clear()
@@ -1569,24 +1608,25 @@ class InMemoryRepository:
         self.decisions.clear()
         self.bets.clear()
         self.score_snapshots.clear()
-        self.candidates.clear()
         self.extracted_candidates.clear()
         self.decision_records.clear()
         self.bet_records.clear()
         self.measurements.clear()
         self.signals.clear()
-        self.score_snapshots.clear()
+        self.scheduled_work.clear()
         self.survey_input_sets.clear()
         self.segments.clear()
         self.strategies.clear()
+        self.candidates.clear()
+        self.outcome_candidates.clear()
+        self.v2mom.clear()
+        self.studies.clear()
+        self.conversations.clear()
+        self.messages.clear()
+        self.observations.clear()
+        self.brief.clear()
         self.interviews.clear()
         self.quotes.clear()
-        self.outcome_candidates.clear()
-        self.candidates.clear()
-
-        self.candidates.clear()
-        self.extracted_candidates.clear()
-        self.v2mom.clear()
         self.links.clear()
 
     def reload(self) -> None:

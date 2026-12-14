@@ -270,6 +270,35 @@ def test_classify_llm_error_treats_missing_credentials_as_auth() -> None:
     assert status == "auth"
 
 
+def test_probe_checked_at_is_wall_clock_not_monotonic(monkeypatch) -> None:
+    from datetime import datetime, timezone
+
+    class _Models:
+        async def list(self) -> Any:
+            return []
+
+    class _FakeOpenAI:
+        def __init__(self, **kwargs: Any) -> None:
+            self.models = _Models()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc: Any) -> None:
+            return None
+
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
+    probes.invalidate_probe_cache()
+
+    before = datetime.now(timezone.utc)
+    result = asyncio.run(probes.probe_llm_health("http://llm", "key", "model", now=lambda: 12345.6))
+    after = datetime.now(timezone.utc)
+
+    checked_at = datetime.fromisoformat(result["checked_at"])
+    assert before <= checked_at <= after
+
+
 def test_defaults_read_environment(monkeypatch) -> None:
     monkeypatch.setenv("AGENTIC_ODI_BASE_URL", "http://llm/v1")
     monkeypatch.setenv("AGENTIC_ODI_API_KEY", "secret")

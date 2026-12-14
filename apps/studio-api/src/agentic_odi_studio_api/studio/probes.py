@@ -324,7 +324,9 @@ async def probe_llm_health(
                     }
 
     healthy, message = await _probe_llm_health(base_url, api_key, model_name)
-    result = ProbeResult(healthy=healthy, message=message, checked_at=_iso_utc(t))
+    # checked_at is a calendar instant: stamp it from the wall clock, never
+    # from the monotonic value used above for TTL ageing.
+    result = ProbeResult(healthy=healthy, message=message, checked_at=_iso_utc(time.time()))
 
     with _PROBE_CACHE_LOCK:
         _PROBE_CACHE[key] = (t, result)
