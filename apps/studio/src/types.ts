@@ -64,6 +64,7 @@ export interface Outcome {
   interval_confidence_level?: number | null;
   interval_computed_at?: string | null;
   claim_check?: ClaimCheck | null;
+  theme_ids?: string[];
   evidence?: string;
   telemetry?: string;
   /** The V2MOM methods and measures this outcome advances. Empty means the outcome is unlinked. */
@@ -218,6 +219,15 @@ export interface Segment {
  * account of how the pass was run, when they have given it.
  */
 export type StudyStatus = "planned" | "fielding" | "closed";
+export interface Theme {
+  id: string;
+  job_id?: string | null;
+  parent_id?: string | null;
+  name: string;
+  description?: string | null;
+  ordinal: number;
+}
+
 
 export interface Study {
   id: string;
@@ -281,7 +291,11 @@ export interface CanvasData {
   /** Captured research records, in capture order until the user reorders them. */
   evidence?: Evidence[];
   scheduled_work?: ScheduledWork[];
-  source: "mcp" | "seed" | "local";
+  /**
+   * Who is keeping this board. `local` is the sidecar's own repository;
+   * `browser` is the store inside this tab, with nobody else holding a copy.
+   */
+  source: "mcp" | "seed" | "local" | "browser";
   /** Why the board is not what the server actually holds, when the sidecar knows. */
   warnings?: string[];
   provenance?: CanvasProvenance;
@@ -799,6 +813,70 @@ export interface ScoreSnapshot {
   satisfaction_n?: number | null;
   score_method: "estimate" | "survey" | "import";
   note?: string | null;
+}
+
+/**
+ * One outcome's scores in a batch pass. ``importance`` and ``satisfaction`` are
+ * nullable so a truly unscored outcome — an absent pair, never a fabricated
+ * zero — can be restored to that state through the same endpoint.
+ */
+export interface ScoreOutcomePayload {
+  outcome_id: string;
+  importance: number | null;
+  satisfaction: number | null;
+  why?: string;
+}
+
+/** The updated outcome echoed back on a successful item. */
+export interface ScoredOutcome {
+  id?: string;
+  importance?: number | null;
+  satisfaction?: number | null;
+  opportunity_score?: number | null;
+}
+
+/** One item's result from ``POST /api/outcomes/score-batch``, correlated to its input. */
+export interface ScoreBatchItemResult {
+  outcome_id: string;
+  importance: number | null;
+  satisfaction: number | null;
+  ok: boolean;
+  why?: string;
+  outcome?: ScoredOutcome;
+  error?: string;
+}
+
+export interface ScoreBatchResponse {
+  ok: boolean;
+  results: ScoreBatchItemResult[];
+}
+
+/** The metadata the thread hands the shared importer for one attachment. */
+export interface ImportInterviewPayload {
+  text: string;
+  title: string;
+  participant: string;
+  role?: string;
+  job_id?: string;
+  /** Drives extension-based format detection and names any refusal. */
+  filename?: string;
+  /** Overrides detection for an extensionless file. */
+  format?: string;
+  conducted_at?: string;
+}
+
+/** The created interview and its quote count, as the importer returns it. */
+export interface ImportInterviewResult {
+  interview: {
+    id: string;
+    title: string;
+    participant_label: string;
+    job_id?: string | null;
+    participant_role?: string | null;
+    conducted_at?: string | null;
+    source_kind?: string;
+  };
+  quote_count: number;
 }
 
 export interface ConnectorPreset {

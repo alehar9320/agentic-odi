@@ -5298,6 +5298,12 @@ html.theme-fading *::after {
   color: var(--studio-amber);
 }
 
+/* Theme tree: a child sits under the theme it was filed into. */
+.ui-themmtree__row--child td:first-child {
+  padding-left: 26px;
+  color: var(--studio-muted);
+}
+
 /* Impact simulation */
 .ui-bet {
   display: flex;
@@ -10091,4 +10097,26 @@ textarea,
   font-size: 0.76rem;
   color: var(--muted);
   line-height: 1.4;
+}
+
+/* Batch scoring */
+.ui-card--scoring {
+  border-color: rgba(129, 140, 248, 0.24);
+}
+
+.ui-scoring__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--studio-muted);
+}
+
+.ui-scoring__field input[type="range"] {
+  width: 100%;
+  accent-color: var(--studio-indigo, #818cf8);
+}
+
+.ui-scoring__field input[type="range"]:disabled {
+  opacity: 0.6;
 }
