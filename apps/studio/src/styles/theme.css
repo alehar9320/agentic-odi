@@ -10955,7 +10955,7 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 
 .landscape-filters {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
@@ -10993,24 +10993,50 @@ html.theme-light .landscape__view[aria-pressed="true"] {
   cursor: pointer;
 }
 
-.landscape-filter:has(.landscape-filter__input:checked) {
+.landscape-filter:has(.landscape-filter__input:checked),
+.landscape-filter--select[data-active="true"],
+.landscape-stage-pill[aria-pressed="true"] {
   color: var(--text);
   border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.landscape-filter:has(.landscape-filter__input:focus-visible) {
+.landscape-filter:has(.landscape-filter__input:focus-visible),
+.landscape-filter:has(.landscape-filter__select:focus-visible),
+.landscape-stage-pill:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.landscape-filter:has(.landscape-filter__input:disabled) {
+.landscape-filter:has(.landscape-filter__input:disabled),
+.landscape-filter:has(.landscape-filter__select:disabled) {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.landscape-filter:has(.landscape-filter__input:disabled) .landscape-filter__input {
+.landscape-filter:has(.landscape-filter__input:disabled) .landscape-filter__input,
+.landscape-filter:has(.landscape-filter__select:disabled) .landscape-filter__select {
   cursor: not-allowed;
+}
+
+.landscape-filter--select {
+  padding: 0 7px;
+}
+
+.landscape-filter__select {
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+
+.landscape-filter__select option {
+  background: var(--bg-raised);
+  color: var(--text);
 }
 
 .landscape-clear {
@@ -11029,6 +11055,52 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 .landscape-clear:hover {
   color: var(--text);
   background: var(--surface-hover);
+}
+
+.landscape-stage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.landscape-stage-bar__label,
+.landscape-pager__meta {
+  color: var(--faint);
+  font-size: 0.72rem;
+}
+
+.landscape-stage-pill {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.landscape-stage-pill:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.landscape-stage-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.landscape-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .landscape-figure {
