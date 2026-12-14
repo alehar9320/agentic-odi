@@ -199,7 +199,63 @@ Checks that span the workspace rather than one distribution:
 
 ## Coverage
 
-CI runs the root suite on Python 3.10, 3.11, and 3.12, collects coverage for every `agentic_odi_*` distribution, and uploads `coverage.xml` from the 3.12 job. Codecov requires 90% project coverage; patch coverage is advisory. Python tests and `apps/studio/**` are excluded from the report by `codecov.yml`.
+The authoritative Python gate is the `test` job, not Codecov. Pytest runs with
+coverage on, and pytest-cov enforces `[tool.coverage.report] fail_under`
+(89) from `pyproject.toml` — token-free, so it gates
+a fork PR the same way it gates `main`. On pull requests,
+`scripts/coverage_floor.py` refuses a `pyproject.toml` whose `fail_under` is
+lower than the base branch's, so the floor can only ratchet upward. The 3.12 job
+writes per-distribution percentages to the job summary and uploads
+`coverage.xml` to Codecov under the `python` flag; Codecov reports a 90% project
+target with a 1% dip (the same 89% minimum) and is not the gate. Patch coverage
+is advisory.
+
+Measured on 2026-11-21: **89.52%** combined (16,467 statements, 1,726 missed),
+split as:
+
+| Distribution | Coverage |
+|---|---|
+| `agentic_odi_cli` | 86.44% |
+| `agentic_odi_connectors` | 93.70% |
+| `agentic_odi_core` | 94.14% |
+| `agentic_odi_mcp_server` | 72.36% |
+| `agentic_odi_studio_api` | 89.07% |
+
+The Studio is gated by Vitest thresholds instead. `npm run test:coverage`
+enforces statements 83, branches 75, functions 83, and lines 83 in
+`apps/studio/vite.config.ts`; the values measured on 2026-11-21 are 83.3%,
+75.9%, 83.5%, and 83.4%. It writes `apps/studio/coverage/lcov.info`, uploaded
+to Codecov under the `studio` flag on a non-blocking basis. The Vitest thresholds
+are what gate the merge. `scripts/coverage_map.py --check` keeps the generated
+map in `docs/development.md` in sync with the test tree.
+
+### Known coverage gaps
+
+Recorded from issue #88 so the holes the coverage map exposes are not hidden.
+None of these are fixed by the coverage work itself; they are the next tests to
+write. The numbers are from the 2026-11-21 run.
+
+Python:
+
+- `apps/studio-api/.../studio/changelog.py` measures **30%**. The markdown
+  parser is reached only through `/api/changelog` against the real
+  `CHANGELOG.md`, and it is the least-covered Python module in the tree.
+- `packages/core/src/agentic_odi_core/intent_store.py` measures **75%**. Its
+  uncovered lines are concentrated in the remote-sync half of the store.
+- `apps/studio-api/.../studio/chat.py` measures **91%**. What remains uncovered
+  is the failure and fallback handling: model errors, a mid-stream stop, and the
+  catch-all turn handler.
+- `agentic_odi_mcp_server` is the lowest distribution at **72.36%**, more than
+  twenty points below `agentic_odi_core`.
+
+Studio:
+
+- `src/ui/catalog.ts` (**37.93%** lines, **10.34%** branches) and
+  `src/ui/primitives.tsx` (**26.82%** lines) are the least exercised modules.
+- `src/state/StudioContext.tsx` measures **76.82%** lines and **62.7%** branches
+  even with its own test file; `useMediaQuery` returns `false` under jsdom, so
+  the mobile branch never runs.
+- `src/ui/cards.tsx` measures **76.97%** lines.
 
 ## Frontend
 
@@ -207,6 +263,7 @@ CI runs the root suite on Python 3.10, 3.11, and 3.12, collects coverage for eve
 npm --prefix apps/studio run lint
 npm --prefix apps/studio run typecheck
 npm --prefix apps/studio test -- --run
+npm --prefix apps/studio run test:coverage
 npm --prefix apps/studio run build
 cd apps/studio/src-tauri && cargo fmt --check && cargo clippy -- -D warnings && cargo check
 ```
@@ -456,3 +513,84 @@ than on a line existing:
   is idempotent: calling it twice does not duplicate a handler.
 
 See [Observability](observability.md) for the two record shapes.
+
+## Cold-open budget
+
+A study at scale must reach an interactive screen in under a second, or a PM
+batches their work instead of checking something. The reference study is 1,500
+outcomes over 30 jobs, each with a complete eight-step job map and one customer
+quote per outcome (3,270 events). It is generated deterministically by
+`agentic_odi_core.corpus.build_corpus`, so the number is comparable between runs
+and machines:
+
+```bash
+uv run python scripts/gen_corpus.py --out /tmp/corpus.db
+```
+
+The number is measured per segment, because the fix differs per segment, and the
+regression tests live with the segment they cover:
+
+```bash
+uv run pytest packages/core -k perf --no-header -q
+npm --prefix apps/studio test -- --run src/components/canvas/opportunityLandscape.perf.test.tsx
+```
+
+**Reference environment:** AMD EPYC 9B14, 4 vCPU, 15 GiB RAM, Linux, Python
+3.13.15, `uv` 0.13.5, median of seven cold-open runs.
+
+| Segment | Before | After | Fix |
+|---|---|---|---|
+| Store open (`_load_snapshot` replay) | 32 ms | 27 ms | Unchanged; replay itself was never the bottleneck. |
+| Canvas assembly (`fetch_local_canvas`) | 1,146 ms | 23 ms | `_sync` now reads only events appended since the last apply (`get_stream(after_id=…)`) instead of re-parsing the whole log on every read. One assembly read 206,010 rows; it now reads 3,270. |
+| First interactive render (SPA matrix) | 590 ms | 162 ms | The landscape plots the 200 highest-opportunity outcomes above the fold and offers "Plot all"; 8,957 DOM nodes became 1,709. |
+
+Cold open, end to end, is store open plus assembly plus first render: **32 + 1,146
++ 590 ≈ 1,768 ms before, 27 + 23 + 162 ≈ 212 ms after.**
+
+The Python bounds in `packages/core/tests/test_perf_cold_open.py` are deliberately
+loose (2 s per segment — roughly an order of magnitude over the reference number).
+A tight wall-clock bound on a shared runner fails on a busy box and gets deleted
+within a month. The deterministic guard is
+`test_perf_canvas_assembly_does_not_rescan_the_whole_log`: it counts rows read
+rather than seconds, and a return to the full rescan (206,010 rows) fails it on
+any machine.
+
+## Render budget
+
+The cold-open number above is one screen appearing. The second cost is a screen
+that re-renders while you use it, and that is what the Studio's state splits
+(#503, #504, #505) are for. Their precondition is a number, so
+`apps/studio/src/test/renderCounts.tsx` counts renders and
+`src/state/StudioContext.test.tsx` pins them.
+
+Four surfaces are instrumented — the composer, the opportunity landscape, the
+workbench rail, and the banner area — mounted inside the real provider stack.
+A counter rendered *beside* a context consumer cannot see that consumer re-render
+(React bails out below a provider whose children element is stable), so each
+surface is wrapped in a `Profiler` and the number is commits that included it.
+
+| Scenario | composer | landscape | rail | banners |
+|---|---|---|---|---|
+| Forty streamed deltas | 5 | 2 | 2 | 2 |
+| Twenty keystrokes in the composer | 40 | 0 | 0 | 0 |
+| One health poll turning unhealthy | 1 | 1 | 1 | 5 |
+
+Baseline recorded on 2026-11-05 at commit `c403ba17`.
+
+```bash
+npm --prefix apps/studio test -- --run src/state/StudioContext.test.tsx   # the budget
+npm --prefix apps/studio test -- --run src/test/renderCounts.test.tsx     # the harness
+```
+
+Two things make these numbers usable. They are **exact, not ceilings**: the split
+issues may only lower a row, and a rise — or a drop — fails with the surface
+named, so it has to be argued with and re-recorded in the same pull request. And
+the scenario starts only once the boot has gone quiet: the harness waits for the
+fetches the boot left in flight, because a health answer landing mid-typing
+otherwise measures the race instead of the interaction.
+
+The harness is imported by tests alone, and the shipped bundle is byte-identical
+to the baseline it was taken against (`index-BLu6eXb1.js`, 1,321.24 kB / 392.52 kB
+gzip; `index-BXj2fr1g.css`, 106.89 kB / 20.56 kB gzip). A wall-clock render
+budget is deliberately not asserted: it would fail on a busy runner for reasons
+unrelated to the code under review.
