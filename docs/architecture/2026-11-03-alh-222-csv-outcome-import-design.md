@@ -65,7 +65,7 @@ clean without the importer guessing.
 - `OdiService.add_outcome` (services.py:565) is the only writer: it raises `JobNotFoundError`,
   `StepNotFoundError`, `ValueOutOfRangeError` ("importance must be between 1.0 and 10.0"),
   `InvalidOutcomeStatementError`, or `ClaimCheckError`.
-- Core modules must be listed in `tests/test_architecture.py::CORE_LAYERS` and in the layer
+- Core modules must be listed in `tests/test_architecture.py` (its `CORE_LAYERS` table) and in the layer
   table in `docs/architecture/README.md` in the same change. The new module is
   **methodology**, next to `services.py`, not domain: it calls `manual_claim_check()` and
   drives writes, and the domain group may import neither methodology nor persistence
@@ -73,7 +73,7 @@ clean without the importer guessing.
   the MCP adapters can satisfy it.
 - Studio API responses must appear in the committed `apps/studio/openapi.json` and
   `src/api/schema.d.ts`, regenerated rather than hand-edited.
-- `docs/cli.md` must document the new command: `website/tests/test_generated.py::test_the_cli_reference_mentions_every_registered_command`
+- `docs/cli.md` must document the new command: `website/tests/test_generated.py` (its CLI-reference test)
   fails the build when the hand-written reference falls behind the CLI's registered commands.
 - The header synonyms the issue calls "documented" exist nowhere in this repo today (no
   `statement`/`outcome`/`need` table in `docs/`, no parser that reads them). This document is

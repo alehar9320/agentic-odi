@@ -64,7 +64,6 @@ from agentic_odi_core import (
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
 from agentic_odi_core.models import V2MOM as CoreV2MOM
-from agentic_odi_core.models import Theme
 from agentic_odi_core.recovery import snapshot_database
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound

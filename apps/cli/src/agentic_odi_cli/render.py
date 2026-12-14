@@ -7,8 +7,8 @@ terminal and a script piping into ``jq`` without a second code path.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 import textwrap
+from datetime import datetime, timezone
 from typing import Any
 
 _STATEMENT_WIDTH = 60
