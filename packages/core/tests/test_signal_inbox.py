@@ -461,7 +461,9 @@ def test_a_failed_stage_signal_rolls_back_the_step_update(monkeypatch) -> None:
     with pytest.raises(RuntimeError, match="signal store down"):
         service.update_step(step.id, {"stage": JobStage.DEFINE.value})
 
-    assert service.get_step(step.id).stage is None
+    stored = service.get_step(step.id)
+    assert stored is not None
+    assert stored.stage is None
 
 
 def test_a_failed_segment_signal_rolls_back_the_segment(monkeypatch) -> None:
