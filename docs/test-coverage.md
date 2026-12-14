@@ -433,7 +433,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/connectors/tests/test_http_client_lifecycle.py` | — no direct source pair |
 | `packages/connectors/tests/test_http_retries.py` | `packages/connectors/src/agentic_odi_connectors/http.py` |
 | `packages/connectors/tests/test_mapping.py` | `packages/connectors/src/agentic_odi_connectors/mapping.py`<br>`packages/connectors/src/agentic_odi_connectors/models.py` |
-| `packages/connectors/tests/test_marketplace.py` | `packages/connectors/src/agentic_odi_connectors/catalog.py`<br>`packages/connectors/src/agentic_odi_connectors/marketplace.py` |
+| `packages/connectors/tests/test_marketplace.py` | `packages/connectors/src/agentic_odi_connectors/catalog.py`<br>`packages/connectors/src/agentic_odi_connectors/http.py`<br>`packages/connectors/src/agentic_odi_connectors/marketplace.py` |
 | `packages/connectors/tests/test_mcp_connector.py` | `packages/connectors/src/agentic_odi_connectors/mcp/connector.py`<br>`packages/connectors/src/agentic_odi_connectors/models.py` |
 | `packages/connectors/tests/test_no_prints.py` | `packages/connectors/src/agentic_odi_connectors/paths.py` |
 | `packages/connectors/tests/test_rate_limit.py` | `packages/connectors/src/agentic_odi_connectors/models.py`<br>`packages/connectors/src/agentic_odi_connectors/rate_limit.py` |
