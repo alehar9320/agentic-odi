@@ -68,7 +68,7 @@ disagreeing, which is the thing ALH-222 exists to prevent.
 - `parse_outcome_table(source, fmt)` is the shared entry both doors already call; its row loop,
   `_number`, `_row_problem`, `ImportRow.problems` and `ImportReport` are the machinery this
   increment feeds rather than forks.
-- Core modules are registered in `tests/test_architecture.py::CORE_LAYERS` and the layer table in
+- Core modules are registered in `tests/test_architecture.py` (its `CORE_LAYERS` table) and the layer table in
   `docs/architecture/README.md`. No new module is needed: the reader joins `outcome_import.py`,
   which is already methodology.
 - `tests/test_architecture.py` compares *declared workspace edges* to *observed workspace imports*
@@ -85,7 +85,7 @@ disagreeing, which is the thing ALH-222 exists to prevent.
 - Tests must not reach the network (`uv run pytest -k xlsx` twice, offline, green) and must not
   require uninstalling a package to exercise the absent path.
 - `docs/cli.md` must keep pace with the CLI:
-  `website/tests/test_generated.py::test_the_cli_reference_mentions_every_registered_command`.
+  `website/tests/test_generated.py` (its CLI-reference test).
 - Generated artifacts: `apps/studio/openapi.json` and `src/api/schema.d.ts` are regenerated, not
   hand-edited, and CI proves they are current.
 

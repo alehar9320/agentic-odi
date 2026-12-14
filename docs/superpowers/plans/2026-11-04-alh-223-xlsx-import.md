@@ -21,7 +21,7 @@
 - No MCP tool is added, no `ToolName`, no `TOOL_SPECS` edit, no `mcp_server.py` edit.
 - No test reaches the network, and the absent-extra path is tested by blocking the import, never by uninstalling.
 - `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy apps brand packages`, `uv run pytest -q` (**2224 passed** at branch start), `uv run python scripts/doc_check.py`, `uv run python scripts/check_version_parity.py`, `uv run --directory website pytest tests/ -q` (283) pass at the end of every task; in `apps/studio`, `npx tsc -b --noEmit`, `npx eslint .`, `npx vitest run` (1073) pass at the end of the task that touches generated artifacts.
-- `docs/cli.md` keeps pace with the CLI (`website/tests/test_generated.py::test_the_cli_reference_mentions_every_registered_command`), and `README.md` is updated in the same task that changes a capability.
+- `docs/cli.md` keeps pace with the CLI (`website/tests/test_generated.py` (its CLI-reference test)), and `README.md` is updated in the same task that changes a capability.
 
 ## Review Focus
 
