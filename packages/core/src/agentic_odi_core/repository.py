@@ -573,17 +573,18 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = job.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = job_id
         new_job = job.model_validate(current)
+        self._append_event()
         self.jobs[job_id] = new_job
         return new_job
 
     def delete_job(self, job_id: str) -> bool:
         if job_id not in self.jobs:
             return False
+        link_before = self._link_snapshot()
         self._append_event()
         del self.jobs[job_id]
         deleted_steps = {k for k, v in self.steps.items() if v.job_id == job_id}
@@ -634,6 +635,9 @@ class InMemoryRepository:
                 c for c, v in self.outcome_candidates.items() if v.interview_id == key
             ]:
                 del self.outcome_candidates[candidate_key]
+        self._drop_links_for_ids(
+            {job_id} | deleted_steps | deleted_outcomes | self._cascaded_ids(link_before)
+        )
         return True
 
     def add_step(self, step: Step) -> Step:
@@ -656,20 +660,22 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = step.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = step_id
         new_step = step.model_validate(current)
+        self._append_event()
         self.steps[step_id] = new_step
         return new_step
 
     def delete_step(self, step_id: str) -> bool:
         if step_id not in self.steps:
             return False
+        link_before = self._link_snapshot()
         self._append_event()
         del self.steps[step_id]
-        for key in [k for k, v in self.outcomes.items() if v.step_id == step_id]:
+        deleted_outcomes = {k for k, v in self.outcomes.items() if v.step_id == step_id}
+        for key in deleted_outcomes:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
             del self.customer_outcomes[key]
@@ -691,6 +697,7 @@ class InMemoryRepository:
                 current["step_id"] = None
                 self.evidence[key] = Evidence.model_validate(current)
         self._drop_orphan_survey_input_sets()
+        self._drop_links_for_ids({step_id} | deleted_outcomes | self._cascaded_ids(link_before))
         return True
 
     def list_steps(self, limit: int | None = None, offset: int = 0) -> list[Step]:
@@ -714,10 +721,10 @@ class InMemoryRepository:
         proposal = self.proposals.get(proposal_id)
         if not proposal:
             return None
-        self._append_event()
         current = proposal.model_dump(exclude_unset=True)
         current.update(updates)
         new_proposal = OutcomeProposal.model_validate(current)
+        self._append_event()
         self.proposals[proposal_id] = new_proposal
         return new_proposal
 
@@ -748,16 +755,17 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = outcome.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = outcome_id
         new_outcome = outcome.model_validate(current)
+        self._append_event()
         self.outcomes[outcome_id] = new_outcome
         return new_outcome
 
     def delete_outcome(self, outcome_id: str) -> bool:
         if outcome_id in self.outcomes:
+            link_before = self._link_snapshot()
             self._append_event()
             del self.outcomes[outcome_id]
             self.score_snapshots = [s for s in self.score_snapshots if s.outcome_id != outcome_id]
@@ -775,6 +783,7 @@ class InMemoryRepository:
             ]:
                 del self.extracted_candidates[key]
             self._cascade_decisions()
+            self._drop_links_for_ids({outcome_id} | self._cascaded_ids(link_before))
             return True
         return False
 
@@ -804,11 +813,11 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = co.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = outcome_id
         new_co = co.model_validate(current)
+        self._append_event()
         self.customer_outcomes[outcome_id] = new_co
         return new_co
 
@@ -894,6 +903,41 @@ class InMemoryRepository:
             del self.bet_records[key]
         for key in [k for k, m in self.measurements.items() if m.bet_id not in self.bet_records]:
             del self.measurements[key]
+
+    def _drop_links_for_ids(self, deleted_ids: set[str]) -> None:
+        """Remove every link touching a deleted entity (#1420).
+
+        A link whose job, step, outcome, decision, bet, or measurement is
+        gone must not survive as a dangling reference.
+        """
+        if not deleted_ids:
+            return
+        for key in [
+            k
+            for k, link in self.links.items()
+            if link.source_id in deleted_ids or link.target_id in deleted_ids
+        ]:
+            del self.links[key]
+
+    def _link_snapshot(self) -> dict[str, set[str]]:
+        """Ids a delete may cascade, captured before it runs (#1420)."""
+        return {
+            "decisions": set(self.decisions),
+            "bets": set(self.bets),
+            "decision_records": set(self.decision_records),
+            "bet_records": set(self.bet_records),
+            "measurements": set(self.measurements),
+        }
+
+    def _cascaded_ids(self, before: dict[str, set[str]]) -> set[str]:
+        """Cascade-owned ids present in ``before`` but gone now."""
+        return (
+            (before["decisions"] - set(self.decisions))
+            | (before["bets"] - set(self.bets))
+            | (before["decision_records"] - set(self.decision_records))
+            | (before["bet_records"] - set(self.bet_records))
+            | (before["measurements"] - set(self.measurements))
+        )
 
     def _drop_orphan_survey_input_sets(self) -> None:
         """Drop retained inputs whose outcome no longer exists (mirrors replay)."""
@@ -1137,10 +1181,10 @@ class InMemoryRepository:
         evidence = self.evidence.get(evidence_id)
         if not evidence:
             return None
-        self._append_event()
         current = evidence.model_dump(exclude_unset=True)
         current.update(updates)
         new_evidence = evidence.model_validate(current)
+        self._append_event()
         self.evidence[evidence_id] = new_evidence
         return new_evidence
 
@@ -1203,10 +1247,10 @@ class InMemoryRepository:
         work = self.scheduled_work.get(work_id)
         if not work:
             return None
-        self._append_event()
         current = work.model_dump(exclude_unset=True)
         current.update(updates)
         new_work = work.model_validate(current)
+        self._append_event()
         self.scheduled_work[work_id] = new_work
         return new_work
 
@@ -1287,10 +1331,10 @@ class InMemoryRepository:
         conversation = self.conversations.get(conversation_id)
         if conversation is None:
             return None
-        self._append_event()
         current = conversation.model_dump()
         current.update(updates)
         self.conversations[conversation_id] = Conversation.model_validate(current)
+        self._append_event()
         return self.conversations[conversation_id]
 
     def delete_conversation(self, conversation_id: str) -> bool:
@@ -1358,10 +1402,10 @@ class InMemoryRepository:
         observation = self.observations.get(observation_id)
         if observation is None:
             return None
-        self._append_event()
         current = observation.model_dump()
         current.update(updates)
         self.observations[observation_id] = Observation.model_validate(current)
+        self._append_event()
         return self.observations[observation_id]
 
     def delete_observation(self, observation_id: str) -> bool:
@@ -1389,10 +1433,10 @@ class InMemoryRepository:
         study = self.studies.get(study_id)
         if study is None:
             return None
-        self._append_event()
         current = study.model_dump(exclude_unset=True)
         current.update(updates)
         new_study = study.model_validate(current)
+        self._append_event()
         self.studies[study_id] = new_study
         return new_study
 
@@ -1539,10 +1583,10 @@ class InMemoryRepository:
         interview = self.interviews.get(interview_id)
         if not interview:
             return None
-        self._append_event()
         current = interview.model_dump(exclude_unset=True)
         current.update(updates)
         new_interview = interview.model_validate(current)
+        self._append_event()
         self.interviews[interview_id] = new_interview
         return new_interview
 
@@ -1598,10 +1642,10 @@ class InMemoryRepository:
         candidate = self.candidates.get(candidate_id)
         if candidate is None:
             return None
-        self._append_event()
         current = candidate.model_dump()
         current.update(updates)
         new_candidate = candidate.model_validate(current)
+        self._append_event()
         self.candidates[candidate_id] = new_candidate
         return new_candidate
 
