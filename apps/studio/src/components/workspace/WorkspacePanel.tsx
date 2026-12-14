@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { isEditableTarget } from "../../lib/commands";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -376,7 +377,7 @@ export function WorkspacePanel({
       const target = returnFocusRef.current;
       returnFocusRef.current = null;
       prevMobileKeyRef.current = null;
-      if (target?.isConnected) {
+      if (target?.isConnected && !isEditableTarget(target)) {
         target.focus();
       } else if (target && fallbackFocusRef?.current?.isConnected) {
         fallbackFocusRef.current.focus();
