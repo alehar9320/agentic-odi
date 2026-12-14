@@ -1703,6 +1703,10 @@ async def search_outcomes_api(
         raise _as_http_error(exc) from exc
 
 
+#: A server that stopped answering ends an import run; one that refused a row does not.
+_ABORT_CODES = {StudioErrorCode.MCP_UNREACHABLE, StudioErrorCode.LLM_UNREACHABLE}
+
+
 def _import_failure(error: StudioError) -> OdiError:
     """Choose the loop's reaction to an MCP failure from the code the transport gave."""
     if error.code in _ABORT_CODES or error.retryable:
