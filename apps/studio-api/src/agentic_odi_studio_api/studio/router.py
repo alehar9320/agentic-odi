@@ -1820,15 +1820,18 @@ def import_outcomes_api(
     except StudioHTTPError:
         raise
     except JobNotFoundError:
-        # Rebuilt from the request's own id, so the answer carries no
+        # Built from the request's own id, so the answer carries no
         # exception text the store happened to raise with.
-        raise _as_http_error(JobNotFoundError(job_id)) from None
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message=f"Job not found: {job_id}"),
+            status_code=404,
+        ) from None
     except OdiError as exc:
         status = error_status(exc)
         raise StudioHTTPError(
-            StudioError(code=code_for_status(status), message=str(exc)),
+            StudioError(code=code_for_status(status), message="Import failed."),
             status_code=status,
-        ) from exc
+        ) from None
     except Exception:  # noqa: BLE001
         logging.exception('@router.post("/outcomes/import")')
         raise StudioHTTPError(
