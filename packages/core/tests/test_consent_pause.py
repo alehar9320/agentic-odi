@@ -99,27 +99,46 @@ def test_an_unknown_tool_is_write_never_read() -> None:
 def test_needs_approval_table_across_modes_and_classes() -> None:
     from agentic_odi_core.consent import ConsentClass, ConsentMode, needs_approval
 
-    by_class = {}
+    by_class: dict[ConsentClass, str] = {}
     for name, spec in TOOL_SPECS.items():
         by_class.setdefault(ConsentClass(spec.effect.value), name)
-    # Every class the contract declares must be represented in the table.
+    # Every class the contract declares must be represented in the table, and
+    # the two vocabularies must stay one-to-one: a new ToolEffect with no
+    # ConsentClass would raise at call time, not at import time.
     assert set(by_class) == set(ConsentClass)
+    assert {effect.value for effect in ToolEffect} == {member.value for member in ConsentClass}
 
     for tool_class, tool in by_class.items():
         assert needs_approval(tool, {}, ConsentMode.OFF).needs_approval is False
         assert needs_approval(tool, {}, ConsentMode.WRITES).needs_approval is (
             tool_class is not ConsentClass.READ
         )
-        assert (
-            needs_approval(tool, {}, ConsentMode.ALL).needs_approval
-            is (tool_class is not ConsentClass.READ)
-            or tool_class is ConsentClass.READ
-        )
+        # ALL asks for every class, reads included.
+        assert needs_approval(tool, {}, ConsentMode.ALL).needs_approval is True
 
-    # Mode ALL asks for reads too; WRITES never does.
     read_tool = by_class[ConsentClass.READ]
     assert needs_approval(read_tool, {}, ConsentMode.ALL).needs_approval is True
     assert needs_approval(read_tool, {}, ConsentMode.WRITES).needs_approval is False
     # Unknown tools are writes: they ask under WRITES and ALL, never under OFF.
     assert needs_approval("definitely_not_a_tool", {}, ConsentMode.WRITES).needs_approval is True
     assert needs_approval("definitely_not_a_tool", {}, ConsentMode.OFF).needs_approval is False
+
+
+def test_the_gate_asks_whatever_the_decision_says() -> None:
+    """The decision function is the gate's brain, in every mode."""
+    from agentic_odi_core.consent import ConsentMode
+
+    read_tool = ToolName.GET_JOBS.value
+    write_tool = ToolName.ADD_JOB.value
+
+    # Default (WRITES): a read does not ask, a write does.
+    with pytest.raises(ValueError, match="needs no consent"):
+        ConsentGate().request(read_tool)
+    assert ConsentGate().request(write_tool).tool == write_tool
+
+    # ALL: a read asks too.
+    assert ConsentGate(ConsentMode.ALL).request(read_tool).tool == read_tool
+
+    # OFF: nothing asks.
+    with pytest.raises(ValueError, match="under the off mode"):
+        ConsentGate(ConsentMode.OFF).request(write_tool)
