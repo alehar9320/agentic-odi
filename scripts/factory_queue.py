@@ -74,6 +74,9 @@ class PRCandidate:
     author_login: str
     head_ref: str
     body: str
+    # The payload's author type ("Bot"/"User"/...). Defaults to "User" for
+    # payloads that carry no type, preserving the previous classification.
+    author_type: str = "User"
 
 
 def _ci_status_from_rollup(rollup: Any) -> str:
@@ -104,6 +107,18 @@ def _ci_status_from_rollup(rollup: Any) -> str:
     return "pending" if has_pending else "green"
 
 
+def _author_type(author_obj: object) -> str:
+    """Derive REST-style author type from either ``type`` or GraphQL ``is_bot``."""
+    if not isinstance(author_obj, dict):
+        return "User"
+    raw_type = author_obj.get("type")
+    if isinstance(raw_type, str) and raw_type:
+        return raw_type
+    if author_obj.get("is_bot") is not None:
+        return "Bot" if author_obj["is_bot"] else "User"
+    return "User"
+
+
 def parse_candidates(raw: object, repo: str | None = None) -> list[PRCandidate]:
     """Parse raw ``gh pr list`` JSON into PRCandidate records."""
     if not isinstance(raw, list):
@@ -126,6 +141,7 @@ def parse_candidates(raw: object, repo: str | None = None) -> list[PRCandidate]:
         )
         author_obj = item.get("author") or {}
         author_login = str(author_obj.get("login") or "") if isinstance(author_obj, dict) else ""
+        author_type = _author_type(author_obj)
         merge_state = str(item.get("mergeStateStatus") or "UNKNOWN").upper()
         ci_status = _ci_status_from_rollup(item.get("statusCheckRollup"))
         out.append(
@@ -144,6 +160,7 @@ def parse_candidates(raw: object, repo: str | None = None) -> list[PRCandidate]:
                 labels=labels,
                 files=files,
                 author_login=author_login,
+                author_type=author_type,
                 head_ref=str(item.get("headRefName") or ""),
                 body=str(item.get("body") or ""),
             )
@@ -220,7 +237,7 @@ def rank_pr_actions(candidates: list[PRCandidate], now: datetime) -> list[dict[s
 
         vendor = classify_provenance(
             pr_user_login=pr.author_login,
-            pr_user_type="User",
+            pr_user_type=pr.author_type,
             branch=pr.head_ref,
             commit_identities=[],
         )
@@ -324,14 +341,10 @@ def compute_velocity(merged_prs: list[dict[str, Any]], now: datetime) -> dict[st
         for pr, merged_at in rows:
             created_at = _ts(str(pr.get("createdAt") or pr["mergedAt"]))
             durations.append(max(0.0, (merged_at - created_at).total_seconds() / 3600.0))
-            author = (
-                (pr.get("author") or {}).get("login", "")
-                if isinstance(pr.get("author"), dict)
-                else ""
-            )
+            author_obj = pr.get("author") if isinstance(pr.get("author"), dict) else {}
             vendor = classify_provenance(
-                pr_user_login=str(author),
-                pr_user_type="User",
+                pr_user_login=str(author_obj.get("login") or ""),
+                pr_user_type=_author_type(author_obj),
                 branch=str(pr.get("headRefName") or ""),
                 commit_identities=[],
             )
