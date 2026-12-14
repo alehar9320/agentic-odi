@@ -12,12 +12,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from factory_queue import (
     SCHEMA_VERSION,
+    _pick_size,
     build_factory_queue,
     compute_velocity,
     find_stale_claims,
 )
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+
+
+def test_pick_size_picks_largest_present_and_defaults_to_m() -> None:
+    assert _pick_size(frozenset({"size/XS", "size/XL"})) == "size/XL"
+    assert _pick_size(frozenset({"size/S", "size/L"})) == "size/L"
+    assert _pick_size(frozenset()) == "size/M"
 
 
 def _pr(
