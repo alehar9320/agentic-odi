@@ -432,3 +432,32 @@ def test_a_score_that_climbs_from_ten_to_eleven_crosses_as_urgent() -> None:
     crossing = next(s for s in service.list_signals() if s.kind is SignalKind.OPPORTUNITY_CROSSED)
     assert crossing.severity == "urgent"
     assert crossing.detail == "10.0 -> 11.0"
+
+
+def test_a_failed_signal_rolls_back_the_job_it_announced(monkeypatch) -> None:
+    """#473 step 4: entity write and its signal land together or not at all."""
+    service = _service()
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("signal store down")
+
+    monkeypatch.setattr(service, "record_signal", _boom)
+    with pytest.raises(RuntimeError, match="signal store down"):
+        service.add_job(name="Ship a service")
+
+    assert service.get_jobs() == []
+
+
+def test_a_failed_stage_signal_rolls_back_the_step_update(monkeypatch) -> None:
+    service = _service()
+    job_id = _job(service)
+    step = service.add_step(job_id, "Define", 1, allow_empty_job_map=True)
+
+    def _boom(job_id: str) -> None:
+        raise RuntimeError("signal store down")
+
+    monkeypatch.setattr(service, "_emit_job_map_completed", _boom)
+    with pytest.raises(RuntimeError, match="signal store down"):
+        service.update_step(step.id, {"stage": JobStage.DEFINE.value})
+
+    assert service.get_step(step.id).stage is None
