@@ -8,11 +8,11 @@ records the protocol and the reasons it is shaped this way.
 
 The protocol has four layers:
 
-1. **The catalog** — `apps/studio/src/ui/catalog.ts`. Nineteen entries: nine
+1. **The catalog** — `apps/studio/src/ui/catalog.ts`. Twenty entries: nine
    primitives (`stack`, `grid`, `heading`, `text`, `list`, `stat`, `meter`,
-   `callout`, `divider`) and ten cards (`outcome-card`, `opportunity-board`,
+   `callout`, `divider`) and eleven cards (`outcome-card`, `opportunity-board`,
    `impact-simulation`, `evidence-quote`, `job-map`, `opportunity-thesis`,
-   `decision-record`, `segment-card`, `strategy-card`, `finding-card`). Each has
+   `decision-record`, `segment-card`, `strategy-card`, `finding-card`, `theme-tree`). Each has
    a typed prop schema and optional `actions`; cards describe ODI content rather
    than generic text.
 2. **The manifest** — `catalogManifest()` is sent with a turn so the model knows
