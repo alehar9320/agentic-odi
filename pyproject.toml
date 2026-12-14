@@ -67,6 +67,12 @@ disable_error_code = ["prop-decorator"]
 module = ["pygments", "pygments.*", "assistant_ui_ledger", "artifact_a11y"]
 ignore_missing_imports = true
 
+# openpyxl (the optional xlsx extra) ships without stubs and no stub package
+# is declared; keep its absence narrow rather than restoring the global ignore.
+[[tool.mypy.overrides]]
+module = ["openpyxl", "openpyxl.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "strict"
 pythonpath = [".", "brand/src"]
