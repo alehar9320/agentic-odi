@@ -80,6 +80,22 @@ export class IndexedDbLocalStore implements LocalStore {
     };
   }
 
+  async getPreference(key: string): Promise<string | null> {
+    const value = (await this.db.get("meta", `preference:${key}`))?.value;
+    return typeof value === "string" ? value : null;
+  }
+
+  async setPreference(key: string, value: string | null): Promise<void> {
+    const tx = this.db.transaction("meta", "readwrite");
+    const storageKey = `preference:${key}`;
+    if (value === null) {
+      await tx.store.delete(storageKey);
+    } else {
+      await tx.store.put({ key: storageKey, value });
+    }
+    await tx.done;
+  }
+
   private markNeedsReload(): void {
     if (this.reloadNeeded) {
       return;
@@ -99,9 +115,35 @@ export class IndexedDbLocalStore implements LocalStore {
     return this.guard.subscribe(listener);
   }
 
-  /** One write, guarded so a full origin pauses every later write. */
+  /**
+   * One write, guarded so a full origin pauses every later write. After the
+   * first successful write the store asks the browser to keep this origin's
+   * data (#519): under storage pressure an unkept origin may be evicted whole,
+   * work included. The ask happens once per store instance and never blocks or
+   * fails the write that triggered it; the answer is read back through
+   * `navigator.storage.persisted()` where the facts are reported, and a
+   * browser without the API simply stays ungranted.
+   */
+  private persistAsked = false;
+
   private write<T>(run: () => Promise<T>): Promise<T> {
-    return this.guard.run(run);
+    return this.guard.run(run).then((result) => {
+      this.askPersistOnce();
+      return result;
+    });
+  }
+
+  private askPersistOnce(): void {
+    if (this.persistAsked) {
+      return;
+    }
+    this.persistAsked = true;
+    try {
+      void globalThis.navigator?.storage?.persist?.().catch(() => undefined);
+    } catch {
+      // A browser that refuses the call synchronously has not granted
+      // persistence; `persisted()` keeps reporting that honestly.
+    }
   }
 
   async nextSeq(): Promise<number> {
@@ -520,7 +562,11 @@ export class IndexedDbLocalStore implements LocalStore {
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
     return this.write(async () => {
+      const activeConversationId = await this.getPreference("active_conversation_id");
       await this.clearAll();
+      if (activeConversationId !== null) {
+        await this.setPreference("active_conversation_id", activeConversationId);
+      }
       const tx = this.db.transaction(
         [
           "jobs",

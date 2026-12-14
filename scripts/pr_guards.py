@@ -53,6 +53,14 @@ DEFAULT_GENERATED_EXCLUSIONS: tuple[str, ...] = (
     "**/coverage.xml",
 )
 
+# Ephemeral AI working specs, plans, and session ledgers stay local and untracked
+# (ADR-0013). Committing them pollutes PR diffs and rots after merge.
+EPHEMERAL_ARTIFACT_PREFIXES: tuple[str, ...] = (
+    "docs/superpowers/specs/",
+    "docs/superpowers/plans/",
+    ".superpowers/",
+)
+
 
 @dataclass(frozen=True)
 class GuardConfig:
@@ -85,6 +93,22 @@ def build_diff_args(base_ref: str, head_ref: str) -> list[str]:
     return ["git", "diff", "--name-status", f"{base_ref}...{head_ref}"]
 
 
+def _unquote_path(path: str) -> str:
+    """Unquote Git C-quoted paths (e.g. "docs/superpowers/specs/caf\303\251.md")."""
+    if path.startswith('"') and path.endswith('"'):
+        inner = path[1:-1]
+        try:
+            return (
+                inner.encode("ascii", "backslashreplace")
+                .decode("unicode_escape")
+                .encode("latin1", "replace")
+                .decode("utf-8", "replace")
+            )
+        except (UnicodeDecodeError, UnicodeEncodeError, ValueError):
+            return inner
+    return path
+
+
 def parse_name_status(output: str) -> list[tuple[str, str, str | None]]:
     """Parse ``git diff --name-status`` into (status, path, old_path) tuples."""
     entries: list[tuple[str, str, str | None]] = []
@@ -94,9 +118,9 @@ def parse_name_status(output: str) -> list[tuple[str, str, str | None]]:
         parts = line.split("\t")
         status = parts[0]
         if status.startswith("R") or status.startswith("C"):
-            entries.append((status, parts[2], parts[1]))
+            entries.append((status, _unquote_path(parts[2]), _unquote_path(parts[1])))
         else:
-            entries.append((status, parts[1], None))
+            entries.append((status, _unquote_path(parts[1]), None))
     return entries
 
 
@@ -147,6 +171,10 @@ def check_deletions(
     return errors
 
 
+def _counts_toward_budget(path: str, config: GuardConfig) -> bool:
+    return not is_generated(path, config) and not path.startswith(EPHEMERAL_ARTIFACT_PREFIXES)
+
+
 def check_diff_budget(
     numstat: Mapping[str, tuple[int, int]],
     config: GuardConfig,
@@ -154,7 +182,7 @@ def check_diff_budget(
     max_deletions: int | None = None,
 ) -> list[str]:
     """Fail when the diff deletes too many lines or touches too many files."""
-    counted = {path: stat for path, stat in numstat.items() if not is_generated(path, config)}
+    counted = {path: stat for path, stat in numstat.items() if _counts_toward_budget(path, config)}
     deletions = sum(deleted for _added, deleted in counted.values())
     changed = len(counted)
     budget = config.max_deletions if max_deletions is None else max_deletions
@@ -210,6 +238,19 @@ def budget_exception(
     return None
 
 
+def check_ephemeral_artifacts(added: Sequence[str]) -> list[str]:
+    """Fail when a PR commits ephemeral AI specs, plans, or session ledgers."""
+    errors: list[str] = []
+    for path in added:
+        if path.startswith(EPHEMERAL_ARTIFACT_PREFIXES):
+            errors.append(
+                f"Committed ephemeral spec/plan {path!r}. Keep working specs and plans "
+                "local and untracked under .superpowers/ (ADR-0013), and put durable "
+                "context in the PR description, linked issue, or docs/architecture/adr/."
+            )
+    return errors
+
+
 def guard_diff_shape(
     *,
     deleted: Sequence[str],
@@ -220,8 +261,10 @@ def guard_diff_shape(
     behind: int = 0,
     branch: str = "",
     budget_exceptions: Sequence[Mapping[str, object]] = (),
+    added: Sequence[str] = (),
 ) -> GuardResult:
     errors = check_deletions(deleted, allowlist, release_lookup)
+    errors.extend(check_ephemeral_artifacts(added))
     entry = budget_exception(branch, budget_exceptions)
     ceiling = None if entry is None else int(entry["max_deletions"])
     errors.extend(check_diff_budget(numstat, config, max_deletions=ceiling))
@@ -292,6 +335,21 @@ _TITLE_CLAIM_RE = re.compile(
 _NAMED_FILE_RE = re.compile(
     r"(?<![\w/.-])([\w./-]*[\w-]+\.(?:py|tsx?|jsx?|json|md|css|ya?ml|toml|rs|html|sh|txt))(?![\w])"
 )
+_ECOSYSTEM_JS_LIBS = frozenset(
+    {
+        "chart.js",
+        "d3.js",
+        "driver.js",
+        "next.js",
+        "node.js",
+        "nuxt.js",
+        "pdf.js",
+        "react.js",
+        "three.js",
+        "vue.js",
+    }
+)
+_URL_RE = re.compile(r"(?:https?:)?//[^\s)\]>`]+")
 _NUMBERED_ROW_RE = re.compile(r"(?m)^\s*\d+[.)]\s+\S")
 _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 
@@ -320,6 +378,7 @@ def check_json_block(
     tests_added: int,
     net_lines: int,
     tolerance: float,
+    base_ref: str = "origin/main",
 ) -> list[str]:
     """The machine-readable summary is deterministic, so a mismatch fails."""
     actuals = {
@@ -331,7 +390,7 @@ def check_json_block(
     for key, actual in actuals.items():
         if key not in block:
             continue
-        claimed = int(block[key])  # type: ignore[arg-type]
+        claimed = int(block[key])  # type: ignore[call-overload]
         if key == "net_lines":
             slack = max(10, int(abs(actual) * tolerance))
             matches = abs(claimed - actual) <= slack
@@ -340,7 +399,7 @@ def check_json_block(
         if not matches:
             errors.append(
                 f"The JSON diff summary claims {key}={claimed}, but the diff has {actual}. "
-                "Run `uv run python scripts/pr_guards.py diff-summary --base-ref origin/main` "
+                f"Run `uv run python scripts/pr_guards.py diff-summary --base-ref {base_ref}` "
                 "and paste the output into the fenced json block."
             )
     return errors
@@ -425,7 +484,10 @@ def _body_truth_warnings(
             )
 
     known = list(changed_paths) + list(base_paths)
-    for named in {match for match in _NAMED_FILE_RE.findall(body)}:
+    body_without_urls = _URL_RE.sub("", body)
+    for named in {match for match in _NAMED_FILE_RE.findall(body_without_urls)}:
+        if named.startswith("/tmp/") or named.lower() in _ECOSYSTEM_JS_LIBS:
+            continue
         if not _named_file_exists(named, known):
             warnings.append(
                 f"The pull request body names {named!r}, which is neither in the diff "
@@ -498,7 +560,15 @@ def _is_prose_path(path: str) -> bool:
 def _is_test_path(path: str) -> bool:
     parts = path.replace("\\", "/").split("/")
     name = parts[-1]
-    return "tests" in parts or name.startswith("test_") or name.endswith("_test.py")
+    return (
+        "tests" in parts
+        or "__tests__" in parts
+        or name.startswith("test_")
+        or name.endswith("_test.py")
+        # Colocated JS/TS tests: ``Foo.test.tsx`` / ``foo.spec.ts``.
+        or ".test." in name
+        or ".spec." in name
+    )
 
 
 def check_fabrication(added_lines: Sequence[tuple[str, int, str]]) -> list[str]:
@@ -660,6 +730,7 @@ def _diff_shape(args: object) -> int:
     branch = args.branch or _git("rev-parse", "--abbrev-ref", head_ref).strip()  # type: ignore[attr-defined]
     status, numstat, _diff = _collect(base_ref, head_ref)
     deleted = [new for change, new, _old in status if change == "D"]
+    added = [new for change, new, _old in status if change == "A" or change.startswith(("R", "C"))]
     behind = int(_git("rev-list", "--count", f"{head_ref}..{base_ref}").strip() or "0")
     result = guard_diff_shape(
         deleted=deleted,
@@ -670,6 +741,7 @@ def _diff_shape(args: object) -> int:
         behind=behind,
         branch=branch,
         budget_exceptions=exceptions,
+        added=added,
     )
     for warning in result.warnings:
         _emit("warning", warning)
