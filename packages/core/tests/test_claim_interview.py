@@ -110,6 +110,20 @@ def test_a_blank_answer_was_never_heard(blank: str) -> None:
         assert_asked_before_scoring(_interview(), check)
 
 
+def test_a_blank_answer_is_refused_even_though_empty_string_matches_everything() -> None:
+    #: "" is a substring of every customer turn, so without an explicit blank
+    #: refusal a whitespace answer would be "heard" everywhere and pass.
+    check = ClaimCheck(
+        asked=[_FREQ, _TODAY, _COST],
+        answers=["   ", _PAIRS[1][1], _PAIRS[2][1]],
+    )
+
+    with pytest.raises(ScoreBeforeQuestionsError) as raised:
+        assert_asked_before_scoring(_interview(), check)
+
+    assert "blank" in str(raised.value)
+
+
 def test_a_short_answer_inside_a_longer_word_was_never_heard() -> None:
     #: "yes" is a substring of "Yesterday", but nobody answered yes.
     transcript = [
