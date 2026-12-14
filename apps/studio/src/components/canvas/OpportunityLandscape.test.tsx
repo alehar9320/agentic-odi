@@ -1279,3 +1279,19 @@ describe("OpportunityPlot highlight", () => {
     expect(container.querySelectorAll(".matrix-node--highlighted")).toHaveLength(0);
   });
 });
+
+describe("OpportunityLandscape score explanation trigger (#499)", () => {
+  beforeEach(() => {
+    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+  });
+
+  it("opens the explanation from the table score cell", async () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    const trigger = screen.getByRole("button", { name: /Explain score 16/i });
+    fireEvent.click(trigger);
+
+    expect(await screen.findByText(/not a probability/i)).toBeInTheDocument();
+  });
+});
