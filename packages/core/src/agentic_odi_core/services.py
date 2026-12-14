@@ -3576,6 +3576,7 @@ class ODIService:
         stale = is_stale(artifact, self.repo.last_input_event_id())
         return artifact.model_copy(update={"stale": stale})
 
+    @_transactional
     def save_segment(self, segment: Segment) -> Segment:
         """Persist one segment, rejecting one the store cannot vouch for."""
         if segment.job_id is not None and self.repo.get_job(segment.job_id) is None:

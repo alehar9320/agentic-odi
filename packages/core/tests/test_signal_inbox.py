@@ -14,6 +14,7 @@ from agentic_odi_core import (
     InMemoryRepository,
     JobStage,
     ODIService,
+    Segment,
     Signal,
     SignalBudget,
     SignalKind,
@@ -461,3 +462,38 @@ def test_a_failed_stage_signal_rolls_back_the_step_update(monkeypatch) -> None:
         service.update_step(step.id, {"stage": JobStage.DEFINE.value})
 
     assert service.get_step(step.id).stage is None
+
+
+def test_a_failed_segment_signal_rolls_back_the_segment(monkeypatch) -> None:
+    """#473 step 4: a segment and its `SEGMENT_IDENTIFIED` signal land together."""
+    service = _service()
+    job_id = _job(service)
+    step = service.add_step(job_id, "Gather the values", 1, allow_empty_job_map=True)
+    outcome_ids = [
+        service.add_outcome(
+            job_id,
+            statement=f"Minimize the time it takes to {phrase} when the value changes",
+            importance=9,
+            satisfaction=2,
+            step_id=step.id,
+        ).id
+        for phrase in ("rotate", "verify")
+    ]
+    segment = Segment(
+        job_id=job_id,
+        outcome_ids=outcome_ids,
+        name="Platform engineers",
+        people="Platform engineers",
+        job_statement="Rotate a leaked secret without an outage",
+        rationale="2 outcomes on the gather step.",
+        confidence=0.75,
+    )
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("signal store down")
+
+    monkeypatch.setattr(service, "_emit_segment_signal", _boom)
+    with pytest.raises(RuntimeError, match="signal store down"):
+        service.save_segment(segment)
+
+    assert service.repo.get_segment(segment.id) is None
