@@ -117,7 +117,8 @@ One logical operation is one SQLite transaction (#473): the service
 methods that write several records (`promote_evidence`, `add_job`,
 `update_outcome`, `update_step`, `save_segment`, survey import and
 commit, candidate merge) run inside `Repository.transaction()` — the
-`@_transactional` decorator in `services.py` over
+`@_transactional` decorator (or an explicit `with` block where the
+method validates first) in `services.py` over
 `IntentStore.write_transaction()` —
 so the event log gains every event of the operation or none, and a
 failed write cannot leave a signal describing a change that never

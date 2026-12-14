@@ -765,18 +765,21 @@ class ODIService:
     def count_unread_signals(self) -> int:
         return self.repo.count_unread_signals()
 
-    @_transactional
     def add_job(self, name: str, description: str | None = None) -> Job:
+        # Build (and so validate) the record before the transaction opens: a
+        # rejected name is a user-answerable error, not a rollback incident, and
+        # a rollback warning here showed up in the CLI as a logging traceback.
         job = Job(name=name, description=description)
-        job = self.repo.add_job(job)
-        self.record_signal(
-            SignalKind.JOB_ADDED,
-            f'Job added: "{job.name}"',
-            subject_kind="job",
-            subject_id=job.id,
-            discriminator=job.id,
-        )
-        return job
+        with self.repo.transaction():
+            job = self.repo.add_job(job)
+            self.record_signal(
+                SignalKind.JOB_ADDED,
+                f'Job added: "{job.name}"',
+                subject_kind="job",
+                subject_id=job.id,
+                discriminator=job.id,
+            )
+            return job
 
     def get_jobs(self, limit: int | None = None, offset: int = 0) -> list[Job]:
         return self.repo.list_jobs(limit=limit, offset=offset)
@@ -3646,7 +3649,6 @@ class ODIService:
         stale = is_stale(artifact, self.repo.last_input_event_id())
         return artifact.model_copy(update={"stale": stale})
 
-    @_transactional
     def save_segment(self, segment: Segment) -> Segment:
         """Persist one segment, rejecting one the store cannot vouch for."""
         if segment.job_id is not None and self.repo.get_job(segment.job_id) is None:
@@ -3674,18 +3676,22 @@ class ODIService:
                 "It is a hypothesis, and belongs in the unclustered group."
             )
         existing = self.repo.get_segment(segment.id)
-        saved = (
-            self.repo.update_segment(
-                segment.id,
-                segment.model_dump(mode="json", exclude={"id", "created_at", "stale"}),
+        # Every rejection above happened before this boundary opened, so only a
+        # store or signal fault reaches the rollback. The signal and the segment
+        # still land together or not at all (#473).
+        with self.repo.transaction():
+            saved = (
+                self.repo.update_segment(
+                    segment.id,
+                    segment.model_dump(mode="json", exclude={"id", "created_at", "stale"}),
+                )
+                if existing is not None
+                else self.repo.add_segment(segment)
             )
-            if existing is not None
-            else self.repo.add_segment(segment)
-        )
-        if saved is None:
-            raise SegmentNotFoundError(segment.id)
-        self._emit_segment_signal(saved, is_new=existing is None)
-        return self._label_freshness(saved)
+            if saved is None:
+                raise SegmentNotFoundError(segment.id)
+            self._emit_segment_signal(saved, is_new=existing is None)
+            return self._label_freshness(saved)
 
     # -- Themes: a shallow named tree over the outcome library ----------------
 
