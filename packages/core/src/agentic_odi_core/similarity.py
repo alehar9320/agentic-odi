@@ -136,6 +136,8 @@ def find_duplicate_groups(
     are ordered by their smallest id -- the same input always yields the same
     output. A match is a *suggestion*: the caller decides the merge target.
     """
+    if not 0.0 <= threshold <= 1.0:
+        raise ValueError("threshold must be between 0 and 1")
     items = [(candidate.id, candidate.statement) for candidate in candidates]
     parent = {candidate_id: candidate_id for candidate_id, _ in items}
 
