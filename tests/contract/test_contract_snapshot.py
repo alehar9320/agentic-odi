@@ -80,10 +80,33 @@ async def test_live_registry_snapshot() -> None:
                     "candidate_id": {"type": "string"},
                     "importance": {"type": "number"},
                     "satisfaction": {"type": "number"},
-                    "statement": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "step_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "statement": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "step_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["candidate_id", "importance", "satisfaction"],
+                "type": "object",
+            },
+            "accept_segment_candidate": {
+                "additionalProperties": False,
+                "properties": {
+                    "criterion": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "fingerprint": {"type": "string"},
+                    "job_id": {"type": "string"},
+                    "name": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                },
+                "required": ["fingerprint", "job_id"],
                 "type": "object",
             },
             "add_alternative": {
@@ -92,7 +115,10 @@ async def test_live_registry_snapshot() -> None:
                     "job_id": {"type": "string"},
                     "kind": {"type": "string"},
                     "name": {"type": "string"},
-                    "notes": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "notes": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "source_kind": {"default": "manual", "type": "string"},
                 },
                 "required": ["job_id", "kind", "name"],
@@ -104,7 +130,10 @@ async def test_live_registry_snapshot() -> None:
                     "business_value": {"additionalProperties": True, "type": "object"},
                     "customer_value": {"additionalProperties": True, "type": "object"},
                     "job_id": {"type": "string"},
-                    "step_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "step_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["business_value", "customer_value", "job_id"],
                 "type": "object",
@@ -117,10 +146,19 @@ async def test_live_registry_snapshot() -> None:
                     "impact": {"default": "medium", "type": "string"},
                     "item_type": {
                         "default": "manual",
-                        "enum": ["catalog", "manual", "note", "resource", "tool_result"],
+                        "enum": [
+                            "catalog",
+                            "manual",
+                            "note",
+                            "resource",
+                            "tool_result",
+                        ],
                         "type": "string",
                     },
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "name": {"type": "string"},
                     "outcome_id": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
@@ -135,8 +173,14 @@ async def test_live_registry_snapshot() -> None:
                     },
                     "source_kind": {"type": "string"},
                     "source_name": {"type": "string"},
-                    "step_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "url": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "step_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "url": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["content", "name", "source_kind", "source_name"],
                 "type": "object",
@@ -148,8 +192,14 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "notes": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "notes": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "participant_label": {"type": "string"},
                     "participant_role": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
@@ -192,7 +242,10 @@ async def test_live_registry_snapshot() -> None:
                         "default": None,
                     },
                     "job_id": {"type": "string"},
-                    "note": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "note": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "objectives": {
                         "anyOf": [
                             {
@@ -220,7 +273,10 @@ async def test_live_registry_snapshot() -> None:
                         "type": "string",
                     },
                     "statement": {"type": "string"},
-                    "step_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "step_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["job_id", "statement"],
                 "type": "object",
@@ -228,20 +284,48 @@ async def test_live_registry_snapshot() -> None:
             "add_quote": {
                 "additionalProperties": False,
                 "properties": {
-                    "end_ms": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "end_ms": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "interview_id": {"type": "string"},
-                    "speaker": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "start_ms": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "speaker": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "start_ms": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "text": {"type": "string"},
                 },
                 "required": ["interview_id", "text"],
+                "type": "object",
+            },
+            "add_segment": {
+                "additionalProperties": False,
+                "properties": {
+                    "criterion": {"type": "string"},
+                    "job_id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "notes": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "origin": {"default": "manual", "type": "string"},
+                    "outcome_ids": {"items": {"type": "string"}, "type": "array"},
+                },
+                "required": ["criterion", "job_id", "name", "outcome_ids"],
                 "type": "object",
             },
             "add_solution": {
                 "additionalProperties": False,
                 "properties": {
                     "evidence_ids": {
-                        "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                        "anyOf": [
+                            {"items": {"type": "string"}, "type": "array"},
+                            {"type": "null"},
+                        ],
                         "default": None,
                     },
                     "hypothesis": {"type": "string"},
@@ -286,6 +370,40 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["job_id", "name", "order"],
                 "type": "object",
             },
+            "add_theme": {
+                "additionalProperties": False,
+                "properties": {
+                    "description": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "name": {"type": "string"},
+                    "ordinal": {"default": 0, "type": "integer"},
+                    "parent_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                },
+                "required": ["name"],
+                "type": "object",
+            },
+            "advance_bet": {
+                "additionalProperties": False,
+                "properties": {
+                    "at": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "bet_id": {"type": "string"},
+                    "status": {"type": "string"},
+                },
+                "required": ["bet_id", "status"],
+                "type": "object",
+            },
             "approve_proposal": {
                 "additionalProperties": False,
                 "properties": {
@@ -298,9 +416,21 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
                     },
-                    "statement": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "statement": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["proposal_id"],
+                "type": "object",
+            },
+            "assign_theme": {
+                "additionalProperties": False,
+                "properties": {
+                    "outcome_ids": {"items": {"type": "string"}, "type": "array"},
+                    "theme_id": {"type": "string"},
+                },
+                "required": ["outcome_ids", "theme_id"],
                 "type": "object",
             },
             "cancel_scheduled_work": {
@@ -309,12 +439,43 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["work_id"],
                 "type": "object",
             },
+            "choose_strategy": {
+                "additionalProperties": False,
+                "properties": {
+                    "chosen_at": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "expected_effect": {"type": "string"},
+                    "kind": {"type": "string"},
+                    "rationale": {"type": "string"},
+                    "rejected": {
+                        "anyOf": [
+                            {
+                                "items": {
+                                    "additionalProperties": True,
+                                    "type": "object",
+                                },
+                                "type": "array",
+                            },
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                    },
+                    "segment_id": {"type": "string"},
+                },
+                "required": ["expected_effect", "kind", "rationale", "segment_id"],
+                "type": "object",
+            },
             "commit_survey_import": {
                 "additionalProperties": False,
                 "properties": {
                     "confirmed_matches": {
                         "anyOf": [
-                            {"additionalProperties": {"type": "string"}, "type": "object"},
+                            {
+                                "additionalProperties": {"type": "string"},
+                                "type": "object",
+                            },
                             {"type": "null"},
                         ],
                         "default": None,
@@ -325,6 +486,12 @@ async def test_live_registry_snapshot() -> None:
                     },
                 },
                 "required": ["rows"],
+                "type": "object",
+            },
+            "compare_outcomes": {
+                "additionalProperties": False,
+                "properties": {"outcome_ids": {"items": {"type": "string"}, "type": "array"}},
+                "required": ["outcome_ids"],
                 "type": "object",
             },
             "compute_opportunity": {
@@ -378,10 +545,22 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["outcome_id"],
                 "type": "object",
             },
+            "delete_segment": {
+                "additionalProperties": False,
+                "properties": {"segment_id": {"type": "string"}},
+                "required": ["segment_id"],
+                "type": "object",
+            },
             "delete_step": {
                 "additionalProperties": False,
                 "properties": {"step_id": {"type": "string"}},
                 "required": ["step_id"],
+                "type": "object",
+            },
+            "delete_theme": {
+                "additionalProperties": False,
+                "properties": {"theme_id": {"type": "string"}},
+                "required": ["theme_id"],
                 "type": "object",
             },
             "dismiss_signal": {
@@ -393,7 +572,10 @@ async def test_live_registry_snapshot() -> None:
             "evaluate_outcome": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "statement": {"type": "string"},
                 },
                 "required": ["statement"],
@@ -402,9 +584,18 @@ async def test_live_registry_snapshot() -> None:
             "extract_candidates": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "job_name": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "quote": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "job_name": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "quote": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "quote_id": {"type": "string"},
                     "stage_hint": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
@@ -420,6 +611,12 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["alternative_id"],
                 "type": "object",
             },
+            "get_bet": {
+                "additionalProperties": False,
+                "properties": {"bet_id": {"type": "string"}},
+                "required": ["bet_id"],
+                "type": "object",
+            },
             "get_brief": {
                 "additionalProperties": False,
                 "properties": {"subject_id": {"type": "string"}},
@@ -432,7 +629,11 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["candidate_id"],
                 "type": "object",
             },
-            "get_capabilities": {"additionalProperties": False, "properties": {}, "type": "object"},
+            "get_capabilities": {
+                "additionalProperties": False,
+                "properties": {},
+                "type": "object",
+            },
             "get_capabilities_manifest": {
                 "additionalProperties": False,
                 "properties": {},
@@ -442,6 +643,12 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {"outcome_id": {"type": "string"}},
                 "required": ["outcome_id"],
+                "type": "object",
+            },
+            "get_decision": {
+                "additionalProperties": False,
+                "properties": {"decision_id": {"type": "string"}},
+                "required": ["decision_id"],
                 "type": "object",
             },
             "get_evidence": {
@@ -456,7 +663,11 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["outcome_id"],
                 "type": "object",
             },
-            "get_health": {"additionalProperties": False, "properties": {}, "type": "object"},
+            "get_health": {
+                "additionalProperties": False,
+                "properties": {},
+                "type": "object",
+            },
             "get_interview": {
                 "additionalProperties": False,
                 "properties": {"interview_id": {"type": "string"}},
@@ -473,7 +684,10 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {
                     "job_id": {"type": "string"},
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "offset": {"default": 0, "type": "integer"},
                 },
                 "required": ["job_id"],
@@ -482,7 +696,10 @@ async def test_live_registry_snapshot() -> None:
             "get_jobs": {
                 "additionalProperties": False,
                 "properties": {
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "offset": {"default": 0, "type": "integer"},
                 },
                 "type": "object",
@@ -498,7 +715,11 @@ async def test_live_registry_snapshot() -> None:
                 "properties": {},
                 "type": "object",
             },
-            "get_odi_schema": {"additionalProperties": False, "properties": {}, "type": "object"},
+            "get_odi_schema": {
+                "additionalProperties": False,
+                "properties": {},
+                "type": "object",
+            },
             "get_outcome": {
                 "additionalProperties": False,
                 "properties": {"outcome_id": {"type": "string"}},
@@ -508,7 +729,10 @@ async def test_live_registry_snapshot() -> None:
             "get_outcome_alignments": {
                 "additionalProperties": False,
                 "properties": {
-                    "outcome_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None}
+                    "outcome_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    }
                 },
                 "type": "object",
             },
@@ -522,7 +746,10 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {
                     "outcome_id": {"type": "string"},
-                    "since": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "since": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["outcome_id"],
                 "type": "object",
@@ -555,10 +782,29 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {
                     "job_id": {"type": "string"},
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "offset": {"default": 0, "type": "integer"},
                     "sort": {"default": "opportunity_score", "type": "string"},
-                    "step_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "step_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                },
+                "required": ["job_id"],
+                "type": "object",
+            },
+            "get_roadmap": {
+                "additionalProperties": False,
+                "properties": {
+                    "horizon": {"default": 4, "type": "integer"},
+                    "job_id": {"type": "string"},
+                    "today": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["job_id"],
                 "type": "object",
@@ -569,10 +815,25 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["work_id"],
                 "type": "object",
             },
+            "get_segment": {
+                "additionalProperties": False,
+                "properties": {"segment_id": {"type": "string"}},
+                "required": ["segment_id"],
+                "type": "object",
+            },
+            "get_segment_profile": {
+                "additionalProperties": False,
+                "properties": {"segment_id": {"type": "string"}},
+                "required": ["segment_id"],
+                "type": "object",
+            },
             "get_segments": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None}
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    }
                 },
                 "type": "object",
             },
@@ -582,13 +843,25 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["step_id"],
                 "type": "object",
             },
-            "get_strategy": {"additionalProperties": False, "properties": {}, "type": "object"},
+            "get_strategy": {
+                "additionalProperties": False,
+                "properties": {
+                    "strategy_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    }
+                },
+                "type": "object",
+            },
             "get_survey_import_plan": {
                 "additionalProperties": False,
                 "properties": {
                     "confirmed_matches": {
                         "anyOf": [
-                            {"additionalProperties": {"type": "string"}, "type": "object"},
+                            {
+                                "additionalProperties": {"type": "string"},
+                                "type": "object",
+                            },
                             {"type": "null"},
                         ],
                         "default": None,
@@ -624,9 +897,18 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "filename": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "format": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "filename": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "format": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "participant_label": {"type": "string"},
                     "participant_role": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
@@ -643,9 +925,15 @@ async def test_live_registry_snapshot() -> None:
                 "properties": {
                     "adequacy": {"type": "number"},
                     "alternative_id": {"type": "string"},
-                    "note": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "note": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "outcome_id": {"type": "string"},
-                    "usage_n": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "usage_n": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                 },
                 "required": ["adequacy", "alternative_id", "outcome_id"],
                 "type": "object",
@@ -696,18 +984,30 @@ async def test_live_registry_snapshot() -> None:
             "links_list": {
                 "additionalProperties": False,
                 "properties": {
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
-                    "offset": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "offset": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "relationship_type": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "source_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "source_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "source_type": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "target_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "target_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "target_type": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
@@ -739,7 +1039,10 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {
                     "direction": {"default": "both", "type": "string"},
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": 50},
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": 50,
+                    },
                     "relationship_type": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
@@ -759,8 +1062,33 @@ async def test_live_registry_snapshot() -> None:
             "list_alternatives": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "offset": {"default": 0, "type": "integer"},
+                },
+                "type": "object",
+            },
+            "list_bets": {
+                "additionalProperties": False,
+                "properties": {
+                    "decision_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "offset": {"default": 0, "type": "integer"},
                 },
                 "type": "object",
@@ -772,42 +1100,88 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "offset": {"default": 0, "type": "integer"},
-                    "quote_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "status": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "quote_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "status": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "type": "object",
             },
             "list_customer_outcomes": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "offset": {"default": 0, "type": "integer"},
                 },
+                "type": "object",
+            },
+            "list_decisions": {
+                "additionalProperties": False,
+                "properties": {
+                    "job_id": {"type": "string"},
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "offset": {"default": 0, "type": "integer"},
+                },
+                "required": ["job_id"],
                 "type": "object",
             },
             "list_evidence": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "offset": {"default": 0, "type": "integer"},
                     "outcome_id": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "step_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "step_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "type": "object",
             },
             "list_interviews": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "offset": {"default": 0, "type": "integer"},
                 },
                 "type": "object",
@@ -815,7 +1189,10 @@ async def test_live_registry_snapshot() -> None:
             "list_proposals": {
                 "additionalProperties": False,
                 "properties": {
-                    "status": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None}
+                    "status": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    }
                 },
                 "type": "object",
             },
@@ -828,8 +1205,29 @@ async def test_live_registry_snapshot() -> None:
             "list_scheduled_work": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "status": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "status": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                },
+                "type": "object",
+            },
+            "list_segments": {
+                "additionalProperties": False,
+                "properties": {
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "offset": {"default": 0, "type": "integer"},
                 },
                 "type": "object",
             },
@@ -844,17 +1242,54 @@ async def test_live_registry_snapshot() -> None:
             "list_solutions": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "offset": {"default": 0, "type": "integer"},
-                    "status": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "status": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                },
+                "type": "object",
+            },
+            "list_strategies": {
+                "additionalProperties": False,
+                "properties": {
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "offset": {"default": 0, "type": "integer"},
+                    "segment_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "type": "object",
             },
             "list_studies": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None}
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    }
+                },
+                "type": "object",
+            },
+            "list_themes": {
+                "additionalProperties": False,
+                "properties": {
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    }
                 },
                 "type": "object",
             },
@@ -905,13 +1340,22 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
                     },
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "name": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "name": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "satisfaction": {
                         "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
                     },
-                    "statement": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "statement": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "target": {"type": "string"},
                 },
                 "required": ["evidence_id", "target"],
@@ -926,7 +1370,10 @@ async def test_live_registry_snapshot() -> None:
             "propose_strategy": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None}
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    }
                 },
                 "type": "object",
             },
@@ -936,19 +1383,86 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["job_id"],
                 "type": "object",
             },
+            "record_bet": {
+                "additionalProperties": False,
+                "properties": {
+                    "baseline": {
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
+                        "default": None,
+                    },
+                    "decision_id": {"type": "string"},
+                    "hypothesis": {"type": "string"},
+                    "measure_by": {"type": "string"},
+                    "outcome_id": {"type": "string"},
+                    "target": {"type": "number"},
+                },
+                "required": [
+                    "decision_id",
+                    "hypothesis",
+                    "measure_by",
+                    "outcome_id",
+                    "target",
+                ],
+                "type": "object",
+            },
             "record_decision": {
                 "additionalProperties": False,
                 "properties": {
-                    "choice": {"type": "string"},
-                    "rationale": {"type": "string"},
-                    "subject_id": {"type": "string"},
+                    "choice": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "chosen_outcome_ids": {
+                        "anyOf": [
+                            {"items": {"type": "string"}, "type": "array"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                    },
+                    "confidence": {"default": "medium", "type": "string"},
+                    "decided_at": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "decided_by": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "rationale": {"default": "", "type": "string"},
+                    "rejected": {
+                        "anyOf": [
+                            {
+                                "items": {
+                                    "additionalProperties": True,
+                                    "type": "object",
+                                },
+                                "type": "array",
+                            },
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                    },
+                    "subject_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "supersedes": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
-                "required": ["choice", "rationale", "subject_id"],
                 "type": "object",
             },
             "reject_candidate": {
                 "additionalProperties": False,
-                "properties": {"candidate_id": {"type": "string"}, "reason": {"type": "string"}},
+                "properties": {
+                    "candidate_id": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
                 "required": ["candidate_id", "reason"],
                 "type": "object",
             },
@@ -958,11 +1472,66 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["proposal_id"],
                 "type": "object",
             },
+            "rename_theme": {
+                "additionalProperties": False,
+                "properties": {
+                    "description": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "name": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "ordinal": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "parent_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "theme_id": {"type": "string"},
+                },
+                "required": ["theme_id"],
+                "type": "object",
+            },
+            "render_memo": {
+                "additionalProperties": False,
+                "properties": {"decision_id": {"type": "string"}},
+                "required": ["decision_id"],
+                "type": "object",
+            },
+            "render_stakeholder_message": {
+                "additionalProperties": False,
+                "properties": {
+                    "channel": {"default": "slack", "type": "string"},
+                    "decision_id": {"type": "string"},
+                    "link": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                },
+                "required": ["decision_id"],
+                "type": "object",
+            },
+            "review_decision": {
+                "additionalProperties": False,
+                "properties": {
+                    "decision_id": {"type": "string"},
+                    "today": {"type": "string"},
+                },
+                "required": ["decision_id", "today"],
+                "type": "object",
+            },
             "schedule_work": {
                 "additionalProperties": False,
                 "properties": {
                     "agent_id": {"default": "default-agent", "type": "string"},
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "name": {"type": "string"},
                     "payload": {
                         "anyOf": [
@@ -977,12 +1546,90 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["name", "schedule_expression"],
                 "type": "object",
             },
+            "search_outcomes": {
+                "additionalProperties": False,
+                "properties": {
+                    "confidence": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "max_score": {
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
+                        "default": None,
+                    },
+                    "min_score": {
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
+                        "default": None,
+                    },
+                    "offset": {"default": 0, "type": "integer"},
+                    "sort": {"default": "opportunity_score", "type": "string"},
+                    "stage": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "tags": {
+                        "anyOf": [
+                            {"items": {"type": "string"}, "type": "array"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                    },
+                    "text": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "theme_ids": {
+                        "anyOf": [
+                            {"items": {"type": "string"}, "type": "array"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                    },
+                },
+                "type": "object",
+            },
             "segment_market": {
                 "additionalProperties": False,
                 "properties": {
-                    "job_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "people": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "people": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
+                "type": "object",
+            },
+            "set_outcome_value": {
+                "additionalProperties": False,
+                "properties": {
+                    "basis": {"default": "estimate", "type": "string"},
+                    "estimate": {"anyOf": [{"type": "null"}, {"type": "number"}]},
+                    "n": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "outcome_id": {"type": "string"},
+                    "source": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "unit": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                },
+                "required": ["estimate", "outcome_id"],
                 "type": "object",
             },
             "suggest_duplicate_candidates": {
@@ -992,8 +1639,17 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "threshold": {"anyOf": [{"type": "null"}, {"type": "number"}], "default": None},
+                    "threshold": {
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
+                        "default": None,
+                    },
                 },
+                "type": "object",
+            },
+            "suggest_segments": {
+                "additionalProperties": False,
+                "properties": {"job_id": {"type": "string"}},
+                "required": ["job_id"],
                 "type": "object",
             },
             "track_bet": {
@@ -1010,6 +1666,15 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {"work_id": {"type": "string"}},
                 "required": ["work_id"],
+                "type": "object",
+            },
+            "unassign_theme": {
+                "additionalProperties": False,
+                "properties": {
+                    "outcome_ids": {"items": {"type": "string"}, "type": "array"},
+                    "theme_id": {"type": "string"},
+                },
+                "required": ["outcome_ids", "theme_id"],
                 "type": "object",
             },
             "unlink_alternative": {
@@ -1039,8 +1704,14 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "statement": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "status": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "statement": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "status": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["candidate_id"],
                 "type": "object",
@@ -1052,7 +1723,10 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "category": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "category": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "confidence": {
                         "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
@@ -1061,8 +1735,14 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
                     },
-                    "detail": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "direction": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "detail": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "direction": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "estimated_annual_value": {
                         "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
@@ -1080,8 +1760,14 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
                     },
-                    "statement": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "step_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "statement": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "step_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "unit_of_measure": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
@@ -1089,7 +1775,10 @@ async def test_live_registry_snapshot() -> None:
                     "value_metrics": {
                         "anyOf": [
                             {
-                                "items": {"additionalProperties": True, "type": "object"},
+                                "items": {
+                                    "additionalProperties": True,
+                                    "type": "object",
+                                },
                                 "type": "array",
                             },
                             {"type": "null"},
@@ -1108,7 +1797,10 @@ async def test_live_registry_snapshot() -> None:
                         "default": None,
                     },
                     "job_id": {"type": "string"},
-                    "name": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "name": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["job_id"],
                 "type": "object",
@@ -1116,6 +1808,10 @@ async def test_live_registry_snapshot() -> None:
             "update_outcome": {
                 "additionalProperties": False,
                 "properties": {
+                    "at": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "importance": {
                         "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
@@ -1124,7 +1820,10 @@ async def test_live_registry_snapshot() -> None:
                         "anyOf": [{"type": "integer"}, {"type": "null"}],
                         "default": None,
                     },
-                    "note": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "note": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                     "objectives": {
                         "anyOf": [
                             {
@@ -1149,13 +1848,22 @@ async def test_live_registry_snapshot() -> None:
                     },
                     "score_method": {
                         "anyOf": [
-                            {"enum": ["estimate", "import", "survey"], "type": "string"},
+                            {
+                                "enum": ["estimate", "import", "survey"],
+                                "type": "string",
+                            },
                             {"type": "null"},
                         ],
                         "default": None,
                     },
-                    "statement": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "step_id": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "statement": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "step_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["outcome_id"],
                 "type": "object",
@@ -1164,7 +1872,10 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {
                     "solution_id": {"type": "string"},
-                    "status": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
+                    "status": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
                 },
                 "required": ["solution_id"],
                 "type": "object",
@@ -1172,8 +1883,14 @@ async def test_live_registry_snapshot() -> None:
             "update_step": {
                 "additionalProperties": False,
                 "properties": {
-                    "name": {"anyOf": [{"type": "null"}, {"type": "string"}], "default": None},
-                    "order": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "name": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "order": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
                     "step_id": {"type": "string"},
                 },
                 "required": ["step_id"],
@@ -1199,12 +1916,26 @@ def test_declared_tool_surface_snapshot() -> None:
     assert declared_tool_surface() == snapshot(
         {
             "accept_candidate": {
-                "arguments": ["candidate_id", "importance", "satisfaction", "statement", "step_id"],
+                "arguments": [
+                    "candidate_id",
+                    "importance",
+                    "satisfaction",
+                    "statement",
+                    "step_id",
+                ],
                 "effect": "write",
                 "required": ["candidate_id", "importance", "satisfaction"],
                 "returns": "The created Outcome.",
                 "stage": "2",
                 "summary": "Accept a proposed outcome, creating exactly one Outcome.",
+            },
+            "accept_segment_candidate": {
+                "arguments": ["criterion", "fingerprint", "job_id", "name"],
+                "effect": "write",
+                "required": ["fingerprint", "job_id"],
+                "returns": "The created (or already-created) Segment.",
+                "stage": "6",
+                "summary": "Accept a suggested candidate into a segment, matched by its stable fingerprint. A stale fingerprint is refused; a repeat accept is idempotent.",
             },
             "add_alternative": {
                 "arguments": ["job_id", "kind", "name", "notes", "source_kind"],
@@ -1295,6 +2026,21 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "Append a verbatim quote to an interview.",
             },
+            "add_segment": {
+                "arguments": [
+                    "criterion",
+                    "job_id",
+                    "name",
+                    "notes",
+                    "origin",
+                    "outcome_ids",
+                ],
+                "effect": "write",
+                "required": ["criterion", "job_id", "name", "outcome_ids"],
+                "returns": "The created Segment. A member that is missing or belongs to another job is refused before any write.",
+                "stage": "6",
+                "summary": "Create a segment: a named group of a job's outcomes defined by the outcomes it cares about. No demographic fields exist, by design.",
+            },
             "add_solution": {
                 "arguments": [
                     "evidence_ids",
@@ -1310,12 +2056,34 @@ def test_declared_tool_surface_snapshot() -> None:
                 "summary": "Propose a solution for one or more underserved outcomes (Stage 6).",
             },
             "add_step": {
-                "arguments": ["allow_empty_job_map", "job_id", "name", "order", "stage"],
+                "arguments": [
+                    "allow_empty_job_map",
+                    "job_id",
+                    "name",
+                    "order",
+                    "stage",
+                ],
                 "effect": "write",
                 "required": ["job_id", "name", "order"],
                 "returns": "The created Step.",
                 "stage": "3",
                 "summary": "Add a step to a Job's job map.",
+            },
+            "add_theme": {
+                "arguments": ["description", "job_id", "name", "ordinal", "parent_id"],
+                "effect": "write",
+                "required": ["name"],
+                "returns": "The created Theme.",
+                "stage": "2",
+                "summary": "Name a group of related desired outcomes, optionally under a parent theme.",
+            },
+            "advance_bet": {
+                "arguments": ["at", "bet_id", "status"],
+                "effect": "write",
+                "required": ["bet_id", "status"],
+                "returns": "The updated Bet.",
+                "stage": "6",
+                "summary": "Move a bet to a new status. planned -> running -> measured, or planned -> abandoned. An illegal transition is refused and names the legal ones.",
             },
             "approve_proposal": {
                 "arguments": ["importance", "proposal_id", "satisfaction", "statement"],
@@ -1325,6 +2093,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "2",
                 "summary": "Approve a proposal and write it as an Outcome.",
             },
+            "assign_theme": {
+                "arguments": ["outcome_ids", "theme_id"],
+                "effect": "write",
+                "required": ["outcome_ids", "theme_id"],
+                "returns": "The updated Outcomes.",
+                "stage": "2",
+                "summary": "File outcomes under a theme; the whole call is refused if any outcome is unknown.",
+            },
             "cancel_scheduled_work": {
                 "arguments": ["work_id"],
                 "effect": "write",
@@ -1333,6 +2109,21 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "Cancel a scheduled work item.",
             },
+            "choose_strategy": {
+                "arguments": [
+                    "chosen_at",
+                    "expected_effect",
+                    "kind",
+                    "rationale",
+                    "rejected",
+                    "segment_id",
+                ],
+                "effect": "write",
+                "required": ["expected_effect", "kind", "rationale", "segment_id"],
+                "returns": "The recorded Strategy, or an error naming the unmet condition.",
+                "stage": "6",
+                "summary": "Record a strategy for a segment. Each kind has a guardrail that names the missing condition; new-market is refused while alternatives evidence is absent.",
+            },
             "commit_survey_import": {
                 "arguments": ["confirmed_matches", "rows"],
                 "effect": "write",
@@ -1340,6 +2131,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The updated Outcomes keyed by id, or a refusal naming the unresolved rows.",
                 "stage": "4",
                 "summary": "Write a survey import only when every row resolves; otherwise refuse.",
+            },
+            "compare_outcomes": {
+                "arguments": ["outcome_ids"],
+                "effect": "write",
+                "required": ["outcome_ids"],
+                "returns": "Aligned rows over the given column order. A metric nobody measured renders 'not measured'; a real 0 stays 0.",
+                "stage": "6",
+                "summary": "Align two or three outcomes on the same axes: one row per metric, one column per outcome. Never names a winner.",
             },
             "compute_opportunity": {
                 "arguments": ["importance", "satisfaction"],
@@ -1405,6 +2204,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "2",
                 "summary": "Delete a desired Outcome.",
             },
+            "delete_segment": {
+                "arguments": ["segment_id"],
+                "effect": "destructive",
+                "required": ["segment_id"],
+                "returns": "Nothing on success; an error string if not found.",
+                "stage": "6",
+                "summary": "Delete a segment. Outcomes are never touched — only the lens on them is removed.",
+            },
             "delete_step": {
                 "arguments": ["step_id"],
                 "effect": "destructive",
@@ -1412,6 +2219,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The deleted Step ID.",
                 "stage": "3",
                 "summary": "Delete a Step and its cascading dependents.",
+            },
+            "delete_theme": {
+                "arguments": ["theme_id"],
+                "effect": "destructive",
+                "required": ["theme_id"],
+                "returns": "The deleted theme id, its name, and the children it reparented.",
+                "stage": "2",
+                "summary": "Delete a theme; its children move up and outcomes keep their other memberships.",
             },
             "dismiss_signal": {
                 "arguments": ["signal_id"],
@@ -1444,6 +2259,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The Alternative, or an error string if not found.",
                 "stage": "2",
                 "summary": "Get a single Alternative by ID.",
+            },
+            "get_bet": {
+                "arguments": ["bet_id"],
+                "effect": "read",
+                "required": ["bet_id"],
+                "returns": "The Bet, or an error string if not found.",
+                "stage": "6",
+                "summary": "Get a single bet by ID.",
             },
             "get_brief": {
                 "arguments": ["subject_id"],
@@ -1484,6 +2307,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The Customer Outcome, or an error string if not found.",
                 "stage": None,
                 "summary": "Get a single Customer Outcome by ID.",
+            },
+            "get_decision": {
+                "arguments": ["decision_id"],
+                "effect": "read",
+                "required": ["decision_id"],
+                "returns": "The Decision, or an error string if not found.",
+                "stage": "6",
+                "summary": "Get a single recorded decision by ID.",
             },
             "get_evidence": {
                 "arguments": ["evidence_id"],
@@ -1593,17 +2424,17 @@ def test_declared_tool_surface_snapshot() -> None:
                 "arguments": ["outcome_id", "since"],
                 "effect": "read",
                 "required": ["outcome_id"],
-                "returns": "The signed importance/satisfaction/opportunity deltas and a direction.",
-                "stage": "4",
-                "summary": "The signed score change across an Outcome's recorded snapshots.",
+                "returns": "Signed importance, satisfaction and opportunity deltas plus a direction. A metric nobody measured is null, never 0.",
+                "stage": "6",
+                "summary": "The signed change for an outcome between the nearest snapshot at or before 'since' (or the earliest) and the latest.",
             },
             "get_outcome_history": {
                 "arguments": ["outcome_id"],
                 "effect": "read",
                 "required": ["outcome_id"],
-                "returns": "A list of score snapshots, oldest first.",
-                "stage": "4",
-                "summary": "List the accepted score snapshots for an Outcome, oldest first.",
+                "returns": "The snapshots in chronological order; empty when nothing is recorded.",
+                "stage": "6",
+                "summary": "Every recorded score snapshot for an outcome, oldest first.",
             },
             "get_outcome_inputs": {
                 "arguments": ["outcome_id"],
@@ -1637,6 +2468,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "2",
                 "summary": "List desired Outcomes for a Job.",
             },
+            "get_roadmap": {
+                "arguments": ["horizon", "job_id", "today"],
+                "effect": "read",
+                "required": ["job_id"],
+                "returns": "The roadmap entries in date order plus the excluded count and its reason. A baseline nobody measured renders 'not measured'.",
+                "stage": "6",
+                "summary": "Derive a job's outcome roadmap from its recorded decisions: one entry per chosen outcome, grouped by the quarter its decision was made. Undecided outcomes are excluded and counted.",
+            },
             "get_scheduled_work": {
                 "arguments": ["work_id"],
                 "effect": "read",
@@ -1644,6 +2483,22 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The scheduled work item, or an error string if not found.",
                 "stage": None,
                 "summary": "Get a scheduled work item by ID.",
+            },
+            "get_segment": {
+                "arguments": ["segment_id"],
+                "effect": "read",
+                "required": ["segment_id"],
+                "returns": "The Segment, or an error string if not found.",
+                "stage": "6",
+                "summary": "Get a single segment by ID.",
+            },
+            "get_segment_profile": {
+                "arguments": ["segment_id"],
+                "effect": "read",
+                "required": ["segment_id"],
+                "returns": "The segment profile, including any missing members as gaps.",
+                "stage": "6",
+                "summary": "Read a segment's servability: counts and the top underserved and overserved outcomes, kept separate. A ratio of nothing is null, never 0.",
             },
             "get_segments": {
                 "arguments": ["job_id"],
@@ -1662,12 +2517,12 @@ def test_declared_tool_surface_snapshot() -> None:
                 "summary": "Get a single Step by ID.",
             },
             "get_strategy": {
-                "arguments": [],
+                "arguments": ["strategy_id"],
                 "effect": "read",
                 "required": [],
-                "returns": "The Strategy with its rejected alternatives, or null if none was recorded.",
+                "returns": "The Strategy, or null if none was recorded.",
                 "stage": "6",
-                "summary": "Get the most recently recorded innovation strategy.",
+                "summary": "Get a single strategy by ID, or the most recently recorded one.",
             },
             "get_survey_import_plan": {
                 "arguments": ["confirmed_matches", "rows"],
@@ -1711,7 +2566,13 @@ def test_declared_tool_surface_snapshot() -> None:
                 "summary": "Parse a transcript and persist it as one interview with its quotes.",
             },
             "link_alternative": {
-                "arguments": ["adequacy", "alternative_id", "note", "outcome_id", "usage_n"],
+                "arguments": [
+                    "adequacy",
+                    "alternative_id",
+                    "note",
+                    "outcome_id",
+                    "usage_n",
+                ],
                 "effect": "write",
                 "required": ["adequacy", "alternative_id", "outcome_id"],
                 "returns": "The created Alternative link.",
@@ -1774,7 +2635,12 @@ def test_declared_tool_surface_snapshot() -> None:
                 "summary": "Remove a link by ID.",
             },
             "links_suggest": {
-                "arguments": ["max_suggestions", "relationship_type", "source_id", "source_type"],
+                "arguments": [
+                    "max_suggestions",
+                    "relationship_type",
+                    "source_id",
+                    "source_type",
+                ],
                 "effect": "read",
                 "required": ["source_id", "source_type"],
                 "returns": "A JSON array of {target_type, target_id, relationship_type, confidence, reason}. Pairs already linked in either direction are excluded, and nothing below confidence 0.35 is returned.",
@@ -1811,8 +2677,23 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "2",
                 "summary": "List the Alternatives recorded for a Job.",
             },
+            "list_bets": {
+                "arguments": ["decision_id", "job_id", "limit", "offset"],
+                "effect": "read",
+                "required": [],
+                "returns": "The bets in creation order.",
+                "stage": "6",
+                "summary": "List bets, filtered by job or decision.",
+            },
             "list_candidates": {
-                "arguments": ["interview_id", "job_id", "limit", "offset", "quote_id", "status"],
+                "arguments": [
+                    "interview_id",
+                    "job_id",
+                    "limit",
+                    "offset",
+                    "quote_id",
+                    "status",
+                ],
                 "effect": "read",
                 "required": [],
                 "returns": "A list of OutcomeCandidates.",
@@ -1826,6 +2707,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "A list of Customer Outcomes.",
                 "stage": None,
                 "summary": "List Customer Outcomes for a Job.",
+            },
+            "list_decisions": {
+                "arguments": ["job_id", "limit", "offset"],
+                "effect": "read",
+                "required": ["job_id"],
+                "returns": "An ordered list of Decisions, including superseded ones.",
+                "stage": "6",
+                "summary": "List a job's decision history, oldest first.",
             },
             "list_evidence": {
                 "arguments": ["job_id", "limit", "offset", "outcome_id", "step_id"],
@@ -1867,6 +2756,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "List scheduled work, optionally filtered by Job or status.",
             },
+            "list_segments": {
+                "arguments": ["job_id", "limit", "offset"],
+                "effect": "read",
+                "required": [],
+                "returns": "The segments in creation order.",
+                "stage": "6",
+                "summary": "List segments, optionally filtered by job.",
+            },
             "list_signals": {
                 "arguments": ["limit", "unread_only"],
                 "effect": "read",
@@ -1883,6 +2780,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "List proposed solutions, filtered by job or status.",
             },
+            "list_strategies": {
+                "arguments": ["limit", "offset", "segment_id"],
+                "effect": "read",
+                "required": [],
+                "returns": "The strategies in creation order.",
+                "stage": "6",
+                "summary": "List strategies, optionally filtered by segment.",
+            },
             "list_studies": {
                 "arguments": ["job_id"],
                 "effect": "read",
@@ -1890,6 +2795,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "A list of Studies. Empty until a study has been opened.",
                 "stage": None,
                 "summary": "List the studies opened for a Job.",
+            },
+            "list_themes": {
+                "arguments": ["job_id"],
+                "effect": "read",
+                "required": [],
+                "returns": "A list of Themes.",
+                "stage": "2",
+                "summary": "List themes for a job, plus workspace themes that span jobs.",
             },
             "mark_signal_read": {
                 "arguments": ["signal_id"],
@@ -1964,13 +2877,45 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "4",
                 "summary": "Rank a Job's Outcomes by evidence strength into measured/thin/none sections.",
             },
-            "record_decision": {
-                "arguments": ["choice", "rationale", "subject_id"],
+            "record_bet": {
+                "arguments": [
+                    "baseline",
+                    "decision_id",
+                    "hypothesis",
+                    "measure_by",
+                    "outcome_id",
+                    "target",
+                ],
                 "effect": "write",
-                "required": ["choice", "rationale", "subject_id"],
+                "required": [
+                    "decision_id",
+                    "hypothesis",
+                    "measure_by",
+                    "outcome_id",
+                    "target",
+                ],
+                "returns": "The created Bet, with its baseline stored rather than recomputed.",
+                "stage": "6",
+                "summary": "Record a bet: a hypothesis with a baseline captured at creation, a target, and a date to look at the number.",
+            },
+            "record_decision": {
+                "arguments": [
+                    "choice",
+                    "chosen_outcome_ids",
+                    "confidence",
+                    "decided_at",
+                    "decided_by",
+                    "job_id",
+                    "rationale",
+                    "rejected",
+                    "subject_id",
+                    "supersedes",
+                ],
+                "effect": "write",
+                "required": [],
                 "returns": "The recorded decision.",
-                "stage": None,
-                "summary": "Record a decision about a subject, with its rationale.",
+                "stage": "6",
+                "summary": "Record a decision: a job decision with chosen and rejected outcomes, or a subject decision with a choice and rationale.",
             },
             "reject_candidate": {
                 "arguments": ["candidate_id", "reason"],
@@ -1988,6 +2933,44 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "2",
                 "summary": "Reject a proposal; nothing is written to the ODI store.",
             },
+            "rename_theme": {
+                "arguments": [
+                    "description",
+                    "name",
+                    "ordinal",
+                    "parent_id",
+                    "theme_id",
+                ],
+                "effect": "write",
+                "required": ["theme_id"],
+                "returns": "The updated Theme.",
+                "stage": "2",
+                "summary": "Rename a theme, edit its description or ordinal, or move it under another parent.",
+            },
+            "render_memo": {
+                "arguments": ["decision_id"],
+                "effect": "read",
+                "required": ["decision_id"],
+                "returns": "The rendered memo markdown. A missing section is omitted with a one-line reason; no number is invented and none is rendered as zero.",
+                "stage": "6",
+                "summary": "Assemble the decision memo from what is already recorded: the decision, why now, the evidence with citations, the rejected options, the value, the success criteria and bet, and the holes.",
+            },
+            "render_stakeholder_message": {
+                "arguments": ["channel", "decision_id", "link"],
+                "effect": "read",
+                "required": ["decision_id"],
+                "returns": "The message body and word count. The largest unknown is never dropped; a budget that cannot fit it fails rather than omitting it.",
+                "stage": "6",
+                "summary": "Cut a decision's memo to a short, pasteable stakeholder message within a channel's word budget: what we found, what we are doing, what it is worth, the largest unknown, and a link.",
+            },
+            "review_decision": {
+                "arguments": ["decision_id", "today"],
+                "effect": "write",
+                "required": ["decision_id", "today"],
+                "returns": "The review: days elapsed and, per chosen outcome, its state. A missing measurement is 'no evidence', never 'no change'.",
+                "stage": "6",
+                "summary": "Re-examine a past decision against today's numbers. Each chosen outcome is improved, degraded, no change, no evidence, or orphaned.",
+            },
             "schedule_work": {
                 "arguments": [
                     "agent_id",
@@ -2003,6 +2986,26 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "Schedule agent work with a cron or one-shot expression.",
             },
+            "search_outcomes": {
+                "arguments": [
+                    "confidence",
+                    "job_id",
+                    "limit",
+                    "max_score",
+                    "min_score",
+                    "offset",
+                    "sort",
+                    "stage",
+                    "tags",
+                    "text",
+                    "theme_ids",
+                ],
+                "effect": "read",
+                "required": [],
+                "returns": "Items, the pre-pagination total, and facet counts for the current filters.",
+                "stage": "2",
+                "summary": "Narrow the outcome library by text, stage, theme, confidence, and score band.",
+            },
             "segment_market": {
                 "arguments": ["job_id", "people"],
                 "effect": "write",
@@ -2011,6 +3014,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "5",
                 "summary": "Cluster the scored outcomes into outcome-based segments.",
             },
+            "set_outcome_value": {
+                "arguments": ["basis", "estimate", "n", "outcome_id", "source", "unit"],
+                "effect": "write",
+                "required": ["estimate", "outcome_id"],
+                "returns": "The updated Outcome. An outcome with no estimate is 'unsized'; value is never derived from the opportunity score.",
+                "stage": "6",
+                "summary": "Record what an outcome is worth, with its unit and its basis. A market or pilot estimate requires a source; a cleared estimate clears its companions.",
+            },
             "suggest_duplicate_candidates": {
                 "arguments": ["interview_id", "threshold"],
                 "effect": "read",
@@ -2018,6 +3029,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "A JSON object with duplicate candidate id groups.",
                 "stage": "2",
                 "summary": "Suggest groups of proposed candidates that look like the same need. Read-only.",
+            },
+            "suggest_segments": {
+                "arguments": ["job_id"],
+                "effect": "read",
+                "required": ["job_id"],
+                "returns": "The candidates with their member outcomes and a stable fingerprint, or a reason no group clears the bar. Writes nothing.",
+                "stage": "6",
+                "summary": "Propose segment candidates from the scores: deterministic groups over band and importance decile. Persists nothing.",
             },
             "track_bet": {
                 "arguments": ["decision_id", "metric", "statement"],
@@ -2034,6 +3053,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The dispatched scheduled work item.",
                 "stage": None,
                 "summary": "Dispatch a scheduled work item immediately.",
+            },
+            "unassign_theme": {
+                "arguments": ["outcome_ids", "theme_id"],
+                "effect": "write",
+                "required": ["outcome_ids", "theme_id"],
+                "returns": "The updated Outcomes.",
+                "stage": "2",
+                "summary": "Remove a theme from outcomes; their other memberships stay.",
             },
             "unlink_alternative": {
                 "arguments": ["alternative_id", "outcome_id"],
@@ -2093,6 +3120,7 @@ def test_declared_tool_surface_snapshot() -> None:
             },
             "update_outcome": {
                 "arguments": [
+                    "at",
                     "importance",
                     "importance_n",
                     "note",
@@ -2133,91 +3161,72 @@ def test_declared_tool_surface_snapshot() -> None:
 def test_entity_schema_snapshot() -> None:
     assert _normalize(odi_schema()) == snapshot(
         {
-            "Alternative": {
-                "description": """\
-What a customer uses today for one Job (M2-07).
-
-A competitor, a spreadsheet, a workaround, or nothing. Recorded so
-"underserved" has something to be underserved relative to. An alternative is
-never inferred from a score or created by an import: it is customer-provided.\
-""",
-                "properties": {
-                    "id": {"title": "Id", "type": "string"},
-                    "job_id": {
-                        "description": "The ID of the Job this alternative serves",
-                        "title": "Job Id",
+            "Bet": {
+                "$defs": {
+                    "BetStatus": {
+                        "description": "A bet's lifecycle. ``measured`` and ``abandoned`` are terminal.",
+                        "enum": ["abandoned", "measured", "planned", "running"],
+                        "title": "BetStatus",
                         "type": "string",
-                    },
-                    "kind": {
-                        "description": "What kind of alternative this is",
-                        "enum": ["manual", "nothing", "product", "service", "workaround"],
-                        "title": "Kind",
-                        "type": "string",
-                    },
-                    "name": {
-                        "description": "Short human-readable label",
-                        "minLength": 1,
-                        "title": "Name",
-                        "type": "string",
-                    },
-                    "notes": {
-                        "anyOf": [{"type": "null"}, {"type": "string"}],
-                        "default": None,
-                        "description": "Customer-provided source notes, kept as text",
-                        "title": "Notes",
-                    },
-                    "source_kind": {
-                        "default": "manual",
-                        "description": "Where the record came from; see ALTERNATIVE_SOURCE_KINDS (provisional)",
-                        "title": "Source Kind",
-                        "type": "string",
-                    },
+                    }
                 },
-                "required": ["job_id", "kind", "name"],
-                "title": "Alternative",
-                "type": "object",
-            },
-            "AlternativeLink": {
                 "description": """\
-A customer's adequacy rating for one alternative against one outcome (M2-07).
+A recorded expectation: a hypothesis with a baseline that cannot drift.
 
-Adequacy belongs to the link, not the alternative: the same competitor is
-adequate for one need and useless for another. The rating is the customer's
-own, never derived from the opportunity score.\
+``baseline`` is captured at creation and stored, never recomputed, because
+the whole point of a bet is that its starting point does not move with the
+score. ``measure_by`` is a date, not a datetime: a bet is looked at on a day.\
 """,
                 "properties": {
-                    "adequacy": {
-                        "description": "How adequate the alternative is for the outcome (1-10)",
-                        "maximum": 10.0,
-                        "minimum": 1.0,
-                        "title": "Adequacy",
+                    "baseline": {
+                        "description": "The score captured at creation, never recomputed",
+                        "title": "Baseline",
                         "type": "number",
                     },
-                    "alternative_id": {
-                        "description": "The alternative this link rates",
-                        "title": "Alternative Id",
+                    "decision_id": {
+                        "description": "The Decision this bet follows from",
+                        "title": "Decision Id",
                         "type": "string",
                     },
-                    "note": {
+                    "hypothesis": {
+                        "description": "What we expect to happen",
+                        "minLength": 1,
+                        "title": "Hypothesis",
+                        "type": "string",
+                    },
+                    "id": {"title": "Id", "type": "string"},
+                    "measure_by": {
+                        "description": "ISO-8601 date we will look at the number",
+                        "title": "Measure By",
+                        "type": "string",
+                    },
+                    "measured_at": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
                         "default": None,
-                        "description": "Customer-provided note, kept as text",
-                        "title": "Note",
+                        "description": "ISO-8601 timestamp when measured",
+                        "title": "Measured At",
                     },
                     "outcome_id": {
-                        "description": "The outcome this link rates",
+                        "description": "The Outcome this bet targets",
                         "title": "Outcome Id",
                         "type": "string",
                     },
-                    "usage_n": {
-                        "anyOf": [{"minimum": 1, "type": "integer"}, {"type": "null"}],
-                        "default": None,
-                        "description": "People behind the rating, when known; unknown stays None",
-                        "title": "Usage N",
+                    "status": {"$ref": "#/$defs/BetStatus", "default": "planned"},
+                    "target": {
+                        "description": "The score we expect to reach",
+                        "title": "Target",
+                        "type": "number",
                     },
                 },
-                "required": ["adequacy", "alternative_id", "outcome_id"],
-                "title": "AlternativeLink",
+                "required": [
+                    "baseline",
+                    "decision_id",
+                    "hypothesis",
+                    "measure_by",
+                    "outcome_id",
+                    "target",
+                ],
+                "title": "Bet",
                 "type": "object",
             },
             "BetRecord": {
@@ -2302,7 +3311,13 @@ unknown baseline, not a measured zero.\
                 "$defs": {
                     "CandidateStatus": {
                         "description": "Where a candidate is in its life: proposed, accepted, rejected, or parked.",
-                        "enum": ["accepted", "merged", "parked", "proposed", "rejected"],
+                        "enum": [
+                            "accepted",
+                            "merged",
+                            "parked",
+                            "proposed",
+                            "rejected",
+                        ],
                         "title": "CandidateStatus",
                         "type": "string",
                     },
@@ -2322,7 +3337,11 @@ candidate must serve at least one underserved outcome lives at the tool
 layer, where the opportunity scores are available.\
 """,
                 "properties": {
-                    "created_at": {"format": "date-time", "title": "Created At", "type": "string"},
+                    "created_at": {
+                        "format": "date-time",
+                        "title": "Created At",
+                        "type": "string",
+                    },
                     "evidence_ids": {
                         "description": "Evidence that supports the hypothesis",
                         "items": {"type": "string"},
@@ -2361,6 +3380,108 @@ layer, where the opportunity scores are available.\
                 "title": "CandidateSolution",
                 "type": "object",
             },
+            "Decision": {
+                "$defs": {
+                    "DecisionConfidence": {
+                        "enum": ["high", "low", "medium"],
+                        "title": "DecisionConfidence",
+                        "type": "string",
+                    },
+                    "Rejection": {
+                        "description": """\
+An option a decision considered and rejected, with its reason.
+
+The reason is required and non-empty: a rejection without a reason cannot be
+steelmanned later, and keeping the rejected options is the point.\
+""",
+                        "properties": {
+                            "outcome_id": {
+                                "description": "The rejected Outcome's ID",
+                                "title": "Outcome Id",
+                                "type": "string",
+                            },
+                            "reason": {
+                                "description": "Why this option was not chosen",
+                                "minLength": 1,
+                                "title": "Reason",
+                                "type": "string",
+                            },
+                        },
+                        "required": ["outcome_id", "reason"],
+                        "title": "Rejection",
+                        "type": "object",
+                    },
+                },
+                "description": """\
+A recorded choice: what was chosen, what was rejected, and why.
+
+A newer decision supersedes an older one rather than overwriting it, so the
+argument that was lost stays readable. ``superseded_at``/``superseded_by``
+are set on the predecessor when a successor is recorded.\
+""",
+                "properties": {
+                    "chosen_outcome_ids": {
+                        "description": "Outcome IDs the decision chose",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                        "title": "Chosen Outcome Ids",
+                        "type": "array",
+                    },
+                    "confidence": {
+                        "$ref": "#/$defs/DecisionConfidence",
+                        "default": "medium",
+                    },
+                    "decided_at": {
+                        "description": "ISO-8601 timestamp, supplied at write time",
+                        "title": "Decided At",
+                        "type": "string",
+                    },
+                    "decided_by": {
+                        "description": "Who recorded the decision (attribution, not authentication)",
+                        "minLength": 1,
+                        "title": "Decided By",
+                        "type": "string",
+                    },
+                    "id": {"title": "Id", "type": "string"},
+                    "job_id": {
+                        "description": "The Job this decision belongs to",
+                        "title": "Job Id",
+                        "type": "string",
+                    },
+                    "rationale": {
+                        "description": "Why this choice was made",
+                        "minLength": 1,
+                        "title": "Rationale",
+                        "type": "string",
+                    },
+                    "rejected": {
+                        "items": {"$ref": "#/$defs/Rejection"},
+                        "title": "Rejected",
+                        "type": "array",
+                    },
+                    "superseded_at": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "When a later decision replaced this one",
+                        "title": "Superseded At",
+                    },
+                    "superseded_by": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "The ID of the decision that replaced this one",
+                        "title": "Superseded By",
+                    },
+                },
+                "required": [
+                    "chosen_outcome_ids",
+                    "decided_at",
+                    "decided_by",
+                    "job_id",
+                    "rationale",
+                ],
+                "title": "Decision",
+                "type": "object",
+            },
             "CustomerOutcome": {
                 "$defs": {
                     "BusinessImpactCategory": {
@@ -2394,7 +3515,10 @@ layer, where the opportunity scores are available.\
                                 "title": "Detail",
                             },
                             "estimated_annual_value": {
-                                "anyOf": [{"minimum": 0.0, "type": "number"}, {"type": "null"}],
+                                "anyOf": [
+                                    {"minimum": 0.0, "type": "number"},
+                                    {"type": "null"},
+                                ],
                                 "default": None,
                                 "title": "Estimated Annual Value",
                             },
@@ -2418,7 +3542,10 @@ layer, where the opportunity scores are available.\
                                 "title": "Importance",
                                 "type": "number",
                             },
-                            "object_of_control": {"title": "Object Of Control", "type": "string"},
+                            "object_of_control": {
+                                "title": "Object Of Control",
+                                "type": "string",
+                            },
                             "satisfaction": {
                                 "maximum": 10.0,
                                 "minimum": 1.0,
@@ -2426,7 +3553,10 @@ layer, where the opportunity scores are available.\
                                 "type": "number",
                             },
                             "statement": {"title": "Statement", "type": "string"},
-                            "unit_of_measure": {"title": "Unit Of Measure", "type": "string"},
+                            "unit_of_measure": {
+                                "title": "Unit Of Measure",
+                                "type": "string",
+                            },
                             "value_metrics": {
                                 "items": {"$ref": "#/$defs/ValueMetric"},
                                 "title": "Value Metrics",
@@ -2465,7 +3595,10 @@ layer, where the opportunity scores are available.\
                                 "title": "Satisfaction",
                                 "type": "number",
                             },
-                            "unit_of_measure": {"title": "Unit Of Measure", "type": "string"},
+                            "unit_of_measure": {
+                                "title": "Unit Of Measure",
+                                "type": "string",
+                            },
                         },
                         "required": [
                             "direction",
@@ -2527,7 +3660,10 @@ layer, where the opportunity scores are available.\
                                 "title": "Satisfaction",
                                 "type": "number",
                             },
-                            "unit_of_measure": {"title": "Unit Of Measure", "type": "string"},
+                            "unit_of_measure": {
+                                "title": "Unit Of Measure",
+                                "type": "string",
+                            },
                         },
                         "required": [
                             "direction",
@@ -2553,7 +3689,10 @@ layer, where the opportunity scores are available.\
                         "title": "Importance",
                         "type": "number",
                     },
-                    "object_of_control": {"title": "Object Of Control", "type": "string"},
+                    "object_of_control": {
+                        "title": "Object Of Control",
+                        "type": "string",
+                    },
                     "satisfaction": {
                         "maximum": 10.0,
                         "minimum": 1.0,
@@ -2639,7 +3778,13 @@ why, and is the parent of the :class:`BetRecord` that tests it.\
                     "item_type": {
                         "default": "manual",
                         "description": "Normalized record kind produced by the connector",
-                        "enum": ["catalog", "manual", "note", "resource", "tool_result"],
+                        "enum": [
+                            "catalog",
+                            "manual",
+                            "note",
+                            "resource",
+                            "tool_result",
+                        ],
                         "title": "Item Type",
                         "type": "string",
                     },
@@ -2704,7 +3849,13 @@ why, and is the parent of the :class:`BetRecord` that tests it.\
                 "$defs": {
                     "CandidateStatus": {
                         "description": "Where a candidate is in its life: proposed, accepted, rejected, or parked.",
-                        "enum": ["accepted", "merged", "parked", "proposed", "rejected"],
+                        "enum": [
+                            "accepted",
+                            "merged",
+                            "parked",
+                            "proposed",
+                            "rejected",
+                        ],
                         "title": "CandidateStatus",
                         "type": "string",
                     }
@@ -2897,7 +4048,10 @@ field, because a filesystem/BLOB store would be a second record of truth.\
             "Job": {
                 "properties": {
                     "description": {
-                        "anyOf": [{"maxLength": 500, "type": "string"}, {"type": "null"}],
+                        "anyOf": [
+                            {"maxLength": 500, "type": "string"},
+                            {"type": "null"},
+                        ],
                         "default": None,
                         "description": "Detailed description of the Job",
                         "title": "Description",
@@ -2933,7 +4087,14 @@ Closed on purpose: an open string lets one writer say ``serves`` and
 another ``implements`` for the same meaning, and the graph stops being
 queryable. There is no ``candidate`` member — no such model exists.\
 """,
-                        "enum": ["evidence", "job", "outcome", "segment", "step", "strategy"],
+                        "enum": [
+                            "evidence",
+                            "job",
+                            "outcome",
+                            "segment",
+                            "step",
+                            "strategy",
+                        ],
                         "title": "EntityType",
                         "type": "string",
                     },
@@ -3179,7 +4340,7 @@ linked to, and the key is never re-derived under a later normalization rule.\
                     "importance_n": {
                         "anyOf": [{"minimum": 1, "type": "integer"}, {"type": "null"}],
                         "default": None,
-                        "description": "People behind the importance score, when known",
+                        "description": "People behind the importance score",
                         "title": "Importance N",
                     },
                     "interval_computed_at": {
@@ -3248,12 +4409,12 @@ linked to, and the key is never re-derived under a later normalization rule.\
                     "satisfaction_n": {
                         "anyOf": [{"minimum": 1, "type": "integer"}, {"type": "null"}],
                         "default": None,
-                        "description": "People behind the satisfaction score, when known",
+                        "description": "People behind the satisfaction score",
                         "title": "Satisfaction N",
                     },
                     "score_method": {
                         "default": "estimate",
-                        "description": "How the score was obtained: a one-person estimate, a survey, or an import",
+                        "description": "How the scores were obtained: estimate, survey, or import",
                         "enum": ["estimate", "import", "survey"],
                         "title": "Score Method",
                         "type": "string",
@@ -3275,11 +4436,57 @@ linked to, and the key is never re-derived under a later normalization rule.\
                         "description": "The Study wave this outcome was measured in, or None for a row that predates studies",
                         "title": "Study Id",
                     },
+                    "theme_ids": {
+                        "description": "The themes this outcome is filed under; empty until one is assigned",
+                        "items": {"type": "string"},
+                        "title": "Theme Ids",
+                        "type": "array",
+                    },
                     "trace": {
                         "description": "The V2MOM methods and measures this outcome advances. Empty means the outcome is unlinked, which the traceability report calls an orphan.",
                         "items": {"$ref": "#/$defs/OutcomeAlignment"},
                         "title": "Trace",
                         "type": "array",
+                    },
+                    "value_basis": {
+                        "default": "estimate",
+                        "description": "Where the estimate came from: estimate, market, or pilot",
+                        "enum": ["estimate", "market", "pilot"],
+                        "title": "Value Basis",
+                        "type": "string",
+                    },
+                    "value_estimate": {
+                        "anyOf": [{"minimum": 0.0, "type": "number"}, {"type": "null"}],
+                        "default": None,
+                        "description": "A defensible value estimate, never derived from the score",
+                        "title": "Value Estimate",
+                    },
+                    "value_n": {
+                        "anyOf": [{"minimum": 1, "type": "integer"}, {"type": "null"}],
+                        "default": None,
+                        "description": "People behind the value estimate",
+                        "title": "Value N",
+                    },
+                    "value_source": {
+                        "anyOf": [
+                            {"maxLength": 200, "type": "string"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                        "description": "Where a market/pilot estimate came from",
+                        "title": "Value Source",
+                    },
+                    "value_unit": {
+                        "anyOf": [
+                            {
+                                "enum": ["accounts", "currency", "hours", "users"],
+                                "type": "string",
+                            },
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                        "description": "What the estimate counts: currency, users, accounts, or hours",
+                        "title": "Value Unit",
                     },
                 },
                 "required": ["job_id", "statement"],
@@ -3322,7 +4529,13 @@ linked to, and the key is never re-derived under a later normalization rule.\
                 "$defs": {
                     "CandidateStatus": {
                         "description": "Where a candidate is in its life: proposed, accepted, rejected, or parked.",
-                        "enum": ["accepted", "merged", "parked", "proposed", "rejected"],
+                        "enum": [
+                            "accepted",
+                            "merged",
+                            "parked",
+                            "proposed",
+                            "rejected",
+                        ],
                         "title": "CandidateStatus",
                         "type": "string",
                     }
@@ -3501,76 +4714,70 @@ a second outcome.\
             },
             "ScoreSnapshot": {
                 "description": """\
-One accepted score state, kept so "did it move?" is a subtraction.
+An append-only record of an outcome's accepted score state (B6/ALH-29).
 
-A snapshot records the score *and* its sample/method companions, because a
-history of bare numbers cannot answer "did the evidence change or the
-estimate?". It is written by one helper on every score-mutating path and
-lives in the append-only event log, so replay reproduces it.
-
-A snapshot is only written for an *accepted* mutation; a validation failure
-creates neither a score change nor a snapshot.
-
-The writer appends on every accepted ``update_outcome``, so a metadata-only
-edit (method/count) and an equal-value re-submission each add a snapshot.
-That is deliberate: the trail records that the decision was re-affirmed or
-re-evidenced, and it keeps the count/method-only evidence state visible
-rather than collapsing two unlike states into one identical number.\
+Written by one helper on every score-mutating path, so "did it move?" is a
+subtraction rather than a memory test. The snapshot stores the score *and*
+its sample/method companions: a history of bare numbers cannot answer
+whether the evidence changed or the estimate did.\
 """,
                 "properties": {
                     "at": {
-                        "description": "ISO-8601 UTC timestamp of the accepted mutation",
+                        "description": "ISO-8601 timestamp, supplied at write time",
                         "title": "At",
                         "type": "string",
                     },
                     "id": {"title": "Id", "type": "string"},
                     "importance": {
-                        "anyOf": [
-                            {"maximum": 10.0, "minimum": 1.0, "type": "number"},
-                            {"type": "null"},
-                        ],
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
+                        "description": "Importance score at this moment",
                         "title": "Importance",
                     },
                     "importance_n": {
-                        "anyOf": [{"minimum": 1, "type": "integer"}, {"type": "null"}],
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
                         "default": None,
+                        "description": "Sample size behind importance",
                         "title": "Importance N",
                     },
-                    "method": {
-                        "default": "estimate",
-                        "enum": ["estimate", "import", "survey"],
-                        "title": "Method",
-                        "type": "string",
-                    },
                     "note": {
-                        "anyOf": [{"maxLength": 500, "type": "string"}, {"type": "null"}],
+                        "anyOf": [
+                            {"maxLength": 500, "type": "string"},
+                            {"type": "null"},
+                        ],
                         "default": None,
-                        "description": "Why the number was given, when the caller recorded one",
+                        "description": "Optional reason for the change, at most 500 characters",
                         "title": "Note",
                     },
                     "opportunity_score": {
                         "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
+                        "description": "Derived opportunity score",
                         "title": "Opportunity Score",
                     },
                     "outcome_id": {
-                        "description": "The outcome this snapshot belongs to",
+                        "description": "The Outcome this snapshot records",
                         "title": "Outcome Id",
                         "type": "string",
                     },
                     "satisfaction": {
-                        "anyOf": [
-                            {"maximum": 10.0, "minimum": 1.0, "type": "number"},
-                            {"type": "null"},
-                        ],
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
                         "default": None,
+                        "description": "Satisfaction score at this moment",
                         "title": "Satisfaction",
                     },
                     "satisfaction_n": {
-                        "anyOf": [{"minimum": 1, "type": "integer"}, {"type": "null"}],
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
                         "default": None,
+                        "description": "Sample size behind satisfaction",
                         "title": "Satisfaction N",
+                    },
+                    "score_method": {
+                        "default": "estimate",
+                        "description": "How the scores were obtained",
+                        "enum": ["estimate", "import", "survey"],
+                        "title": "Score Method",
+                        "type": "string",
                     },
                 },
                 "required": ["outcome_id"],
@@ -3608,7 +4815,11 @@ from partial evidence. No demographic attribute appears here by design.\
                         "title": "Confidence",
                         "type": "number",
                     },
-                    "created_at": {"format": "date-time", "title": "Created At", "type": "string"},
+                    "created_at": {
+                        "format": "date-time",
+                        "title": "Created At",
+                        "type": "string",
+                    },
                     "id": {"title": "Id", "type": "string"},
                     "job_id": {
                         "anyOf": [{"type": "null"}, {"type": "string"}],
@@ -3660,7 +4871,13 @@ from partial evidence. No demographic attribute appears here by design.\
                         "description": "Derived from the outcomes; None means not enough signal",
                     },
                 },
-                "required": ["confidence", "job_statement", "name", "people", "rationale"],
+                "required": [
+                    "confidence",
+                    "job_statement",
+                    "name",
+                    "people",
+                    "rationale",
+                ],
                 "title": "Segment",
                 "type": "object",
             },
@@ -3753,7 +4970,11 @@ A strategy without its rejections is a conclusion, not a recommendation, so
                         "description": "The store revision this strategy was derived from. None when it was derived before the field existed, which reads as unknown, not fresh.",
                         "title": "Computed At Event Id",
                     },
-                    "created_at": {"format": "date-time", "title": "Created At", "type": "string"},
+                    "created_at": {
+                        "format": "date-time",
+                        "title": "Created At",
+                        "type": "string",
+                    },
                     "id": {"title": "Id", "type": "string"},
                     "kind": {"$ref": "#/$defs/StrategyKind"},
                     "rejected": {
@@ -3805,7 +5026,10 @@ and only if the study is closed.\
 """,
                 "properties": {
                     "closed_at": {
-                        "anyOf": [{"format": "date-time", "type": "string"}, {"type": "null"}],
+                        "anyOf": [
+                            {"format": "date-time", "type": "string"},
+                            {"type": "null"},
+                        ],
                         "default": None,
                         "description": "Set once, when the study closes",
                         "title": "Closed At",
@@ -3827,7 +5051,11 @@ and only if the study is closed.\
                         "title": "Name",
                         "type": "string",
                     },
-                    "opened_at": {"format": "date-time", "title": "Opened At", "type": "string"},
+                    "opened_at": {
+                        "format": "date-time",
+                        "title": "Opened At",
+                        "type": "string",
+                    },
                     "status": {
                         "$ref": "#/$defs/StudyStatus",
                         "default": "planned",
@@ -3922,6 +5150,55 @@ study.\
                 "title": "SurveyInputSet",
                 "type": "object",
             },
+            "Theme": {
+                "description": """\
+A named branch of the outcome library — one level of a shallow tree.
+
+A theme groups outcomes by what they are about, so a library of 150 stays
+navigable. The tree is two levels at most: a theme either stands alone or
+hangs under one parent, and a child of a child is refused. The parent
+itself lives in the store, so "same scope, one level deep" is the service's
+check; the model owns the one cycle it can see from inside a single row — a
+theme cannot be its own parent.\
+""",
+                "properties": {
+                    "description": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "What belongs under this theme, in the researcher's words",
+                        "title": "Description",
+                    },
+                    "id": {"title": "Id", "type": "string"},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "The Job this theme organizes, or None for a workspace-wide theme that outcomes of any job may join",
+                        "title": "Job Id",
+                    },
+                    "name": {
+                        "description": "Short human label for the theme",
+                        "minLength": 1,
+                        "title": "Name",
+                        "type": "string",
+                    },
+                    "ordinal": {
+                        "default": 0,
+                        "description": "Display order among its siblings",
+                        "minimum": 0,
+                        "title": "Ordinal",
+                        "type": "integer",
+                    },
+                    "parent_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "The theme one level above this one, if any",
+                        "title": "Parent Id",
+                    },
+                },
+                "required": ["name"],
+                "title": "Theme",
+                "type": "object",
+            },
             "V2MOM": {
                 "description": """\
 The domain's V2MOM artifact: Vision, Values, Methods, Obstacles, Measures.
@@ -3991,7 +5268,13 @@ lists.\
                     },
                     "unit_of_measure": {"title": "Unit Of Measure", "type": "string"},
                 },
-                "required": ["direction", "importance", "name", "satisfaction", "unit_of_measure"],
+                "required": [
+                    "direction",
+                    "importance",
+                    "name",
+                    "satisfaction",
+                    "unit_of_measure",
+                ],
                 "title": "ValueMetric",
                 "type": "object",
             },

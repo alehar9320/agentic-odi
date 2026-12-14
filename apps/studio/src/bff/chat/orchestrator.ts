@@ -215,6 +215,23 @@ const TOOLS = [
   },
 ] as const;
 
+/**
+ * Tools that change stored data. Mirrors the sidecar's mutating set
+ * (`studio/chat.py:is_mutating_tool`): every canvas writer, excluding the
+ * deliberately ungated `remember`/`render_ui` and the read tools.
+ */
+const MUTATING_TOOLS: ReadonlySet<string> = new Set([
+  "create_job",
+  "update_job",
+  "delete_job",
+  "add_step",
+  "update_step",
+  "delete_step",
+  "add_outcome",
+  "update_outcome",
+  "delete_outcome",
+]);
+
 function emit(event: RawSseEvent, onEvent: (event: RawSseEvent) => void): void {
   onEvent(event);
 }
@@ -233,6 +250,7 @@ interface ToolCall {
   name: string;
   arguments: string;
   argumentsObj: Record<string, unknown>;
+  argumentsError?: string;
   output?: unknown;
 }
 
@@ -347,7 +365,10 @@ export class ChatOrchestrator {
     onEvent: (event: RawSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const prompt = userMessage?.content ?? "";
+    const historyLines = request.messages
+      .filter((m) => m.role !== "notice" && m.content.trim())
+      .map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${m.content}`);
+    const prompt = historyLines.length > 0 ? historyLines.join("\n\n") : (userMessage?.content ?? "");
     const canvas = await this.data.fetchCanvas();
     const workspaceSummary = [
       `Jobs (${canvas.jobs.length}): ${canvas.jobs.map((j) => j.name).join(", ") || "none"}.`,
@@ -699,7 +720,7 @@ export class ChatOrchestrator {
         signal,
       );
       if (first.toolCalls.length) {
-        await this.executeToolCalls(first.toolCalls, watched);
+        await this.executeToolCalls(first.toolCalls, watched, request.approvals === true);
         const second = await this.callOpenAI(
           request,
           [
@@ -875,9 +896,16 @@ export class ChatOrchestrator {
 
     for (const call of toolCalls.values()) {
       try {
-        call.argumentsObj = JSON.parse(call.arguments || "{}");
-      } catch {
-        call.argumentsObj = {};
+        const parsed: unknown = JSON.parse(call.arguments || "{}");
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+          call.argumentsError = "tool arguments must be a JSON object";
+        } else {
+          call.argumentsObj = parsed as Record<string, unknown>;
+        }
+      } catch (error) {
+        call.argumentsError = `malformed tool arguments JSON: ${
+          error instanceof Error ? error.message : String(error)
+        }`;
       }
     }
 
@@ -890,8 +918,33 @@ export class ChatOrchestrator {
   private async executeToolCalls(
     calls: ToolCall[],
     onEvent: (event: RawSseEvent) => void,
+    approvals = false,
   ): Promise<void> {
     for (const call of calls) {
+      // A malformed call never executes -- not even with the empty arguments
+      // it used to collapse to. The error rides back as this call's tool
+      // result so the model can retry with well-formed JSON next round.
+      if (call.argumentsError) {
+        const denial = `Error calling ${call.name}: ${call.argumentsError}`;
+        call.output = { error: denial };
+        emit(toolEvent(call.name, "error", denial), onEvent);
+        emit(toolResultEvent(call.name, call.output), onEvent);
+        continue;
+      }
+      // Fail closed when the turn opted into approvals: the sidecar gates
+      // mutating calls behind a person, and local chat has no channel to
+      // collect that answer (an approval event here would POST to a sidecar
+      // registry that holds no such gate). Decline like the sidecar's
+      // expired gate: nothing changes, the model is told, the turn goes on.
+      if (approvals && MUTATING_TOOLS.has(call.name)) {
+        const denial =
+          `Approval required for ${call.name}: local chat cannot collect approvals, ` +
+          "so nothing was changed. Reconnect the sidecar to approve writes.";
+        call.output = { error: denial };
+        emit(toolEvent(call.name, "declined", denial), onEvent);
+        emit(toolResultEvent(call.name, call.output), onEvent);
+        continue;
+      }
       emit(toolEvent(call.name, "running"), onEvent);
       let output: unknown;
       let canvasDirty = false;
