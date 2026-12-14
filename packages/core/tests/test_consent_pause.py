@@ -81,3 +81,45 @@ def test_the_gate_agrees_with_the_contract_on_what_needs_consent() -> None:
     # A read-only tool the contract knows about is never treated as acting.
     for name in contract_read:
         assert name not in ACTING_TOOLS
+
+
+def test_every_tool_maps_to_a_consent_class_without_name_matching() -> None:
+    from agentic_odi_core.consent import ConsentClass, consent_class
+
+    for name, spec in TOOL_SPECS.items():
+        assert consent_class(name) is ConsentClass(spec.effect.value), name
+
+
+def test_an_unknown_tool_is_write_never_read() -> None:
+    from agentic_odi_core.consent import ConsentClass, consent_class
+
+    assert consent_class("definitely_not_a_tool") is ConsentClass.WRITE
+
+
+def test_needs_approval_table_across_modes_and_classes() -> None:
+    from agentic_odi_core.consent import ConsentClass, ConsentMode, needs_approval
+
+    by_class = {}
+    for name, spec in TOOL_SPECS.items():
+        by_class.setdefault(ConsentClass(spec.effect.value), name)
+    # Every class the contract declares must be represented in the table.
+    assert set(by_class) == set(ConsentClass)
+
+    for tool_class, tool in by_class.items():
+        assert needs_approval(tool, {}, ConsentMode.OFF).needs_approval is False
+        assert needs_approval(tool, {}, ConsentMode.WRITES).needs_approval is (
+            tool_class is not ConsentClass.READ
+        )
+        assert (
+            needs_approval(tool, {}, ConsentMode.ALL).needs_approval
+            is (tool_class is not ConsentClass.READ)
+            or tool_class is ConsentClass.READ
+        )
+
+    # Mode ALL asks for reads too; WRITES never does.
+    read_tool = by_class[ConsentClass.READ]
+    assert needs_approval(read_tool, {}, ConsentMode.ALL).needs_approval is True
+    assert needs_approval(read_tool, {}, ConsentMode.WRITES).needs_approval is False
+    # Unknown tools are writes: they ask under WRITES and ALL, never under OFF.
+    assert needs_approval("definitely_not_a_tool", {}, ConsentMode.WRITES).needs_approval is True
+    assert needs_approval("definitely_not_a_tool", {}, ConsentMode.OFF).needs_approval is False
