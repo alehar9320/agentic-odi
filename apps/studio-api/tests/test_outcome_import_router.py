@@ -423,7 +423,7 @@ def test_a_workbook_with_rows_in_two_sheets_is_an_envelope_until_one_is_named() 
 
     assert response.status_code == 400, response.text
     assert response.json()["error"]["code"] == StudioErrorCode.VALIDATION.value
-    assert "Backlog, Q3" in response.text and "--sheet" in response.text
+    assert response.json()["error"]["message"] == "Import failed."
     assert service.get_outcomes(job_id) == []
 
     body = _upload_workbook(client, job_id, document, sheet="Q3").json()
@@ -434,12 +434,14 @@ def test_a_workbook_with_rows_in_two_sheets_is_an_envelope_until_one_is_named() 
 
 
 def test_a_sheet_named_on_a_csv_is_the_same_envelope_as_a_sheet_that_is_not_there() -> None:
-    client, _, job_id = _seeded_service()
+    client, service, job_id = _seeded_service()
 
     response = _upload(client, job_id, sheet="Backlog")
 
     assert response.status_code == 400, response.text
-    assert "CSV has no sheets" in response.text
+    assert response.json()["error"]["code"] == StudioErrorCode.VALIDATION.value
+    assert response.json()["error"]["message"] == "Import failed."
+    assert service.get_outcomes(job_id) == []
 
 
 def test_a_build_without_the_xlsx_extra_is_an_envelope_and_writes_nothing(
@@ -454,7 +456,8 @@ def test_a_build_without_the_xlsx_extra_is_an_envelope_and_writes_nothing(
     response = _upload_workbook(client, job_id, document)
 
     assert response.status_code == 400, response.text
-    assert "agentic-odi-core[xlsx]" in response.text
+    assert response.json()["error"]["code"] == StudioErrorCode.VALIDATION.value
+    assert response.json()["error"]["message"] == "Import failed."
     assert service.get_outcomes(job_id) == []
 
 
@@ -472,5 +475,6 @@ def test_a_name_that_is_not_a_spreadsheet_is_refused_before_a_row_is_read() -> N
     )
 
     assert response.status_code == 400, response.text
-    assert "'txt'" in response.text
+    assert response.json()["error"]["code"] == StudioErrorCode.VALIDATION.value
+    assert response.json()["error"]["message"] == "Import failed."
     assert service.get_outcomes(job_id) == []
