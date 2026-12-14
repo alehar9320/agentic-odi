@@ -4,7 +4,7 @@ The percentile bootstrap lives here as a pure function over numeric sequences,
 so it can be tested against hand-computed fixtures without a repository. It is
 deliberately the only place the interval convention is written down.
 
-Provisional convention (pending the B3 gate; see ``docs/superpowers/plans``):
+Provisional convention (pending the B3 gate / ALH-26):
 
 * Confidence level 0.95, i.e. the 2.5th and 97.5th percentiles.
 * 1000 resamples from ``random.Random(seed)`` with ``seed=0`` by default, so
@@ -59,6 +59,8 @@ def percentile(sorted_values: Sequence[float], fraction: float) -> float:
     Public because the B2 aggregate reports p10/p90 with the same convention the
     band uses, so a spread and a band cannot drift apart.
     """
+    if not (0.0 <= fraction <= 1.0):
+        raise ValidationError(f"percentile fraction must be between 0 and 1, got {fraction!r}")
     if not sorted_values:
         raise ValidationError("cannot take a percentile of an empty sequence")
     if len(sorted_values) == 1:
