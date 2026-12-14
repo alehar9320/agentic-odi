@@ -951,6 +951,22 @@ describe("OpportunityLandscape score rendering", () => {
     expect(screen.queryByRole("img", { name: "Opportunity map" })).toBeNull();
     expect(screen.getByRole("region", { name: "Not plotted outcomes" })).toBeInTheDocument();
   });
+
+  it("lists an outcome missing a rating even when opportunity_score is present, and falls back for blank statements", () => {
+    renderWith([
+      { id: "O-SCORED", statement: "Scored outcome", importance: 9, satisfaction: 2, opportunity_score: 16 },
+      { id: "O-PARTIAL", statement: "   ", importance: 8, satisfaction: null, opportunity_score: 12 },
+    ]);
+    const { container } = render(<OpportunityLandscape />);
+
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(1);
+    expect(container.querySelector("#opportunity-map-desc")?.textContent).toBe(
+      "1 outcomes plotted, 1 of them underserved, 1 not plotted because a rating is missing.",
+    );
+    const list = screen.getByRole("region", { name: "Not plotted outcomes" });
+    expect(within(list).getByText("Not plotted — missing ratings (1)")).toBeInTheDocument();
+    expect(within(list).getByText(/O-PARTIAL — Outcome · missing satisfaction/)).toBeInTheDocument();
+  });
 });
 
 describe("OpportunityLandscape underserved boundary", () => {

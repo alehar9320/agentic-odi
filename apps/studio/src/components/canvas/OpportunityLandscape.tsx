@@ -208,11 +208,12 @@ export function OpportunityLandscape() {
     });
   }, [filteredOutcomes]);
 
-  // The outcomes the plot deliberately leaves off: no stored score means no
-  // point. They are listed below the matrix so a reader can still reach them and
-  // record the ratings that would place them.
+  // The outcomes the plot deliberately leaves off: any outcome without a
+  // complete set of stored importance, satisfaction, and opportunity_score is
+  // listed below the matrix so a reader can still reach it and record the
+  // ratings that would place it.
   const unscoredOutcomes = useMemo(
-    () => filteredOutcomes.filter((outcome) => !hasScore(outcome.opportunity_score)),
+    () => filteredOutcomes.filter((outcome) => !isPlottable(outcome)),
     [filteredOutcomes],
   );
 
@@ -528,7 +529,7 @@ export function OpportunityLandscape() {
                 }}
               >
                 <span style={{ color: "var(--studio-text)" }}>
-                  {outcome.id} — {outcome.statement ?? "Outcome"} ·{" "}
+                  {outcome.id} — {(outcome.statement ?? "").trim() || "Outcome"} ·{" "}
                   {missing ? `missing ${missing}` : "missing opportunity score"}
                 </span>
                 <button
@@ -660,6 +661,14 @@ function plotLabel(statement: string | undefined): string {
   return label.length > PLOT_LABEL_MAX ? `${label.slice(0, PLOT_LABEL_MAX - 1)}…` : label;
 }
 
+function isPlottable(outcome: Outcome): boolean {
+  return (
+    hasScore(outcome.importance) &&
+    hasScore(outcome.satisfaction) &&
+    hasScore(outcome.opportunity_score)
+  );
+}
+
 export function OpportunityPlot({
   outcomes,
   selectedOutcomeId,
@@ -678,12 +687,7 @@ export function OpportunityPlot({
   const reducedMotion = useReducedMotion();
 
   const plotted: PlottedOutcome[] = outcomes
-    .filter(
-      (outcome) =>
-        hasScore(outcome.importance) &&
-        hasScore(outcome.satisfaction) &&
-        hasScore(outcome.opportunity_score),
-    )
+    .filter(isPlottable)
     .map((outcome) => {
       // Every plotted point carries stored numbers: a point needs a real
       // importance, a real satisfaction, and a real score. There is no default
@@ -715,11 +719,10 @@ export function OpportunityPlot({
     : plotted;
 
   const underservedCount = plotted.filter((plot) => plot.underserved).length;
-  // The remainder the summary names: outcomes missing a rating the plot
-  // needs. They stay reachable in the not-plotted list below the matrix.
-  const unplotted = outcomes.filter(
-    (outcome) => !hasScore(outcome.importance) || !hasScore(outcome.satisfaction),
-  );
+  // The remainder the summary names: every outcome not plotted because a
+  // rating (or score) is missing. Partitioning with `!isPlottable` keeps the
+  // summary count in lockstep with the not-plotted list below the matrix.
+  const unplotted = outcomes.filter((outcome) => !isPlottable(outcome));
   const summary = `${plotted.length} outcomes plotted, ${underservedCount} of them underserved, ${unplotted.length} not plotted because a rating is missing.`;
   const nothingPlottable = plotted.length === 0 && outcomes.length > 0;
 
