@@ -42,6 +42,7 @@ class IntentStore:
         label: str = "Your database",
     ) -> None:
         self._db_path = db_path
+        self._label = label
         self.conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
         self._closed = False
         self._tx_depth = 0
@@ -310,8 +311,21 @@ class IntentStore:
         cursor.execute(sql, params)
         return [self._to_event(row) for row in cursor.fetchall()]
 
-    @staticmethod
-    def _to_event(row: tuple[Any, ...]) -> Event:
+    def _to_event(self, row: tuple[Any, ...]) -> Event:
+        try:
+            payload = json.loads(row[6]) if row[6] else {}
+        except (TypeError, ValueError) as exc:
+            raise StoreCorrupt(
+                self._db_path,
+                [f"event {row[0]} payload is not valid JSON: {exc}"],
+                label=self._label,
+            ) from exc
+        if not isinstance(payload, dict):
+            raise StoreCorrupt(
+                self._db_path,
+                [f"event {row[0]} payload must be a JSON object, got {type(payload).__name__}"],
+                label=self._label,
+            )
         return Event(
             id=row[0],
             event_id=row[1],
@@ -319,7 +333,7 @@ class IntentStore:
             device_id=row[3],
             timestamp=row[4],
             type=row[5],
-            payload=json.loads(row[6]) if row[6] else {},
+            payload=payload,
             server_seq=row[7],
         )
 
