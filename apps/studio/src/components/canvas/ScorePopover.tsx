@@ -4,12 +4,12 @@ import { SparkIcon } from "../icons";
 
 import {
   confidenceClass,
+  explainOpportunityScore,
   formatOpportunityScore,
   importanceForThreshold,
   opportunityScore,
   satisfactionAtThreshold,
   scoreMismatch,
-  UNDERSERVED_THRESHOLD,
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import type { Outcome } from "../../types";
@@ -64,12 +64,15 @@ export function ScorePopover({
   // pop even when the same score is saved twice in one session.
   const [savedCount, setSavedCount] = useState(0);
 
-  const computed = useMemo(
-    () => opportunityScore(importance, satisfaction),
+  const explanation = useMemo(
+    () => explainOpportunityScore(importance, satisfaction),
     [importance, satisfaction],
   );
-  const gap = useMemo(() => Math.max(importance - satisfaction, 0), [importance, satisfaction]);
-  const underserved = computed > UNDERSERVED_THRESHOLD;
+  // The panel always holds numbers (both sliders default to 5), so the score
+  // is present; the fallback only keeps the type honest.
+  const computed = explanation.score ?? opportunityScore(importance, satisfaction);
+  const gap = explanation.gap ?? 0;
+  const underserved = explanation.underserved;
   // The record's own consistency, evaluated from the record's inputs — so the
   // notice is stable while the person drags, and clears only when a save lands.
   const mismatch = scoreMismatch(stored.score, stored.importance, stored.satisfaction);
@@ -187,8 +190,8 @@ export function ScorePopover({
           {underserved ? <SparkIcon size={12} className="score-popover__spark" /> : null}
           <span>
             {underserved
-              ? `Underserved — above ${UNDERSERVED_THRESHOLD}`
-              : `Served — ${UNDERSERVED_THRESHOLD} or below`}
+              ? `Underserved — above ${explanation.threshold}`
+              : `Served — ${explanation.threshold} or below`}
           </span>
         </p>
 
@@ -208,12 +211,14 @@ export function ScorePopover({
           </div>
         )}
 
-        <p className="score-popover__range">ODI index 1–19, not a probability.</p>
+        <p className="score-popover__range">
+          ODI index {explanation.min_score}–{explanation.max_score}, not a probability.
+        </p>
         <p className="score-popover__moves">
           What moves it:{" "}
           {importance > satisfaction
-            ? `+2 per importance point, −1 per satisfaction point. It stays above ${UNDERSERVED_THRESHOLD} until satisfaction reaches ${satisfactionAtThreshold(importance).toFixed(1)}.`
-            : `+1 per importance point; satisfaction does not move it while satisfaction stays above importance. It crosses ${UNDERSERVED_THRESHOLD} when importance passes ${importanceForThreshold(satisfaction).toFixed(1)}.`}
+            ? `+2 per importance point, −1 per satisfaction point. It stays above ${explanation.threshold} until satisfaction reaches ${satisfactionAtThreshold(importance).toFixed(1)}.`
+            : `+1 per importance point; satisfaction does not move it while satisfaction stays above importance. It crosses ${explanation.threshold} when importance passes ${importanceForThreshold(satisfaction).toFixed(1)}.`}
         </p>
         {evidenceCount !== undefined ? (
           <p className="score-popover__evidence">

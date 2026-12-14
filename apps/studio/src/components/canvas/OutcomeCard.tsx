@@ -217,7 +217,7 @@ export function OutcomeCard({
             {outcomeId}
           </span>
         ) : null}
-        {outcome.id && !sample ? (
+        {outcome.id && !sample && scored ? (
           <button
             type="button"
             className={`badge badge--${pill.variant} badge--button`}
