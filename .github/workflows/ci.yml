@@ -84,17 +84,24 @@ jobs:
           import sys
 
           files = subprocess.check_output(["git", "ls-files"]).decode().splitlines()
-          groups = collections.defaultdict(list)
+          full_groups = collections.defaultdict(list)
+          stem_groups = collections.defaultdict(list)
           for path in files:
+              full_groups[path.lower()].append(path)
               directory, name = os.path.split(path)
               stem, _ext = os.path.splitext(name)
-              groups[(directory.lower(), stem.lower())].append((stem, path))
+              stem_groups[(directory.lower(), stem.lower())].append((stem, path))
 
-          collisions = [
-              sorted(p for _, p in members)
-              for members in groups.values()
+          collisions = {
+              tuple(sorted(members))
+              for members in full_groups.values()
+              if len(members) > 1
+          }
+          collisions.update(
+              tuple(sorted(p for _, p in members))
+              for members in stem_groups.values()
               if len({stem for stem, _ in members}) > 1
-          ]
+          )
           if collisions:
               print("case-only path collisions (ambiguous on case-insensitive filesystems):")
               for group in sorted(collisions):
