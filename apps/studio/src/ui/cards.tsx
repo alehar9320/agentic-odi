@@ -862,6 +862,7 @@ export function SegmentCard({ node }: NodeProps) {
   const outcomeIds = stringList(node.props.outcomeIds);
   const unclustered = stringList(node.props.unclustered);
   const inferred = node.props.peopleInferred === true;
+  const basis = str(node.props, "basis", "job_step_inference");
   const members = memberList(node.props.members);
   const missingMembers = num(node.props, "missingMembers", 0);
   const scoreSummary = summarizeMemberScores(members.map((member) => member.opportunityScore));
@@ -886,6 +887,12 @@ export function SegmentCard({ node }: NodeProps) {
       </header>
 
       <h4 className="ui-card__title">{name}</h4>
+
+      <p className="ui-caption">
+        {basis === "research_evidence"
+          ? "Supported by evidence"
+          : "Candidate segment — grouped by job step, not by researched people"}
+      </p>
 
       <dl className="ui-fields">
         <div className="ui-field">

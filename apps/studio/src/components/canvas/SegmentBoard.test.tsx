@@ -212,3 +212,26 @@ describe("SegmentBoard", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("SegmentBoard basis label (#475)", () => {
+  beforeEach(() => {
+    harness.state.segments = [];
+    harness.state.strategy = null;
+    harness.state.segmentsError = null;
+    harness.state.canvas = CANVAS;
+  });
+
+  it("calls an inferred segment a candidate, not a researched group", () => {
+    harness.state.segments = [segment({ basis: "job_step_inference" })];
+    render(<SegmentBoard />);
+    expect(
+      screen.getByText(/Candidate segment — grouped by job step, not by researched people/),
+    ).toBeInTheDocument();
+  });
+
+  it("says supported by evidence for a research-backed segment", () => {
+    harness.state.segments = [segment({ basis: "research_evidence" })];
+    render(<SegmentBoard />);
+    expect(screen.getByText(/Supported by evidence/)).toBeInTheDocument();
+  });
+});

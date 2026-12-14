@@ -787,7 +787,7 @@ def render_segment_list(segments: Any, *, as_json: bool) -> str:
     if as_json:
         return _json(segments)
     return _table(
-        ("id", "people", "job_id", "outcomes", "verdict", "freshness"),
+        ("id", "people", "job_id", "outcomes", "verdict", "basis", "freshness"),
         [
             (
                 _cell(item, "id"),
@@ -795,6 +795,7 @@ def render_segment_list(segments: Any, *, as_json: bool) -> str:
                 _cell(item, "job_id"),
                 str(len(item.get("outcome_ids") or [])),
                 _verdict(item),
+                _cell(item, "basis"),
                 _freshness(item),
             )
             for item in segments
@@ -820,6 +821,7 @@ def render_segment(segment: Any, *, as_json: bool) -> str:
                     ("inferred", _cell(segment, "people_inferred")),
                     ("job", _cell(segment, "job_statement")),
                     ("verdict", _verdict(segment)),
+                    ("basis", _cell(segment, "basis")),
                     ("freshness", _freshness(segment)),
                     ("evidence", f"{len(outcome_ids)} outcomes"),
                 ]
