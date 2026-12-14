@@ -42,6 +42,7 @@ class IntentStore:
         label: str = "Your database",
     ) -> None:
         self._db_path = db_path
+        self._label = label
         self.conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
         self._closed = False
         self._tx_depth = 0
@@ -317,7 +318,14 @@ class IntentStore:
             raise StoreCorrupt(
                 self._db_path,
                 [f"event {row[0]} payload is not valid JSON: {exc}"],
+                label=self._label,
             ) from exc
+        if not isinstance(payload, dict):
+            raise StoreCorrupt(
+                self._db_path,
+                [f"event {row[0]} payload must be a JSON object, got {type(payload).__name__}"],
+                label=self._label,
+            )
         return Event(
             id=row[0],
             event_id=row[1],

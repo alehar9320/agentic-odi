@@ -367,7 +367,7 @@ def test_clear_inside_write_transaction_rolls_back_and_defers_checkpoint(
 
 
 def test_a_corrupt_payload_raises_store_corrupt(store: IntentStore) -> None:
-    store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
+    appended = store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
     with store.conn:
         store.conn.execute("UPDATE events SET payload = 'not json' WHERE event_id = 'evt-1'")
 
@@ -376,4 +376,19 @@ def test_a_corrupt_payload_raises_store_corrupt(store: IntentStore) -> None:
 
     assert raised.value.path.endswith("events.db")
     assert raised.value.problems
+    assert f"event {appended['id']}" in raised.value.problems[0]
     assert "payload" in raised.value.problems[0]
+
+
+def test_a_non_object_payload_raises_store_corrupt(store: IntentStore) -> None:
+    appended = store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-2")
+    with store.conn:
+        store.conn.execute("UPDATE events SET payload = '[1, 2]' WHERE event_id = 'evt-2'")
+
+    with pytest.raises(StoreCorrupt) as raised:
+        store.get_stream()
+
+    assert raised.value.path.endswith("events.db")
+    assert raised.value.problems
+    assert f"event {appended['id']}" in raised.value.problems[0]
+    assert "JSON object" in raised.value.problems[0]
