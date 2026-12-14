@@ -1689,6 +1689,7 @@ class InMemoryRepository:
         self.interviews.clear()
         self.quotes.clear()
         self.links.clear()
+        self.themes.clear()
 
     def reload(self) -> None:
         """Reset in-memory state; there is no external store to re-read."""
