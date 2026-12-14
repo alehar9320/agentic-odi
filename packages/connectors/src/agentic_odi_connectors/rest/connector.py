@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import time
 import urllib.parse
-import urllib.request
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -22,6 +21,7 @@ from agentic_odi_connectors.models import (
     IngestRecord,
     LinkPreviewData,
     RestConnectorSettings,
+    validate_http_url,
 )
 from agentic_odi_connectors.paths import cache_path
 from agentic_odi_connectors.protocol import Connector
@@ -29,10 +29,6 @@ from agentic_odi_connectors.protocol import Connector
 FetchResult = tuple[int, bytes]
 Fetcher = Callable[[str, str, dict[str, str], bytes | None, float], FetchResult]
 AsyncFetcher = Callable[[str, str, dict[str, str], bytes | None, float], Awaitable[FetchResult]]
-
-#: Only these schemes may be requested. A ``file://`` URL would otherwise let a
-#: connector config read local files through the same fetch path.
-ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
 
 # Health probes are harmless but not free: the studio polls connectors often,
 # and two probes within half a minute would report the same system.
@@ -92,39 +88,11 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
-# Bound the default urllib transport like the canonical client: an endpoint
-# streaming unbounded bytes must not exhaust memory.
+# Bound the default async transport: an endpoint streaming unbounded bytes must
+# not exhaust memory.
 MAX_RESPONSE_BYTES = 10_000_000
 
-
-def _validate_http_url(url: str) -> str:
-    """Reject any URL whose scheme is not ``http`` or ``https``."""
-    try:
-        scheme = urllib.parse.urlsplit(url).scheme.lower()
-    except ValueError as exc:
-        raise ValueError(f"invalid URL {url!r}: {exc}") from exc
-    if scheme not in ALLOWED_URL_SCHEMES:
-        raise ValueError(
-            f"unsupported URL scheme {scheme!r} in {url!r}; "
-            f"only {sorted(ALLOWED_URL_SCHEMES)} are allowed"
-        )
-    return url
-
-
-def _default_fetch(
-    method: str,
-    url: str,
-    headers: dict[str, str],
-    body: bytes | None,
-    timeout: float,
-) -> FetchResult:
-    _validate_http_url(url)
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        payload = response.read(MAX_RESPONSE_BYTES + 1)
-        if len(payload) > MAX_RESPONSE_BYTES:
-            raise ValueError(f"response from {url} exceeds {MAX_RESPONSE_BYTES} bytes")
-        return int(response.status), payload
+_validate_http_url = validate_http_url
 
 
 async def _default_async_fetch(
@@ -360,7 +328,7 @@ class RestConnector(Connector):
             except Exception as exc:  # noqa: BLE001
                 batch.errors.append(str(exc))
                 return batch
-            if not 200 <= status < 400:
+            if not 200 <= status < 300:
                 batch.errors.append(f"HTTP {status} from {url or self.settings.url}")
                 return batch
             text = body.decode("utf-8", errors="replace")

@@ -85,15 +85,19 @@ class ConnectorRegistry:
             dir=self.path.parent, prefix=".connectors-", suffix=".tmp"
         )
         temp_path = Path(temp_name)
+        handle = None
         try:
             os.chmod(temp_path, 0o600)
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle = os.fdopen(descriptor, "w", encoding="utf-8")
+            with handle:
                 json.dump(payload, handle, indent=2)
                 handle.write("\n")
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp_path, self.path)
         finally:
+            if handle is None:
+                os.close(descriptor)
             # After a successful replace the temp name is already gone; on any
             # failure this drops the partial file before the error propagates.
             temp_path.unlink(missing_ok=True)
