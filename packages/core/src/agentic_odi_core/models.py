@@ -403,6 +403,10 @@ class Outcome(BaseModel):
         None,
         description="The Study wave this outcome was measured in, or None for a row that predates studies",
     )
+    theme_ids: list[str] = Field(
+        default_factory=list,
+        description="The themes this outcome is filed under; empty until one is assigned",
+    )
 
 
 class SurveyInputSet(BaseModel):
@@ -449,11 +453,6 @@ class SurveyInputSet(BaseModel):
         if self.respondent_refs and len(self.respondent_refs) != len(self.pairs):
             raise ValueError("respondent_refs must be empty or one token per pair")
         return self
-
-    theme_ids: list[str] = Field(
-        default_factory=list,
-        description="The themes this outcome is filed under; empty until one is assigned",
-    )
 
 
 class ValueMetric(BaseModel):

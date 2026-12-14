@@ -506,7 +506,6 @@ class InMemoryRepository:
         self.survey_input_sets: dict[str, SurveyInputSet] = {}
         self.segments: dict[str, Segment] = {}
         self.strategies: dict[str, Strategy] = {}
-        #: The store holds one vision, keyed by a fixed name rather than a
         #: Stage 6's candidates: proposed solutions linked to the outcomes they serve.
         self.candidates: dict[str, CandidateSolution] = {}
         #: Quote-extracted candidates awaiting review, distinct from stage-6 solutions.
@@ -523,6 +522,7 @@ class InMemoryRepository:
         self.interviews: dict[str, Interview] = {}
         self.quotes: dict[str, InterviewQuote] = {}
         self.links: dict[str, Link] = {}
+        self.themes: dict[str, Theme] = {}
         self._last_event_id = 0
         self._last_input_event_id = 0
 
@@ -555,7 +555,6 @@ class InMemoryRepository:
         #: A derived write spends an event id but leaves the input revision
         #: where it was, so deriving twice from the same inputs reads as fresh.
         self._last_event_id += 1
-        self.themes: dict[str, Theme] = {}
 
     def add_job(self, job: Job) -> Job:
         self._append_event()
