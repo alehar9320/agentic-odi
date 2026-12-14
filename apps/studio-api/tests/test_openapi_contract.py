@@ -38,7 +38,10 @@ from agentic_odi_studio_api.openapi import CONTRACT, build_contract, normalise
 # measures the full merged surface at 97, and may only go down from here.
 # The A9 `POST /api/outcomes/score-batch` route (ALH-22) joins it untyped,
 # taking the count to 98; its per-item results are an open object by design.
-OPEN_RESPONSE_MODEL_CEILING = 100
+# The ALH-194 `GET /api/outcomes/search` route joins it untyped, taking the
+# count from 100 (re-measured on merged main) to 101; its {items, total,
+# facets} body is the tool contract's own shape, not a typed model.
+OPEN_RESPONSE_MODEL_CEILING = 101
 
 _SUCCESS_CODES = ("200", "201", "202", "204")
 _METHODS = ("get", "post", "patch", "put", "delete")
