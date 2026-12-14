@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import shutil
@@ -27,8 +28,12 @@ from agentic_odi_core import (
     V2MOM,
     CandidateNotFoundError,
     CandidateStatus,
+    ClaimCheck,
     DecisionNotFoundError,
     EvidenceNotFoundError,
+    ImportAbortedError,
+    ImportRow,
+    ImportTarget,
     InvalidOutcomeStatementError,
     JobNotFoundError,
     NoStrategyEvidenceError,
@@ -41,25 +46,30 @@ from agentic_odi_core import (
     QuoteNotFoundError,
     Rejection,
     SegmentNotFoundError,
+    ServiceImportTarget,
+    Step,
     StepNotFoundError,
+    Theme,
     ToolName,
     ValueOutOfRangeError,
     compute_opportunity_score,
     error_status,
+    format_for_name,
+    import_outcomes,
     invalid_strategy_request,
     manual_claim_check,
+    parse_outcome_table,
     render_memo_html,
     render_memo_markdown,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
 from agentic_odi_core.models import V2MOM as CoreV2MOM
-from agentic_odi_core.models import Theme
 from agentic_odi_core.recovery import snapshot_database
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
 from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
 from starlette.background import BackgroundTask
@@ -1650,6 +1660,7 @@ async def search_outcomes_api(
     min_score: float | None = Query(None),
     max_score: float | None = Query(None),
     job_id: str | None = Query(None),
+    include_children: bool = Query(False),
     sort: str = Query("opportunity_score"),
     limit: int | None = Query(None),
     offset: int = Query(0),
@@ -1660,7 +1671,9 @@ async def search_outcomes_api(
     The body is the contract's own ``{items, total, facets}``, so a query spelled
     the same here and in ``agentic-odi desired-outcomes search`` returns identical
     ids, totals, and facet counts. ``job_id`` is optional on purpose: searching
-    across every job is a request, not a missing parameter.
+    across every job is a request, not a missing parameter. ``include_children``
+    lets each named theme stand for the themes filed under it too, which is the
+    same subtree the theme's rollup counts.
     """
     filters = {
         "text": text,
@@ -1676,6 +1689,8 @@ async def search_outcomes_api(
         arguments["theme_ids"] = list(theme_ids)
     if tags:
         arguments["tags"] = list(tags)
+    if include_children:
+        arguments["include_children"] = True
     if sort != "opportunity_score":
         arguments["sort"] = sort
     if offset:
@@ -1691,6 +1706,155 @@ async def search_outcomes_api(
     except Exception as exc:  # noqa: BLE001
         logging.exception('@router.get("/outcomes/search")')
         raise _as_http_error(exc) from exc
+
+
+#: A server that stopped answering ends an import run; one that refused a row does not.
+_ABORT_CODES = {StudioErrorCode.MCP_UNREACHABLE, StudioErrorCode.LLM_UNREACHABLE}
+
+
+def _import_failure(error: StudioError) -> OdiError:
+    """Choose the loop's reaction to an MCP failure from the code the transport gave."""
+    if error.code in _ABORT_CODES or error.retryable:
+        return ImportAbortedError(error.message)
+    return OdiError(error.message)
+
+
+def _mcp_call(mcp_url: str, tool: str, arguments: dict[str, Any]) -> str:
+    """One MCP tool call from synchronous code: the same bridge the connector
+    health check uses, so the threadpool route needs no loop of its own."""
+    try:
+        return asyncio.run(call_mcp_tool(mcp_url, tool, arguments))
+    except StudioHTTPError as exc:
+        raise _import_failure(exc.error) from exc
+
+
+def _mcp_rows(mcp_url: str, tool: str, arguments: dict[str, Any]) -> list[Any]:
+    payload = _json_or_raw(_mcp_call(mcp_url, tool, arguments))
+    return payload if isinstance(payload, list) else []
+
+
+def _require_job_over_mcp(mcp_url: str, job_id: str) -> None:
+    """An unknown job is a mistake about the request, not about a row.
+
+    The run has no file to talk about yet, so it answers with the 404 every other
+    outcome route gives rather than a report holding one refusal.
+    """
+    payload = _payload_from_text(_mcp_call(mcp_url, ToolName.GET_JOB.value, {"job_id": job_id}))
+    if "id" not in payload:
+        raise JobNotFoundError(job_id)
+
+
+class McpImportTarget:
+    """The import loop's door to a remote MCP server.
+
+    The five calls are the tools an outcome already answers to — ``list_themes``,
+    ``get_job_map``, ``get_outcomes``, ``add_outcome``, ``assign_theme`` — so an
+    upload files exactly what the terminal files and no import-shaped tool enters
+    the contract. The claim-check bridge is the CLI's: a row carrying scores is
+    written with ``manual_claim_check``, because a spreadsheet is not an interview.
+    """
+
+    def __init__(self, mcp_url: str) -> None:
+        self.mcp_url = mcp_url
+
+    def themes(self, job_id: str) -> list[Theme]:
+        rows = _mcp_rows(self.mcp_url, ToolName.LIST_THEMES.value, {"job_id": job_id})
+        return [Theme.model_validate(row) for row in rows]
+
+    def steps(self, job_id: str) -> list[Step]:
+        rows = _mcp_rows(self.mcp_url, ToolName.GET_JOB_MAP.value, {"job_id": job_id})
+        return [Step.model_validate(row) for row in rows]
+
+    def existing_statements(self, job_id: str) -> list[str]:
+        rows = _mcp_rows(self.mcp_url, ToolName.GET_OUTCOMES.value, {"job_id": job_id})
+        return [str(row.get("statement", "")) for row in rows if isinstance(row, dict)]
+
+    def add_outcome(
+        self,
+        job_id: str,
+        row: ImportRow,
+        claim_check: ClaimCheck | None,
+        step_id: str | None,
+    ) -> str:
+        arguments: dict[str, Any] = {"job_id": job_id, "statement": row.statement}
+        if row.importance is not None:
+            arguments["importance"] = row.importance
+        if row.satisfaction is not None:
+            arguments["satisfaction"] = row.satisfaction
+        if step_id is not None:
+            arguments["step_id"] = step_id
+        if claim_check is not None:
+            arguments["claim_check"] = claim_check.model_dump(mode="json")
+        payload = _payload_from_text(_mcp_call(self.mcp_url, ToolName.ADD_OUTCOME.value, arguments))
+        return str(payload["id"])
+
+    def assign_theme(self, outcome_ids: list[str], theme_id: str) -> None:
+        _mcp_call(
+            self.mcp_url,
+            ToolName.ASSIGN_THEME.value,
+            {"outcome_ids": outcome_ids, "theme_id": theme_id},
+        )
+
+
+@router.post("/outcomes/import", response_model=dict[str, Any])
+def import_outcomes_api(
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    job_id: str = Form(...),
+    sheet: str = Form(""),
+    dry_run: bool = Form(False),
+    mcp_url: str = Form(""),
+) -> dict[str, Any]:
+    """Import a spreadsheet of desired Outcomes into one Job.
+
+    The body is ``ImportReport``'s own dictionary — ``created`` with a line number
+    and an outcome id per row, ``refused`` with the service's own sentence per bad
+    row, the theme names that matched nothing or matched two, the columns read and
+    ignored, and ``aborted`` when the server stopped answering — so the Studio
+    shows what the terminal shows. A bad row is a 200 with a reason; a bad request
+    (no file, an unknown job, a name that is not a spreadsheet this build can read)
+    is the 422 or 404 or 400 every other outcome route gives.
+
+    The uploaded file's name picks the reader, the same way the terminal's does, so
+    a ``.xlsx`` needs no extra field; ``sheet`` names the tab when the workbook
+    holds rows in more than one and refuses to guess.
+    """
+    try:
+        if _uses_mcp(request):
+            mcp_url = _require_mcp_url(mcp_url)
+            _require_job_over_mcp(mcp_url, job_id)
+            target: ImportTarget = McpImportTarget(mcp_url)
+        else:
+            if _service(request).get_job(job_id) is None:
+                raise JobNotFoundError(job_id)
+            target = ServiceImportTarget(_service(request))
+        #: The name is read before the bytes are: a file this build cannot open is a mistake
+        #: about the request, and no part of it can be a row's fault.
+        fmt = format_for_name(file.filename or "")
+        table = parse_outcome_table(file.file.read(), fmt=fmt, sheet=sheet or None)
+        report = import_outcomes(table, target, job_id=job_id, dry_run=dry_run)
+    except StudioHTTPError:
+        raise
+    except JobNotFoundError:
+        # Built from the request's own id, so the answer carries no
+        # exception text the store happened to raise with.
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message=f"Job not found: {job_id}"),
+            status_code=404,
+        ) from None
+    except OdiError as exc:
+        status = error_status(exc)
+        raise StudioHTTPError(
+            StudioError(code=code_for_status(status), message="Import failed."),
+            status_code=status,
+        ) from None
+    except Exception:  # noqa: BLE001
+        logging.exception('@router.post("/outcomes/import")')
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.INTERNAL, message="Import failed unexpectedly."),
+            status_code=500,
+        ) from None
+    return report.as_dict()
 
 
 @router.post("/jobs")

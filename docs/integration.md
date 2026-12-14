@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-130 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+132 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -280,6 +280,8 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `rename_theme` | `write` | 2 | `theme_id` | Rename a theme, edit its description or ordinal, or move it under another parent. |
 | `delete_theme` | `destructive` | 2 | `theme_id` | Delete a theme; its children move up and outcomes keep their other memberships. |
 | `list_themes` | `read` | 2 | — | List themes for a job, plus workspace themes that span jobs. |
+| `get_theme_rollup` | `read` | 2 | `theme_id` |  |
+| `list_theme_rollups` | `read` | 2 | — |  |
 | `assign_theme` | `write` | 2 | `outcome_ids`, `theme_id` | File outcomes under a theme; the whole call is refused if any outcome is unknown. |
 | `unassign_theme` | `write` | 2 | `outcome_ids`, `theme_id` | Remove a theme from outcomes; their other memberships stay. |
 | `search_outcomes` | `read` | 2 | — |  |

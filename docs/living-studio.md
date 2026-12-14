@@ -853,14 +853,16 @@ paragraph, the agent renders one **inline in the conversation**: a scored
 outcome, a ranked opportunity board, the factual review case for a job, a
 two-outcome comparison, the outcome roadmap derived from recorded decisions, a
 before/after simulation of a bet, a customer quote with its lineage, the
-eight-stage job map, an opportunity thesis, a decision record, the review of a past decision, a tracked bet, or a segment profile, a scoring pass, or the candidate review queue with each
+eight-stage job map, the theme tree with
+what each branch holds and its top score, an opportunity thesis, a decision record, the review of a past decision, a tracked bet, or a segment profile, a scoring pass, or the candidate review queue with each
 proposal beside the sentence it came from.
 Three properties keep this safe and cheap to extend:
 
 - **The catalog is closed and owned by the SPA.**
-  `apps/studio/src/ui/catalog.ts` declares nine primitives and thirteen cards, their
+  `apps/studio/src/ui/catalog.ts` declares nine primitives and fourteen cards, their
 outcome, a ranked opportunity board, a before/after simulation of a bet, a
-customer quote with its lineage, the eight-stage job map, an opportunity thesis,
+customer quote with its lineage, the eight-stage job map, the theme tree with
+what each branch holds and its top score, an opportunity thesis,
 a decision record, an outcome-based segment, the strategy it implies, or the
 candidate review queue with each proposal beside the sentence it came from.
 a decision record, an outcome-based segment, the strategy it implies, or a
