@@ -1385,6 +1385,10 @@ describe("OpportunityLandscape store-backed narrowing (#680)", () => {
     });
 
     const facet = await screen.findByRole("button", { name: /Define \(2\)/ });
+    // The stage row's All count is the stage dimension's own total (2), not the
+    // confidence facet's total (1) — each facet row counts with its own filter
+    // removed, so the two rows legitimately differ.
+    expect(screen.getByRole("button", { name: "All (2)" })).toBeInTheDocument();
     fireEvent.click(facet);
 
     await vi.waitFor(() =>

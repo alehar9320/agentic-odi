@@ -622,7 +622,10 @@ export function OpportunityLandscape() {
               setSearchPage(0);
             }}
           >
-            All ({serverResult.facets.confidence.scored + serverResult.facets.confidence.unscored})
+            {/* The stage facet is dimension-removed, so its values sum to the
+                count with *no* stage filter — the confidence facet would show
+                the selected stage's count instead (#680). */}
+            All ({Object.values(serverResult.facets.stage).reduce((sum, count) => sum + count, 0)})
           </button>
           {Object.entries(serverResult.facets.stage).map(([stage, count]) => (
             <button
