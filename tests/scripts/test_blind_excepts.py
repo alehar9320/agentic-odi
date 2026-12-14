@@ -33,7 +33,7 @@ LOG_LEVELS = frozenset({"warning", "error", "exception", "info", "debug"})
 SKIP_DIRS = frozenset({".venv", "node_modules", "__pycache__", ".worktrees"})
 
 #: The roots the gate reads, relative to the repository.
-SCAN_ROOTS = ("apps", "packages")
+SCAN_ROOTS = ("apps", "packages", "scripts")
 
 #: Above this the baseline is a dumping ground rather than a record.
 ALLOWED_CAP = 83
@@ -150,6 +150,11 @@ def _is_broad(handler: ast.ExceptHandler) -> bool:
         return True
     if isinstance(caught, ast.Name):
         return caught.id in {"Exception", "BaseException"}
+    if isinstance(caught, ast.Tuple):
+        return any(
+            isinstance(element, ast.Name) and element.id in {"Exception", "BaseException"}
+            for element in caught.elts
+        )
     return False
 
 
@@ -289,6 +294,12 @@ def test_accepts_a_handler_that_logs() -> None:
     handler = next(n for n in ast.walk(module) if isinstance(n, ast.ExceptHandler))
     assert _is_broad(handler)
     assert _log_level(handler) == "warning"
+
+
+def test_flags_a_tuple_that_includes_exception() -> None:
+    module = ast.parse("try:\n    x = 1\nexcept (ValueError, Exception):\n        return None\n")
+    handler = next(n for n in ast.walk(module) if isinstance(n, ast.ExceptHandler))
+    assert _is_broad(handler)
 
 
 def test_leaves_a_narrow_handler_alone() -> None:

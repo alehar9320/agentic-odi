@@ -12,6 +12,7 @@ Usage:
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import socket
@@ -132,6 +133,7 @@ def main() -> None:
             time.sleep(1)
 
     except Exception as e:  # noqa: BLE001
+        logging.warning("dev session failed: %s", e)
         print(f"\nError: {e}")
     finally:
         shutdown()

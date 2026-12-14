@@ -37,10 +37,10 @@ uv run pytest                       # all packages + root contract/launcher test
 uv run pytest -n auto               # the same suite, distributed across CPU workers
 uv run pytest packages/core         # one package
 uv run pytest tests/contract        # MCP contract only
-uv run mypy apps brand packages
+uv run mypy apps brand packages scripts
 uv run ruff check .
 uv run ruff format --check .
-uv run bandit -c pyproject.toml -r apps packages
+uv run bandit -c pyproject.toml -r apps packages scripts
 uv run bandit -c pyproject.toml -r website/
 ```
 

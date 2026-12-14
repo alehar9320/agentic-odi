@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import argparse
 import re
-import subprocess
+import subprocess  # nosec B404 - subprocess is used with fixed argument lists only
 import sys
 from pathlib import Path
 
@@ -37,7 +37,7 @@ def compare(*, head: float, base: float) -> str | None:
 
 
 def base_floor(ref: str) -> float:
-    shown = subprocess.run(
+    shown = subprocess.run(  # nosec B603 B607 - fixed argv, no shell, literal executable; literal executable resolved via PATH by design
         ["git", "show", f"{ref}:pyproject.toml"],
         cwd=ROOT,
         check=True,

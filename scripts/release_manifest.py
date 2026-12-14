@@ -280,7 +280,7 @@ def _cmd_write(args: argparse.Namespace) -> int:
 
 
 def _fetch_manifest(url: str) -> dict:
-    with urllib.request.urlopen(url, timeout=20) as response:  # noqa: S310 - release URL
+    with urllib.request.urlopen(url, timeout=20) as response:  # nosec B310 - release artifact URL comes from the signed manifest
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -313,7 +313,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         url = entry["url"]
         try:
             request = urllib.request.Request(url, method="HEAD")
-            with urllib.request.urlopen(request, timeout=20):  # noqa: S310 - release URL
+            with urllib.request.urlopen(request, timeout=20):  # nosec B310 - release artifact URL comes from the signed manifest
                 pass
         except OSError as exc:
             print(f"::error::{key} updater download does not resolve: {url} ({exc})")

@@ -118,7 +118,7 @@ def test_a_python_diff_runs_the_format_check_it_used_to_skip() -> None:
 
     assert "ruff check (touched paths)" in names
     assert "ruff format --check (touched paths)" in names
-    assert "bandit (apps + packages)" in names
+    assert "bandit (apps + packages + scripts)" in names
 
 
 def test_a_docs_only_diff_runs_the_invariant_checks() -> None:

@@ -16,7 +16,7 @@ import argparse
 import json
 import os
 import shlex
-import subprocess
+import subprocess  # nosec B404 - subprocess is used with fixed argument lists only
 import sys
 import tempfile
 from pathlib import Path
@@ -366,7 +366,7 @@ def apply_instructions(body: str | None, section: str) -> str:
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, check=True)
+    return subprocess.run(cmd, capture_output=True, text=True, check=True)  # nosec B603 - fixed argv, no shell, literal executable
 
 
 def main(argv: list[str] | None = None) -> int:

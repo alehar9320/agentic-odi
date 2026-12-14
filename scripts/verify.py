@@ -18,7 +18,7 @@ work it had never looked at.
 from __future__ import annotations
 
 import argparse
-import subprocess
+import subprocess  # nosec B404 - subprocess is used with fixed argument lists only
 import sys
 import time
 from dataclasses import dataclass
@@ -130,7 +130,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
-        result = subprocess.run(cmd, env=env)
+        result = subprocess.run(cmd, env=env)  # nosec B603 - fixed argv, no shell, literal executable
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s")
         return result.returncode, elapsed
@@ -142,7 +142,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
 
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603 B607 - fixed argv, no shell, literal executable; literal executable resolved via PATH by design
             ["git", "diff", "--name-only", f"{base}...{head}"],
             capture_output=True,
             text=True,
@@ -150,7 +150,7 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
         )
         if result.returncode != 0:
             # try without merge-base
-            result = subprocess.run(
+            result = subprocess.run(  # nosec B603 B607 - fixed argv, no shell, literal executable; literal executable resolved via PATH by design
                 ["git", "diff", "--name-only", base, head],
                 capture_output=True,
                 text=True,
@@ -158,7 +158,7 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
             )
         if result.returncode != 0:
             # try just HEAD vs working tree
-            result = subprocess.run(
+            result = subprocess.run(  # nosec B603 B607 - fixed argv, no shell, literal executable; literal executable resolved via PATH by design
                 ["git", "diff", "--name-only", "HEAD"],
                 capture_output=True,
                 text=True,
@@ -353,8 +353,18 @@ def plan_changed(files: list[str], base: str = "origin/main", head: str = "HEAD"
     if _paths_under(python_files, "apps/") or _paths_under(python_files, "packages/"):
         steps.append(
             Step(
-                "bandit (apps + packages)",
-                ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "apps", "packages"),
+                "bandit (apps + packages + scripts)",
+                (
+                    "uv",
+                    "run",
+                    "bandit",
+                    "-c",
+                    "pyproject.toml",
+                    "-r",
+                    "apps",
+                    "packages",
+                    "scripts",
+                ),
             )
         )
     if _paths_under(python_files, "website/"):
@@ -418,7 +428,9 @@ def plan_default(files: list[str], base: str = "origin/main", head: str = "HEAD"
 
     # `typecheck`: CI runs the whole workspace, not only the touched packages, so
     # a cross-package type change cannot hide behind a narrow mypy invocation.
-    steps.append(Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages")))
+    steps.append(
+        Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages", "scripts"))
+    )
     if targets["website"]:
         steps.append(
             Step(
@@ -469,14 +481,14 @@ def plan_full() -> list[Step]:
             ("uv", "run", "python", "-m", "agentic_odi_studio_api.openapi", "--check"),
         ),
         Step(
-            "bandit (apps + packages)",
-            ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "apps", "packages"),
+            "bandit (apps + packages + scripts)",
+            ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "apps", "packages", "scripts"),
         ),
         Step(
             "bandit (website)",
             ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "website/"),
         ),
-        Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages")),
+        Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages", "scripts")),
         Step("mypy (website)", ("uv", "run", "--directory", WEBSITE_DIR, "mypy", ".")),
         Step("pytest (all)", ("uv", "run", "pytest")),
         Step("website pytest", ("uv", "run", "--directory", WEBSITE_DIR, "pytest", "tests/")),
