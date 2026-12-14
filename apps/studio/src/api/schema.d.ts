@@ -1635,6 +1635,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session/conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Active Conversation
+         * @description Return the active thread remembered by this local Studio sidecar.
+         */
+        get: operations["get_active_conversation_api_session_conversation_get"];
+        /**
+         * Put Active Conversation
+         * @description Remember or clear the active thread for clients of this sidecar.
+         */
+        put: operations["put_active_conversation_api_session_conversation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -1990,6 +2014,29 @@ export interface paths {
          *     pass over a job, never typed into the canvas.
          */
         get: operations["get_studies_api_studies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Themes
+         * @description M2's theme tree, same records under both backends.
+         *
+         *     Empty until the agent has run ``add_theme``: a theme names groups of
+         *     outcomes, it is never typed into the canvas.
+         */
+        get: operations["get_themes_api_themes_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2601,6 +2648,16 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** ConversationPreferenceResponse */
+        ConversationPreferenceResponse: {
+            /** Conversation Id */
+            conversation_id?: string | null;
+        };
+        /** ConversationPreferenceUpdate */
+        ConversationPreferenceUpdate: {
+            /** Conversation Id */
+            conversation_id?: string | null;
         };
         /** ConversationResponse */
         ConversationResponse: {
@@ -3682,6 +3739,47 @@ export interface components {
              */
             target_user: string;
             v2mom?: components["schemas"]["V2MOM"] | null;
+        };
+        /**
+         * Theme
+         * @description A named branch of the outcome library — one level of a shallow tree.
+         *
+         *     A theme groups outcomes by what they are about, so a library of 150 stays
+         *     navigable. The tree is two levels at most: a theme either stands alone or
+         *     hangs under one parent, and a child of a child is refused. The parent
+         *     itself lives in the store, so "same scope, one level deep" is the service's
+         *     check; the model owns the one cycle it can see from inside a single row — a
+         *     theme cannot be its own parent.
+         */
+        Theme: {
+            /**
+             * Description
+             * @description What belongs under this theme, in the researcher's words
+             */
+            description?: string | null;
+            /** Id */
+            id?: string;
+            /**
+             * Job Id
+             * @description The Job this theme organizes, or None for a workspace-wide theme that outcomes of any job may join
+             */
+            job_id?: string | null;
+            /**
+             * Name
+             * @description Short human label for the theme
+             */
+            name: string;
+            /**
+             * Ordinal
+             * @description Display order among its siblings
+             * @default 0
+             */
+            ordinal: number;
+            /**
+             * Parent Id
+             * @description The theme one level above this one, if any
+             */
+            parent_id?: string | null;
         };
         /**
          * ThesisEnvelope
@@ -7534,6 +7632,59 @@ export interface operations {
             };
         };
     };
+    get_active_conversation_api_session_conversation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPreferenceResponse"];
+                };
+            };
+        };
+    };
+    put_active_conversation_api_session_conversation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationPreferenceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPreferenceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_settings_api_settings_get: {
         parameters: {
             query?: never;
@@ -8213,6 +8364,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_themes_api_themes_get: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Theme"][];
                 };
             };
             /** @description Validation Error */

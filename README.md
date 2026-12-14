@@ -264,7 +264,8 @@ or `AGENTIC_ODI_MCP_PORT=8010`. The flag wins over the environment variable.
   sample or offline canvas. Settings → About says where the app is running —
   desktop app, installed web app, or browser tab — and whether the offline
   shell is on, and offers an opt-in, redacted local diagnostics preview; no
-  report is uploaded. See [The Living Studio](docs/living-studio.md).
+  report is uploaded. It also reopens the active thread and visible branch after a reload. See
+  [The Living Studio](docs/living-studio.md).
 - **Just the CLI:** it is local-first, so data commands need no server at all.
 
 ```bash
@@ -273,6 +274,7 @@ odi desired-outcomes list --job-id <id>
 odi studies open --job <id> --name "Invoice sweep" --wave 1   # one pass; re-running is a new wave
 odi segments run --job <id>          # Stage 5: who the scored outcomes point at
 odi strategy propose                 # Stage 6: the bet, and the paths it beat
+odi themes assign --theme <id> --outcome <id>  # file outcomes under a named theme
 odi signals unread                    # what changed while you were away
 odi score 8 2                        # → 14.00
 odi score                            # score many outcomes at the keyboard

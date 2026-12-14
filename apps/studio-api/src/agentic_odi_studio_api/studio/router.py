@@ -54,6 +54,7 @@ from agentic_odi_core import (
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
 from agentic_odi_core.models import V2MOM as CoreV2MOM
+from agentic_odi_core.models import Theme
 from agentic_odi_core.recovery import snapshot_database
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
@@ -117,6 +118,8 @@ from agentic_odi_studio_api.studio.schemas import (
     ConnectorListItem,
     ConnectorOperationResponse,
     ConversationListResponse,
+    ConversationPreferenceResponse,
+    ConversationPreferenceUpdate,
     ConversationResponse,
     ConversationTreeResponse,
     CreateJobRequest,
@@ -2156,6 +2159,29 @@ async def get_studies(
     ]
 
 
+@router.get("/themes", response_model=list[Theme])
+async def get_themes(
+    request: Request,
+    job_id: str | None = Query(None),
+    mcp_url: str | None = Query(None),
+) -> list[dict[str, Any]]:
+    """M2's theme tree, same records under both backends.
+
+    Empty until the agent has run ``add_theme``: a theme names groups of
+    outcomes, it is never typed into the canvas.
+    """
+    if _uses_mcp(request):
+        arguments: dict[str, Any] = {}
+        if job_id:
+            arguments["job_id"] = job_id
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.LIST_THEMES.value, arguments
+        )
+        parsed = _json_or_raw(result)
+        return parsed if isinstance(parsed, list) else []
+    return [theme.model_dump(mode="json") for theme in _service(request).list_themes(job_id=job_id)]
+
+
 @router.get("/strategy", response_model=dict[str, Any] | None)
 async def get_strategy(
     request: Request,
@@ -3019,6 +3045,23 @@ def latest_conversation(request: Request) -> LatestConversationResponse:
     )
 
 
+@router.get("/session/conversation", response_model=ConversationPreferenceResponse)
+def get_active_conversation(request: Request) -> ConversationPreferenceResponse:
+    """Return the active thread remembered by this local Studio sidecar."""
+    return ConversationPreferenceResponse(
+        conversation_id=_memory(request).get_preference("active_conversation_id")
+    )
+
+
+@router.put("/session/conversation", response_model=ConversationPreferenceResponse)
+def put_active_conversation(
+    body: ConversationPreferenceUpdate, request: Request
+) -> ConversationPreferenceResponse:
+    """Remember or clear the active thread for clients of this sidecar."""
+    _memory(request).set_preference("active_conversation_id", body.conversation_id)
+    return ConversationPreferenceResponse(conversation_id=body.conversation_id)
+
+
 @router.get("/conversations", response_model=ConversationListResponse)
 def list_conversations(request: Request) -> ConversationListResponse:
     """The history a switcher lists: at most 20 threads, most recent touch first.
@@ -3108,6 +3151,10 @@ def patch_conversation(
                 code=StudioErrorCode.NOT_FOUND,
                 message=f"Conversation {conversation_id} not found",
             )
+        ) from exc
+    except StudioMemoryError as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.VALIDATION, message=str(exc))
         ) from exc
     return ConversationResponse(conversation=conversation.to_dict())
 
