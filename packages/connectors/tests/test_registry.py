@@ -167,8 +167,12 @@ def test_save_closes_descriptor_when_chmod_fails(tmp_path, monkeypatch) -> None:
             ConnectorConfig(name="gong", kind="mcp", settings={"url": "http://localhost:1/mcp"})
         )
 
-    assert len(closed_fds) == 1
+    # Two descriptors close: the temp file's (this test's subject) and the
+    # registry lock's, released as `add` unwinds through `_locked`.
+    assert len(closed_fds) == 2
     assert list(tmp_path.glob(".connectors-*.tmp")) == []
+
+
 def test_concurrent_adds_do_not_lose_registrations(tmp_path: Path, monkeypatch) -> None:
     path = tmp_path / "connectors.json"
     original_load = ConnectorRegistry._load
