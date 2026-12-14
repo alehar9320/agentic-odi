@@ -247,8 +247,8 @@ async def list_models(base_url: str, api_key: str) -> tuple[list[str], str | Non
         return [], OFFLINE_MESSAGE
 
     try:
-        client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=2.0)
-        page = await asyncio.wait_for(client.models.list(), timeout=2.0)
+        async with AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=2.0) as client:
+            page = await asyncio.wait_for(client.models.list(), timeout=2.0)
     except Exception as exc:  # noqa: BLE001 - a probe reports a failure, it never raises
         log.warning("model listing failed (base_url=%s, error=%s)", base_url, type(exc).__name__)
         status, detail = classify_llm_error(exc)
@@ -269,9 +269,9 @@ async def _probe_llm_health(base_url: str, api_key: str, model_name: str) -> tup
         return False, OFFLINE_MESSAGE
 
     try:
-        client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=1.2)
-        await asyncio.wait_for(client.models.list(), timeout=1.2)
-        return True, "LLM backend is reachable."
+        async with AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=1.2) as client:
+            await asyncio.wait_for(client.models.list(), timeout=1.2)
+            return True, "LLM backend is reachable."
     except Exception as exc:  # noqa: BLE001 - a probe reports a failure, it never raises
         log.warning("LLM health probe failed (base_url=%s, error=%s)", base_url, type(exc).__name__)
         status, detail = classify_llm_error(exc)
