@@ -72,6 +72,9 @@ def test_a_row_stored_with_a_blank_answer_stays_editable(service: ODIService) ->
         )
     )
 
+    rescored = service.update_outcome(legacy.id, {"importance": 9.0})
+    assert rescored.importance == 9.0
+
     updated = service.update_outcome(
         legacy.id,
         {"claim_check": {"asked": ["How often?"], "answers": ["every week"]}},
