@@ -802,6 +802,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/cli/tests/test_memo_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`apps/cli/src/agentic_odi_cli/decide.py` |
 | `apps/cli/tests/test_narrator.py` | `apps/cli/src/agentic_odi_cli/narrator.py` |
 | `apps/cli/tests/test_onboard.py` | `apps/cli/src/agentic_odi_cli/onboard.py`<br>`apps/cli/src/agentic_odi_cli/profile.py`<br>`apps/cli/src/agentic_odi_cli/version.py` |
+| `apps/cli/tests/test_outcome_search_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `apps/cli/tests/test_outcome_value_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `apps/cli/tests/test_paths.py` | `apps/cli/src/agentic_odi_cli/paths.py` |
 | `apps/cli/tests/test_persistence.py` | `apps/cli/src/agentic_odi_cli/backend.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
@@ -838,6 +839,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/mcp-server/tests/test_import_side_effects.py` | — no direct source pair |
 | `apps/mcp-server/tests/test_interviews.py` | — no direct source pair |
 | `apps/mcp-server/tests/test_odi.py` | `apps/mcp-server/src/agentic_odi_mcp_server/mcp_server.py` |
+| `apps/mcp-server/tests/test_outcome_search_tools.py` | — no direct source pair |
 | `apps/mcp-server/tests/test_outcome_value_mcp.py` | — no direct source pair |
 | `apps/mcp-server/tests/test_parity.py` | — no direct source pair |
 | `apps/mcp-server/tests/test_pillar3_tools.py` | — no direct source pair |
@@ -1106,6 +1108,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio-api/tests/test_capability_routes.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_interview_import.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/errors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py`<br>`packages/core/src/agentic_odi_core/remote.py` |
 | `apps/studio-api/tests/test_openapi_contract.py` | `apps/studio-api/src/agentic_odi_studio_api/openapi.py` |
+| `apps/studio-api/tests/test_outcome_search_api.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py` |
 | `apps/studio-api/tests/test_probe_cache.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/probes.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py` |
 | `apps/studio-api/tests/test_score_batch.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_alternatives.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
@@ -1224,6 +1227,8 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_opportunity_score.py` | `packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_outcome_mapping.py` | `packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/mapping.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_outcome_method.py` | `packages/core/src/agentic_odi_core/models.py` |
+| `packages/core/tests/test_outcome_search.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/query.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py` |
+| `packages/core/tests/test_outcome_search_contract.py` | `packages/core/src/agentic_odi_core/contract.py` |
 | `packages/core/tests/test_outcome_trace_write.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/traceability.py` |
 | `packages/core/tests/test_outcome_validation.py` | `packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py` |
 | `packages/core/tests/test_outcome_value.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
@@ -1279,6 +1284,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/contract/test_contract_snapshot_drift.py` | `packages/core/src/agentic_odi_core/contract.py`<br>`packages/core/src/agentic_odi_core/schema.py` |
 | `tests/contract/test_mcp_contract.py` | `apps/mcp-server/src/agentic_odi_mcp_server/mcp_server.py`<br>`packages/core/src/agentic_odi_core/contract.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/remote.py`<br>`packages/core/src/agentic_odi_core/services.py` |
 | `tests/contract/test_no_unregistered_gitlinks.py` | — no direct source pair |
+| `tests/contract/test_outcome_search_parity.py` | `apps/cli/src/agentic_odi_cli/backend.py`<br>`apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `tests/contract/test_protected_files.py` | — no direct source pair |
 | `tests/contract/test_workflow_analysis.py` | — no direct source pair |
 | `tests/e2e/__init__.py` | — no direct source pair |
