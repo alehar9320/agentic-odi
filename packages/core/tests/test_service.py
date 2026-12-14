@@ -784,7 +784,9 @@ def test_failed_promotion_leaves_no_partial_state_and_retry_makes_one(
         )
 
     assert service.get_outcomes(job.id) == []
-    assert service.get_evidence(evidence.id).outcome_id is None
+    stored = service.get_evidence(evidence.id)
+    assert stored is not None
+    assert stored.outcome_id is None
 
     monkeypatch.undo()
     outcome = service.promote_evidence(
@@ -796,4 +798,6 @@ def test_failed_promotion_leaves_no_partial_state_and_retry_makes_one(
         satisfaction=4,
     )
     assert [o.id for o in service.get_outcomes(job.id)] == [outcome.id]
-    assert service.get_evidence(evidence.id).outcome_id == outcome.id
+    linked = service.get_evidence(evidence.id)
+    assert linked is not None
+    assert linked.outcome_id == outcome.id
