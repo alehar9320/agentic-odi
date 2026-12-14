@@ -189,3 +189,33 @@ describe("ScorePopover dismissal", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });
+
+describe("ScorePopover explanation (#499)", () => {
+  it("states the index range so the number is not read as a probability", () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+    expect(screen.getByText(/not a probability/i)).toBeInTheDocument();
+    expect(screen.getByText(/1–19|1-19/)).toBeInTheDocument();
+  });
+
+  it("explains what moves the score in the gap regime", () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+    expect(screen.getByText(/What moves it/i)).toBeInTheDocument();
+    expect(screen.getByText(/\+2 per importance point/)).toBeInTheDocument();
+  });
+
+  it("counts the evidence behind the score when the card supplies it", () => {
+    render(<ScorePopover outcome={outcome} evidenceCount={3} onClose={vi.fn()} />);
+    expect(screen.getByText(/3 linked evidence/)).toBeInTheDocument();
+  });
+
+  it("says estimates plainly when no evidence is linked", () => {
+    render(<ScorePopover outcome={outcome} evidenceCount={0} onClose={vi.fn()} />);
+    expect(screen.getByText(/No evidence is linked; these are your estimates/)).toBeInTheDocument();
+  });
+
+  it("reads Not recorded for confidence and method the store does not hold", () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+    expect(screen.getByText(/Method: Not recorded/)).toBeInTheDocument();
+    expect(screen.getByText(/Confidence: Not recorded/)).toBeInTheDocument();
+  });
+});

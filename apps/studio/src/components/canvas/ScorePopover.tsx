@@ -3,8 +3,11 @@ import { useMemo, useState } from "react";
 import { SparkIcon } from "../icons";
 
 import {
+  confidenceClass,
   formatOpportunityScore,
+  importanceForThreshold,
   opportunityScore,
+  satisfactionAtThreshold,
   scoreMismatch,
   UNDERSERVED_THRESHOLD,
 } from "../../lib/odi";
@@ -37,7 +40,15 @@ interface StoredScore {
  * the server returned. A stored score that no longer matches its own inputs is
  * reported, never silently repaired.
  */
-export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: () => void }) {
+export function ScorePopover({
+  outcome,
+  onClose,
+  evidenceCount,
+}: {
+  outcome: Outcome;
+  onClose: () => void;
+  evidenceCount?: number;
+}) {
   const { updateOutcome } = useStudio();
 
   const [stored, setStored] = useState<StoredScore>({
@@ -113,13 +124,13 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
         </>
       }
     >
-      <div className="score-popover">
+      <div className="score-popover" id="score-popover">
         <p className="score-popover__id">{outcomeId}</p>
 
         <div className="score-popover__assumptions">
           <div className="score-popover__assumption">
             <span className="score-popover__assumption-label">
-              Importance · {importance.toFixed(1)}
+              Importance (your estimate) · {importance.toFixed(1)}
             </span>
             <input
               type="range"
@@ -143,7 +154,7 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
 
           <div className="score-popover__assumption">
             <span className="score-popover__assumption-label">
-              Satisfaction · {satisfaction.toFixed(1)}
+              Satisfaction (your estimate) · {satisfaction.toFixed(1)}
             </span>
             <input
               type="range"
@@ -196,6 +207,26 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
             </button>
           </div>
         )}
+
+        <p className="score-popover__range">ODI index 1–19, not a probability.</p>
+        <p className="score-popover__moves">
+          What moves it:{" "}
+          {importance > satisfaction
+            ? `+2 per importance point, −1 per satisfaction point. It stays above ${UNDERSERVED_THRESHOLD} until satisfaction reaches ${satisfactionAtThreshold(importance).toFixed(1)}.`
+            : `+1 per importance point; satisfaction does not move it while satisfaction stays above importance. It crosses ${UNDERSERVED_THRESHOLD} when importance passes ${importanceForThreshold(satisfaction).toFixed(1)}.`}
+        </p>
+        {evidenceCount !== undefined ? (
+          <p className="score-popover__evidence">
+            {evidenceCount > 0
+              ? `Evidence behind it: ${evidenceCount} linked evidence record${evidenceCount === 1 ? "" : "s"}.`
+              : "No evidence is linked; these are your estimates."}
+          </p>
+        ) : null}
+        <p className="score-popover__provenance">
+          Confidence: {confidenceClass(outcome) === "none" ? "Not recorded" : confidenceClass(outcome)}
+          {" · "}
+          Method: {outcome.score_method ?? "Not recorded"}
+        </p>
 
         {saveError && (
           <p className="score-popover__error" role="alert">

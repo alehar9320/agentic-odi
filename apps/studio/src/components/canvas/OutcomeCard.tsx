@@ -217,7 +217,21 @@ export function OutcomeCard({
             {outcomeId}
           </span>
         ) : null}
-        <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+        {outcome.id && !sample ? (
+          <button
+            type="button"
+            className={`badge badge--${pill.variant} badge--button`}
+            aria-haspopup="dialog"
+            aria-expanded={scorePopoverOpen}
+            aria-controls="score-popover"
+            aria-label={`Explain score ${formatOpportunityScore(outcome.opportunity_score)} for ${statement}`}
+            onClick={() => setScorePopoverOpen((prev) => !prev)}
+          >
+            {pill.label}
+          </button>
+        ) : (
+          <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+        )}
         {showConfidence && (
           <button
             type="button"
@@ -358,7 +372,11 @@ export function OutcomeCard({
       )}
 
       {scorePopoverOpen && outcome.id ? (
-        <ScorePopover outcome={outcome} onClose={() => setScorePopoverOpen(false)} />
+        <ScorePopover
+          outcome={outcome}
+          evidenceCount={linkedEvidence.length}
+          onClose={() => setScorePopoverOpen(false)}
+        />
       ) : null}
 
       <div className="card__actions">

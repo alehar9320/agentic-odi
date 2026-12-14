@@ -1482,3 +1482,18 @@ describe("OpportunityLandscape review fixes", () => {
   });
 });
 
+describe("OpportunityLandscape score explanation trigger (#499)", () => {
+  beforeEach(() => {
+    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+  });
+
+  it("opens the explanation from the table score cell", async () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+
+    const trigger = screen.getByRole("button", { name: /Explain score 16/i });
+    fireEvent.click(trigger);
+
+    expect(await screen.findByText(/not a probability/i)).toBeInTheDocument();
+  });
+});

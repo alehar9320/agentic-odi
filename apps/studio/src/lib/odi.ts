@@ -56,6 +56,60 @@ export function confidenceWeightedInputs(
   };
 }
 
+export interface OpportunityScoreExplanation {
+  importance: number | null;
+  satisfaction: number | null;
+  gap: number | null;
+  score: number | null;
+  threshold: number;
+  underserved: boolean;
+  min_score: number;
+  max_score: number;
+  inputs_present: boolean;
+  method: string;
+}
+
+const round4 = (value: number): number => Math.round(value * 10000) / 10000;
+
+/** The algebra behind a score, mirroring core's `explain_opportunity_score`
+ * key for key (#499): absent inputs report as absent, never as zeros. */
+export function explainOpportunityScore(
+  importance: number | null | undefined,
+  satisfaction: number | null | undefined,
+): OpportunityScoreExplanation {
+  const inputsPresent = importance != null && satisfaction != null;
+  let gap: number | null = null;
+  let score: number | null = null;
+  if (importance != null && satisfaction != null) {
+    gap = round4(Math.max(importance - satisfaction, 0));
+    score = round4(
+      importance > satisfaction ? 2 * importance - satisfaction : importance,
+    );
+  }
+  return {
+    importance: importance ?? null,
+    satisfaction: satisfaction ?? null,
+    gap,
+    score,
+    threshold: UNDERSERVED_THRESHOLD,
+    underserved: score !== null && score > UNDERSERVED_THRESHOLD,
+    min_score: 1,
+    max_score: 19,
+    inputs_present: inputsPresent,
+    method: "importance + max(importance - satisfaction, 0)",
+  };
+}
+
+/** Satisfaction at which the score crosses the threshold, importance fixed. */
+export function satisfactionAtThreshold(importance: number): number {
+  return 2 * importance - UNDERSERVED_THRESHOLD;
+}
+
+/** Importance at which the score crosses the threshold, satisfaction fixed. */
+export function importanceForThreshold(satisfaction: number): number {
+  return (UNDERSERVED_THRESHOLD + satisfaction) / 2;
+}
+
 export function isUnderserved(score: number | null | undefined): boolean {
   return score != null && score > UNDERSERVED_THRESHOLD;
 }
