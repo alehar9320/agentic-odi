@@ -180,6 +180,8 @@ def test_add_thesis_still_clamps_finite_out_of_range_scores(
     assert thesis.importance == 10.0
     assert thesis.satisfaction == 1.0
     assert thesis.opportunity_score == 99.0
+
+
 def test_update_observation_text_onto_an_active_duplicate_is_rejected(
     memory: StudioMemory,
 ) -> None:
