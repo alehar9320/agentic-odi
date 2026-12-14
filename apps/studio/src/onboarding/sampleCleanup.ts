@@ -73,6 +73,14 @@ export function starterRecordsIn(canvas: CanvasData | null | undefined): SampleR
 }
 
 /**
+ * A canvas record that is not one of the sample's own. A record with no id
+ * yet cannot be a sample one, so it counts as foreign: the safe answer.
+ */
+function isForeign(kind: "evidence" | "outcome", item: { id?: string }): boolean {
+  return item.id === undefined || !isSampleId(kind, item.id);
+}
+
+/**
  * Whether deleting the sample job/step would cascade onto foreign records.
  * Job deletion removes every step/outcome under the job (and, through the
  * sample step, outcomes linked to it); step deletion removes outcomes
@@ -86,20 +94,21 @@ function blockedParents(canvas: CanvasData): { job: boolean; step: boolean } {
     ) ||
     (canvas.outcomes ?? []).some(
       (outcome) =>
-        !SAMPLE_IDS.outcome.has(outcome.id) &&
+        isForeign("outcome", outcome) &&
         (outcome.job_id === SAMPLE_JOB_ID || outcome.step_id === SAMPLE_STEP_ID),
     ) ||
     (canvas.evidence ?? []).some(
       (evidence) =>
-        !SAMPLE_IDS.evidence.has(evidence.id) &&
+        isForeign("evidence", evidence) &&
         (evidence.job_id === SAMPLE_JOB_ID || evidence.step_id === SAMPLE_STEP_ID),
     );
-  const stepBlocked = (canvas.outcomes ?? []).some(
-    (outcome) => outcome.step_id === SAMPLE_STEP_ID && !SAMPLE_IDS.outcome.has(outcome.id),
-  ) || (canvas.evidence ?? []).some(
-    (evidence) =>
-      evidence.step_id === SAMPLE_STEP_ID && !SAMPLE_IDS.evidence.has(evidence.id),
-  );
+  const stepBlocked =
+    (canvas.outcomes ?? []).some(
+      (outcome) => outcome.step_id === SAMPLE_STEP_ID && isForeign("outcome", outcome),
+    ) ||
+    (canvas.evidence ?? []).some(
+      (evidence) => evidence.step_id === SAMPLE_STEP_ID && isForeign("evidence", evidence),
+    );
   return { job: foreignStep, step: stepBlocked };
 }
 
