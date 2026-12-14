@@ -14,6 +14,8 @@ from agentic_odi_cli.doctor import (
     Report,
     _redact,
     _redact_userinfo,
+    _url_host,
+    _url_port,
     check_db_integrity,
     check_db_path,
     find_repo_root,
@@ -232,6 +234,18 @@ def test_post_reports_success_status(monkeypatch) -> None:
     )
 
     assert doctor._post("http://x/api/health/llm", {}, 0.1) == (True, {"healthy": True})
+
+
+def test_url_helpers_tolerate_malformed_bracketed_hosts() -> None:
+    assert _url_port("http://[::1/mcp") is None
+    assert _url_host("http://[::1/mcp") is None
+
+
+def test_url_helpers_parse_valid_urls() -> None:
+    assert _url_port("http://localhost:8000/mcp") == 8000
+    assert _url_host("http://localhost:8000/mcp") == "localhost"
+    assert _url_port("https://example.com/mcp") == 443
+    assert _url_port("http://[::1]:99999/mcp") is None
 
 
 def test_unknown_flag_is_a_usage_error():
