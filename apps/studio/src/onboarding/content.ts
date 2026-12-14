@@ -1,3 +1,4 @@
+import { blockedReason } from "../lib/blockedReason";
 import type { WorkspacePanelId } from "../types";
 
 /**
@@ -56,8 +57,9 @@ export const STEPS: OnboardingStep[] = [
     label: "Instruments",
     title: "A quick look at your instruments.",
     lead:
-      "The studio runs locally. The copilot needs an OpenAI-compatible model to " +
-      "answer; everything else works by hand.",
+      "The studio runs locally. " +
+      blockedReason("endpoint-model").sentence +
+      " Everything else works by hand.",
   },
   {
     id: "land",

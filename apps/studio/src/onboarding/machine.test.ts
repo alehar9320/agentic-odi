@@ -139,3 +139,12 @@ describe("onboarding storage", () => {
     expect(readOnboardingState(storage)).toBeNull();
   });
 });
+
+describe("onboarding copy reads the capability model (#517)", () => {
+  it("keys the readiness lead to the endpoint-model blocked sentence", async () => {
+    const { STEPS } = await import("./content");
+    const { blockedReason } = await import("../lib/blockedReason");
+    const readiness = STEPS.find((step) => step.id === "readiness");
+    expect(readiness?.lead).toContain(blockedReason("endpoint-model").sentence);
+  });
+});

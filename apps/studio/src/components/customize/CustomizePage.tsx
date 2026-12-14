@@ -38,6 +38,7 @@ export function CustomizePage() {
     featuredError,
     refreshFeatured,
     installFromMarketplace,
+    capabilities,
   } = useStudio();
 
   const [query, setQuery] = useState(customizeTarget?.query ?? "");
@@ -77,7 +78,17 @@ export function CustomizePage() {
     setInstalling(null);
   }
 
-  const types = marketplace?.types ?? [{ id: "mcp", label: "MCP servers", available: true }];
+  // The fallback tab derives from the one capability model (#517): invented
+  // availability disagreed with Settings whenever the marketplace was absent.
+  const types = marketplace?.types ?? [
+    {
+      id: "mcp",
+      label: "MCP servers",
+      available:
+        capabilities.find((capability) => capability.id === "sidecar-mcp")?.status ===
+        "available",
+    },
+  ];
   const areas = marketplace?.areas ?? {};
 
   return (
