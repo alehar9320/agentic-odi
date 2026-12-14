@@ -363,6 +363,17 @@ class SQLiteRepository(Repository):
             for key in [k for k, v in self.extracted_candidates.items() if v.step_id == step_id]:
                 del self.extracted_candidates[key]
             self._cascade_decisions()
+            #: The removed outcomes take their bets and score snapshots with them,
+            #: exactly as ``delete_job`` replay and the in-memory step delete do.
+            for key in [
+                k
+                for k, v in self.bets.items()
+                if v.decision_id not in self.decisions or v.outcome_id not in self.outcomes
+            ]:
+                del self.bets[key]
+            self.score_snapshots = [
+                s for s in self.score_snapshots if s.outcome_id in self.outcomes
+            ]
             self._drop_orphan_alternative_links()
             #: Unlink evidence instead of destroying it.
             for key, record in list(self.evidence.items()):
