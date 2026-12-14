@@ -114,6 +114,20 @@ describe("createSseParser", () => {
     expect(parser.retryMs).toBe(1500);
   });
 
+  it("advances lastEventId only when the frame is dispatched", () => {
+    const parser = createSseParser();
+
+    // An `id:` line that arrives without its terminating blank line belongs to
+    // a frame a drop cut in half: resuming from it would skip that frame, so
+    // the parser must still point at the previous complete one.
+    expect(parser.push('id: a1:1\nevent: delta\ndata: {"text":"Hel"}\n\n')).toHaveLength(1);
+    expect(parser.push('id: a1:2\nevent: delta\ndata: {"te')).toEqual([]);
+    expect(parser.lastEventId).toBe("a1:1");
+
+    expect(parser.push('xt":"llo"}\n\n')).toHaveLength(1);
+    expect(parser.lastEventId).toBe("a1:2");
+  });
+
   it("ignores an id containing NUL and a non-numeric retry", () => {
     const parser = createSseParser();
 

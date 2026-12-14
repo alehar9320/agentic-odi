@@ -319,8 +319,21 @@ def get_turn_stream(assistant_id: str) -> TurnStreamBuffer | None:
     return buffer
 
 
+def purge_expired_turn_streams(now: float | None = None) -> None:
+    """Drop finished buffers past their TTL so retention stays bounded.
+
+    ``get_turn_stream`` only drops the id it is asked for, so without a sweep a
+    long-lived sidecar would keep every finished turn's frames (up to
+    ``RESUME_BUFFER_MAX_BYTES`` each) until the process exits.
+    """
+    for assistant_id, buffer in list(_TURN_STREAMS.items()):
+        if buffer.is_expired(now):
+            del _TURN_STREAMS[assistant_id]
+
+
 def start_turn_stream(assistant_id: str, frames: AsyncIterator[str]) -> TurnStreamBuffer:
     """Start pumping a turn into a fresh buffer registered under its id."""
+    purge_expired_turn_streams()
     buffer = TurnStreamBuffer(assistant_id)
     _TURN_STREAMS[assistant_id] = buffer
     buffer.task = asyncio.create_task(pump_turn(buffer, frames))

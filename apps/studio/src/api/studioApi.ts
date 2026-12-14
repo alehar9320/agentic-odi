@@ -931,10 +931,12 @@ export async function streamChat(
     return;
   }
 
-  // One parser (and decoder) spans the POST and any resume GETs, so a frame
-  // split by the drop still completes on replay (#344). The parser is only
-  // ended once a terminal frame arrived or resumption is exhausted.
-  const parser = createSseParser();
+  // One decoder (and parser) spans the POST and any resume GETs; the parser is
+  // only ended once a terminal frame arrived or resumption is exhausted.
+  // A resume starts a clean parser: the server replays from the last complete
+  // frame and resends any frame the drop cut in half, so keeping that frame's
+  // partial lines here would merge them into the first replayed frame (#344).
+  let parser = createSseParser();
   const decoder = new TextDecoder();
   let sawTerminal = false;
   const emit = (event: RawSseEvent) => {
@@ -986,12 +988,15 @@ export async function streamChat(
   };
   const resumeLoop = async (): Promise<void> => {
     const resumeId = request.assistant_id ?? "";
+    const resumeFrom = parser.lastEventId;
+    const retryDelay = parser.retryMs ?? 1500;
+    parser = createSseParser();
     let failures = 0;
     for (;;) {
       if (signal?.aborted) {
         throw abortedError();
       }
-      await sleep(parser.retryMs ?? 1500);
+      await sleep(retryDelay);
       if (signal?.aborted) {
         throw abortedError();
       }
@@ -999,7 +1004,7 @@ export async function streamChat(
         const response = await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(resumeId)}`), {
           headers: {
             Accept: "text/event-stream",
-            ...(parser.lastEventId ? { "Last-Event-ID": parser.lastEventId } : {}),
+            ...(resumeFrom ? { "Last-Event-ID": resumeFrom } : {}),
             ...authHeaders(),
           },
           signal,
