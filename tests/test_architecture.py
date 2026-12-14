@@ -236,6 +236,7 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "router",
         "messages",
         "steve_jobs",
+        "outcome_import",
         "review",
         "spine",
         "spine_stages",
