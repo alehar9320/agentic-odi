@@ -59,6 +59,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_memo_cli.py` | Tests for `odi decide memo` (M3-11/ALH-97). |
 | `apps/cli/tests/test_narrator.py` | Tests for the CLI narrator adapter (M3-04 / ALH-169). |
 | `apps/cli/tests/test_onboard.py` | Tests for first-run onboarding signal extraction and gating. |
+| `apps/cli/tests/test_outcome_import_cli.py` | ALH-222 (M2-04.1) — ``odi desired-outcomes import`` over the local backend. |
 | `apps/cli/tests/test_outcome_search_cli.py` | ALH-194 (M2-02.1) — ``desired-outcomes search`` over the local backend. |
 | `apps/cli/tests/test_outcome_value_cli.py` | Tests for `odi desired-outcomes value` (W1/ALH-64). |
 | `apps/cli/tests/test_paths.py` | — |
@@ -123,6 +124,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_capability_routes.py` | The MCP health route and the capability probe must agree on one method. |
 | `apps/studio-api/tests/test_interview_import.py` | Router tests for importing a transcript from the thread (A2.2 / ALH-152). |
 | `apps/studio-api/tests/test_openapi_contract.py` | The committed Studio contract is generated, and its holes only close. |
+| `apps/studio-api/tests/test_outcome_import_router.py` | ALH-222 (M2-04.1) — ``POST /api/outcomes/import``. |
 | `apps/studio-api/tests/test_outcome_search_api.py` | ALH-194 (M2-02.1) — the same narrowing through the sidecar as through the terminal. |
 | `apps/studio-api/tests/test_probe_cache.py` | Tests for the LLM probe TTL cache and the ``/api/health/llm`` response. |
 | `apps/studio-api/tests/test_score_batch.py` | Router tests for the batch scoring endpoint (A9 / ALH-22). |
@@ -239,7 +241,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/ChangelogModal.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
 | `apps/studio/src/components/FailurePanel.visual.test.tsx` | The build table would otherwise name this `FailurePanel.visual` after the |
 | `apps/studio/src/components/LinkPreview.test.tsx` | The id is truncated to a short prefix; assert on the prefix rather than |
-| `apps/studio/src/components/OdiMascot.test.tsx` | — |
+| `apps/studio/src/components/OdiMascot.test.tsx` | Smoothing is what we want on a curved mark; crisp edges would snap the |
+| `apps/studio/src/components/OdiMascot.visual.test.tsx` | The build table would otherwise name this `OdiMascot.visual` after the test |
 | `apps/studio/src/components/SettingsPanel.test.tsx` | The key control asks the sidecar for a key's state on mount; the panel tests |
 | `apps/studio/src/components/ShareAction.test.tsx` | — |
 | `apps/studio/src/components/ShareSheet.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
@@ -468,6 +471,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_observations.py` | What the agent believes is a proposal until the person says otherwise. |
 | `packages/core/tests/test_opportunity_ranking.py` | Pin the opportunity leaderboard and its served/underserved buckets. |
 | `packages/core/tests/test_opportunity_score.py` | Regression tests for the ODI opportunity score. |
+| `packages/core/tests/test_outcome_import.py` | ALH-222 (M2-04.1) — reading a spreadsheet of outcomes, then filing it one row at a time. |
 | `packages/core/tests/test_outcome_mapping.py` | Tests for the evidence-to-outcome proposal engine (issue #80). |
 | `packages/core/tests/test_outcome_method.py` | Sample size and method travel with an outcome score. |
 | `packages/core/tests/test_outcome_search.py` | ALH-194 (M2-02.1) — one shared outcome query that the CLI and API both run. |
