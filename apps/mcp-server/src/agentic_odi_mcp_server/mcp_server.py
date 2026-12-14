@@ -3212,7 +3212,7 @@ def get_theme_rollup(theme_id: str) -> str:
     prevent.
     """
     try:
-        rollup = service.theme_rollup(theme_id)
+        rollup = get_service().theme_rollup(theme_id)
     except OdiError as exc:
         return _fail(exc)
     return json.dumps(rollup.as_dict())
@@ -3227,7 +3227,7 @@ def list_theme_rollups(job_id: str | None = None) -> str:
     here, not in whatever is drawing the picture.
     """
     try:
-        rollups = service.list_theme_rollups(job_id=job_id)
+        rollups = get_service().list_theme_rollups(job_id=job_id)
     except OdiError as exc:
         return _fail(exc)
     return json.dumps([rollup.as_dict() for rollup in rollups])
