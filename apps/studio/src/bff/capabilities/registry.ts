@@ -41,6 +41,38 @@ export interface Capability {
   reason?: string;
 }
 
+export type CapabilityGroup = "device" | "model" | "sidecar";
+
+export const CAPABILITY_GROUPS: Record<CapabilityGroup, string> = {
+  device: "On this device",
+  model: "Needs a model",
+  sidecar: "Needs the sidecar",
+};
+
+/** The one grouping every surface reads (#517): local-only capabilities,
+ * model-dependent ones, and sidecar-dependent ones. */
+export function capabilityGroup(id: CapabilityId): CapabilityGroup {
+  if (id.startsWith("sidecar-")) return "sidecar";
+  if (id === "browser-model" || id === "endpoint-model") return "model";
+  return "device";
+}
+
+export interface CapabilityGroupEntry {
+  id: CapabilityGroup;
+  label: string;
+  items: Capability[];
+}
+
+/** Snapshot rows grouped in registry order (#517). */
+export function groupCapabilities(capabilities: Capability[]): CapabilityGroupEntry[] {
+  const order: CapabilityGroup[] = ["device", "model", "sidecar"];
+  return order.map((id) => ({
+    id,
+    label: CAPABILITY_GROUPS[id],
+    items: capabilities.filter((capability) => capabilityGroup(capability.id) === id),
+  }));
+}
+
 export interface CapabilityProbe {
   id: CapabilityId;
   label: string;

@@ -1,4 +1,5 @@
-import type { Capability } from "../../../bff/capabilities/registry";
+import { groupCapabilities, type Capability } from "../../../bff/capabilities/registry";
+import { blockedReason } from "../../../lib/blockedReason";
 import type { ConnectorListItem, ConnectorPreset, StudioConfig, StudioError } from "../../../types";
 import { FailurePanel } from "../../FailurePanel";
 import { StatusDot } from "../../status/StatusDot";
@@ -137,8 +138,11 @@ export function ConnectionsSection({
       </p>
 
       <h3 className="settings__title">Capabilities</h3>
-      <ul className="connection-list">
-        {capabilities.map((capability) => {
+      {groupCapabilities(capabilities).map((group) => (
+        <div key={group.id}>
+          <h4 className="settings__title">{group.label}</h4>
+          <ul className="connection-list">
+        {group.items.map((capability) => {
           const isSidecarOptional = capability.id.startsWith("sidecar-");
           const tone =
             capability.status === "available"
@@ -160,12 +164,19 @@ export function ConnectionsSection({
               <span>{capability.label}</span>
               <span className="connection-list__value">
                 {statusLabel}
-                {capability.reason && !isSidecarOptional ? ` — ${capability.reason}` : ""}
+                {capability.status !== "available" ? (
+                  <span className="connection-list__blocked">
+                    {" "}
+                    — {blockedReason(capability.id).sentence}
+                  </span>
+                ) : null}
               </span>
             </li>
           );
         })}
-      </ul>
+          </ul>
+        </div>
+      ))}
 
       {sidecarKnown === false ? (
         <p className="muted">
