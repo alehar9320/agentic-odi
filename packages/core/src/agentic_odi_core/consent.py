@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, TypeVar
 
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect
@@ -32,6 +33,64 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
 #: Every other declared tool. A write or a delete changes the workspace, so it is
 #: a proposal until a person agrees.
 ACTING_TOOLS: frozenset[str] = frozenset(TOOL_SPECS) - READ_ONLY_TOOLS
+
+
+class ConsentClass(str, Enum):
+    """How much a tool call may change, derived from the contract (#554)."""
+
+    READ = "read"
+    WRITE = "write"
+    DESTRUCTIVE = "destructive"
+
+
+class ConsentMode(str, Enum):
+    """When approval is asked: never, for writes and above, or for anything."""
+
+    OFF = "off"
+    WRITES = "writes"
+    ALL = "all"
+
+
+def consent_class(tool: str) -> ConsentClass:
+    """The consent class of a tool, from its declared effect — never its name.
+
+    An unclassified tool is a write: default-deny is the only safe
+    direction for a name the contract does not know.
+    """
+    spec = TOOL_SPECS.get(tool)
+    if spec is None:
+        return ConsentClass.WRITE
+    return ConsentClass(spec.effect.value)
+
+
+@dataclass(frozen=True)
+class ConsentDecision:
+    """Whether one tool call may run under one consent mode."""
+
+    tool: str
+    consent_class: ConsentClass
+    mode: ConsentMode
+    needs_approval: bool
+
+
+def needs_approval(
+    tool: str,
+    arguments: Mapping[str, Any] | None = None,
+    mode: ConsentMode = ConsentMode.WRITES,
+) -> ConsentDecision:
+    """Decide one call: reads run, writes ask, ``ALL`` asks for reads too.
+
+    ``arguments`` is accepted so callers pass the whole call; the decision
+    currently depends only on the tool's declared class.
+    """
+    cls = consent_class(tool)
+    if mode is ConsentMode.OFF:
+        required = False
+    elif mode is ConsentMode.ALL:
+        required = True
+    else:  # WRITES: reads pass, writes and destructives ask
+        required = cls is not ConsentClass.READ
+    return ConsentDecision(tool=tool, consent_class=cls, mode=mode, needs_approval=required)
 
 
 @dataclass(frozen=True)
@@ -53,7 +112,7 @@ class ConsentGate:
 
     def request(self, tool: str, arguments: Mapping[str, Any] | None = None) -> Proposal:
         """Queue an acting call. Nothing is executed here."""
-        if tool not in ACTING_TOOLS:
+        if consent_class(tool) is ConsentClass.READ:
             raise ValueError(f"{tool} is read-only and does not need consent")
         proposal = Proposal(id=self._next_id, tool=tool, arguments=dict(arguments or {}))
         self._next_id += 1
