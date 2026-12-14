@@ -129,15 +129,30 @@ describe("CustomizePage", () => {
     await waitFor(() => expect(install).toHaveBeenCalledWith(pick));
   });
 
-  it("renders an unsafe listing docs URL as text, never a link", async () => {
-    const ctx = stubContext();
-    ctx.marketplace.listings = [listing({ docs: "javascript:alert(1)" })];
-    vi.mocked(useStudio).mockReturnValue(ctx);
+  it("renders an unsafe listing docs URL as text, never a link", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        marketplace: {
+          listings: [
+            listing({
+              id: "io.github.acme/jira",
+              name: "jira",
+              title: "Jira",
+              connector_name: "jira",
+              docs: "javascript:alert(1)",
+            }),
+          ],
+          areas: {},
+          cached: false,
+          types: [],
+        },
+      }),
+    );
 
     const { container } = render(<CustomizePage />);
 
     expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
-    expect(await screen.findByText("Docs")).toBeInTheDocument();
+    expect(container.querySelector("span.connector-card__link")).toHaveTextContent("Docs");
   });
 
   it("shows an installed connector as added instead of installable", () => {

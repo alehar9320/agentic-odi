@@ -12,6 +12,8 @@ The store is deliberately small and boring: stdlib ``sqlite3``, one file under
 from __future__ import annotations
 
 import json
+import math
+import re
 import sqlite3
 import threading
 import uuid
@@ -21,9 +23,9 @@ from pathlib import Path
 from typing import Any
 
 from agentic_odi_core import Brief
-from agentic_odi_core.errors import StoreCorrupt
+from agentic_odi_core.errors import SchemaVersionError, StoreCorrupt
 from agentic_odi_core.integrity import ensure_intact
-from agentic_odi_core.migrations import Migration, migrate
+from agentic_odi_core.migrations import Migration, current_version, migrate
 from agentic_odi_core.paths import default_studio_db_path
 
 from agentic_odi_studio_api.studio.claims import (
@@ -63,6 +65,8 @@ MAX_SUGGESTED_IN_CONTEXT = 10
 #: How many threads the history list carries. The switcher's full UI (#408)
 #: owns paging; this slice shows the recent ones and stops.
 MAX_CONVERSATIONS = 20
+
+_SYNTHESIZED_TURN_ID_RE = re.compile(r"^turn-(0|[1-9][0-9]*)$")
 
 
 class MemoryError(ValueError):
@@ -318,6 +322,11 @@ CREATE TABLE IF NOT EXISTS conversations (
     archived INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS studio_preferences (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+
 CREATE TABLE IF NOT EXISTS turns (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -519,6 +528,7 @@ class StudioMemory:
                 # conversation history is recoverable in a way the canvas is
                 # not, and the message should say so.
                 ensure_intact(self._connection, str(self.db_path), label="Your Studio memory")
+                self._refuse_future_version(current_version(self._connection))
             self._connection.execute("PRAGMA foreign_keys = ON")
             if not self._memory:
                 self._connection.execute("PRAGMA journal_mode = WAL")
@@ -540,6 +550,17 @@ class StudioMemory:
             self._connection.close()
             raise
 
+    def _refuse_future_version(self, version: int) -> None:
+        """Stop on a store from a newer build, before anything writes to it."""
+        target = max((step.version for step in STUDIO_MIGRATIONS), default=0)
+        if version > target:
+            raise SchemaVersionError(
+                f"the store at {self.db_path} was written by a newer build "
+                f"(schema v{version}); this build supports schema "
+                f"v{target}. Run `odi update` to upgrade, "
+                "or use the newer build."
+            )
+
     def close(self) -> None:
         with self._lock:
             if self._closed:
@@ -550,6 +571,24 @@ class StudioMemory:
                 # sidecar for the next process to recover.
                 self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             self._connection.close()
+
+    def get_preference(self, key: str) -> str | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT value FROM studio_preferences WHERE key = ?", (key,)
+            ).fetchone()
+            return None if row is None else row["value"]
+
+    def set_preference(self, key: str, value: str | None) -> None:
+        with self._lock, self._connection:
+            if value is None:
+                self._connection.execute("DELETE FROM studio_preferences WHERE key = ?", (key,))
+            else:
+                self._connection.execute(
+                    "INSERT INTO studio_preferences (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, value),
+                )
 
     def checkpoint(self, mode: str = "TRUNCATE") -> None:
         """Fold the write-ahead log back into the database file."""
@@ -647,6 +686,21 @@ class StudioMemory:
             ).fetchone()
             if exists is None:
                 raise ConversationNotFoundError(conversation_id)
+
+            # A client retry resends the same message_id: that is one turn
+            # arriving twice, not two turns. Return the row already stored
+            # (first write wins) instead of forking the transcript.
+            if message_id:
+                existing_turn = self._connection.execute(
+                    "SELECT id FROM turns WHERE conversation_id = ? AND message_id = ? "
+                    "ORDER BY id ASC LIMIT 1",
+                    (conversation_id, message_id),
+                ).fetchone()
+                if existing_turn is not None:
+                    return int(existing_turn[0])
+
+            if parent_id is not None and not self._turn_exists(conversation_id, parent_id):
+                raise MemoryError(f"unknown parent turn: {parent_id}")
 
             cursor = self._connection.execute(
                 "INSERT INTO turns "
@@ -773,11 +827,35 @@ class StudioMemory:
             ).fetchone()
             if exists is None:
                 raise ConversationNotFoundError(conversation_id)
+            if head_id is not None and not self._turn_exists(conversation_id, head_id):
+                raise MemoryError(f"unknown head turn: {head_id}")
             self._connection.execute(
                 "UPDATE conversations SET head_id = ?, updated_at = ? WHERE id = ?",
                 (head_id, now, conversation_id),
             )
         return self._updated_conversation(conversation_id)
+
+    def _turn_exists(self, conversation_id: str, turn_ref: str) -> bool:
+        """Return whether ``turn_ref`` resolves to a turn in ``conversation_id``.
+
+        Matches a stored ``message_id`` or the synthesized ``turn-<row id>``
+        that :meth:`conversation_tree` exposes for legacy rows without one.
+        """
+        row = self._connection.execute(
+            "SELECT 1 FROM turns WHERE conversation_id = ? AND message_id = ? LIMIT 1",
+            (conversation_id, turn_ref),
+        ).fetchone()
+        if row is not None:
+            return True
+        match = _SYNTHESIZED_TURN_ID_RE.fullmatch(turn_ref)
+        if match is None:
+            return False
+        legacy = self._connection.execute(
+            "SELECT 1 FROM turns WHERE conversation_id = ? AND id = ? AND message_id IS NULL "
+            "LIMIT 1",
+            (conversation_id, int(match.group(1))),
+        ).fetchone()
+        return legacy is not None
 
     def update_title(self, conversation_id: str, title: str) -> Conversation:
         now = _now()
@@ -980,14 +1058,21 @@ class StudioMemory:
     def _find_observation(
         self, subject_type: str | None, subject_id: str | None, text: str
     ) -> Observation | None:
-        """The row already carrying this exact claim about this exact subject."""
+        """The live row already carrying this exact claim about this exact subject.
+
+        Dismissed rows are history, not dedupe targets: when the only prior
+        assertion was dismissed, ``add_observation`` inserts a fresh row
+        instead of resurrecting (and returning) the dead one.
+        """
         if subject_type is None and subject_id is None:
             query = "SELECT * FROM observations WHERE subject_type IS NULL AND subject_id IS NULL"
             params: tuple[Any, ...] = ()
         else:
             query = "SELECT * FROM observations WHERE subject_type = ? AND subject_id = ?"
             params = (subject_type, subject_id)
-        query += " AND text = ? ORDER BY created_at ASC, rowid ASC LIMIT 1"
+        query += (
+            " AND text = ? AND status != 'dismissed' ORDER BY created_at ASC, rowid ASC LIMIT 1"
+        )
         row = self._connection.execute(query, (*params, text)).fetchone()
         return self._observation_from_row(row) if row is not None else None
 
@@ -1016,6 +1101,33 @@ class StudioMemory:
             ).fetchone()
             if row is None:
                 raise ObservationNotFoundError(observation_id)
+
+            # A text edit rewrites this row's dedupe identity: refuse to
+            # create a second live row for a claim another live row already
+            # carries (the invariant add_observation enforces on insert).
+            # Dismissed rows are not dedupe targets.
+            new_text = updates.get("text")
+            if new_text is not None and new_text != row["text"]:
+                subject_type = row["subject_type"] if "subject_type" in row.keys() else None
+                subject_id = row["subject_id"] if "subject_id" in row.keys() else None
+                if subject_type is None and subject_id is None:
+                    conflict = self._connection.execute(
+                        "SELECT id FROM observations WHERE id != ?"
+                        " AND subject_type IS NULL AND subject_id IS NULL"
+                        " AND text = ? AND status != 'dismissed' LIMIT 1",
+                        (observation_id, new_text),
+                    ).fetchone()
+                else:
+                    conflict = self._connection.execute(
+                        "SELECT id FROM observations WHERE id != ?"
+                        " AND subject_type = ? AND subject_id = ?"
+                        " AND text = ? AND status != 'dismissed' LIMIT 1",
+                        (observation_id, subject_type, subject_id, new_text),
+                    ).fetchone()
+                if conflict is not None:
+                    raise MemoryError(
+                        f"another observation already states {new_text!r} for this subject"
+                    )
 
             if updates:
                 updates["updated_at"] = _now()
@@ -1066,15 +1178,27 @@ class StudioMemory:
         """
         now = _now()
         stamped = created_at or now
+        # Clamps alone fabricate values from NaN (min/max return the other
+        # operand) and pass NaN opportunity into sqlite as NULL: require
+        # finite numbers first, then keep the finite-range clamp.
+        importance_value = float(importance)
+        satisfaction_value = float(satisfaction)
+        opportunity_value = float(opportunity_score)
+        if not (
+            math.isfinite(importance_value)
+            and math.isfinite(satisfaction_value)
+            and math.isfinite(opportunity_value)
+        ):
+            raise MemoryError("thesis scores must be finite numbers")
         thesis = Thesis(
             id=uuid.uuid4().hex,
             outcome_id=outcome_id,
             job_id=job_id,
             statement=statement[:2000],
             rationale=rationale[:1000],
-            importance=max(1.0, min(10.0, float(importance))),
-            satisfaction=max(1.0, min(10.0, float(satisfaction))),
-            opportunity_score=float(opportunity_score),
+            importance=max(1.0, min(10.0, importance_value)),
+            satisfaction=max(1.0, min(10.0, satisfaction_value)),
+            opportunity_score=opportunity_value,
             created_at=stamped,
             updated_at=now,
         )

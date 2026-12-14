@@ -4,10 +4,15 @@ import { getStudioBff } from "../bff/index";
 import { endpointReachability, isPrivateHost } from "../lib/modelEndpoint";
 import type {
   AddConnectorPayload,
+  ScoreSnapshot,
+  OutcomeInterval,
+  OutcomeInputs,
+  OutcomeAlternativeLink,
+  OutcomeAlternative,
+  AlternativeLink,
+  Alternative,
   AddOutcomePayload,
   AddStepPayload,
-  Alternative,
-  AlternativeLink,
   CanvasData,
   ChangelogData,
   ChatStreamRequest,
@@ -20,6 +25,9 @@ import type {
   ConversationTree,
   CreateJobPayload,
   ExistingSolution,
+  Evidence,
+  ImportInterviewPayload,
+  ImportInterviewResult,
   Job,
   LatestConversation,
   LlmHealth,
@@ -31,11 +39,8 @@ import type {
   ObservationStatus,
   ObservationSubjectType,
   Outcome,
-  OutcomeAlternative,
-  OutcomeAlternativeLink,
-  OutcomeInterval,
-  OutcomeInputs,
-  ScoreSnapshot,
+  ScoreBatchResponse,
+  ScoreOutcomePayload,
   Segment,
   SettingsSummary,
   Signal,
@@ -792,6 +797,56 @@ export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ dele
   );
 }
 
+/**
+ * Score one or more outcomes in a single call, one result per item.
+ *
+ * This is the same route `odi score` drives, so a click and a keypress reach
+ * the same store. The Studio sends one item at a time to keep the pass
+ * sequential — the endpoint accepts a list, but a client-side queue would need
+ * its own per-item error handling and undo and would then disagree with the
+ * CLI. A refusal lands in that item's result and never throws away the batch.
+ */
+export function scoreOutcomes(
+  items: ScoreOutcomePayload[],
+  mcpUrl: string,
+): Promise<ScoreBatchResponse> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return postJson<ScoreBatchResponse>(`/api/outcomes/score-batch${query}`, items);
+}
+
+/**
+ * Import a transcript the composer attached, through the shared importer.
+ *
+ * The browser sends the extracted text plus the attachment's filename and
+ * format, never a file: the same importer `odi interviews import` calls does
+ * the parsing and the refusal, so a `.vtt` and an extensionless paste both land
+ * as the same interview the CLI would produce.
+ */
+export function importInterview(
+  payload: ImportInterviewPayload,
+  mcpUrl?: string,
+): Promise<ImportInterviewResult> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return postJson<ImportInterviewResult>(
+    `/api/interviews/import${query}`,
+    mcpUrl ? { ...payload, mcp_url: mcpUrl } : payload,
+  );
+}
+
+/**
+ * The verbatim evidence behind one outcome. The count a surface shows is this
+ * list's length, never a stored counter, so it cannot drift from the records.
+ */
+export function fetchOutcomeEvidence(
+  outcomeId: string,
+  mcpUrl?: string,
+): Promise<{ ok: boolean; result: Evidence[] }> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return getJson<{ ok: boolean; result: Evidence[] }>(
+    `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+  );
+}
+
 export function fetchConnectorCatalog(): Promise<ConnectorPreset[]> {
   return getJson<ConnectorPreset[]>("/api/connectors/catalog");
 }
@@ -1226,6 +1281,30 @@ export async function fetchConversation(conversationId: string): Promise<Convers
         })),
         head_id: tree.head_id,
       };
+    },
+  );
+}
+
+/** The active thread remembered by the sidecar, or this browser's IndexedDB BFF. */
+export async function fetchActiveConversationId(): Promise<string | null> {
+  const result = await withLocal(
+    () => getJson<{ conversation_id: string | null }>("/api/session/conversation"),
+    async (bff) => ({
+      conversation_id: await bff.store.getPreference("active_conversation_id"),
+    }),
+  );
+  return result.conversation_id;
+}
+
+/** Remember the active thread for all clients using this sidecar. */
+export async function setActiveConversationId(conversationId: string | null): Promise<void> {
+  await withLocal(
+    () => sendJson<{ conversation_id: string | null }>("PUT", "/api/session/conversation", {
+      conversation_id: conversationId,
+    }),
+    async (bff) => {
+      await bff.store.setPreference("active_conversation_id", conversationId);
+      return { conversation_id: conversationId };
     },
   );
 }

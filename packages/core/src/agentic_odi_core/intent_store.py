@@ -44,6 +44,8 @@ class IntentStore:
         self._db_path = db_path
         self.conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
         self._closed = False
+        self._tx_depth = 0
+        self._pending_checkpoints: set[int] = set()
         try:
             # Gate the boot before anything else touches the file. A pragma or a
             # migration on a damaged file raises a bare DatabaseError; the gate
@@ -169,23 +171,19 @@ class IntentStore:
         resolved_id = event_id or new_event_id()
         timestamp = datetime.now(timezone.utc).isoformat()
         payload_json = json.dumps(payload)
-        with self.conn:
-            self.conn.execute(
-                """
-                INSERT OR IGNORE INTO events
-                    (event_id, workspace_id, device_id, timestamp, event_type, payload)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (resolved_id, workspace_id, device_id, timestamp, event_type, payload_json),
+        if self._tx_depth > 0:
+            # Inside write_transaction(): the enclosing block owns the commit,
+            # so a bare INSERT keeps the row (and the write lock) in its scope.
+            self._insert_event(
+                resolved_id, workspace_id, device_id, timestamp, event_type, payload_json
             )
-            row = self.conn.execute(
-                """
-                SELECT id, event_id, workspace_id, device_id, timestamp,
-                       event_type, payload, server_seq
-                FROM events WHERE event_id = ?
-                """,
-                (resolved_id,),
-            ).fetchone()
+            row = self._select_event(resolved_id)
+        else:
+            with self.conn:
+                self._insert_event(
+                    resolved_id, workspace_id, device_id, timestamp, event_type, payload_json
+                )
+                row = self._select_event(resolved_id)
 
         if row is None:
             raise StoreError(f"event {resolved_id} could not be stored")
@@ -193,24 +191,78 @@ class IntentStore:
             raise ConflictError(f"event_id {resolved_id} already belongs to another workspace")
         return self._to_event(row)
 
+    def _insert_event(
+        self,
+        event_id: str,
+        workspace_id: str,
+        device_id: str,
+        timestamp: str,
+        event_type: str,
+        payload_json: str,
+    ) -> None:
+        self.conn.execute(
+            """
+            INSERT OR IGNORE INTO events
+                (event_id, workspace_id, device_id, timestamp, event_type, payload)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (event_id, workspace_id, device_id, timestamp, event_type, payload_json),
+        )
+
+    def _select_event(self, event_id: str) -> tuple[Any, ...] | None:
+        return self.conn.execute(
+            """
+            SELECT id, event_id, workspace_id, device_id, timestamp,
+                   event_type, payload, server_seq
+            FROM events WHERE event_id = ?
+            """,
+            (event_id,),
+        ).fetchone()
+
     @contextmanager
     def write_transaction(self) -> Iterator[None]:
         """Serialize a read-check-append sequence across connections.
 
         ``BEGIN IMMEDIATE`` takes the database write lock before the first read,
         so a caller that replays the snapshot, decides, and appends cannot be
-        overtaken by another connection between the read and the append.
-        ``append`` commits the transaction it runs inside, which is what
-        releases the lock.
+        overtaken by another connection between the read and the append. Only
+        the outermost block commits. A nested block runs under a savepoint, so
+        its failure rolls back exactly its own events and the outer block can
+        still decide whether to commit or abort.
         """
-        self.conn.execute("BEGIN IMMEDIATE")
+        outermost = self._tx_depth == 0
+        savepoint = f"odi_tx_{self._tx_depth}"
+        if outermost:
+            self.conn.execute("BEGIN IMMEDIATE")
+        else:
+            self.conn.execute(f"SAVEPOINT {savepoint}")
+        self._tx_depth += 1
+        committed_outer = False
         try:
             yield
-            self.conn.commit()
+            if outermost:
+                self.conn.commit()
+                committed_outer = True
+            else:
+                self.conn.execute(f"RELEASE {savepoint}")
+                if self._tx_depth in self._pending_checkpoints:
+                    self._pending_checkpoints.discard(self._tx_depth)
+                    self._pending_checkpoints.add(self._tx_depth - 1)
         except BaseException:
-            if self.conn.in_transaction:
-                self.conn.rollback()
+            if outermost:
+                self._pending_checkpoints.clear()
+                if self.conn.in_transaction:
+                    self.conn.rollback()
+            else:
+                self._pending_checkpoints.discard(self._tx_depth)
+                self.conn.execute(f"ROLLBACK TO {savepoint}")
+                self.conn.execute(f"RELEASE {savepoint}")
             raise
+        finally:
+            self._tx_depth -= 1
+        if committed_outer and self._pending_checkpoints:
+            self._pending_checkpoints.clear()
+            self.checkpoint("PASSIVE")
 
     def get_stream(
         self,
@@ -221,6 +273,10 @@ class IntentStore:
         unsynced_only: bool = False,
         replay_order: bool = False,
     ) -> list[Event]:
+        if after_server_seq < 0 or after_id < 0:
+            raise ValueError("stream cursors must be non-negative")
+        if unsynced_only and after_server_seq:
+            raise ValueError("unsynced_only cannot be combined with after_server_seq")
         clauses: list[str] = []
         params: list[Any] = []
         if workspace_id is not None:
@@ -363,14 +419,23 @@ class IntentStore:
         ).fetchone()
         return int(row[0]) if row else 0
 
+    def _delete_rows(self, workspace_id: str | None) -> None:
+        if workspace_id is None:
+            self.conn.execute("DELETE FROM events")
+            self.conn.execute("DELETE FROM sync_state")
+        else:
+            self.conn.execute("DELETE FROM events WHERE workspace_id = ?", (workspace_id,))
+            self.conn.execute("DELETE FROM sync_state WHERE workspace_id = ?", (workspace_id,))
+
     def clear(self, *, workspace_id: str | None = None) -> None:
+        if self._tx_depth > 0:
+            # Inside write_transaction(): keep the delete inside the enclosing
+            # transaction and defer the WAL checkpoint until it commits.
+            self._delete_rows(workspace_id)
+            self._pending_checkpoints.add(self._tx_depth)
+            return
         with self.conn:
-            if workspace_id is None:
-                self.conn.execute("DELETE FROM events")
-                self.conn.execute("DELETE FROM sync_state")
-            else:
-                self.conn.execute("DELETE FROM events WHERE workspace_id = ?", (workspace_id,))
-                self.conn.execute("DELETE FROM sync_state WHERE workspace_id = ?", (workspace_id,))
+            self._delete_rows(workspace_id)
         # A bulk delete leaves a large log behind; fold it back now rather than
         # waiting for the next auto-checkpoint.
         self.checkpoint("PASSIVE")

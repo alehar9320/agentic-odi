@@ -44,8 +44,36 @@ def test_is_endpoint_reachable_defaults_the_port_from_the_scheme(monkeypatch) ->
     assert seen == [("example.test", 443), ("example.test", 80)]
 
 
-def test_is_endpoint_reachable_defaults_the_host() -> None:
-    assert probes.is_endpoint_reachable("http://:1/mcp", timeout=0.05) is False
+def _record_connections(monkeypatch) -> list[tuple[str, int]]:
+    seen: list[tuple[str, int]] = []
+
+    class _Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    def _create_connection(address, timeout):
+        seen.append(address)
+        return _Connection()
+
+    monkeypatch.setattr(probes.socket, "create_connection", _create_connection)
+    return seen
+
+
+def test_is_endpoint_reachable_never_guesses_a_host(monkeypatch) -> None:
+    seen = _record_connections(monkeypatch)
+
+    assert probes.is_endpoint_reachable("http://:8000/mcp") is False
+    assert probes.is_endpoint_reachable("localhost:8000/mcp") is False
+    assert probes.is_endpoint_reachable("") is False
+    assert seen == []
+
+
+def test_is_endpoint_reachable_is_false_for_an_invalid_port() -> None:
+    assert probes.is_endpoint_reachable("http://localhost:99999/mcp", timeout=0.05) is False
+    assert probes.is_endpoint_reachable("http://localhost:notaport/mcp", timeout=0.05) is False
 
 
 def test_classify_llm_error_detects_connection_failures() -> None:
@@ -68,6 +96,8 @@ def _status_error(exc_type: type[APIStatusError], status: int) -> Exception:
     response = SimpleNamespace(
         status_code=status,
         headers={},
+        history=None,
+        next_request=None,
         request=SimpleNamespace(method="POST", url="http://llm/v1/models", headers={}),
         text='{"error": {"message": "provider text"}}',
     )
@@ -75,7 +105,7 @@ def _status_error(exc_type: type[APIStatusError], status: int) -> Exception:
 
 
 def _connection_error(exc_type: type[APIConnectionError]) -> Exception:
-    request = SimpleNamespace(method="POST", url="http://llm/v1/models")
+    request = SimpleNamespace(method="POST", url="http://llm/v1/models", headers={})
     return exc_type(request=cast(Any, request))
 
 
@@ -196,6 +226,77 @@ def test_list_models_explains_why_a_provider_cannot_answer(monkeypatch) -> None:
 
     assert models == []
     assert message == f"connection_error: {probes.OFFLINE_MESSAGE}"
+
+
+def test_list_models_and_health_never_raise_on_an_empty_api_key(monkeypatch) -> None:
+    # The real SDK refuses an empty key at construction; the probes' contract
+    # is to report that, never raise it through the route or the chat gate.
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+
+    models, message = asyncio.run(probes.list_models("http://llm/v1", ""))
+
+    assert models == []
+    assert message is not None and message.startswith("auth:")
+
+    healthy, health_message = asyncio.run(probes.check_llm_health("http://llm/v1", "", "model"))
+
+    assert healthy is False
+    assert health_message.startswith("auth:")
+
+
+def test_probe_client_construction_failure_is_reported_not_raised(monkeypatch) -> None:
+    class _RaisingOpenAI:
+        def __init__(self, **kwargs: Any) -> None:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _RaisingOpenAI)
+
+    models, message = asyncio.run(probes.list_models("http://llm", "key"))
+    healthy, health_message = asyncio.run(probes.check_llm_health("http://llm", "key", "model"))
+
+    assert (models, message) == ([], "error: boom")
+    assert (healthy, health_message) == (False, "error: boom")
+
+
+def test_classify_llm_error_treats_missing_credentials_as_auth() -> None:
+    from openai import OpenAIError
+
+    status, _detail = probes.classify_llm_error(
+        OpenAIError("Missing credentials. Please pass an `api_key`")
+    )
+
+    assert status == "auth"
+
+
+def test_probe_checked_at_is_wall_clock_not_monotonic(monkeypatch) -> None:
+    from datetime import datetime, timezone
+
+    class _Models:
+        async def list(self) -> Any:
+            return []
+
+    class _FakeOpenAI:
+        def __init__(self, **kwargs: Any) -> None:
+            self.models = _Models()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc: Any) -> None:
+            return None
+
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
+    probes.invalidate_probe_cache()
+
+    before = datetime.now(timezone.utc)
+    result = asyncio.run(probes.probe_llm_health("http://llm", "key", "model", now=lambda: 12345.6))
+    after = datetime.now(timezone.utc)
+
+    checked_at = datetime.fromisoformat(result["checked_at"])
+    assert before <= checked_at <= after
 
 
 def test_defaults_read_environment(monkeypatch) -> None:

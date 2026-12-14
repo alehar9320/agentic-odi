@@ -15,6 +15,7 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import sqlite3
@@ -98,10 +99,11 @@ class Report:
 
 
 def _redact(text: str) -> str:
-    """Remove credentials: URL userinfo and the value of the API key."""
+    """Remove credentials: URL userinfo, secret URL params, and the API key value."""
     if not text:
         return text
     cleaned = _redact_userinfo(text)
+    cleaned = _redact_url_secrets(cleaned)
     secret = api_key()
     if secret:
         cleaned = cleaned.replace(secret, "***")
@@ -109,8 +111,11 @@ def _redact(text: str) -> str:
 
 
 def _redact_userinfo(text: str) -> str:
-    parts = urllib.parse.urlsplit(text)
-    if parts.scheme and parts.netloc and "@" in parts.netloc:
+    try:
+        parts = urllib.parse.urlsplit(text)
+    except ValueError:
+        parts = None
+    if parts is not None and parts.scheme and parts.netloc and "@" in parts.netloc:
         netloc = parts.netloc.rsplit("@", 1)[1]
         return urllib.parse.urlunsplit(
             (parts.scheme, f"***@{netloc}", parts.path, parts.query, parts.fragment)
@@ -119,6 +124,88 @@ def _redact_userinfo(text: str) -> str:
     import re
 
     return re.sub(r"(https?://)[^/@\s]+@", r"\1***@", text)
+
+
+_SECRET_PARAM_TOKENS = frozenset(
+    {"key", "token", "secret", "password", "passwd", "auth", "credential", "credentials"}
+)
+_SECRET_PARAM_NAMES = frozenset(
+    {"password", "passwd", "secret", "accesstoken", "authtoken", "csrftoken", "clientsecret"}
+)
+_URL_RE = re.compile(r"https?://[^\s<>\"']+")
+
+
+def _is_secret_param(name: str) -> bool:
+    lowered = name.lower()
+    squashed = re.sub(r"[^a-z0-9]", "", lowered)
+    if squashed.endswith(("apikey", "accesskey", "privatekey")):
+        return True
+    if squashed in _SECRET_PARAM_NAMES:
+        return True
+    parts = set(re.split(r"[^a-z0-9]+", lowered))
+    parts |= {
+        part.lower() for part in re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z][a-z0-9]*|[a-z0-9]+", name)
+    }
+    return bool(parts & _SECRET_PARAM_TOKENS)
+
+
+def _scrub_param_pairs(text: str) -> str:
+    """Replace values of secret-named ``key=value`` pairs; preserve the rest byte-identical."""
+    if "=" not in text:
+        return text
+    segments: list[str] = []
+    for segment in text.split("&"):
+        key, separator, _value = segment.partition("=")
+        if separator and _is_secret_param(urllib.parse.unquote_plus(key)):
+            segments.append(f"{key}=***")
+        else:
+            segments.append(segment)
+    return "&".join(segments)
+
+
+def _scrub_malformed_url_secrets(raw: str) -> str:
+    """Scrub secret query/fragment params when ``urlsplit`` rejects the authority."""
+    q_idx = raw.find("?")
+    f_idx = raw.find("#")
+    if f_idx != -1 and (q_idx == -1 or f_idx < q_idx):
+        return f"{raw[:f_idx]}#{_scrub_param_pairs(raw[f_idx + 1 :])}"
+    if q_idx != -1:
+        prefix = raw[:q_idx]
+        if f_idx != -1:
+            query = raw[q_idx + 1 : f_idx]
+            fragment = raw[f_idx + 1 :]
+            return f"{prefix}?{_scrub_param_pairs(query)}#{_scrub_param_pairs(fragment)}"
+        return f"{prefix}?{_scrub_param_pairs(raw[q_idx + 1 :])}"
+    return raw
+
+
+def _redact_url_secrets(text: str) -> str:
+    """Scrub secret query/fragment params from every http(s) URL in the text."""
+
+    def _clean(match: re.Match[str]) -> str:
+        raw = match.group(0)
+        trailing = ""
+        while raw and raw[-1] in ".,;:!?)":
+            trailing = raw[-1] + trailing
+            raw = raw[:-1]
+        try:
+            parts = urllib.parse.urlsplit(raw)
+        except ValueError:
+            return _scrub_malformed_url_secrets(raw) + trailing
+        if not parts.query and "=" not in parts.fragment:
+            return match.group(0)
+        cleaned = urllib.parse.urlunsplit(
+            (
+                parts.scheme,
+                parts.netloc,
+                parts.path,
+                _scrub_param_pairs(parts.query),
+                _scrub_param_pairs(parts.fragment),
+            )
+        )
+        return cleaned + trailing
+
+    return _URL_RE.sub(_clean, text)
 
 
 def _environment() -> dict[str, Any]:
