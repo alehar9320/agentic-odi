@@ -1689,6 +1689,7 @@ async def search_outcomes_api(
     try:
         return _service(request).search_outcomes(**arguments)
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/outcomes/search")')
         raise _as_http_error(exc) from exc
 
 
