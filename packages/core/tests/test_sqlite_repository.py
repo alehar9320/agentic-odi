@@ -206,17 +206,19 @@ def test_unknown_event_types_are_logged_once_per_type(tmp_path, caplog) -> None:
 
 
 def test_funnel_events_replay_silently_without_warnings(tmp_path, caplog) -> None:
-    # FUNNEL_EVENT is a known non-entity type: replay ignores it by design
-    # (the funnel reader reads it from the store), so it must not warn --
-    # every CLI sync would otherwise print the warning into command output.
+    # FUNNEL_EVENT and FUNNEL_RESET are known non-entity types: replay ignores
+    # them by design (the funnel reader reads them from the store), so neither
+    # may warn -- `stats reset` writes FUNNEL_RESET, and a warning there would
+    # land in that command's output.
     db_path = str(tmp_path / "odi.db")
     repo = SQLiteRepository(db_path)
     repo.store.append("FUNNEL_EVENT", {"name": "job_created"})
+    repo.store.append("FUNNEL_RESET", {})
 
     with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
         reloaded = SQLiteRepository(db_path)
 
-    assert not [r for r in caplog.records if "FUNNEL_EVENT" in r.getMessage()]
+    assert not [r for r in caplog.records if "FUNNEL_" in r.getMessage()]
     assert reloaded.list_jobs() == []
 
 

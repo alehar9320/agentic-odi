@@ -16,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 from agentic_odi_core.errors import ConflictError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE, Event
+from agentic_odi_core.funnel import FUNNEL_EVENT, FUNNEL_RESET
 from agentic_odi_core.intent_store import IntentStore
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
@@ -84,11 +85,13 @@ _DERIVED_EVENT_TYPES = frozenset(
     }
 )
 
-#: Non-entity events that share the log by design. FUNNEL_EVENT analytics are
+#: Non-entity events that share the log by design. Funnel analytics are
 #: replayed straight from the store by the funnel reader; repository replay
 #: intentionally does nothing with them (and must not warn -- every CLI
-#: command that syncs would otherwise print it).
-_IGNORED_EVENT_TYPES = frozenset({"FUNNEL_EVENT"})
+#: command that syncs would otherwise print it). Both funnel types are listed:
+#: ``FUNNEL_RESET`` is written by ``stats reset``, so leaving it out warns on
+#: an ordinary command and pollutes its output.
+_IGNORED_EVENT_TYPES = frozenset({FUNNEL_EVENT, FUNNEL_RESET})
 
 
 class SQLiteRepository(Repository):
