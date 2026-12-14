@@ -89,11 +89,14 @@ Nothing in the Studio can fabricate a signal: the three example signals live
 only in `apps/studio/src/components/notifications/__fixtures__/signals.ts`,
 imported by tests, never by the app.
 
-A signal and the write it announces land together or not at all (#473):
-service methods that write an entity and emit its signal run inside
-`Repository.transaction()` (the `@_transactional` decorator in
-`services.py`; `promote_evidence`, `add_job`, `update_outcome`,
-`update_step`, `save_segment`, survey import/commit, candidate merge).
+A signal and the write it announces land together or not at all (#473).
+These service methods run inside `Repository.transaction()` (the
+`@_transactional` decorator in `services.py`): `promote_evidence`,
+`add_job`, `update_outcome`, `update_step`, `save_segment`, survey
+import/commit, and candidate merge. Methods outside that list (for
+example `add_step`, `add_evidence`, `propose_strategy`) still write
+their record first and announce it second, so a failed signal write
+there leaves the record behind.
 On SQLite the block is one `BEGIN IMMEDIATE` transaction
 (`IntentStore.write_transaction` in `intent_store.py`) — the single
 writer serializes concurrent batches and readers see all-or-none; on
