@@ -68,6 +68,11 @@ log = logging.getLogger(__name__)
 #: missing must not be able to loop forever.
 MAX_TOOL_ROUNDS = 3
 
+#: Bounds on MCP calls inside a turn (#1421): a hung server must surface a
+#: clean error frame instead of pinning the SSE stream forever.
+MCP_LIST_TOOLS_TIMEOUT_S = 10.0
+MCP_TOOL_CALL_TIMEOUT_S = 30.0
+
 #: Local tools deliberately handled without a write approval: rendering a UI
 #: and suggesting a memory observation retain their existing conversation flow.
 _LOCAL_UNGATED_TOOLS = frozenset({"remember", RENDER_UI_TOOL})
@@ -985,9 +990,14 @@ async def _turn_frames(
     evidence = EvidenceIndex(resolver=_local_evidence_resolver(local_service))
 
     async with AsyncExitStack() as stack:
+        _close_llm = getattr(llm_client, "close", None)
+        if _close_llm is not None:
+            stack.push_async_callback(_close_llm)
         try:
             mcp_client = await stack.enter_async_context(McpClient(request.mcp_url))
-            mcp_tools = await mcp_client.list_tools()
+            mcp_tools = await asyncio.wait_for(
+                mcp_client.list_tools(), timeout=MCP_LIST_TOOLS_TIMEOUT_S
+            )
         except Exception as exc:  # noqa: BLE001
             # The reason stays in the log: the client gets the request id.
             log.exception("MCP server unavailable (request_id=%s)", request_id)
@@ -1205,7 +1215,10 @@ async def _turn_frames(
                                 yield frame("ui", {"id": f"ui-{ui_count}", "spec": arguments})
                     else:
                         try:
-                            result = await mcp_client.call_tool(name, arguments)
+                            result = await asyncio.wait_for(
+                                mcp_client.call_tool(name, arguments),
+                                timeout=MCP_TOOL_CALL_TIMEOUT_S,
+                            )
                             result_str = tool_result_text(result)
                         except Exception as exc:  # noqa: BLE001
                             result_str = f"Error calling {name}: {exc}"
