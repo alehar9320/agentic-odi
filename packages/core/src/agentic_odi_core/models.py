@@ -177,6 +177,7 @@ def explain_opportunity_score(
     importance: float | None, satisfaction: float | None
 ) -> dict[str, Any]:
     """Explain how an opportunity score is computed.
+
     Returns the algebra behind the number: the two inputs, the gap between
     them, the score, and the threshold it is measured against. ``None`` for
     either input is reported as an absent input, never as a zero.

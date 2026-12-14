@@ -1710,8 +1710,10 @@ class LocalBackend(Backend):
             "value": measurement.value,
             "observed_at": measurement.observed_at,
         }
+
     def _explain_opportunity(self, args: dict[str, Any]) -> dict[str, Any]:
         from agentic_odi_core import explain_opportunity_score
+
         importance = args["importance"]
         satisfaction = args["satisfaction"]
         if not (1.0 <= importance <= 10.0) or not (1.0 <= satisfaction <= 10.0):

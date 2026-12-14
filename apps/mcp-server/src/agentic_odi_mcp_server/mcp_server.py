@@ -63,7 +63,6 @@ from agentic_odi_core import (
     capability_summary,
     compute_opportunity_score,
     configure_logging,
-    explain_opportunity_score,
     error_envelope,
     evaluate_outcome_statement,
     evidence_not_found,
