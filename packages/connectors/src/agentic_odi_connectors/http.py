@@ -203,6 +203,45 @@ class ConnectorHTTPClient:
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
         return await self._request("POST", url, **kwargs)
 
+    async def read_bytes(
+        self, method: str, url: str, *, max_bytes: int, **kwargs: Any
+    ) -> tuple[int, bytes]:
+        """Send one request and return its status and body.
+
+        The body is streamed and abandoned as soon as it exceeds ``max_bytes``,
+        so an endpoint that never ends cannot exhaust memory. Retries follow
+        the same budget and rules as :meth:`_request`.
+        """
+        idempotent = method.upper() in IDEMPOTENT_METHODS
+        attempt = 0
+        while True:
+            try:
+                request = self.client.build_request(method, url, **kwargs)
+                response = await self.client.send(request, stream=True)
+            except httpx.TransportError as exc:
+                if (
+                    not _transport_error_is_replayable(exc, idempotent=idempotent)
+                    or attempt >= self.retries
+                ):
+                    raise
+                await self._sleep(_backoff_delay(attempt))
+                attempt += 1
+                continue
+            try:
+                if response.status_code in RETRY_STATUSES and attempt < self.retries:
+                    delay = _retry_after_seconds(response)
+                    await self._sleep(delay if delay is not None else _backoff_delay(attempt))
+                    attempt += 1
+                    continue
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > max_bytes:
+                        raise ValueError(f"response from {url} exceeds {max_bytes} bytes")
+                return response.status_code, bytes(body)
+            finally:
+                await response.aclose()
+
     async def aclose(self) -> None:
         await self.client.aclose()
 

@@ -12,9 +12,10 @@ import json
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+from agentic_odi_connectors.http import new_http_client
 from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
@@ -27,6 +28,11 @@ from agentic_odi_connectors.protocol import Connector
 
 FetchResult = tuple[int, bytes]
 Fetcher = Callable[[str, str, dict[str, str], bytes | None, float], FetchResult]
+AsyncFetcher = Callable[[str, str, dict[str, str], bytes | None, float], Awaitable[FetchResult]]
+
+#: Only these schemes may be requested. A ``file://`` URL would otherwise let a
+#: connector config read local files through the same fetch path.
+ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
 
 # Health probes are harmless but not free: the studio polls connectors often,
 # and two probes within half a minute would report the same system.
@@ -91,6 +97,20 @@ MAX_PAGES = 100
 MAX_RESPONSE_BYTES = 10_000_000
 
 
+def _validate_http_url(url: str) -> str:
+    """Reject any URL whose scheme is not ``http`` or ``https``."""
+    try:
+        scheme = urllib.parse.urlsplit(url).scheme.lower()
+    except ValueError as exc:
+        raise ValueError(f"invalid URL {url!r}: {exc}") from exc
+    if scheme not in ALLOWED_URL_SCHEMES:
+        raise ValueError(
+            f"unsupported URL scheme {scheme!r} in {url!r}; "
+            f"only {sorted(ALLOWED_URL_SCHEMES)} are allowed"
+        )
+    return url
+
+
 def _default_fetch(
     method: str,
     url: str,
@@ -98,12 +118,33 @@ def _default_fetch(
     body: bytes | None,
     timeout: float,
 ) -> FetchResult:
+    _validate_http_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
     with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
         payload = response.read(MAX_RESPONSE_BYTES + 1)
         if len(payload) > MAX_RESPONSE_BYTES:
             raise ValueError(f"response from {url} exceeds {MAX_RESPONSE_BYTES} bytes")
         return int(response.status), payload
+
+
+async def _default_async_fetch(
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    body: bytes | None,
+    timeout: float,
+) -> FetchResult:
+    """Fetch through the pooled async client, bounded and scheme-checked."""
+    _validate_http_url(url)
+    async with new_http_client() as client:
+        return await client.read_bytes(
+            method,
+            url,
+            max_bytes=MAX_RESPONSE_BYTES,
+            headers=headers,
+            content=body,
+            timeout=timeout,
+        )
 
 
 def _origin(url: str) -> tuple[str, str, int] | None:
@@ -149,24 +190,29 @@ class RestConnector(Connector):
         *,
         kind: str | None = None,
         fetcher: Fetcher | None = None,
+        async_fetcher: AsyncFetcher | None = None,
     ) -> None:
+        _validate_http_url(settings.url)
         self.name = name
         self.settings = settings
         self.kind = kind or type(self).kind
-        self._fetch = fetcher or _default_fetch
+        # A synchronous fetcher is the injectable test seam; production uses
+        # the pooled async client so ingest never blocks the event loop.
+        self._fetch = fetcher
+        self._async_fetch = async_fetcher or _default_async_fetch
 
-    def _request(self, url: str | None = None) -> FetchResult:
+    async def _request(self, url: str | None = None) -> FetchResult:
+        target = url or self.settings.url
+        _validate_http_url(target)
         body = None
         headers = dict(self.settings.headers)
         if self.settings.json_body is not None:
             body = json.dumps(self.settings.json_body).encode("utf-8")
             headers.setdefault("Content-Type", "application/json")
-        return self._fetch(
-            self.settings.method,
-            url or self.settings.url,
-            headers,
-            body,
-            self.settings.timeout,
+        if self._fetch is not None:
+            return self._fetch(self.settings.method, target, headers, body, self.settings.timeout)
+        return await self._async_fetch(
+            self.settings.method, target, headers, body, self.settings.timeout
         )
 
     def _next_url(self, payload: Any) -> str | None:
@@ -243,7 +289,7 @@ class RestConnector(Connector):
         """
         url = self._item_url(external_id)
         try:
-            status, body = self._request(url)
+            status, body = await self._request(url)
         except Exception:  # noqa: BLE001
             return None
         if not 200 <= status < 300:
@@ -291,7 +337,7 @@ class RestConnector(Connector):
         if cached is not None:
             return cached
         try:
-            status, _ = self._request()
+            status, _ = await self._request()
         except Exception as exc:  # noqa: BLE001
             result = HealthStatus(ok=False, message=str(exc))
         else:
@@ -310,7 +356,7 @@ class RestConnector(Connector):
         seen: set[str] = set()
         for _ in range(MAX_PAGES):
             try:
-                status, body = self._request(url)
+                status, body = await self._request(url)
             except Exception as exc:  # noqa: BLE001
                 batch.errors.append(str(exc))
                 return batch
