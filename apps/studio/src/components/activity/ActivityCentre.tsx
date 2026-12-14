@@ -11,7 +11,6 @@ import { nowIso } from "../../bff/id";
 import { openLocalStore } from "../../bff/store/openStore";
 import type { LocalStore, StoredNotice } from "../../bff/store/types";
 import {
-  daySectionLabel,
   formatClockTime,
   formatExactTime,
   groupByDay,

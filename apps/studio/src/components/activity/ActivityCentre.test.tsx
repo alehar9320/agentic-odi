@@ -5,7 +5,7 @@ import "fake-indexeddb/auto";
 
 import { ActivityCentre, recordNotice } from "./ActivityCentre";
 import { openLocalStore } from "../../bff/store/openStore";
-import type { StoredNotice } from "../../bff/store/types";
+import type { LocalStore, StoredNotice } from "../../bff/store/types";
 
 function baseNotice(overrides: Partial<StoredNotice> = {}): StoredNotice {
   return {
@@ -30,7 +30,7 @@ async function seedStore(notices: StoredNotice[]) {
 }
 
 describe("recordNotice", () => {
-  let store: ReturnType<typeof openLocalStore>;
+  let store: LocalStore;
 
   beforeEach(async () => {
     store = await openLocalStore();
@@ -115,7 +115,7 @@ describe("recordNotice", () => {
 });
 
 describe("ActivityCentre", () => {
-  let store: ReturnType<typeof openLocalStore>;
+  let store: LocalStore;
 
   beforeEach(async () => {
     store = await openLocalStore();
@@ -187,9 +187,9 @@ describe("ActivityCentre", () => {
     render(<ActivityCentre open={true} onClose={() => undefined} />);
     await waitFor(() => expect(screen.getByText("Mark all read")).toBeInTheDocument());
     fireEvent.click(screen.getByText("Mark all read"));
-    await waitFor(() => {
-      const notices = store.listNotices();
-      return notices.then((list) => list.every((n) => n.read));
+    await waitFor(async () => {
+      const notices = await store.listNotices();
+      return notices.every((n) => n.read);
     });
     expect((await store.listNotices()).every((n) => n.read)).toBe(true);
   });
