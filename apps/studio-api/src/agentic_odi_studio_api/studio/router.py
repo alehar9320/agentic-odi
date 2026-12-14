@@ -1820,6 +1820,7 @@ def import_outcomes_api(
     except StudioHTTPError:
         raise
     except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.post("/outcomes/import")')
         raise _as_http_error(exc) from exc
     return report.as_dict()
 
