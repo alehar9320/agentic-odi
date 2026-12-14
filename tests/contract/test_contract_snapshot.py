@@ -1546,6 +1546,56 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["name", "schedule_expression"],
                 "type": "object",
             },
+            "search_outcomes": {
+                "additionalProperties": False,
+                "properties": {
+                    "confidence": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "max_score": {
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
+                        "default": None,
+                    },
+                    "min_score": {
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
+                        "default": None,
+                    },
+                    "offset": {"default": 0, "type": "integer"},
+                    "sort": {"default": "opportunity_score", "type": "string"},
+                    "stage": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "tags": {
+                        "anyOf": [
+                            {"items": {"type": "string"}, "type": "array"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                    },
+                    "text": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "theme_ids": {
+                        "anyOf": [
+                            {"items": {"type": "string"}, "type": "array"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                    },
+                },
+                "type": "object",
+            },
             "segment_market": {
                 "additionalProperties": False,
                 "properties": {
@@ -2935,6 +2985,26 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The created scheduled work item.",
                 "stage": None,
                 "summary": "Schedule agent work with a cron or one-shot expression.",
+            },
+            "search_outcomes": {
+                "arguments": [
+                    "confidence",
+                    "job_id",
+                    "limit",
+                    "max_score",
+                    "min_score",
+                    "offset",
+                    "sort",
+                    "stage",
+                    "tags",
+                    "text",
+                    "theme_ids",
+                ],
+                "effect": "read",
+                "required": [],
+                "returns": "Items, the pre-pagination total, and facet counts for the current filters.",
+                "stage": "2",
+                "summary": "Narrow the outcome library by text, stage, theme, confidence, and score band.",
             },
             "segment_market": {
                 "arguments": ["job_id", "people"],
