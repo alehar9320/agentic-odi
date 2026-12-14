@@ -103,6 +103,28 @@ def test_expired_buffer_is_no_longer_resumable() -> None:
     asyncio.run(_run())
 
 
+def test_starting_a_turn_purges_buffers_past_their_ttl() -> None:
+    async def _agen() -> Any:
+        yield 'event: delta\ndata: {"text":"hi"}\n\n'
+
+    async def _run() -> None:
+        stale = chat.start_turn_stream("turn-stale", _agen())
+        assert stale.task is not None
+        await stale.task
+        stale.finished_at = time.monotonic() - chat.RESUME_BUFFER_TTL_SECONDS - 1
+
+        fresh = chat.start_turn_stream("turn-fresh", _agen())
+        assert fresh.task is not None
+        await fresh.task
+
+        # The sweep runs on the next turn: retention stays bounded even when
+        # nobody asks for the expired id again.
+        assert "turn-stale" not in chat._TURN_STREAMS
+        assert "turn-fresh" in chat._TURN_STREAMS
+
+    asyncio.run(_run())
+
+
 def test_buffer_pump_assigns_ids_and_drain_is_exclusive() -> None:
     async def _agen() -> Any:
         yield 'event: status\ndata: {"phase":"model"}\n\n'

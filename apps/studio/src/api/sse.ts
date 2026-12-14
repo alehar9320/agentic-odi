@@ -26,6 +26,13 @@ export function createSseParser(): SseParser {
   let ended = false;
 
   function dispatch(events: RawSseEvent[]): void {
+    // The last event ID advances when a frame is dispatched, never when its
+    // `id:` line alone arrives (SSE spec, "dispatch the event" step 1). A drop
+    // mid-frame must therefore resume from the last complete frame, so the
+    // replay can resend the frame it cut in half (#344).
+    if (frameId !== undefined) {
+      lastEventId = frameId;
+    }
     if (dataLines.length === 0) {
       eventType = "";
       frameId = undefined;
@@ -72,7 +79,6 @@ export function createSseParser(): SseParser {
       eventType = value;
     } else if (field === "id") {
       if (!value.includes("\0")) {
-        lastEventId = value;
         frameId = value;
       }
     } else if (field === "retry") {

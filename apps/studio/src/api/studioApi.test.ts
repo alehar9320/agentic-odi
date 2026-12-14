@@ -313,6 +313,48 @@ describe("streamChat", () => {
     expect(calls[1].lastEventId).toBe("a1:2");
   });
 
+  it("resumes from the last complete frame when the drop splits a frame", async () => {
+    const encoder = new TextEncoder();
+    // The socket dies inside frame 2, after its `id:` line. Frame 2 must be
+    // replayed in full (not skipped as already seen) and its partial data must
+    // not be merged into the replay, which would emit a spurious error.
+    const first =
+      'retry: 1\nid: a1:1\nevent: delta\ndata: {"text":"Hel"}\n\n' +
+      'id: a1:2\nevent: delta\ndata: {"te';
+    const rest =
+      'id: a1:2\nevent: delta\ndata: {"text":"llo"}\n\n' +
+      'id: a1:3\nevent: message\ndata: {"content":"Hello"}\n\n';
+    const calls: { url: string; lastEventId: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: String(input),
+          lastEventId: (init?.headers as Record<string, string> | undefined)?.["Last-Event-ID"],
+        });
+        if (calls.length === 1) {
+          return new Response(droppingStream(encoder, first), {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        }
+        return new Response(rest, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const seen: string[] = [];
+    await streamChat(
+      { base_url: "", api_key: "", model: "", mcp_url: "", messages: [], assistant_id: "a1" },
+      (event) => seen.push(`${event.event}:${event.id ?? ""}`),
+    );
+
+    expect(seen).toEqual(["delta:a1:1", "delta:a1:2", "message:a1:3"]);
+    expect(calls[1].lastEventId).toBe("a1:1");
+  });
+
   it("reports one error instead of resuming forever when the sidecar stays down", async () => {
     const encoder = new TextEncoder();
     const first = 'retry: 1\nid: a1:1\nevent: delta\ndata: {"text":"Hel"}\n\n';
