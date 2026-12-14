@@ -412,6 +412,59 @@ def test_job_delete_cascades_interviews_and_quotes(tmp_path) -> None:
         assert repo.list_outcome_candidates() == []
 
 
+def test_clear_empties_every_entity_surface(repo: Repository) -> None:
+    from agentic_odi_core.mapping import OutcomeProposal
+    from agentic_odi_core.models import Brief, Conversation, Message, Observation, Study
+
+    _seed_entities(repo)
+    repo.add_proposal(
+        OutcomeProposal(
+            id="p1",
+            evidence_id="ev-1",
+            statement="Minimize the time it takes to onboard",
+            direction=Direction.MINIMIZE,
+            confidence=0.8,
+            rationale="Repeated across interviews",
+            source_name="Interview 1",
+        )
+    )
+    repo.add_study(Study(id="s1", job_id="job-1", name="Onboarding wave", wave=1))
+    repo.add_conversation(Conversation(id="c1", title="Onboarding chat"))
+    repo.add_message(Message(id="m1", conversation_id="c1", role="user", content="hello"))
+    repo.add_observation(Observation(id="o1", text="Prefers concise briefs"))
+    repo.save_brief(Brief(product_name="Agentic ODI"))
+
+    repo.clear()
+
+    assert repo.list_proposals() == []
+    assert repo.list_studies() == []
+    assert repo.list_conversations() == []
+    assert repo.list_messages("c1") == []
+    assert repo.list_observations() == []
+    assert repo.get_brief() is None
+    assert repo.list_jobs() == []
+    assert repo.last_event_id() == 0
+    assert repo.last_input_event_id() == 0
+
+
+def test_clear_resets_every_in_memory_state_attribute() -> None:
+    repo = InMemoryRepository()
+    empty = InMemoryRepository()
+    for name, value in vars(repo).items():
+        if isinstance(value, dict):
+            value[object()] = object()
+        elif isinstance(value, list):
+            value.append(object())
+        elif isinstance(value, int):
+            setattr(repo, name, 42)
+        else:
+            raise AssertionError(f"Unexpected state attribute type on InMemoryRepository: {name}")
+
+    repo.clear()
+
+    assert vars(repo) == vars(empty)
+
+
 @pytest.mark.parametrize(
     "entity",
     [

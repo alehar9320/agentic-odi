@@ -1555,13 +1555,15 @@ class InMemoryRepository:
 
     def clear(self) -> None:
         #: The event-sourced store empties its log and restarts numbering, so the
-        #: counter starts over with it.
+        #: counter starts over with it. Every state dict declared in __init__
+        #: is emptied here, in declaration order -- a field added there
+        #: without a clear here resurrects on reload (parity-pinned).
         self._last_event_id = 0
         self._last_input_event_id = 0
         self.jobs.clear()
-        self.scheduled_work.clear()
         self.steps.clear()
         self.outcomes.clear()
+        self.proposals.clear()
         self.customer_outcomes.clear()
         self.alternatives.clear()
         self.alternative_links.clear()
@@ -1569,24 +1571,25 @@ class InMemoryRepository:
         self.decisions.clear()
         self.bets.clear()
         self.score_snapshots.clear()
-        self.candidates.clear()
         self.extracted_candidates.clear()
         self.decision_records.clear()
         self.bet_records.clear()
         self.measurements.clear()
         self.signals.clear()
-        self.score_snapshots.clear()
+        self.scheduled_work.clear()
         self.survey_input_sets.clear()
         self.segments.clear()
         self.strategies.clear()
+        self.candidates.clear()
+        self.outcome_candidates.clear()
+        self.v2mom.clear()
+        self.studies.clear()
+        self.conversations.clear()
+        self.messages.clear()
+        self.observations.clear()
+        self.brief.clear()
         self.interviews.clear()
         self.quotes.clear()
-        self.outcome_candidates.clear()
-        self.candidates.clear()
-
-        self.candidates.clear()
-        self.extracted_candidates.clear()
-        self.v2mom.clear()
         self.links.clear()
 
     def reload(self) -> None:
