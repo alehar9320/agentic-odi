@@ -59,6 +59,7 @@ isolation, and coverage rules stay in
 | `apps/cli/tests/test_memo_cli.py` | Tests for `odi decide memo` (M3-11/ALH-97). |
 | `apps/cli/tests/test_narrator.py` | Tests for the CLI narrator adapter (M3-04 / ALH-169). |
 | `apps/cli/tests/test_onboard.py` | Tests for first-run onboarding signal extraction and gating. |
+| `apps/cli/tests/test_outcome_search_cli.py` | ALH-194 (M2-02.1) — ``desired-outcomes search`` over the local backend. |
 | `apps/cli/tests/test_outcome_value_cli.py` | Tests for `odi desired-outcomes value` (W1/ALH-64). |
 | `apps/cli/tests/test_paths.py` | — |
 | `apps/cli/tests/test_persistence.py` | Acceptance test: every ODI entity survives a fresh repository. |
@@ -96,6 +97,7 @@ isolation, and coverage rules stay in
 | `apps/mcp-server/tests/test_import_side_effects.py` | Importing the MCP server must not build a store or touch the filesystem. |
 | `apps/mcp-server/tests/test_interviews.py` | MCP coverage for transcript import and the interview quote tools (A2). |
 | `apps/mcp-server/tests/test_odi.py` | — |
+| `apps/mcp-server/tests/test_outcome_search_tools.py` | ALH-194 (M2-02.1) — search_outcomes round-trips through the live MCP registry. |
 | `apps/mcp-server/tests/test_outcome_value_mcp.py` | W1/ALH-64: record what an opportunity is worth through MCP. |
 | `apps/mcp-server/tests/test_parity.py` | — |
 | `apps/mcp-server/tests/test_pillar3_tools.py` | Pillar 3 through the MCP registry: a strategy must name the paths it beat. |
@@ -121,6 +123,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_capability_routes.py` | The MCP health route and the capability probe must agree on one method. |
 | `apps/studio-api/tests/test_interview_import.py` | Router tests for importing a transcript from the thread (A2.2 / ALH-152). |
 | `apps/studio-api/tests/test_openapi_contract.py` | The committed Studio contract is generated, and its holes only close. |
+| `apps/studio-api/tests/test_outcome_search_api.py` | ALH-194 (M2-02.1) — the same narrowing through the sidecar as through the terminal. |
 | `apps/studio-api/tests/test_probe_cache.py` | Tests for the LLM probe TTL cache and the ``/api/health/llm`` response. |
 | `apps/studio-api/tests/test_score_batch.py` | Router tests for the batch scoring endpoint (A9 / ALH-22). |
 | `apps/studio-api/tests/test_studio_alternatives.py` | Alternatives CRUD and the three-state solution query through the Studio API (M2-07). |
@@ -465,6 +468,8 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_opportunity_score.py` | Regression tests for the ODI opportunity score. |
 | `packages/core/tests/test_outcome_mapping.py` | Tests for the evidence-to-outcome proposal engine (issue #80). |
 | `packages/core/tests/test_outcome_method.py` | Sample size and method travel with an outcome score. |
+| `packages/core/tests/test_outcome_search.py` | ALH-194 (M2-02.1) — one shared outcome query that the CLI and API both run. |
+| `packages/core/tests/test_outcome_search_contract.py` | ALH-194 — search_outcomes is a read on the contract surface, like the list reads. |
 | `packages/core/tests/test_outcome_trace_write.py` | Writing an outcome's V2MOM links at creation and update time (#590). |
 | `packages/core/tests/test_outcome_validation.py` | The outcome statement guard is enforced when an outcome is captured. |
 | `packages/core/tests/test_outcome_value.py` | Pin what an opportunity is worth (W1/ALH-64). |
@@ -522,6 +527,7 @@ isolation, and coverage rules stay in
 | `tests/contract/test_contract_snapshot_drift.py` | ALH-61 / H1 — the snapshot gate must actually fail on each kind of drift. |
 | `tests/contract/test_mcp_contract.py` | Keep the live MCP surface in lockstep with the core contract. |
 | `tests/contract/test_no_unregistered_gitlinks.py` | Index gitlinks must be registered submodules with a url. |
+| `tests/contract/test_outcome_search_parity.py` | ALH-194 (M2-02.1) — one query, identical answers from the terminal and the sidecar. |
 | `tests/contract/test_protected_files.py` | Protected files must never be deleted on main. |
 | `tests/contract/test_workflow_analysis.py` | Workflow analysis job must exist and be required by ci-green. |
 | `tests/e2e/__init__.py` | — |
