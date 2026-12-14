@@ -3,7 +3,7 @@
 ## Flaw
 
 `odi survey import <csv>` reads the responses file in
-`apps/cli/src/agentic_odi_cli/survey.py::_read_rows` with
+`_read_rows` in `apps/cli/src/agentic_odi_cli/survey.py` with
 `open(path, newline="", encoding="utf-8")` and catches only `OSError`.
 
 Verified first-hand against `origin/main`:
