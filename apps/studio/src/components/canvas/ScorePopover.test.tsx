@@ -60,6 +60,31 @@ describe("ScorePopover arithmetic", () => {
     expect(screen.getByText(/Underserved — above 10/)).toBeInTheDocument();
   });
 
+  it("celebrates crossing the underserved line and clears when it drops back", () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+
+    const formula = () => document.querySelector(".score-popover__formula");
+    const verdict = () => document.querySelector(".score-popover__verdict");
+    expect(formula()).not.toHaveClass("is-underserved");
+    expect(document.querySelector(".score-popover__spark")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.1" },
+    });
+
+    expect(formula()).toHaveClass("is-underserved");
+    expect(verdict()).toHaveClass("is-underserved");
+    expect(document.querySelector(".score-popover__spark")).not.toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "8" },
+    });
+
+    expect(formula()).not.toHaveClass("is-underserved");
+    expect(verdict()).not.toHaveClass("is-underserved");
+    expect(document.querySelector(".score-popover__spark")).toBeNull();
+  });
+
   it("clamps both inputs to the 1–10 range", () => {
     render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
 
@@ -89,6 +114,19 @@ describe("ScorePopover save", () => {
     // The panel is a portal to document.body, so it is read from there.
     await waitFor(() =>
       expect(document.querySelector(".score-popover__stored b")?.textContent).toBe("10.8"),
+    );
+  });
+
+  it("flashes the stored value green after a save lands", async () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Importance"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() =>
+      expect(document.querySelector(".score-popover__stored b.is-fresh")?.textContent).toBe(
+        "10.8",
+      ),
     );
   });
 

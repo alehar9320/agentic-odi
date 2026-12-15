@@ -320,6 +320,15 @@
   font-family: var(--mono);
   font-size: var(--text-base);
   color: var(--muted);
+  transition: border-color var(--motion-base) ease, background var(--motion-base) ease;
+}
+
+/* Crossing the underserved line is the moment the panel exists for: a warm
+   pulse acknowledges it once, without turning the arithmetic into a slot machine. */
+.score-popover__formula.is-underserved {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  animation: score-formula-cross var(--motion-slow) var(--ease-out);
 }
 
 .score-popover__formula b {
@@ -328,15 +337,39 @@
 }
 
 .score-popover__verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   margin: 0;
   font-size: var(--text-xs);
   color: var(--faint);
+}
+
+.score-popover__verdict.is-underserved {
+  color: var(--amber);
+  font-weight: 600;
+  animation: score-verdict-pop var(--motion-base) var(--ease-spring);
+}
+
+.score-popover__spark {
+  flex: none;
+  color: var(--amber);
 }
 
 .score-popover__stored {
   margin: 0;
   font-size: var(--text-sm);
   color: var(--muted);
+}
+
+.score-popover__stored b {
+  display: inline-block;
+}
+
+/* A landed save flashes the stored value green once. */
+.score-popover__stored b.is-fresh {
+  color: var(--green);
+  animation: score-saved-pop var(--motion-slow) var(--ease-spring);
 }
 
 .score-popover__mismatch {
@@ -360,4 +393,22 @@
   margin: 0;
   color: var(--red);
   font-size: var(--text-sm);
+}
+
+@keyframes score-formula-cross {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--amber) 32%, transparent); }
+  55% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--amber) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+@keyframes score-verdict-pop {
+  0% { transform: translateY(2px) scale(0.92); }
+  60% { transform: translateY(-1px) scale(1.04); }
+  100% { transform: none; }
+}
+
+@keyframes score-saved-pop {
+  0% { transform: scale(0.86); }
+  45% { transform: scale(1.18); }
+  100% { transform: scale(1); }
 }
