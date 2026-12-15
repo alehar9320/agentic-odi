@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { CanvasData } from "../types";
 import { SAMPLE_JOB_ID, SAMPLE_OUTCOME_ID, sampleRecordsForTour } from "../lib/sampleLoop";
 import {
+  isStarterRecordId,
   planSampleRemoval,
   removeSampleRecords,
   sampleRecordsIn,
+  starterRecordsIn,
   type SampleCleanupActions,
 } from "./sampleCleanup";
 
@@ -92,5 +94,68 @@ describe("sample cleanup", () => {
 
     expect(removed).toEqual([]);
     expect(ops.deleteJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("starter reference cleanup", () => {
+  const referenceCanvas: CanvasData = {
+    source: "local",
+    jobs: [{ id: "REF-yc-rfs-winter-2027-job-1" }, { id: "JOB-1" }],
+    steps: [{ id: "REF-yc-rfs-winter-2027-step-1" }],
+    outcomes: [
+      { id: "REF-yc-rfs-winter-2027-outcome-1" },
+      { id: "O-1" },
+    ] as CanvasData["outcomes"],
+    evidence: [{ id: "REF-yc-rfs-winter-2027-evidence-1" }] as CanvasData["evidence"],
+  };
+
+  it("recognises only ids this app minted for a reference", () => {
+    expect(isStarterRecordId("REF-yc-rfs-winter-2027-outcome-1")).toBe(true);
+    expect(isStarterRecordId("REF-x-1")).toBe(true);
+    expect(isStarterRecordId("JOB-1")).toBe(false);
+    expect(isStarterRecordId("O-1")).toBe(false);
+    expect(isStarterRecordId("REF-")).toBe(false);
+    expect(isStarterRecordId("REF-yc")).toBe(false);
+    expect(isStarterRecordId("MY-REF-thing-1")).toBe(false);
+  });
+
+  it("collects the reference's records and leaves the person's own alone", () => {
+    const records = starterRecordsIn(referenceCanvas);
+
+    expect(records.map((record) => record.id).sort()).toEqual([
+      "REF-yc-rfs-winter-2027-evidence-1",
+      "REF-yc-rfs-winter-2027-job-1",
+      "REF-yc-rfs-winter-2027-outcome-1",
+      "REF-yc-rfs-winter-2027-step-1",
+    ]);
+    expect(records.some((record) => record.id === "JOB-1" || record.id === "O-1")).toBe(false);
+  });
+
+  it("deletes every reference record and no user record, children first", async () => {
+    const ops = actions();
+
+    const removed = await removeSampleRecords(
+      planSampleRemoval(starterRecordsIn(referenceCanvas), sampleRecordsIn(referenceCanvas)),
+      ops,
+    );
+
+    expect(removed).toHaveLength(4);
+    expect(ops.removed.map((record) => record.id)).not.toContain("JOB-1");
+    expect(ops.removed.map((record) => record.id)).not.toContain("O-1");
+    expect(ops.deleteJob).toHaveBeenCalledTimes(1);
+    expect(ops.deleteJob).toHaveBeenCalledWith("REF-yc-rfs-winter-2027-job-1");
+  });
+
+  it("plans nothing for a canvas of the person's own work", () => {
+    expect(
+      starterRecordsIn({
+        source: "local",
+        jobs: [{ id: "JOB-1" }],
+        steps: [],
+        outcomes: [],
+        evidence: [],
+      }),
+    ).toEqual([]);
+    expect(starterRecordsIn(null)).toEqual([]);
   });
 });

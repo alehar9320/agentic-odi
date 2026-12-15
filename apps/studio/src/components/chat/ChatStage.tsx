@@ -18,9 +18,15 @@ import {
 } from "../../lib/commands";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import type { WorkspacePanelId } from "../../types";
+import type { StudioBrief, WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
+import {
+  planSampleRemoval,
+  removeSampleRecords,
+  sampleRecordsIn,
+  starterRecordsIn,
+} from "../../onboarding/sampleCleanup";
 import { BlockedReasonNote } from "../BlockedReasonNote";
 import { SearchIcon } from "../icons";
 import { ThreadElement } from "../../vendor/components/assistant/thread";
@@ -110,6 +116,11 @@ export function ChatStage({
     setupOpen,
     canvas,
     brief,
+    saveBrief,
+    deleteEvidence,
+    deleteJob,
+    deleteOutcome,
+    deleteStep,
     settings,
     mcpReachable,
     llmHealth,
@@ -125,8 +136,42 @@ export function ChatStage({
   // The provenance chip the rail already shows, reused here so the inquiry's
   // own bar says whether the board it describes is real or a sample (#737).
   const provenance = canvasStatus(canvas);
+  const reference = brief?.starter_reference ?? null;
   const [searchOpen, setSearchOpen] = useState(false);
+  const [clearingReference, setClearingReference] = useState(false);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  /**
+   * Leave the reference behind: delete every record it loaded, drop the
+   * reference from the brief, and open the interview for the person's own
+   * context. A failed delete still ends reference mode — a cleanup that cannot
+   * reach the sidecar must not trap someone in a canvas that is not theirs.
+   */
+  async function startOwnContext() {
+    if (!brief || clearingReference) {
+      return;
+    }
+    setClearingReference(true);
+    try {
+      const records = planSampleRemoval(starterRecordsIn(canvas), sampleRecordsIn(canvas));
+      if (records.length) {
+        await removeSampleRecords(records, {
+          deleteEvidence,
+          deleteOutcome,
+          deleteStep,
+          deleteJob,
+        });
+      }
+    } catch {
+      /* the brief still changes below */
+    } finally {
+      setClearingReference(false);
+    }
+    const own: StudioBrief = { ...brief };
+    delete own.starter_reference;
+    saveBrief(own);
+    openSetup();
+  }
 
   async function importFromComposer() {
     if (importing.current) {
@@ -373,6 +418,41 @@ export function ChatStage({
                 searchTriggerRef.current?.focus();
               }}
             />
+          ) : null}
+          {/* Reference mode says so above the thread, with the way out of it:
+              a person exploring a starter canvas should never mistake it for
+              their own board, and switching or leaving costs one click. */}
+          {reference ? (
+            <div className="mainstage__reference" role="group" aria-label="Starter reference">
+              <p className="mainstage__reference-line">
+                <span className="mainstage__reference-tag">
+                  {reference.source_label}
+                  {reference.batch ? ` · ${reference.batch}` : ""}
+                </span>
+                <span className="mainstage__reference-title">{reference.title}</span>
+                <a
+                  className="mainstage__reference-link"
+                  href={reference.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Source
+                </a>
+              </p>
+              <div className="mainstage__reference-actions">
+                <button type="button" className="quiet-action" onClick={openSetup}>
+                  Try another reference
+                </button>
+                <button
+                  type="button"
+                  className="quiet-action"
+                  onClick={() => void startOwnContext()}
+                  disabled={clearingReference}
+                >
+                  Start with my own context
+                </button>
+              </div>
+            </div>
           ) : null}
         </>
       }
