@@ -35,7 +35,7 @@ export interface IdentityBackfillState {
   stores: string[];
 }
 
-export type MetaValue = number | DrainLease | IdentityBackfillState;
+export type MetaValue = number | string | DrainLease | IdentityBackfillState;
 
 /**
  * The database shape, in one place: the store reads it and the migration
