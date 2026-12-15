@@ -64,6 +64,7 @@ export interface Outcome {
   interval_confidence_level?: number | null;
   interval_computed_at?: string | null;
   claim_check?: ClaimCheck | null;
+  theme_ids?: string[];
   evidence?: string;
   telemetry?: string;
   /** The V2MOM methods and measures this outcome advances. Empty means the outcome is unlinked. */
@@ -218,6 +219,15 @@ export interface Segment {
  * account of how the pass was run, when they have given it.
  */
 export type StudyStatus = "planned" | "fielding" | "closed";
+export interface Theme {
+  id: string;
+  job_id?: string | null;
+  parent_id?: string | null;
+  name: string;
+  description?: string | null;
+  ordinal: number;
+}
+
 
 export interface Study {
   id: string;
@@ -359,12 +369,20 @@ export interface ShareLink {
 
 export type StudioTheme = "light" | "dark";
 
+/**
+ * What the reader asked for, as opposed to what is painted. `undefined` and
+ * `"system"` behave the same way — follow the operating system — and the
+ * difference is kept because a person who chose *Follow the system* made a
+ * decision the Settings control must still show after a reload.
+ */
+export type StudioThemePreference = StudioTheme | "system";
+
 export interface StudioConfig {
   base_url: string;
   api_key: string;
   model_name: string;
   mcp_url: string;
-  theme?: StudioTheme;
+  theme?: StudioThemePreference;
 }
 
 export interface LlmHealth {
@@ -1038,6 +1056,47 @@ export interface Link {
   created_at: string;
 }
 
+/**
+ * The artifacts one query can reach: the ODI store's own records (jobs, steps,
+ * outcomes, evidence) and what the Studio has learned about the person
+ * (observations). These are the records the client already holds and every one
+ * of them has a surface that can focus it. Derived views (segments, strategy),
+ * the vision (#312, not stored yet), and saved theses stay out — a thesis is a
+ * local view of an outcome an outcome hit already covers.
+ */
+export type SearchKind = "job" | "step" | "outcome" | "evidence" | "observation";
+
+/** One matched record, with the words that matched it. */
+export interface SearchHit {
+  kind: SearchKind;
+  id: string;
+  /** The record's own name or statement, so a row reads without opening it. */
+  label: string;
+  /** Bounded context around the match, never a whole transcript. */
+  snippet: string;
+  /** Higher is a better match; the order the groups are drawn in. */
+  score: number;
+}
+
+/** One artifact's hits. A group with no hits is not returned. */
+export interface SearchGroup {
+  kind: SearchKind;
+  label: string;
+  hits: SearchHit[];
+}
+
+/**
+ * The answer to one query: hits grouped per artifact, the total before the cap,
+ * and whether anything was left out. `truncated` is what lets the box say a
+ * group was cut rather than pretending it showed everything.
+ */
+export interface SearchResponse {
+  query: string;
+  groups: SearchGroup[];
+  total: number;
+  truncated: boolean;
+}
+
 export interface ScheduledWork {
   id: string;
   name: string;
@@ -1182,4 +1241,15 @@ export interface SegmentProfile {
   top_overserved: SegmentOutcome[];
   measured_ratio: number | null;
   gaps: string[];
+}
+
+/**
+ * The sidecar's own liveness answer. `ok` says the process answered; `degraded`
+ * names the one thing that is wrong when it answered with a problem, which is
+ * not the same as being down.
+ */
+export interface SidecarLiveness {
+  ok: boolean;
+  degraded: { reason: string } | null;
+  checked_at: number;
 }

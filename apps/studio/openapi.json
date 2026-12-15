@@ -647,6 +647,40 @@
         "title": "BetStatus",
         "type": "string"
       },
+      "Body_import_outcomes_api_api_outcomes_import_post": {
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "sheet": {
+            "default": "",
+            "title": "Sheet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "job_id"
+        ],
+        "title": "Body_import_outcomes_api_api_outcomes_import_post",
+        "type": "object"
+      },
       "BriefResponse": {
         "description": "The standing brief, or null before anything was saved.",
         "properties": {
@@ -3644,6 +3678,69 @@
           }
         },
         "title": "StudioBrief",
+        "type": "object"
+      },
+      "Theme": {
+        "description": "A named branch of the outcome library — one level of a shallow tree.\n\nA theme groups outcomes by what they are about, so a library of 150 stays\nnavigable. The tree is two levels at most: a theme either stands alone or\nhangs under one parent, and a child of a child is refused. The parent\nitself lives in the store, so \"same scope, one level deep\" is the service's\ncheck; the model owns the one cycle it can see from inside a single row — a\ntheme cannot be its own parent.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What belongs under this theme, in the researcher's words",
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Job this theme organizes, or None for a workspace-wide theme that outcomes of any job may join",
+            "title": "Job Id"
+          },
+          "name": {
+            "description": "Short human label for the theme",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "ordinal": {
+            "default": 0,
+            "description": "Display order among its siblings",
+            "minimum": 0.0,
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The theme one level above this one, if any",
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "Theme",
         "type": "object"
       },
       "ThesisEnvelope": {
@@ -7852,6 +7949,47 @@
         "summary": "Post Outcome"
       }
     },
+    "/api/outcomes/import": {
+      "post": {
+        "description": "Import a spreadsheet of desired Outcomes into one Job.\n\nThe body is ``ImportReport``'s own dictionary — ``created`` with a line number\nand an outcome id per row, ``refused`` with the service's own sentence per bad\nrow, the theme names that matched nothing or matched two, the columns read and\nignored, and ``aborted`` when the server stopped answering — so the Studio\nshows what the terminal shows. A bad row is a 200 with a reason; a bad request\n(no file, an unknown job, a name that is not a spreadsheet this build can read)\nis the 422 or 404 or 400 every other outcome route gives.\n\nThe uploaded file's name picks the reader, the same way the terminal's does, so\na ``.xlsx`` needs no extra field; ``sheet`` names the tab when the workbook\nholds rows in more than one and refuses to guess.",
+        "operationId": "import_outcomes_api_api_outcomes_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_outcomes_api_api_outcomes_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Import Outcomes Api Api Outcomes Import Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Outcomes Api"
+      }
+    },
     "/api/outcomes/score-batch": {
       "post": {
         "description": "Score many outcomes in one request, one result per item.\n\nEach item is applied on its own, through the same\n:meth:`ODIService.update_outcome` the single-outcome route uses, so the\n1–10 bounds and the opportunity recompute cannot be bypassed. A bad row\nfails only itself: the rest of the batch still lands, and every item comes\nback with ``ok`` and either the updated ``outcome`` or the ``error`` that\nrefused it. This is the pass behind ``odi score`` and the Studio's\n``batch-scoring`` card, so one keypress and one click reach the same store.",
@@ -7913,6 +8051,235 @@
           }
         },
         "summary": "Score Batch"
+      }
+    },
+    "/api/outcomes/search": {
+      "get": {
+        "description": "Narrow the library the way the terminal does, and get the same answer.\n\nThe body is the contract's own ``{items, total, facets}``, so a query spelled\nthe same here and in ``agentic-odi desired-outcomes search`` returns identical\nids, totals, and facet counts. ``job_id`` is optional on purpose: searching\nacross every job is a request, not a missing parameter. ``include_children``\nlets each named theme stand for the themes filed under it too, which is the\nsame subtree the theme's rollup counts.",
+        "operationId": "search_outcomes_api_api_outcomes_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Text"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stage"
+            }
+          },
+          {
+            "in": "query",
+            "name": "theme_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Theme Ids"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confidence",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confidence"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tags",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tags"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Score"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Score"
+            }
+          },
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_children",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Children",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "opportunity_score",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Search Outcomes Api Api Outcomes Search Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Outcomes Api"
       }
     },
     "/api/outcomes/{outcome_id}": {
@@ -10685,6 +11052,73 @@
           }
         },
         "summary": "Get Studies"
+      }
+    },
+    "/api/themes": {
+      "get": {
+        "description": "M2's theme tree, same records under both backends.\n\nEmpty until the agent has run ``add_theme``: a theme names groups of\noutcomes, it is never typed into the canvas.",
+        "operationId": "get_themes_api_themes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Theme"
+                  },
+                  "title": "Response Get Themes Api Themes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Themes"
       }
     },
     "/api/theses": {

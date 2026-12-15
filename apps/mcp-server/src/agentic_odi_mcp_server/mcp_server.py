@@ -66,6 +66,7 @@ from agentic_odi_core import (
     error_envelope,
     evaluate_outcome_statement,
     evidence_not_found,
+    explain_opportunity_score,
     invalid_strategy_request,
     job_not_found,
     odi_schema,
@@ -1040,6 +1041,22 @@ def compute_opportunity(importance: float, satisfaction: float) -> str:
         )
     score = compute_opportunity_score(importance, satisfaction)
     return f"Opportunity score: {score:.2f}"
+
+
+@mcp.tool
+def explain_opportunity(importance: float, satisfaction: float) -> str:
+    """Explain the algebra behind an ODI opportunity score.
+
+    Returns the two inputs, their gap, the score, the 10 threshold, and whether
+    the result is underserved. It answers with arithmetic only: it does not
+    change the formula, and it stores nothing.
+    """
+    if not (1.0 <= importance <= 10.0) or not (1.0 <= satisfaction <= 10.0):
+        return _fail(
+            ValueOutOfRangeError("importance and satisfaction must be between 1.0 and 10.0")
+        )
+    explanation = explain_opportunity_score(importance, satisfaction)
+    return json.dumps(explanation)
 
 
 @mcp.tool
@@ -3113,6 +3130,173 @@ def get_traceability_report() -> str:
     it says so rather than returning three empty sections.
     """
     return json.dumps(get_service().traceability_report().as_dict())
+
+
+@mcp.tool
+def add_theme(
+    name: str,
+    job_id: str | None = None,
+    parent_id: str | None = None,
+    description: str | None = None,
+    ordinal: int = 0,
+) -> str:
+    """Name a group of related desired outcomes (M2-01).
+
+    A theme is a folder over the outcome library: two levels at most, and scoped
+    to one job — omit job_id for a workspace theme that outcomes of any job may
+    join.
+    """
+    try:
+        theme = get_service().add_theme(
+            name=name,
+            job_id=job_id,
+            parent_id=parent_id,
+            description=description,
+            ordinal=ordinal,
+        )
+    except JobNotFoundError as exc:
+        return _fail(exc, job_not_found(job_id or ""))
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps(theme.model_dump(mode="json"))
+
+
+@mcp.tool
+def rename_theme(
+    theme_id: str,
+    name: str | None = None,
+    description: str | None = None,
+    ordinal: int | None = None,
+    parent_id: str | None = None,
+) -> str:
+    """Rename a theme, edit its description or ordinal, or move it under another parent.
+
+    Omitted arguments stay unchanged; a theme that still has children cannot be
+    moved under a new parent, because that would bury them a third level down.
+    """
+    try:
+        theme = get_service().rename_theme(
+            theme_id, name=name, description=description, ordinal=ordinal, parent_id=parent_id
+        )
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps(theme.model_dump(mode="json"))
+
+
+@mcp.tool
+def delete_theme(theme_id: str) -> str:
+    """Delete a theme; its children move up and outcomes keep their other memberships."""
+    try:
+        return json.dumps(get_service().delete_theme(theme_id))
+    except OdiError as exc:
+        return _fail(exc)
+
+
+@mcp.tool
+def list_themes(job_id: str | None = None) -> str:
+    """List themes for a job, plus workspace themes that span jobs."""
+    themes = get_service().list_themes(job_id=job_id)
+    return json.dumps([theme.model_dump(mode="json") for theme in themes])
+
+
+@mcp.tool
+def get_theme_rollup(theme_id: str) -> str:
+    """Count what a theme and the themes filed under it hold (M2-01.2).
+
+    A theme stands for its whole branch: ``outcomes`` is one set of outcome ids
+    across the theme and its children, never the sum of their separate counts,
+    because an outcome filed in both would be counted twice. ``measured`` is the
+    subset with both scores recorded. When nothing in the branch is scored the
+    top fields come back null rather than a zero — an unscored theme has no
+    opportunity to name, and inventing one is the failure this rule exists to
+    prevent.
+    """
+    try:
+        rollup = get_service().theme_rollup(theme_id)
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps(rollup.as_dict())
+
+
+@mcp.tool
+def list_theme_rollups(job_id: str | None = None) -> str:
+    """Roll up every theme in scope, a parent before the themes under it (M2-01.2).
+
+    One read for a whole tree: a screen that needs every theme's counts takes
+    this rather than looping ``get_theme_rollup``, and the counts are computed
+    here, not in whatever is drawing the picture.
+    """
+    try:
+        rollups = get_service().list_theme_rollups(job_id=job_id)
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps([rollup.as_dict() for rollup in rollups])
+
+
+@mcp.tool
+def assign_theme(outcome_ids: list[str], theme_id: str) -> str:
+    """File outcomes under a theme; the whole call is refused if any outcome is unknown.
+
+    Every outcome must belong to the theme's job, unless the theme is a
+    workspace theme with no job of its own.
+    """
+    try:
+        outcomes = get_service().assign_theme(outcome_ids, theme_id)
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps([outcome.model_dump(mode="json") for outcome in outcomes])
+
+
+@mcp.tool
+def unassign_theme(outcome_ids: list[str], theme_id: str) -> str:
+    """Remove a theme from outcomes; their other memberships stay."""
+    try:
+        outcomes = get_service().unassign_theme(outcome_ids, theme_id)
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps([outcome.model_dump(mode="json") for outcome in outcomes])
+
+
+@mcp.tool
+def search_outcomes(
+    text: str | None = None,
+    stage: str | None = None,
+    theme_ids: list[str] | None = None,
+    confidence: str | None = None,
+    tags: list[str] | None = None,
+    min_score: float | None = None,
+    max_score: float | None = None,
+    job_id: str | None = None,
+    sort: str = "opportunity_score",
+    include_children: bool = False,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """Narrow the outcome library; the reply also carries the facet counts.
+
+    ``include_children`` makes each selected theme stand for its whole branch,
+    so a parent's results match the count beside it. The ``theme`` facet keeps
+    counting each theme's own memberships either way — a facet row is that
+    theme's own tally, which is why it does not widen with the list.
+    """
+    try:
+        result = get_service().search_outcomes(
+            text=text,
+            stage=stage,
+            theme_ids=theme_ids,
+            confidence=confidence,
+            tags=tags,
+            min_score=min_score,
+            max_score=max_score,
+            job_id=job_id,
+            sort=sort,
+            limit=limit,
+            offset=offset,
+            include_children=include_children,
+        )
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps(result)
 
 
 DEFAULT_PORT = 8000

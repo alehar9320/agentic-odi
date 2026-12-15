@@ -12,6 +12,7 @@ import {
   type StudioDb,
 } from "./migrations";
 import {
+  MAX_CONVERSATION_TITLE,
   byCreated,
   bySeq,
   type DrainLease,
@@ -433,9 +434,13 @@ export class IndexedDbLocalStore implements LocalStore {
       if (!conversation) {
         throw new Error(`Conversation ${id} not found`);
       }
+      const cleaned = title.trim();
+      if (!cleaned) {
+        throw new Error("A conversation needs a name.");
+      }
       const next: StoredConversation = {
         ...conversation,
-        title,
+        title: cleaned.slice(0, MAX_CONVERSATION_TITLE),
         updated_at: nowIso(),
       };
       await this.db.put("conversations", next);
@@ -563,23 +568,48 @@ export class IndexedDbLocalStore implements LocalStore {
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
     return this.write(async () => {
       const activeConversationId = await this.getPreference("active_conversation_id");
-      await this.clearAll();
-      if (activeConversationId !== null) {
-        await this.setPreference("active_conversation_id", activeConversationId);
-      }
+      // Clear and refill in one transaction: clearing first in its own
+      // transaction would leave the workspace empty if the refill failed.
       const tx = this.db.transaction(
         [
+          "meta",
           "jobs",
           "steps",
           "outcomes",
           "evidence",
           "observations",
+          "outbox",
           "conversations",
           "turns",
+          "interview_drafts",
           "score_snapshots",
         ],
         "readwrite",
       );
+      //: A refused write aborts the transaction, so `done` rejects with the same
+      //: failure the refill reports; keep that rejection handled and let the
+      //: refill's error win.
+      const done = tx.done;
+      done.catch(() => undefined);
+      await Promise.all([
+        tx.objectStore("meta").clear(),
+        tx.objectStore("jobs").clear(),
+        tx.objectStore("steps").clear(),
+        tx.objectStore("outcomes").clear(),
+        tx.objectStore("evidence").clear(),
+        tx.objectStore("observations").clear(),
+        tx.objectStore("outbox").clear(),
+        tx.objectStore("conversations").clear(),
+        tx.objectStore("turns").clear(),
+        tx.objectStore("interview_drafts").clear(),
+        tx.objectStore("score_snapshots").clear(),
+      ]);
+      if (activeConversationId !== null) {
+        await tx.objectStore("meta").put({
+          key: "preference:active_conversation_id",
+          value: activeConversationId,
+        });
+      }
       await Promise.all([
         ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
         ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
@@ -598,7 +628,7 @@ export class IndexedDbLocalStore implements LocalStore {
           tx.objectStore("score_snapshots").put(scoreSnapshot),
         ),
       ]);
-      await tx.done;
+      await done;
     });
   }
 
