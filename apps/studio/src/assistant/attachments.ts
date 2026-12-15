@@ -58,6 +58,8 @@ export const ATTACHMENT_ACCEPT = [
   DOCX_CONTENT_TYPE,
   ".pdf",
   PDF_CONTENT_TYPE,
+  ".vtt",
+  ".srt",
   "image/png",
   "image/jpeg",
   "image/webp",
@@ -73,7 +75,7 @@ export function isTextLike(name: string, contentType: string): boolean {
   if (TEXT_LIKE.test(contentType)) {
     return true;
   }
-  return /\.(md|mdx|json|csv|ya?ml|txt|log)$/i.test(name);
+  return /\.(md|mdx|json|csv|ya?ml|txt|log|vtt|srt)$/i.test(name);
 }
 
 export function isImageLike(contentType: string): boolean {
@@ -90,10 +92,10 @@ export function isImageLike(contentType: string): boolean {
 export function attachmentRejection(file: File): string | null {
   if (isImageLike(file.type)) {
     if (!SUPPORTED_IMAGE_TYPES.has(file.type)) {
-      return `${file.name} is not an image the studio can read (PNG, JPEG, WebP, GIF).`;
+      return `${file.name} is not an image the studio can read — send a PNG, JPEG, WebP, or GIF up to ${imageLimit()}.`;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      return `${file.name} is larger than ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))} MB.`;
+      return `${file.name} is larger than the ${imageLimit()} limit for PNG, JPEG, WebP, and GIF images.`;
     }
     return null;
   }
@@ -102,7 +104,7 @@ export function attachmentRejection(file: File): string | null {
   }
   if (isDocxLike(file.name, file.type)) {
     if (file.size > MAX_DOCUMENT_BYTES) {
-      return `${file.name} is larger than ${Math.floor(MAX_DOCUMENT_BYTES / (1024 * 1024))} MB.`;
+      return `${file.name} is larger than the ${documentLimit()} limit for Word (.docx) files.`;
     }
     return null;
   }
@@ -115,7 +117,22 @@ export function attachmentRejection(file: File): string | null {
   if (isTextLike(file.name, file.type)) {
     return null;
   }
-  return `${file.name} is not a text, Word, PDF, or image file the studio can read.`;
+  // A refusal is an instruction, not a verdict: name what can be sent and the
+  // limits that apply, so the next attempt has somewhere to go (#698 D31). PDF
+  // is accepted, so it is named here alongside the other readable formats.
+  return `${file.name} is not a file the studio can read. Send text, Markdown, CSV, JSON, YAML, a .docx, a PDF, or an image — text up to ${textLimit()}, .docx and PDF files up to ${documentLimit()}, images up to ${imageLimit()}.`;
+}
+
+function imageLimit(): string {
+  return `${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))} MB`;
+}
+
+function documentLimit(): string {
+  return `${Math.floor(MAX_DOCUMENT_BYTES / (1024 * 1024))} MB`;
+}
+
+function textLimit(): string {
+  return `${MAX_ATTACHMENT_CHARS.toLocaleString("en-US")} characters`;
 }
 
 /** A short size for an attachment chip; empty when there is nothing to say. */
@@ -350,4 +367,16 @@ export function preparedAttachments(
     const ready = ATTACHMENTS.get(attachment.id);
     return ready ? [ready] : [];
   });
+}
+
+/** The transcript formats the shared importer accepts, by extension. */
+export const TRANSCRIPT_EXTENSIONS = ["md", "mdx", "txt", "vtt", "srt"] as const;
+
+/**
+ * The full text of one attachment for an import, read from the original file.
+ * The model's excerpt is capped at ``MAX_ATTACHMENT_CHARS``; an interview must
+ * not be, so the import reads the whole file rather than the truncation.
+ */
+export async function attachmentText(file: File): Promise<string> {
+  return file.text();
 }

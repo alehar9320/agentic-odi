@@ -13,6 +13,7 @@ questions reached the person is refused even when its claim check reads complete
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -23,6 +24,11 @@ from agentic_odi_core.errors import OdiError, ValidationError
 from agentic_odi_core.models import ClaimCheck, Outcome, compute_opportunity_score
 
 OpportunitySegment = Literal["underserved", "appropriate", "overserved", "unscored"]
+
+#: How defensible a value estimate is. ``sized`` has a number and a real basis;
+#: ``thin`` has a number but rests on one person's guess; ``unsized`` has no
+#: number at all. A one-person guess is never presented as a measured value.
+ValueSize = Literal["sized", "thin", "unsized"]
 
 # Above 10 is underserved, exactly 10 is appropriately served, and below 10 is overserved.
 UNDERSERVED_SCORE = 10.0
@@ -44,6 +50,12 @@ _SOLUTION_NOUNS = (
     "integration",
     "report",
     "toggle",
+)
+# Word-boundary patterns (mirroring _find_unit_of_measure): punctuation,
+# plurals, and hyphenated compounds must not defeat the noun check the way
+# a space-surrounded substring match did.
+_SOLUTION_NOUN_PATTERNS = tuple(
+    re.compile(rf"\b{re.escape(noun)}(?:s|es)?\b") for noun in _SOLUTION_NOUNS
 )
 _VAGUE_TERMS = ("better", "improve", "optimize", "faster", "easier")
 _MIN_WORDS = 6
@@ -161,8 +173,13 @@ class OutcomeStatementError(ValidationError):
 
 
 def classify_opportunity(score: float | None) -> OpportunitySegment:
-    """Bucket an outcome's opportunity score for segmentation."""
-    if score is None:
+    """Bucket an outcome's opportunity score for segmentation.
+
+    A missing or non-finite score is unscored, never a segment: NaN would
+    otherwise fall through every comparison to ``overserved`` and ``+inf``
+    would pass the threshold into ``underserved``.
+    """
+    if score is None or not math.isfinite(score):
         return "unscored"
     if score > UNDERSERVED_SCORE:
         return "underserved"
@@ -261,6 +278,31 @@ def advisory_for(
     )
 
 
+def classify_value(outcome: Any) -> ValueSize:
+    """How defensible an outcome's value estimate is (W1/ALH-64).
+
+    Mirrors :func:`classify_confidence` so a one-person guess is never presented
+    as a measured value:
+
+    * ``unsized`` — no ``value_estimate``. Nothing to show; the brief omits the
+      section rather than printing a zero.
+    * ``thin`` — an estimate that rests on a single person's guess: ``value_n``
+      absent or one, with an ``estimate`` basis. A lone judgement is a hypothesis,
+      not a measurement.
+    * ``sized`` — a number with a defensible basis: a market/pilot source, or a
+      sample of more than one person.
+    """
+    if getattr(outcome, "value_estimate", None) is None:
+        return "unsized"
+    basis = getattr(outcome, "value_basis", "estimate")
+    sample = getattr(outcome, "value_n", None)
+    if basis in ("market", "pilot"):
+        return "sized"
+    if sample is not None and sample > 1:
+        return "sized"
+    return "thin"
+
+
 def _find_unit_of_measure(text: str) -> str | None:
     lowered = text.lower()
     units = (
@@ -300,8 +342,10 @@ def evaluate_outcome_statement(statement: str) -> dict[str, Any]:
     suggestions: list[str] = []
     checks: list[dict[str, Any]] = []
 
-    # Rule 1: direction
-    direction = next((value for value in _DIRECTIONS if lowered.startswith(value)), None)
+    # Rule 1: direction -- a whole word, not a glued prefix ("Maximizefoo"
+    # states no direction), matching every other lexical rule's boundary.
+    direction_match = re.match(rf"({'|'.join(_DIRECTIONS)})\b", lowered)
+    direction = direction_match.group(1) if direction_match else None
     if direction is None:
         issues.append("Statement must start with 'Minimize' or 'Maximize'.")
         suggestions.append(
@@ -422,7 +466,11 @@ def evaluate_outcome_statement(statement: str) -> dict[str, Any]:
         checks.append({"id": "vague_terms", "ok": True, "message": "", "fix": ""})
 
     # Rule 8: solution nouns
-    solution_found = [noun for noun in _SOLUTION_NOUNS if f" {noun} " in padded]
+    solution_found = [
+        noun
+        for noun, pattern in zip(_SOLUTION_NOUNS, _SOLUTION_NOUN_PATTERNS, strict=True)
+        if pattern.search(lowered)
+    ]
     if solution_found:
         issues.append(
             f"Statement names a solution ({', '.join(solution_found)}), not a customer problem."
@@ -572,6 +620,19 @@ class ScoreBeforeQuestionsError(OdiError):
     """
 
 
+def _word_tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.casefold())
+
+
+def _contains_token_sequence(haystack: list[str], needle: list[str]) -> bool:
+    if not needle:
+        return False
+    return any(
+        haystack[start : start + len(needle)] == needle
+        for start in range(len(haystack) - len(needle) + 1)
+    )
+
+
 def assert_asked_before_scoring(
     transcript: Sequence[InterviewTurn],
     check: ClaimCheck | None,
@@ -605,8 +666,21 @@ def assert_asked_before_scoring(
             "three or four of them and let the person answer before any number appears."
         )
     for answer in check.answers:
+        if not answer.strip():
+            # "" is a substring of every turn; without this guard a blank
+            # recorded answer would be "heard" everywhere and pass.
+            raise ScoreBeforeQuestionsError(
+                "A recorded answer is blank; record the words the person "
+                "actually said before the score."
+            )
+        # Hearing is token containment, not substring containment: a blank
+        # answer is a substring of everything, and "yes" hides inside
+        # "Yesterday" -- neither was ever said. Verbatim phrases still match
+        # across punctuation, because tokens ignore it.
+        answer_tokens = _word_tokens(answer)
         heard = any(
-            turn.speaker == "customer" and answer.strip().casefold() in turn.text.casefold()
+            turn.speaker == "customer"
+            and _contains_token_sequence(_word_tokens(turn.text), answer_tokens)
             for turn in transcript[:scored_at]
         )
         if not heard:

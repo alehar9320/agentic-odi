@@ -195,6 +195,32 @@ def test_reasoning_is_streamed_separately_from_the_answer(monkeypatch) -> None:
     assert message["content"] == "Done."
 
 
+def test_parse_arguments_rejects_malformed_and_non_object_json() -> None:
+    with pytest.raises(ValueError, match="malformed"):
+        chat._parse_arguments('{"name": ')
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        chat._parse_arguments("[1, 2]")
+    assert chat._parse_arguments("") == {}
+    assert chat._parse_arguments('{"a": 1}') == {"a": 1}
+
+
+def test_malformed_tool_arguments_never_execute(monkeypatch) -> None:
+    _install(
+        monkeypatch,
+        [
+            _FakeStream([_chunk(tool_calls=[_tool_call('{"name": ', name="add_job")])]),
+            _FakeStream([_chunk(content="Done.")]),
+        ],
+    )
+
+    events = _parse(_collect(_request()))
+
+    errors = [data for name, data in events if name == "tool" and data.get("status") == "error"]
+    assert errors and "malformed" in errors[0].get("preview", "")
+    assert _Mcp.calls == []
+    assert not [name for name, _ in events if name == "approval"]
+
+
 def test_a_tool_that_returned_data_becomes_a_source(monkeypatch) -> None:
     _install(
         monkeypatch,
@@ -538,6 +564,30 @@ def test_an_image_attachment_becomes_a_vision_part() -> None:
         "type": "image_url",
         "image_url": {"url": "data:image/png;base64,AAAA"},
     }
+
+
+def test_chat_request_bounds_attachments_and_messages() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        _request(attachments=[AttachmentRef(name="x")] * 6)
+    with pytest.raises(ValidationError):
+        _request(messages=[ChatMessage(role="user", content="hi")] * 1001)
+
+
+def test_image_parts_only_forward_matching_image_data_urls() -> None:
+    evil = AttachmentRef(
+        name="x.png", content_type="image/png", data_url="https://evil.example/x.png"
+    )
+    html = AttachmentRef(
+        name="y.png",
+        content_type="image/png",
+        data_url="data:text/html;base64,AAAA",
+    )
+    mismatched = AttachmentRef(
+        name="z.png", content_type="image/jpeg", data_url="data:image/png;base64,AAAA"
+    )
+    assert chat._image_parts([evil, html, mismatched]) == []
 
 
 def test_attachments_are_bounded(monkeypatch) -> None:

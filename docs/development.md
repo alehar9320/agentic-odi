@@ -1,6 +1,6 @@
 ---
 title: Development
-blurb: Lint, types, frontend checks, and the coverage map.
+blurb: Lint, types, and frontend checks.
 nav_group: Operate
 nav_order: 1
 slug: development
@@ -150,10 +150,21 @@ node scripts/check_bundle_budget.mjs --update  # re-record the baseline
 Tailwind v4 styles `src/vendor/**` and nothing else (issue #385). The stylesheet
 imports the theme and utility layers with `source(none)` and then rescans that
 directory alone, so no product class is ever generated and Tailwind's
-document-wide reset stays out of the bundle. The product keeps rendering from
-`src/styles/theme.css`, which `src/main.tsx` imports first; vendor utilities land
-in `@layer utilities`, and an unlayered product rule always outranks a layered
-utility, so the two can never fight over the same element.
+document-wide reset stays out of the bundle. The product sheets live in a
+`product` layer, and `src/styles/entry.css` is the only file that states the order
+(issue #384): one `@layer theme, base, components, product, utilities;` line, then
+the product sheets imported `layer(product)`, then the vendor sheet as generated.
+An unlayered rule outranks every layered one, specificity included, so while
+`theme.css` was imported unlayered a copied component lost its own utilities to
+product element rules; with `product` declared below `utilities` the utility wins
+where one is actually used, and no product selector needs `!important`.
+`src/main.tsx` imports `entry.css` and no other stylesheet.
+
+Two guards hold the line, because the interesting part is a rule no jsdom run can
+see. `src/styles/entry.test.ts` reads the sources so the order stays declared in
+one place, and `src/vendor/layering.visual.test.tsx` measures computed styles in
+Chromium — jsdom resolves no cascade for `@layer`, so only a browser proves a
+utility actually outranks a product rule.
 
 `components.json` points the shadcn CLI at that stylesheet and at the `@/` alias,
 which resolves to `src/vendor/` in the Vite config and in both tsconfigs. A copied
@@ -170,6 +181,12 @@ vendor tree standardises on `src/vendor/lib/utils.ts`, so `npm rm cn` and point 
 import back at `@/lib/utils` after each add.
 `npm --prefix apps/studio test -- --run src/vendor` proves the scope by reading the
 compiled stylesheet.
+
+One product sheet is still unlayered: `src/onboarding/onboarding.css` is imported
+by the wizard chunk rather than by the entry, so it outranks utilities the way the
+theme used to. Nothing outside `src/vendor` renders a copied component today, which
+is why that is a note and not a bug — layer it the same way before placing one
+inside the wizard.
 
 ### Conversational UI coverage
 
@@ -505,6 +522,10 @@ checks, a human adds `do-not-merge` or `needs human review`, or the suite goes
 red — the workflow calls `gh pr merge --disable-auto` and says why in an
 idempotent `## AI merge act` comment that names the head commit it judged.
 
+### PR Ship (auto-merge train)
+
+See [PR Ship](pr-ship.md) for the deterministic diff-first high-risk policy, serial merge-train workflow (`../.github/workflows/pr-ship.yml`), and CLI (`scripts/pr_ship.py`).
+
 ### Branch protection (enforced on `main`)
 
 A label is advisory; a status check is not. The `main-requires-ci-green`
@@ -686,113 +707,46 @@ A flaky spec is fixed or parked, never left to retry: `e2e/quarantine.ts` +
 `src/test/e2eQuarantine.test.ts` failing the entry after thirty days. See
 [Testing](architecture/testing.md#a-flaky-spec-is-fixed-or-parked-never-retried-indefinitely).
 
-## Cold-open budget
+## Performance & render budgets
 
-A study at scale must reach an interactive screen in under a second, or a PM
-batches their work instead of checking something. The reference study is 1,500
-outcomes over 30 jobs, each with a complete eight-step job map and one customer
-quote per outcome (3,270 events). It is generated deterministically by
-`agentic_odi_core.corpus.build_corpus`, so the number is comparable between runs
-and machines:
-
-```bash
-uv run python scripts/gen_corpus.py --out /tmp/corpus.db
-```
-
-The number is measured per segment, because the fix differs per segment, and the
-regression tests live with the segment they cover:
-
-```bash
-uv run pytest packages/core -k perf --no-header -q
-npm --prefix apps/studio test -- --run src/components/canvas/opportunityLandscape.perf.test.tsx
-```
-
-**Reference environment:** AMD EPYC 9B14, 4 vCPU, 15 GiB RAM, Linux, Python
-3.13.15, `uv` 0.13.5, median of seven cold-open runs.
-
-| Segment | Before | After | Fix |
-|---|---|---|---|
-| Store open (`_load_snapshot` replay) | 32 ms | 27 ms | Unchanged; replay itself was never the bottleneck. |
-| Canvas assembly (`fetch_local_canvas`) | 1,146 ms | 23 ms | `_sync` now reads only events appended since the last apply (`get_stream(after_id=…)`) instead of re-parsing the whole log on every read. One assembly read 206,010 rows; it now reads 3,270. |
-| First interactive render (SPA matrix) | 590 ms | 162 ms | The landscape plots the 200 highest-opportunity outcomes above the fold and offers "Plot all"; 8,957 DOM nodes became 1,709. |
-
-Cold open, end to end, is store open plus assembly plus first render: **32 + 1,146
-+ 590 ≈ 1,768 ms before, 27 + 23 + 162 ≈ 212 ms after.**
-
-The Python bounds in `packages/core/tests/test_perf_cold_open.py` are deliberately
-loose (2 s per segment — roughly an order of magnitude over the reference number).
-A tight wall-clock bound on a shared runner fails on a busy box and gets deleted
-within a month. The deterministic guard is
-`test_perf_canvas_assembly_does_not_rescan_the_whole_log`: it counts rows read
-rather than seconds, and a return to the full rescan (206,010 rows) fails it on
-any machine.
-
-## Render budget
-
-The cold-open number above is one screen appearing. The second cost is a screen
-that re-renders while you use it, and that is what the Studio's state splits
-(#503, #504, #505) are for. Their precondition is a number, so
-`apps/studio/src/test/renderCounts.tsx` counts renders and
-`src/state/StudioContext.test.tsx` pins them.
-
-Four surfaces are instrumented — the composer, the opportunity landscape, the
-workbench rail, and the banner area — mounted inside the real provider stack.
-A counter rendered *beside* a context consumer cannot see that consumer re-render
-(React bails out below a provider whose children element is stable), so each
-surface is wrapped in a `Profiler` and the number is commits that included it.
-
-| Scenario | composer | landscape | rail | banners |
-|---|---|---|---|---|
-| Forty streamed deltas | 5 | 2 | 2 | 2 |
-| Twenty keystrokes in the composer | 40 | 0 | 0 | 0 |
-| One health poll turning unhealthy | 1 | 1 | 1 | 5 |
-
-Baseline recorded on 2026-11-05 at commit `c403ba17`.
-
-```bash
-npm --prefix apps/studio test -- --run src/state/StudioContext.test.tsx   # the budget
-npm --prefix apps/studio test -- --run src/test/renderCounts.test.tsx     # the harness
-```
-
-Two things make these numbers usable. They are **exact, not ceilings**: the split
-issues may only lower a row, and a rise — or a drop — fails with the surface
-named, so it has to be argued with and re-recorded in the same pull request. And
-the scenario starts only once the boot has gone quiet: the harness waits for the
-fetches the boot left in flight, because a health answer landing mid-typing
-otherwise measures the race instead of the interaction.
-
-The harness is imported by tests alone, and the shipped bundle is byte-identical
-to the baseline it was taken against (`index-BLu6eXb1.js`, 1,321.24 kB / 392.52 kB
-gzip; `index-BXj2fr1g.css`, 106.89 kB / 20.56 kB gzip). A wall-clock render
-budget is deliberately not asserted: it would fail on a busy runner for reasons
-unrelated to the code under review.
+See [Testing](architecture/testing.md#cold-open-budget) for the cold-open study budget (`test_perf_cold_open.py`) and Studio render budget (`StudioContext.test.tsx`).
 
 ## Test Coverage
 
-CI runs the suite on Python **3.10, 3.11, and 3.12** and uploads one combined
-`coverage.xml` from the 3.12 job to
-[Codecov](https://codecov.io/gh/alehar9320/agentic-odi).
+The `test` job is the authoritative Python gate. Pytest runs on Python **3.10,
+3.11, and 3.12** with coverage on, and pytest-cov enforces
+`[tool.coverage.report] fail_under` (89) from `pyproject.toml` — so a pull request that
+drops the combined number fails in a job that needs no secret, a fork's pull
+request included. Measured on 2026-11-21: **89.52%** (16,467 statements, 1,726
+missed), so the gate has little slack.
 
-The Codecov upload authenticates with the `CODECOV_TOKEN` repository secret and
-is non-blocking (`fail_ci_if_error: false`), so a Codecov outage or a fork PR
-without secrets cannot fail the test job. The badge at the top of the README
-tracks `main`, which is the baseline every PR is compared against:
-
-- **Project** status requires at least **90%** coverage (`target: 90%`) and
-  tolerates a 1% dip from `codecov.yml`.
-- **Patch** status is informational for now, so new code can land while the
-  suite catches up.
-
-Codecov itself never fails the build (`fail_ci_if_error: false`), so the same
-floor is enforced locally: `[tool.coverage.report] fail_under` in
-`pyproject.toml` makes any run with `--cov` fail below **89%** — the 90% target
-minus codecov's 1% tolerance. The current measurement is ~89.2%, so the gate has
-little slack; raise `fail_under` as coverage improves rather than lowering it to
+The floor is a ratchet. On every pull request, `scripts/coverage_floor.py`
+compares `fail_under` in `pyproject.toml` with the base branch and fails when the
+head value is lower. Raise `fail_under` as coverage improves; never lower it to
 unblock a change.
 
-To reproduce the report locally:
+[Codecov](https://codecov.io/gh/alehar9320/agentic-odi) stays the reporting
+surface, not the gate. The 3.12 job writes a per-distribution table to the job
+summary and uploads `coverage.xml` with the `CODECOV_TOKEN` secret under the
+`python` flag. A run without the secret (a fork, or Dependabot) skips the upload
+and says so in the log and the job summary instead of passing silently; an
+attempted upload that fails does fail the job (`fail_ci_if_error: true`).
+`codecov.yml` keeps a **90%** project target with a 1% dip — the same **89%**
+minimum pytest enforces — and scopes that status to the `python` flag, so the
+Studio's lower number cannot turn it red. Patch status is informational while
+new code lands.
+
+The Studio is gated separately. `npm run test:coverage` runs Vitest with the V8
+provider, writes `apps/studio/coverage/lcov.info`, and fails the `studio` job
+below statements **83%**, branches **75%**, functions **83%**, and lines **83%**.
+Measured on 2026-11-21: 83.3%, 75.9%, 83.5%, 83.4%. The lcov file is
+uploaded to Codecov under the `studio` flag, also non-blocking — the Vitest
+thresholds are what gate the merge.
+
+Reproduce both reports locally:
 
 ```bash
+# Python: the combined number CI sees
 uv run pytest \
   --cov=agentic_odi_cli \
   --cov=agentic_odi_connectors \
@@ -801,11 +755,14 @@ uv run pytest \
   --cov=agentic_odi_studio_api \
   --cov-report=term-missing \
   --cov-report=xml:coverage.xml
+
+# Studio
+npm --prefix apps/studio run test:coverage
 ```
 
 > [!NOTE]
-> Coverage is only collected for the Python packages. `apps/studio/` and test
-> directories are excluded in `codecov.yml`.
+> Codecov's project status covers the Python packages. `apps/studio/` reports
+> under its own flag, and test directories stay excluded in `codecov.yml`.
 
 ### Conventions
 
@@ -820,19 +777,10 @@ uv run pytest \
 
 ### Test Coverage Map
 
-| Area | What it covers |
-|---|---|
-| `packages/core/tests/` | Domain models, opportunity scoring, `ODIService`, repository implementations, SQLite persistence and its numbered schema-migration ledger, schema, the deterministic study corpus, the onboarding funnel counters, and the per-segment cold-open budget |
-| `apps/mcp-server/tests/` | Full ODI workflow, entity parity, context tools, Customer Outcomes, evidence, tool errors, and HTTP transport startup |
-| `apps/studio-api/tests/` | Health, config, canvas, SSE chat, SPA fallback, MCP hydration, probes, step/outcome passthrough, and the funnel endpoints |
-| `apps/cli/tests/` | Backend selection, local/remote CRUD, chat, wizard, onboarding, updates, rendering, the funnel report, connectors, and startup performance |
-| `packages/connectors/tests/` | Catalog presets, registry persistence, factory, MCP and REST connectors, evidence mapping, and sink |
-| `tests/contract/` | Live MCP tool surface and CLI local-handler parity |
-| `tests/scripts/` | `scripts/dev.py` startup, port checks, signals, and shutdown; PR guardrails; documentation drift; the artifact structural rules and the renderer inventory gate |
-| `apps/studio/src/**/*.test.ts` | SPA units: ODI math, transport bridge, SSE parser, sidecar client |
-| `apps/studio/src/**/*.visual.test.tsx` | Component states captured for Chromatic visual review |
-| `apps/studio/e2e/` | Browser journeys against the real stack: the conversation, the first-run starters, capturing an outcome, the opportunity landscape, the workspace views, and the MCP passthrough backend |
-| `website/tests/` | Static site integrity, the sample workspace fixture and its no-network contract, every built page through the artifact rule set, OG art reproducibility and the per-page social cards, and README sync |
+Every test file and the source it exercises, generated from the test tree rather
+than maintained by hand, lives on the [test coverage map](test-coverage.md) page.
+`uv run python scripts/coverage_map.py --check` fails CI when that table drifts
+from the repository; `--write` regenerates it.
 
 > [!TIP]
 > Type `/test` in the AI assistant to have the agent run all tests and report the
