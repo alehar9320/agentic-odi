@@ -12,19 +12,55 @@ from __future__ import annotations
 
 import json
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts.audit_ignore import (
     MAX_DAYS,
     Entry,
     load,
+    main,
     parse_ledger,
     unignored_npm_advisories,
     validate,
 )
 
 TODAY = date(2026, 11, 16)
+ROOT = Path(__file__).resolve().parents[2]
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+SNAPSHOT_STEP = "Check out the RustSec advisory database at a per-day snapshot"
+AUDIT_STEP = "Audit the Tauri Cargo dependencies"
+SNAPSHOT_DIR = "$RUNNER_TEMP/rustsec-advisory-db"
+
+
+def _dependencies_step(name: str) -> str:
+    workflow = yaml.safe_load(CI.read_text(encoding="utf-8"))
+    for step in workflow["jobs"]["dependencies"]["steps"]:
+        if step.get("name") == name:
+            return str(step["run"])
+    raise AssertionError(f"the dependencies job has no `{name}` step")
+
+
+def test_the_cargo_audit_does_not_fetch_the_live_advisory_database() -> None:
+    """The gate audits a pinned snapshot; a live clone makes it non-reproducible (#1325)."""
+    run = _dependencies_step(AUDIT_STEP)
+
+    assert "--db" in run, "cargo audit must read the pinned database, not its own clone"
+    assert "--no-fetch" in run, "cargo audit would refresh the pinned database before auditing"
+    assert SNAPSHOT_DIR in run, "the audit must read the database the snapshot step wrote"
+
+
+def test_the_snapshot_step_pins_the_advisory_database_to_a_day() -> None:
+    """Same day, same data: the ref is the last commit before UTC midnight."""
+    run = _dependencies_step(SNAPSHOT_STEP)
+
+    assert "RustSec/advisory-db" in run
+    assert "rev-list" in run and "--before" in run
+    assert "checkout" in run
+    assert SNAPSHOT_DIR in run, "the snapshot must be written where the audit reads it"
+    assert "::error::" in run, "an empty snapshot must fail loudly, not audit an empty database"
 
 
 def _entry(**overrides: object) -> Entry:
@@ -147,3 +183,48 @@ def test_a_critical_advisory_is_blocking() -> None:
     report = _npm_report("bad", "critical", "GHSA-crit-ical-0001")
 
     assert unignored_npm_advisories(report, []) == ["bad: GHSA-crit-ical-0001"]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        '{"error": {"code": "EAI", "summary": "npm failed"}}',
+        "{}",
+        '{"advisories": {}}',
+        "[]",
+        '"text"',
+    ],
+    ids=[
+        "error-payload",
+        "empty-object",
+        "old-advisories-format",
+        "top-level-list",
+        "top-level-string",
+    ],
+)
+def test_an_unusable_npm_report_fails_closed(report: str) -> None:
+    with pytest.raises(ValueError, match="vulnerabilities"):
+        unignored_npm_advisories(report, [])
+
+
+def test_an_empty_vulnerabilities_object_is_a_clean_report() -> None:
+    assert unignored_npm_advisories('{"vulnerabilities": {}}', []) == []
+
+
+def test_main_fails_closed_on_an_unusable_npm_report(tmp_path: Path, capsys) -> None:
+    report = tmp_path / "npm.json"
+    report.write_text('{"error": {"code": "EAI", "summary": "npm failed"}}', encoding="utf-8")
+
+    assert main(["--npm-json", str(report)]) == 1
+
+    captured = capsys.readouterr()
+    assert "unusable npm audit report" in captured.err
+    assert "OK:" not in captured.out
+
+
+def test_main_passes_a_clean_npm_report(tmp_path: Path, capsys) -> None:
+    report = tmp_path / "npm.json"
+    report.write_text('{"vulnerabilities": {}}', encoding="utf-8")
+
+    assert main(["--npm-json", str(report)]) == 0
+    assert "OK:" in capsys.readouterr().out

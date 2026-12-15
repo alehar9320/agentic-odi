@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { useStudio } from "../../state/StudioContext";
 import { formatRelativeTime } from "../../lib/relativeTime";
@@ -9,17 +9,20 @@ import { CloseIcon } from "../icons";
 interface ActivityCentreProps {
   isOpen: boolean;
   onClose: () => void;
+  /** The control that opened the panel, so closing can return focus to it. */
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }
 
 const EMPTY_STATE_MESSAGE = "Nothing has happened yet in this workspace.";
 
-export function ActivityCentre({ isOpen, onClose }: ActivityCentreProps) {
+export function ActivityCentre({ isOpen, onClose, triggerRef }: ActivityCentreProps) {
   const { loadNotices, saveNotices } = useStudio();
   const [notices, setNotices] = useState<StoredNotice[]>([]);
   const [groups, setGroups] = useState<{ label: string; items: StoredNotice[] }[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const ownTriggerRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = triggerRef ?? ownTriggerRef;
 
   // Load notices when store is available
   useEffect(() => {
@@ -77,10 +80,10 @@ export function ActivityCentre({ isOpen, onClose }: ActivityCentreProps) {
 
   // Return focus to trigger on close
   useEffect(() => {
-    if (!isOpen && triggerRef.current) {
-      triggerRef.current.focus();
+    if (!isOpen && returnFocusRef.current) {
+      returnFocusRef.current.focus();
     }
-  }, [isOpen]);
+  }, [isOpen, returnFocusRef]);
 
   async function handleDismiss(id: string) {
     const updated = notices.map((n) => (n.id === id ? { ...n, dismissed: true } : n));
@@ -166,7 +169,9 @@ export function ActivityCentre({ isOpen, onClose }: ActivityCentreProps) {
                       <h3 className="activity__item-title">{notice.title}</h3>
                       {getTimeElement(notice.at)}
                     </div>
-                    <p className="activity__item-detail">{notice.detail}</p>
+                    {notice.detail && (
+                      <p className="activity__item-detail">{notice.detail}</p>
+                    )}
                     {notice.context && (
                       <p className="activity__item-context">{notice.context}</p>
                     )}

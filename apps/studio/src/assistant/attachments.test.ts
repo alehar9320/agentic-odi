@@ -8,6 +8,7 @@ import {
   ATTACHMENT_READ_FAILURE,
   AttachmentReadError,
   MAX_ATTACHMENT_CHARS,
+  MAX_ATTACHMENTS,
   MAX_DOCUMENT_BYTES,
   MAX_IMAGE_BYTES,
   attachmentRejection,
@@ -297,5 +298,38 @@ describe("formatFileSize", () => {
 
   it("says nothing when there is no size to report", () => {
     expect(formatFileSize(0)).toBe("");
+  });
+});
+
+describe("adapter-level attachment guards (#859)", () => {
+  it("rejects an oversized image before yielding a chip", async () => {
+    const adapter = createAttachmentAdapter();
+    const oversized = fileOf("huge.png", "image/png", MAX_IMAGE_BYTES + 1);
+
+    await expect(addedStates(adapter, oversized)).rejects.toThrow(/larger than 5 MB/);
+  });
+
+  it("rejects additions past MAX_ATTACHMENTS including concurrent in-flight adds", async () => {
+    let existing = MAX_ATTACHMENTS - 2;
+    const adapter = createAttachmentAdapter({
+      getAttachmentCount: () => existing,
+    });
+    const results = await Promise.allSettled([
+      addedStates(adapter, fileOf("a.md", "text/markdown")),
+      addedStates(adapter, fileOf("b.md", "text/markdown")),
+      addedStates(adapter, fileOf("c.md", "text/markdown")),
+    ]);
+
+    expect(results[0]?.status).toBe("fulfilled");
+    expect(results[1]?.status).toBe("fulfilled");
+    expect(results[2]?.status).toBe("rejected");
+    if (results[2]?.status === "rejected") {
+      expect(String(results[2].reason)).toContain(`exceeds the ${MAX_ATTACHMENTS}-file`);
+    }
+
+    existing = MAX_ATTACHMENTS;
+    await expect(addedStates(adapter, fileOf("d.md", "text/markdown"))).rejects.toThrow(
+      `d.md exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`,
+    );
   });
 });

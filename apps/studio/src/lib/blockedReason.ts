@@ -45,19 +45,19 @@ const REASONS: Record<CapabilityId, BlockedReason> = {
     action: { label: "Add a model", kind: "add-model" },
   },
   "sidecar-llm": {
-    sentence: "The agent needs the local service, which is not running.",
+    sentence: "Local-service models are an optional add-on. Connect the local service to use them.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
   "sidecar-connectors": {
-    sentence: "Installing a connector needs the local service, which is not running.",
+    sentence: "Connectors are an optional local-service add-on. Connect the local service to add external data sources.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
   "sidecar-mcp": {
-    sentence: "Running your own tools needs the local service, which is not running.",
+    sentence: "External MCP servers are an optional local-service add-on. Connect the local service to run your own tools.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
   "sidecar-import": {
-    sentence: "Importing from another machine needs the local service, which is not running.",
+    sentence: "Importing from another machine is an optional local-service add-on. Connect the local service to import.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
 };
@@ -65,6 +65,19 @@ const REASONS: Record<CapabilityId, BlockedReason> = {
 /** Why an action is blocked, in one sentence, with one thing to do about it. */
 export function blockedReason(capability: CapabilityId): BlockedReason {
   return REASONS[capability];
+}
+
+/**
+ * The same sentence shape for a model endpoint the hosted page's own
+ * content-security policy refuses to call. The origin is named because that is
+ * the only fact that tells a person which provider was rejected; the action
+ * opens model settings, where a supported provider is one click away.
+ */
+export function hostPolicyBlockedReason(origin: string): BlockedReason {
+  return {
+    sentence: `This hosted page can only call approved model providers. ${origin} isn't one of them.`,
+    action: { label: "Use a supported provider", kind: "add-model" },
+  };
 }
 
 /** Every reason, so a test can prove no registry key is left without wording. */

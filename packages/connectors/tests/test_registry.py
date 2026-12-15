@@ -108,3 +108,62 @@ def test_load_roundtrip(tmp_path: Path) -> None:
 
     assert len(loaded) == 1
     assert loaded[0].name == "gong"
+
+
+def test_save_writes_an_owner_only_file(tmp_path: Path) -> None:
+    import stat
+
+    registry = _registry(tmp_path)
+    registry.add(
+        ConnectorConfig(name="gong", kind="mcp", settings={"url": "http://localhost:1/mcp"})
+    )
+
+    assert stat.S_IMODE(registry.path.stat().st_mode) == 0o600
+
+
+def test_save_leaves_the_previous_file_intact_when_replace_fails(tmp_path, monkeypatch) -> None:
+    import os
+
+    registry = _registry(tmp_path)
+    registry.add(
+        ConnectorConfig(name="gong", kind="mcp", settings={"url": "http://localhost:1/mcp"})
+    )
+
+    def _fail(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", _fail)
+
+    with pytest.raises(OSError, match="disk full"):
+        registry.add(
+            ConnectorConfig(name="jira", kind="rest", settings={"url": "https://x.example"})
+        )
+
+    assert [item.name for item in registry.list_all()] == ["gong"]
+    assert list(tmp_path.glob(".connectors-*.tmp")) == []
+
+
+def test_save_closes_descriptor_when_chmod_fails(tmp_path, monkeypatch) -> None:
+    import os
+
+    registry = _registry(tmp_path)
+    closed_fds: list[int] = []
+    real_close = os.close
+
+    def _tracking_close(fd: int) -> None:
+        closed_fds.append(fd)
+        real_close(fd)
+
+    def _fail_chmod(*_args, **_kwargs) -> None:
+        raise PermissionError("chmod blocked")
+
+    monkeypatch.setattr(os, "close", _tracking_close)
+    monkeypatch.setattr(os, "chmod", _fail_chmod)
+
+    with pytest.raises(PermissionError, match="chmod blocked"):
+        registry.add(
+            ConnectorConfig(name="gong", kind="mcp", settings={"url": "http://localhost:1/mcp"})
+        )
+
+    assert len(closed_fds) == 1
+    assert list(tmp_path.glob(".connectors-*.tmp")) == []

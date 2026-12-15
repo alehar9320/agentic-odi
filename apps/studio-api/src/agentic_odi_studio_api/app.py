@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from agentic_odi_core import ODIService
+from agentic_odi_core import ODIService, configure_logging
 from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.funnel import count_launch, start_session
 from agentic_odi_core.messages import CAPABILITIES
@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
+from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from agentic_odi_studio_api.studio.approvals import ApprovalRegistry
@@ -37,8 +38,9 @@ from agentic_odi_studio_api.studio.errors import (
 )
 from agentic_odi_studio_api.studio.marketplace import StudioMarketplace
 from agentic_odi_studio_api.studio.memory import StudioMemory
-from agentic_odi_studio_api.studio.paths import issue_token
+from agentic_odi_studio_api.studio.paths import issue_token, load_token
 from agentic_odi_studio_api.studio.router import router as studio_router
+from agentic_odi_studio_api.studio.settings import StudioSettings
 from agentic_odi_studio_api.studio.sharing import ShareService
 
 CORS_ORIGINS = [
@@ -136,11 +138,27 @@ class CSPMiddleware:
         await self.app(scope, receive, send_with_csp)
 
 
+def _is_public_share_read(method: str, path: str) -> bool:
+    """Return True iff the request is an unauthenticated GET/HEAD to /api/share/{token}.
+
+    The token segment must be a single path component (no additional slashes).
+    """
+    if method.upper() not in {"GET", "HEAD"}:
+        return False
+    prefix = "/api/share/"
+    if not path.startswith(prefix):
+        return False
+    token = path.removeprefix(prefix)
+    return bool(token) and "/" not in token
+
+
 class _AuthMiddleware:
     """Require a per-install bearer token on every ``/api`` route.
 
     ``/health`` stays open for the deploy's readiness probe, and the static
-    shell assets are served unauthenticated.
+    shell assets are served unauthenticated. Unauthenticated ``GET`` and
+    ``HEAD`` requests to ``/api/share/{token}`` are permitted so shared
+    artifact links work for external recipients.
     """
 
     def __init__(self, app: ASGIApp, token: str) -> None:
@@ -152,16 +170,28 @@ class _AuthMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        method = scope.get("method", "").upper()
         headers = dict(scope.get("headers", []))
         auth = headers.get(b"authorization", b"").decode("latin-1")
         if path == "/health" or path.startswith("/assets"):
             await self.app(scope, receive, send)
             return
+        if _is_public_share_read(method, path):
+            await self.app(scope, receive, send)
+            return
         if path.startswith("/api"):
             expected = f"Bearer {self.token}"
             if not auth or not hmac.compare_digest(auth, expected):
+                from agentic_odi_core.remote import StudioError, StudioErrorCode
+
+                error = StudioError(
+                    code=StudioErrorCode.UNAUTHORIZED,
+                    message="The Studio token was refused.",
+                    suggestion="Check the Studio token (AGENTIC_ODI_STUDIO_TOKEN) and try again.",
+                    retryable=False,
+                )
                 response = JSONResponse(
-                    {"error": {"code": "unauthorized", "message": "Unauthorized"}},
+                    {"error": error.model_dump(mode="json")},
                     status_code=401,
                 )
                 await response(scope, receive, send)
@@ -214,14 +244,38 @@ def _boot_failure_error(error: StoreCorrupt) -> StudioError:
     )
 
 
+def _path_matches_another_method(app: FastAPI, request: Request) -> bool:
+    """True when the request path exists under a different method.
+
+    Starlette reports a partial match for exactly that case; the SPA
+    catch-all consults it so a wrong-method API call reads 405 (as it
+    does when no shell is built) instead of the fallback's 404.
+    """
+    for route in app.routes:
+        matches = getattr(route, "matches", None)
+        if matches is None:
+            continue
+        match, _child = matches(request.scope)
+        if match == Match.PARTIAL:
+            return True
+    return False
+
+
 def create_app(
     repo: Repository | None = None,
     backend: str | None = None,
     connectors: ConnectorService | None = None,
     memory: StudioMemory | None = None,
     marketplace: StudioMarketplace | None = None,
+    settings: StudioSettings | None = None,
     sharing: ShareService | None = None,
 ) -> FastAPI:
+    # The sidecar is started two ways: ``python -m agentic_odi_studio_api.main``
+    # and uvicorn's factory (``scripts/dev.py``). This call is what makes both
+    # paths log the same way; it is idempotent, so a process that took the first
+    # path does not log twice.
+    configure_logging()
+    owns_store = repo is None
     # A damaged file must not reach the person as a traceback. The store is
     # gated on open; when it fails, the app still starts and answers with the
     # failure page until the file is restored. The file itself is never touched.
@@ -239,7 +293,7 @@ def create_app(
 
     if memory is None:
         try:
-            memory = StudioMemory()
+            memory = StudioMemory(import_legacy=owns_store)
         except StoreCorrupt as exc:
             # The conversation history is a second database. Damage there is
             # reported the same way; the process keeps running on an empty,
@@ -295,10 +349,16 @@ def create_app(
     resolved_marketplace = marketplace or StudioMarketplace()
     app.state.marketplace = resolved_marketplace
     app.state.connectors = connectors or ConnectorService(marketplace=resolved_marketplace)
+    # ``memory`` may be an *empty* store, so test for None rather than truth.
+    # The conversation history is its own database; handing it the intent store's
+    # repository would put both in one file.
     app.state.memory = resolved_memory
+    app.state.settings = settings or StudioSettings()
+    # Sharing is a read-only window on one artifact; the service owns the store
+    # the tokens are written to.
     app.state.sharing = sharing or ShareService(service, resolved_memory)
     app.state.approvals = approvals
-    app.state.studio_token = issue_token()
+    app.state.studio_token = load_token() or issue_token()
     app.add_middleware(_AuthMiddleware, token=app.state.studio_token)
     app.state.boot_error = _boot_failure_error(boot_error) if boot_error else None
     app.state.db_integrity = "corrupt" if boot_error else getattr(repo, "integrity", "unknown")
@@ -352,8 +412,16 @@ def create_app(
         @app.get("/{full_path:path}", response_model=None)
         def spa_fallback(request: Request, full_path: str) -> FileResponse | JSONResponse:
             if full_path == "api" or full_path.startswith("api/"):
+                wrong_method = _path_matches_another_method(app, request)
                 raise StudioHTTPError(
-                    StudioError(code=StudioErrorCode.NOT_FOUND, message="Not Found")
+                    StudioError(
+                        code=(
+                            StudioErrorCode.METHOD_NOT_ALLOWED
+                            if wrong_method
+                            else StudioErrorCode.NOT_FOUND
+                        ),
+                        message="Method Not Allowed" if wrong_method else "Not Found",
+                    )
                 )
             candidate = (SPA_DIST / full_path).resolve()
             if full_path and candidate.is_file() and candidate.is_relative_to(SPA_DIST.resolve()):

@@ -50,6 +50,29 @@ export function recordNotice(
   return { notices };
 }
 
+/** The two store methods `appendNotice` needs, so callers can pass the BFF directly. */
+export interface NoticeStore {
+  listNotices(): Promise<StoredNotice[]>;
+  putNotice(notice: StoredNotice): Promise<void>;
+}
+
+/**
+ * Append a notice to the persisted history, after the same cap and dedupe
+ * rules as `recordNotice`. A duplicate writes nothing.
+ */
+export async function appendNotice(
+  store: NoticeStore,
+  notice: Omit<StoredNotice, "id" | "dismissed" | "at">,
+  now = Date.now(),
+): Promise<void> {
+  const current = await store.listNotices();
+  const next = recordNotice({ notices: current }, notice, now);
+  const added = next.notices.find((entry) => !current.some((known) => known.id === entry.id));
+  if (added) {
+    await store.putNotice(added);
+  }
+}
+
 /**
  * Mark a notice as dismissed.
  */

@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
+  appendNotice,
   recordNotice,
   dismissNotice,
   deleteNotice,
@@ -7,6 +8,7 @@ import {
   severityWeight,
   severityLabel,
   EMPTY_ACTIVITY_STATE,
+  type NoticeStore,
 } from "./activityStore";
 import type { StoredNotice } from "../bff/store/types";
 
@@ -81,6 +83,23 @@ describe("recordNotice", () => {
     let state = recordNotice(EMPTY_ACTIVITY_STATE, makeNotice({ detail: "First" }), baseTime);
     state = recordNotice(state, makeNotice({ detail: "Second" }), baseTime + 1000);
     expect(state.notices).toHaveLength(2);
+  });
+});
+
+describe("appendNotice", () => {
+  it("persists a new notice and skips a duplicate inside the dedupe window", async () => {
+    const putNotice = vi.fn().mockResolvedValue(undefined);
+    const listNotices = vi.fn().mockResolvedValue([] as StoredNotice[]);
+    const store: NoticeStore = { listNotices, putNotice };
+    const base = Date.now();
+
+    await appendNotice(store, makeNotice({ title: "Saved" }), base);
+    expect(putNotice).toHaveBeenCalledTimes(1);
+    const saved = putNotice.mock.calls[0][0] as StoredNotice;
+
+    listNotices.mockResolvedValue([saved]);
+    await appendNotice(store, makeNotice({ title: "Saved" }), base + 1000);
+    expect(putNotice).toHaveBeenCalledTimes(1);
   });
 });
 

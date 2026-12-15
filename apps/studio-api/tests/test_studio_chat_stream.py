@@ -108,6 +108,21 @@ def _tool_call(arguments: str, name: str = "get_jobs") -> Any:
     )
 
 
+def _usage_chunk(prompt: int, completion: int, total: int) -> Any:
+    """The final chunk an OpenAI-compatible backend sends when usage is on.
+
+    It carries counts and no choices, which is what the stream loop must expect.
+    """
+    return SimpleNamespace(
+        choices=[],
+        usage=SimpleNamespace(
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            total_tokens=total,
+        ),
+    )
+
+
 def _install(monkeypatch, streams: list[_FakeStream]) -> None:
     async def _healthy(*args: Any, **kwargs: Any) -> tuple[bool, str]:
         return True, "ok"
@@ -178,6 +193,32 @@ def test_reasoning_is_streamed_separately_from_the_answer(monkeypatch) -> None:
     # Thinking is never part of the answer that replays as history.
     message = next(data for name, data in events if name == "message")
     assert message["content"] == "Done."
+
+
+def test_parse_arguments_rejects_malformed_and_non_object_json() -> None:
+    with pytest.raises(ValueError, match="malformed"):
+        chat._parse_arguments('{"name": ')
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        chat._parse_arguments("[1, 2]")
+    assert chat._parse_arguments("") == {}
+    assert chat._parse_arguments('{"a": 1}') == {"a": 1}
+
+
+def test_malformed_tool_arguments_never_execute(monkeypatch) -> None:
+    _install(
+        monkeypatch,
+        [
+            _FakeStream([_chunk(tool_calls=[_tool_call('{"name": ', name="add_job")])]),
+            _FakeStream([_chunk(content="Done.")]),
+        ],
+    )
+
+    events = _parse(_collect(_request()))
+
+    errors = [data for name, data in events if name == "tool" and data.get("status") == "error"]
+    assert errors and "malformed" in errors[0].get("preview", "")
+    assert _Mcp.calls == []
+    assert not [name for name, _ in events if name == "approval"]
 
 
 def test_a_tool_that_returned_data_becomes_a_source(monkeypatch) -> None:
@@ -525,6 +566,30 @@ def test_an_image_attachment_becomes_a_vision_part() -> None:
     }
 
 
+def test_chat_request_bounds_attachments_and_messages() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        _request(attachments=[AttachmentRef(name="x")] * 6)
+    with pytest.raises(ValidationError):
+        _request(messages=[ChatMessage(role="user", content="hi")] * 1001)
+
+
+def test_image_parts_only_forward_matching_image_data_urls() -> None:
+    evil = AttachmentRef(
+        name="x.png", content_type="image/png", data_url="https://evil.example/x.png"
+    )
+    html = AttachmentRef(
+        name="y.png",
+        content_type="image/png",
+        data_url="data:text/html;base64,AAAA",
+    )
+    mismatched = AttachmentRef(
+        name="z.png", content_type="image/jpeg", data_url="data:image/png;base64,AAAA"
+    )
+    assert chat._image_parts([evil, html, mismatched]) == []
+
+
 def test_attachments_are_bounded(monkeypatch) -> None:
     attachments = [
         AttachmentRef(name=f"note-{index}.md", content_type="text/markdown", text="x" * 500)
@@ -778,3 +843,84 @@ def test_the_persistence_warning_quotes_nothing_anyone_said(monkeypatch, caplog)
     assert logged
     assert secret_words not in logged
     assert "sk-supersecret" not in logged
+
+
+def _turn_payload(caplog) -> dict[str, Any]:
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "agentic_odi_studio_api.studio.observability"
+    ]
+    assert records, "expected one turn log line"
+    return json.loads(records[-1].getMessage())
+
+
+def test_a_usage_chunk_lands_in_the_turn_line(monkeypatch, caplog) -> None:
+    chat._USAGE_UNSUPPORTED.clear()
+    _install(
+        monkeypatch,
+        [_FakeStream([_chunk(content="Done."), _usage_chunk(120, 40, 160)])],
+    )
+
+    with caplog.at_level(logging.INFO, logger="agentic_odi_studio_api.studio.observability"):
+        _collect(_request())
+
+    payload = _turn_payload(caplog)
+    assert payload["prompt_tokens"] == 120
+    assert payload["completion_tokens"] == 40
+    assert payload["total_tokens"] == 160
+    assert payload["model"] == "model"
+
+
+def test_a_backend_without_usage_records_null_counts(monkeypatch, caplog) -> None:
+    chat._USAGE_UNSUPPORTED.clear()
+    _install(monkeypatch, [_FakeStream([_chunk(content="Done.")])])
+
+    with caplog.at_level(logging.INFO, logger="agentic_odi_studio_api.studio.observability"):
+        _collect(_request())
+
+    payload = _turn_payload(caplog)
+    assert payload["prompt_tokens"] is None
+    assert payload["completion_tokens"] is None
+    assert payload["total_tokens"] is None
+
+
+def test_a_rejected_include_usage_is_retried_without_it(monkeypatch, caplog) -> None:
+    """A backend that 400s on include_usage still completes, without counts."""
+    chat._USAGE_UNSUPPORTED.clear()
+    calls: list[dict[str, Any]] = []
+
+    class _Rejecting:
+        def __init__(self, **kwargs: Any) -> None:
+            self.chat = SimpleNamespace(completions=self)
+
+        async def create(self, **kwargs: Any) -> Any:
+            calls.append(kwargs)
+            if "stream_options" in kwargs:
+                raise _bad_request()
+            return _FakeStream([_chunk(content="Done.")])
+
+    def _bad_request() -> Any:
+        import httpx2
+
+        request = httpx2.Request("POST", "http://llm/v1/chat/completions")
+        response = httpx2.Response(400, request=request)
+        return chat.openai.BadRequestError("unsupported", response=response, body=None)
+
+    async def _healthy(*args: Any, **kwargs: Any) -> tuple[bool, str]:
+        return True, "ok"
+
+    monkeypatch.setattr(chat, "check_llm_health", _healthy)
+    monkeypatch.setattr(chat, "McpClient", _Mcp)
+    monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _Rejecting(**kwargs))
+
+    with caplog.at_level(logging.INFO, logger="agentic_odi_studio_api.studio.observability"):
+        events = _parse(_collect(_request()))
+
+    assert any(name == "message" for name, _ in events)
+    assert "stream_options" in calls[0]
+    assert "stream_options" not in calls[1]
+    # The backend is remembered, so the probe is not repeated for this process.
+    assert "http://llm/v1" in chat._USAGE_UNSUPPORTED
+    assert _turn_payload(caplog)["total_tokens"] is None

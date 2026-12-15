@@ -1,6 +1,8 @@
 ## Summary
 
-<!-- What changed, and why. One or two sentences is enough. -->
+<!-- What changed, and why. One or two sentences is enough.
+     For non-trivial design rationale, summarize it here (or in a collapsible
+     <details> block / linked issue) instead of committing spec or plan files. -->
 
 ## What a person experiences
 
@@ -12,7 +14,7 @@
 
 <!-- The behavior, files, or commands a reviewer should look at. -->
 
-- Registers touched: none | generated (`scripts/docs_index.py --write`)
+- Registers touched: none | generated (<script>)
 
 ## How this was verified
 

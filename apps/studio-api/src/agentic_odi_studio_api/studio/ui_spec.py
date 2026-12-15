@@ -12,6 +12,7 @@ a silent blank space in the conversation.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 MAX_DEPTH = 12
@@ -209,7 +210,9 @@ class UiCatalog:
         if kind in ("number", "integer"):
             if not _is_number(value):
                 return f"`{path}` must be a number"
-            if kind == "integer" and float(value) != int(value):
+            if isinstance(value, float) and not math.isfinite(value):
+                return f"`{path}` must be a finite number"
+            if kind == "integer" and isinstance(value, float) and not value.is_integer():
                 return f"`{path}` must be an integer"
             minimum = schema.get("minimum")
             maximum = schema.get("maximum")

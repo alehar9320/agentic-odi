@@ -8,7 +8,10 @@ vi.mock("../../state/StudioContext", () => ({
     ask: vi.fn(),
     canvasState: { data: { evidence: [] } },
     deleteOutcome: vi.fn(),
+    fetchOutcomeEvidence: vi.fn(async () => []),
     pushToast: vi.fn(),
+    saveThesis: vi.fn(),
+    settings: { mcp_url: "http://localhost:8000/mcp" },
     updateOutcome: vi.fn(),
   }),
 }));

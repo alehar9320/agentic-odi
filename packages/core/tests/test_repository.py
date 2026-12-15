@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
+from agentic_odi_core.errors import ConflictError
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
+    CandidateSolution,
+    CandidateStatus,
     CustomerOutcome,
     CustomerValue,
+    Decision,
     Direction,
     Evidence,
     Job,
@@ -17,8 +23,29 @@ from agentic_odi_core.models import (
     Signal,
     SignalKind,
     Step,
+    StrategyKind,
+    Theme,
 )
 from agentic_odi_core.repository import InMemoryRepository
+
+
+def _link(
+    link_id: str | None = None,
+    *,
+    source_type: str = "evidence",
+    source_id: str = "evidence-1",
+    target_type: str = "outcome",
+    target_id: str = "outcome-1",
+    relationship: RelationshipType = RelationshipType.EVIDENCE_FOR,
+) -> Link:
+    return Link(
+        id=link_id or str(uuid.uuid4()),
+        source_type=source_type,
+        source_id=source_id,
+        target_type=target_type,
+        target_id=target_id,
+        relationship_type=relationship,
+    )
 
 
 def _customer_outcome(outcome_id: str, job_id: str = "job-1") -> CustomerOutcome:
@@ -102,6 +129,7 @@ def test_clear_removes_all_entities() -> None:
         )
     )
     repo.add_customer_outcome(_customer_outcome("co-1", job.id))
+    repo.add_theme(Theme(id="t-1", name="Cash timing", job_id=job.id))
 
     repo.clear()
 
@@ -109,6 +137,7 @@ def test_clear_removes_all_entities() -> None:
     assert repo.get_steps_for_job(job.id) == []
     assert repo.get_outcomes(job.id) == []
     assert repo.list_customer_outcomes() == []
+    assert repo.list_themes() == []
 
 
 def _repo_with_graph() -> InMemoryRepository:
@@ -175,6 +204,37 @@ def test_delete_step_cascades_its_outcomes():
     assert repo.get_step("s1") is None
     assert repo.get_outcome("o1") is None
     assert repo.get_outcome("o2") is not None
+
+
+def test_update_keeps_the_entity_id():
+    """An update must not re-mint the id.
+
+    ``model_dump(exclude_unset=True)`` omits an id the caller never passed, so
+    re-validating the merged dump would mint a fresh uuid and silently orphan
+    every reference to the entity (a superseded decision, a job's steps).
+    """
+    repo = _repo_with_graph()
+    assert repo.update_job("j1", {"name": "Renamed"}).id == "j1"  # type: ignore[union-attr]
+    assert repo.update_step("s1", {"name": "Renamed"}).id == "s1"  # type: ignore[union-attr]
+    assert repo.update_outcome("o1", {"statement": "Max y"}).id == "o1"  # type: ignore[union-attr]
+
+    co = _customer_outcome("co1", job_id="j1")
+    repo.add_customer_outcome(co)
+    updated_co = repo.update_customer_outcome("co1", {"step_id": "s1"})
+    assert updated_co is not None and updated_co.id == "co1"
+
+    decision = Decision(
+        id="d1",
+        job_id="j1",
+        chosen_outcome_ids=["o1"],
+        rationale="Chosen.",
+        decided_by="alex",
+        decided_at="2026-01-01T00:00:00Z",
+    )
+    repo.add_decision(decision)
+    updated = repo.update_decision("d1", {"superseded_by": "d2"})
+    assert updated is not None and updated.id == "d1"
+    assert repo.get_decision("d1").superseded_by == "d2"  # type: ignore[union-attr]
 
 
 def test_update_step_and_update_outcome_merge_or_return_none():
@@ -337,22 +397,6 @@ def test_stamping_the_same_signal_twice_spends_one_event_id() -> None:
     assert repo.last_event_id() == after_add + 1
 
 
-def _link(
-    source_type="job",
-    source_id="s1",
-    target_type="outcome",
-    target_id="o1",
-    relationship_type="references",
-) -> Link:
-    return Link(
-        source_type=source_type,
-        source_id=source_id,
-        target_type=target_type,
-        target_id=target_id,
-        relationship_type=RelationshipType(relationship_type),
-    )
-
-
 def test_add_and_get_link() -> None:
     repo = InMemoryRepository()
     link = _link()
@@ -362,9 +406,33 @@ def test_add_and_get_link() -> None:
 
 def test_list_links_filters_by_source_and_target() -> None:
     repo = InMemoryRepository()
-    repo.add_link(_link(source_type="job", source_id="j1", target_type="outcome", target_id="o1"))
-    repo.add_link(_link(source_type="job", source_id="j1", target_type="evidence", target_id="e1"))
-    repo.add_link(_link(source_type="outcome", source_id="o1", target_type="job", target_id="j1"))
+    repo.add_link(
+        _link(
+            source_type="job",
+            source_id="j1",
+            target_type="outcome",
+            target_id="o1",
+            relationship=RelationshipType.RELATES_TO,
+        )
+    )
+    repo.add_link(
+        _link(
+            source_type="job",
+            source_id="j1",
+            target_type="evidence",
+            target_id="e1",
+            relationship=RelationshipType.RELATES_TO,
+        )
+    )
+    repo.add_link(
+        _link(
+            source_type="outcome",
+            source_id="o1",
+            target_type="job",
+            target_id="j1",
+            relationship=RelationshipType.RELATES_TO,
+        )
+    )
 
     by_source = [link.id for link in repo.list_links(source_type="job", source_id="j1")]
     assert len(by_source) == 2
@@ -385,3 +453,69 @@ def test_remove_link_returns_true() -> None:
 
 def test_remove_link_unknown_returns_false() -> None:
     assert InMemoryRepository().remove_link("missing") is False
+
+
+def test_adding_the_same_link_twice_raises_conflict() -> None:
+    repo = InMemoryRepository()
+    repo.add_link(_link())
+
+    with pytest.raises(ConflictError):
+        repo.add_link(_link())
+
+
+def _candidate(id: str = "cand-1") -> CandidateSolution:
+    return CandidateSolution(
+        id=id,
+        title="Guided setup checklist",
+        hypothesis="A checklist will reduce the time to first value.",
+        outcome_ids=["o-1", "o-2"],
+        strategy_path=StrategyKind.DIFFERENTIATED,
+        evidence_ids=["e-1"],
+    )
+
+
+def test_candidate_solution_round_trips_through_the_in_memory_repository() -> None:
+    repo = InMemoryRepository()
+    repo.add_candidate(_candidate())
+
+    fetched = repo.get_candidate("cand-1")
+    assert fetched is not None
+    assert fetched.title == "Guided setup checklist"
+    assert fetched.hypothesis == "A checklist will reduce the time to first value."
+    assert fetched.outcome_ids == ["o-1", "o-2"]
+    assert fetched.status is CandidateStatus.PROPOSED
+    assert fetched.strategy_path is StrategyKind.DIFFERENTIATED
+    assert fetched.evidence_ids == ["e-1"]
+    assert [candidate.id for candidate in repo.list_candidates()] == ["cand-1"]
+
+
+def test_candidate_status_can_be_updated_in_place() -> None:
+    repo = InMemoryRepository()
+    repo.add_candidate(_candidate())
+
+    updated = repo.update_candidate("cand-1", {"status": "accepted"})
+
+    assert updated is not None
+    assert updated.status is CandidateStatus.ACCEPTED
+    stored = repo.get_candidate("cand-1")
+    assert stored is not None
+    assert stored.status is CandidateStatus.ACCEPTED
+
+
+def test_updating_a_missing_candidate_returns_none() -> None:
+    repo = InMemoryRepository()
+    assert repo.update_candidate("missing", {"status": "accepted"}) is None
+    assert repo.get_candidate("missing") is None
+
+
+def test_updating_a_candidate_keeps_its_id_and_creation_time() -> None:
+    repo = InMemoryRepository()
+    created = repo.add_candidate(CandidateSolution(title="Guided setup", hypothesis="Faster"))
+    original_created_at = created.created_at
+
+    updated = repo.update_candidate(created.id, {"status": "accepted"})
+
+    assert updated is not None
+    assert updated.id == created.id
+    assert updated.created_at == original_created_at
+    assert repo.get_candidate(updated.id) is updated
