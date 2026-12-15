@@ -25,6 +25,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     blurb: "The endpoint, key, and model the studio talks to.",
   },
   {
+    id: "settings-appearance",
+    label: "Appearance",
+    blurb: "The palette the studio paints, and whether it follows the system.",
+  },
+  {
     id: "settings-connections",
     label: "Connections",
     blurb: "The bridge, the services it reaches, and the connectors you installed.",
