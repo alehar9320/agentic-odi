@@ -56,6 +56,11 @@ jobs:
         working-directory: apps/studio
         run: npm ci
 
+      # Playwright is optional tooling (#752); `npm ci` no longer pulls it.
+      - name: Install optional test tooling
+        working-directory: apps/studio
+        run: npm run tooling:install
+
       - name: Build the Studio
         working-directory: apps/studio
         run: npm run build

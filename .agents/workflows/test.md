@@ -91,6 +91,7 @@ toolchain, and they are CI's job.
 ## 3. Full tier — CI's job
 
 ```bash
+npm --prefix apps/studio run tooling:install  # Playwright, Chromatic, Tauri CLI
 npm --prefix apps/studio run build
 npm --prefix apps/studio run test:e2e
 npm --prefix apps/studio run test:e2e:smoke

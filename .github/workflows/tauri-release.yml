@@ -181,6 +181,12 @@ jobs:
         run: npm ci
         working-directory: apps/studio
 
+      # The Tauri CLI is optional tooling (#752); `npm ci` no longer pulls it.
+      - name: Install optional test tooling
+        if: ${{ inputs.skip_updater_proof != true }}
+        run: npm run tooling:install
+        working-directory: apps/studio
+
       - name: Prove the updater against a local feed
         if: ${{ inputs.skip_updater_proof != true }}
         env:
@@ -247,6 +253,11 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+        working-directory: apps/studio
+
+      # The Tauri CLI is optional tooling (#752); `npm ci` no longer pulls it.
+      - name: Install optional test tooling
+        run: npm run tooling:install
         working-directory: apps/studio
 
       - name: Import Windows signing certificate
@@ -369,9 +380,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          # The Tauri CLI is the locked one from apps/studio/package-lock.json,
-          # not whatever `npx` would pull from the network.
+          # The Tauri CLI is optional tooling (#752), pinned in
+          # apps/studio/package.tooling.json — not whatever `npx` would pull
+          # from the network.
           npm ci
+          npm run tooling:install
           # The key is a string; write it to a file so the CLI cannot mistake it
           # for a path, and so its permissions are ours to set.
           key="$(mktemp)"
