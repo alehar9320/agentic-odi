@@ -1,0 +1,8 @@
+{
+  "capability": "`MessagePartPrimitive.InProgress`",
+  "group": "message-and-parts",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Our `TypingPart` shows a phase (\"checking the sidecar\"). The primitive would flatten that to a generic indicator."
+}

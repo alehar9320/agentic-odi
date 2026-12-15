@@ -84,7 +84,29 @@ describe("ConnectionsSection", () => {
     expect(screen.getByText("Sidecar").closest("li")).toHaveTextContent("unknown");
     expect(screen.getByText("Local FastMCP server").closest("li")).toHaveTextContent("offline");
     expect(screen.getByText(/local canvas data/i).closest("li")).toHaveTextContent("available");
-    expect(screen.getByText(/sidecar model proxy/i).closest("li")).toHaveTextContent(/unavailable/);
+    expect(screen.getByText(/sidecar model proxy/i).closest("li")?.textContent).toMatch(/optional \(local service\)/i);
+  });
+
+  it("says \"This session only\" on the local-data row when the store is memory-backed (#519)", () => {
+    renderSection({
+      capabilities: [
+        {
+          id: "local-data",
+          label: "Local canvas data",
+          description: "Jobs, steps, and outcomes stored in your browser.",
+          status: "unknown",
+          reason:
+            "This session only — this browser cannot keep your work after the tab closes. Export before closing.",
+        },
+      ],
+    });
+
+    expect(screen.getByText(/local canvas data/i).closest("li")).toHaveTextContent(
+      "This session only",
+    );
+    expect(screen.getByText(/local canvas data/i).closest("li")).toHaveTextContent(
+      "Export before closing",
+    );
   });
 
   it("shows the connector list failure with a retry instead of an empty list", () => {

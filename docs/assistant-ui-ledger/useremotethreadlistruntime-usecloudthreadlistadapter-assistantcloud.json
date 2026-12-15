@@ -1,0 +1,8 @@
+{
+  "capability": "`useRemoteThreadListRuntime`, `useCloudThreadListAdapter`, `AssistantCloud`",
+  "group": "runtime-store-and-adapters",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Local-first: no account, no cloud, no outbound thread sync."
+}

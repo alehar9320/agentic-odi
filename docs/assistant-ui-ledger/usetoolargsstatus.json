@@ -1,0 +1,8 @@
+{
+  "capability": "`useToolArgsStatus`",
+  "group": "state-hooks-and-utilities",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Belongs to the tool card work, if it needs per-argument state."
+}
