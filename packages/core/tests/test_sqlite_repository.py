@@ -1234,3 +1234,10 @@ def test_sqlite_transaction_rollback_logs_only_class_without_message(
     assert "ValidationError" in caplog.records[0].getMessage()
     assert "alice@example.com" not in caplog.records[0].getMessage()
     assert caplog.records[0].exc_info is None
+
+
+def test_blank_db_path_is_refused() -> None:
+    with pytest.raises(OdiValidationError, match="blank"):
+        SQLiteRepository("")
+    with pytest.raises(OdiValidationError, match="blank"):
+        SQLiteRepository("   ")
