@@ -1,0 +1,8 @@
+{
+  "capability": "`elements-draft-restore` (`DraftRestore`)",
+  "group": "copy-in-elements",
+  "status": "Adopted",
+  "file": "apps/studio/src/vendor/components/assistant/draft-restore.tsx",
+  "delivered": "#1378",
+  "notes": "Vendored `DraftRestore` Element in `DraftRestoreBanner.tsx` / `ThreadComposer.tsx` backed by local per-conversation persistence (`draftPersistence.ts`)."
+}

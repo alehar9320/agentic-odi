@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { CanvasData } from "../types";
 import {
+  LOCAL_BOARD_NOTE,
   canvasHasRecords,
   canvasStatus,
+  isBrowserCanvas,
   isSimulatedCanvas,
   keptByBrowserCaption,
   savedAtTime,
@@ -62,6 +64,38 @@ describe("canvas provenance", () => {
     expect(canvasStatus(canvas({ source: "mcp" }))).toBeNull();
     expect(canvasStatus(null)).toBeNull();
   });
+
+  /**
+   * A live board in IndexedDB and a live board on a sidecar both carry
+   * `provenance.kind === "live"`, so only `source` separates them — and the
+   * receipt that promises where a capture went has to read the one that does.
+   * `local` is the sidecar's own repository, so reading it as the browser would
+   * tell a desktop visitor that their work is trapped in a tab that is not
+   * holding it.
+   */
+  it("names the browser store from the source, not from liveness", () => {
+    expect(
+      isBrowserCanvas(
+        canvas({
+          source: "browser",
+          provenance: {
+            kind: "live",
+            reason: "local_store",
+            generated_at: "2026-11-01T10:00:00+00:00",
+            record_counts: { jobs: 1, steps: 0, outcomes: 1, evidence: 0 },
+          },
+        }),
+      ),
+    ).toBe(true);
+    expect(isBrowserCanvas(canvas({ source: "local" }))).toBe(false);
+    expect(isBrowserCanvas(canvas({ source: "mcp" }))).toBe(false);
+    expect(isBrowserCanvas(canvas({ source: "seed" }))).toBe(false);
+    expect(isBrowserCanvas(null)).toBe(false);
+  });
+
+  it("says the browser, in one clause every receipt can reuse", () => {
+    expect(LOCAL_BOARD_NOTE).toBe("Saved in this browser.");
+  });
 });
 
 describe("canvas records", () => {
@@ -111,6 +145,14 @@ describe("saved copy caption", () => {
   it("never claims a copy from the future is fresh", () => {
     expect(savedCopyCaption(saved("2026-11-01T13:00:00.000Z"), now)).toBe("Saved just now");
   });
+
+  it("never rounds up to a unit it has not reached", () => {
+    expect(savedCopyCaption(saved("2026-11-01T11:00:20.000Z"), now)).toBe("Saved 59 minutes ago");
+    expect(savedCopyCaption(saved("2026-11-01T11:00:00.000Z"), now)).toBe("Saved 1 hour ago");
+    expect(savedCopyCaption(saved("2026-10-31T12:20:00.000Z"), now)).toBe("Saved 23 hours ago");
+    expect(savedCopyCaption(saved("2026-10-31T12:00:00.000Z"), now)).toBe("Saved 1 day ago");
+    expect(savedCopyCaption(saved("2026-10-25T16:00:00.000Z"), now)).toBe("Saved 6 days ago");
+  });
 });
 
 describe("kept by this browser caption", () => {
@@ -133,5 +175,10 @@ describe("kept by this browser caption", () => {
     expect(keptByBrowserCaption(kept(false))).toBeNull();
     expect(keptByBrowserCaption(canvas())).toBeNull();
     expect(keptByBrowserCaption(null)).toBeNull();
+  });
+
+  it("says nothing in standalone web mode when no sidecar is expected", () => {
+    expect(keptByBrowserCaption(kept(true), false)).toBeNull();
+    expect(keptByBrowserCaption(kept(true), true)).toBe("Kept by this browser · will sync");
   });
 });

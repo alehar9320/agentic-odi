@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { useStudio } from "../../state/StudioContext";
 import { GhostMemory } from "../Skeletons";
@@ -6,20 +6,39 @@ import { buildRecords, recordTitle } from "../../lib/records";
 import type {
   CanvasData,
   Observation,
-  ObservationKind,
+  ObservationCategory,
   ObservationStatus,
   ObservationSubjectType,
 } from "../../types";
 
-const KIND_LABELS: Record<ObservationKind, string> = {
+const CATEGORY_LABELS: Record<ObservationCategory, string> = {
   career: "Your role",
   opportunity: "The opportunity",
   business: "The business",
-  stakeholder: "A stakeholder",
+  customer: "Your customer",
   constraint: "A constraint",
+  decision: "A decision",
+  stakeholder: "A stakeholder",
   evidence: "Evidence",
   preference: "How you work",
+  other: "A note",
 };
+
+function SourceLine({
+  observation,
+  lines,
+}: {
+  observation: Observation;
+  lines: Map<string, string>;
+}) {
+  const said = observation.source_message_id
+    ? lines.get(observation.source_message_id)
+    : undefined;
+  if (!said) {
+    return null;
+  }
+  return <p className="memory-item__source">You said: {said.slice(0, 140)}</p>;
+}
 
 const SUBJECT_KIND_LABELS: Record<ObservationSubjectType, string> = {
   job: "job",
@@ -59,9 +78,14 @@ export function subjectLabel(canvas: CanvasData | null, observation: Observation
   return `About ${segments.join(" · ")}`;
 }
 
+/** An unconfirmed fact: the sidecar says ``proposed``, the local store ``suggested``. */
+function isProposed(status: ObservationStatus): boolean {
+  return status === "proposed" || status === "suggested";
+}
+
 function byStatus(a: Observation, b: Observation): number {
-  if (a.status !== b.status) {
-    return a.status === "suggested" ? -1 : 1;
+  if (isProposed(a.status) !== isProposed(b.status)) {
+    return isProposed(a.status) ? -1 : 1;
   }
   return a.created_at.localeCompare(b.created_at);
 }
@@ -76,23 +100,63 @@ export function MemoryPanel() {
   const {
     memory,
     memoryLoading,
+    messages,
     addObservation,
     updateObservation,
     deleteObservation,
     clearMemory,
     canvas,
     focusSubject,
+    focusedObservationId,
   } = useStudio();
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [adding, setAdding] = useState(false);
-  const [addKind, setAddKind] = useState<ObservationKind>("constraint");
+  const [addCategory, setAddCategory] = useState<ObservationCategory>("constraint");
   const [addText, setAddText] = useState("");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const itemRefs = useRef(new Map<string, HTMLLIElement>());
 
   const items = useMemo(() => [...memory].sort(byStatus), [memory]);
-  const suggested = items.filter((item) => item.status === "suggested");
+  // A note is easier to judge next to the line it came from, when that line is
+  // still on screen.
+  const userLines = useMemo(() => {
+    const lines = new Map<string, string>();
+    for (const message of messages) {
+      if (message.role === "user" && message.content.trim()) {
+        lines.set(message.id, message.content.trim());
+      }
+    }
+    return lines;
+  }, [messages]);
+  const proposed = items.filter((item) => isProposed(item.status));
   const confirmed = items.filter((item) => item.status === "confirmed");
+
+  // The search box asked for this note: bring it into view, mark it briefly,
+  // and put the keyboard there so the next Tab continues from the record.
+  useEffect(() => {
+    if (!focusedObservationId) {
+      return;
+    }
+    const element = itemRefs.current.get(focusedObservationId);
+    if (!element) {
+      return;
+    }
+    element.scrollIntoView({ block: "center" });
+    element.focus({ preventScroll: true });
+    setHighlightedId(focusedObservationId);
+    const timer = window.setTimeout(() => setHighlightedId(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [focusedObservationId, items]);
+
+  function registerItem(id: string, element: HTMLLIElement | null) {
+    if (element) {
+      itemRefs.current.set(id, element);
+    } else {
+      itemRefs.current.delete(id);
+    }
+  }
 
   async function decide(observation: Observation, status: ObservationStatus) {
     setBusyId(observation.id);
@@ -126,7 +190,7 @@ export function MemoryPanel() {
     if (!text) {
       return;
     }
-    await addObservation({ kind: addKind, text, confirmed: true });
+    await addObservation({ category: addCategory, text, confirmed: true });
     setAddText("");
     setAdding(false);
   }
@@ -201,13 +265,21 @@ export function MemoryPanel() {
         </div>
       )}
 
-      {suggested.length > 0 && (
+      {proposed.length > 0 && (
         <section className="memory-group" aria-label="Not confirmed yet">
           <h3 className="memory-group__title">Did I get this right?</h3>
           <ul className="memory-list">
-            {suggested.map((observation) => (
-              <li key={observation.id} className="memory-item memory-item--suggested">
-                <p className="memory-item__kind">{KIND_LABELS[observation.kind]}</p>
+{proposed.map((observation) => (
+              <li
+                key={observation.id}
+                ref={(element) => registerItem(observation.id, element)}
+                tabIndex={-1}
+                className={`memory-item memory-item--suggested${
+                  highlightedId === observation.id ? " is-focused" : ""
+                }`}
+              >
+                <p className="memory-item__kind">{CATEGORY_LABELS[observation.category]}</p>
+                <SourceLine observation={observation} lines={userLines} />
                 {subjectRow(observation)}
                 {body(observation)}
                 <div className="memory-item__actions">
@@ -246,9 +318,14 @@ export function MemoryPanel() {
           <h3 className="memory-group__title">What I'm working from</h3>
           <ul className="memory-list">
             {confirmed.map((observation) => (
-              <li key={observation.id} className="memory-item">
+              <li
+                key={observation.id}
+                ref={(element) => registerItem(observation.id, element)}
+                tabIndex={-1}
+                className={`memory-item${highlightedId === observation.id ? " is-focused" : ""}`}
+              >
                 <div className="memory-item__head">
-                  <p className="memory-item__kind">{KIND_LABELS[observation.kind]}</p>
+                  <p className="memory-item__kind">{CATEGORY_LABELS[observation.category]}</p>
                   {subjectRow(observation)}
                   <div className="memory-item__actions">
                     <button
@@ -281,10 +358,10 @@ export function MemoryPanel() {
           <label className="memory-add__field">
             <span>What kind of note?</span>
             <select
-              value={addKind}
-              onChange={(event) => setAddKind(event.target.value as ObservationKind)}
+              value={addCategory}
+              onChange={(event) => setAddCategory(event.target.value as ObservationCategory)}
             >
-              {Object.entries(KIND_LABELS).map(([value, label]) => (
+              {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
