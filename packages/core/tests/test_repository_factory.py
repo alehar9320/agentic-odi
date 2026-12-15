@@ -1,4 +1,6 @@
+import pytest
 from agentic_odi_core import InMemoryRepository, build_repository
+from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 
@@ -29,6 +31,11 @@ def test_env_var_resolution(tmp_path, monkeypatch):
     repo = build_repository()
     assert isinstance(repo, SQLiteRepository)
     assert env_path.exists()
+
+
+def test_blank_db_path_is_refused() -> None:
+    with pytest.raises(ValidationError, match="blank"):
+        build_repository("")
 
 
 def test_default_is_home_store_and_parent_created(tmp_path, monkeypatch):
