@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
-import { openStudio, rail } from "./helpers";
+import { openCapture, openStudio, rail } from "./helpers";
 import { MULTI_JOB, RECORD_JOB, seedCanvas, seedSegments } from "./visual/fixtures";
 
 /**
@@ -113,22 +113,8 @@ test.describe("the visual harness", () => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
         await openStudio(page);
-        // On mobile, open the drawer first to access the banner, then close it so the banner is clickable
         const vp = page.viewportSize();
-        if (vp && vp.width <= 1023) {
-          await page.getByRole("button", { name: "Show navigation" }).click();
-          await expect(rail(page)).toBeVisible({ timeout: 15_000 });
-          // Close drawer so banner is not covered by scrim
-          await page.getByRole("button", { name: "Hide navigation" }).click();
-          // Wait for the scrim to fully disappear (data-state="closed") before clicking the banner
-          await expect(page.locator('[data-state="open"].fixed.inset-0')).toBeHidden({ timeout: 10_000 });
-          await expect(rail(page)).toBeHidden({ timeout: 5_000 });
-        }
-        await page
-          .locator(".banner")
-          .filter({ hasText: "Working by hand" })
-          .getByRole("button", { name: "Capture an outcome" })
-          .click({ timeout: 15_000 });
+        await openCapture(page);
 
         // On mobile the capture panel opens as a dialog, on desktop as complementary
         if (vp && vp.width <= 1023) {

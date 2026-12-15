@@ -1083,6 +1083,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/outcomes/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Outcomes Api
+         * @description Import a spreadsheet of desired Outcomes into one Job.
+         *
+         *     The body is ``ImportReport``'s own dictionary — ``created`` with a line number
+         *     and an outcome id per row, ``refused`` with the service's own sentence per bad
+         *     row, the theme names that matched nothing or matched two, the columns read and
+         *     ignored, and ``aborted`` when the server stopped answering — so the Studio
+         *     shows what the terminal shows. A bad row is a 200 with a reason; a bad request
+         *     (no file, an unknown job, a name that is not a spreadsheet this build can read)
+         *     is the 422 or 404 or 400 every other outcome route gives.
+         *
+         *     The uploaded file's name picks the reader, the same way the terminal's does, so
+         *     a ``.xlsx`` needs no extra field; ``sheet`` names the tab when the workbook
+         *     holds rows in more than one and refuses to guess.
+         */
+        post: operations["import_outcomes_api_api_outcomes_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/outcomes/score-batch": {
         parameters: {
             query?: never;
@@ -1105,6 +1137,33 @@ export interface paths {
          *     ``batch-scoring`` card, so one keypress and one click reach the same store.
          */
         post: operations["score_batch_api_outcomes_score_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Outcomes Api
+         * @description Narrow the library the way the terminal does, and get the same answer.
+         *
+         *     The body is the contract's own ``{items, total, facets}``, so a query spelled
+         *     the same here and in ``agentic-odi desired-outcomes search`` returns identical
+         *     ids, totals, and facet counts. ``job_id`` is optional on purpose: searching
+         *     across every job is a request, not a missing parameter. ``include_children``
+         *     lets each named theme stand for the themes filed under it too, which is the
+         *     same subtree the theme's rollup counts.
+         */
+        get: operations["search_outcomes_api_api_outcomes_search_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1658,6 +1717,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session/conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Active Conversation
+         * @description Return the active thread remembered by this local Studio sidecar.
+         */
+        get: operations["get_active_conversation_api_session_conversation_get"];
+        /**
+         * Put Active Conversation
+         * @description Remember or clear the active thread for clients of this sidecar.
+         */
+        put: operations["put_active_conversation_api_session_conversation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -2013,6 +2096,29 @@ export interface paths {
          *     pass over a job, never typed into the canvas.
          */
         get: operations["get_studies_api_studies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Themes
+         * @description M2's theme tree, same records under both backends.
+         *
+         *     Empty until the agent has run ``add_theme``: a theme names groups of
+         *     outcomes, it is never typed into the canvas.
+         */
+        get: operations["get_themes_api_themes_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2383,6 +2489,28 @@ export interface components {
          * @enum {string}
          */
         BetStatus: "planned" | "running" | "measured" | "abandoned";
+        /** Body_import_outcomes_api_api_outcomes_import_post */
+        Body_import_outcomes_api_api_outcomes_import_post: {
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /** File */
+            file: string;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /**
+             * Sheet
+             * @default
+             */
+            sheet: string;
+        };
         /**
          * BriefResponse
          * @description The standing brief, or null before anything was saved.
@@ -2624,6 +2752,16 @@ export interface components {
             title: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** ConversationPreferenceResponse */
+        ConversationPreferenceResponse: {
+            /** Conversation Id */
+            conversation_id?: string | null;
+        };
+        /** ConversationPreferenceUpdate */
+        ConversationPreferenceUpdate: {
+            /** Conversation Id */
+            conversation_id?: string | null;
         };
         /** ConversationResponse */
         ConversationResponse: {
@@ -3782,6 +3920,47 @@ export interface components {
              */
             target_user: string;
             v2mom?: components["schemas"]["V2MOM"] | null;
+        };
+        /**
+         * Theme
+         * @description A named branch of the outcome library — one level of a shallow tree.
+         *
+         *     A theme groups outcomes by what they are about, so a library of 150 stays
+         *     navigable. The tree is two levels at most: a theme either stands alone or
+         *     hangs under one parent, and a child of a child is refused. The parent
+         *     itself lives in the store, so "same scope, one level deep" is the service's
+         *     check; the model owns the one cycle it can see from inside a single row — a
+         *     theme cannot be its own parent.
+         */
+        Theme: {
+            /**
+             * Description
+             * @description What belongs under this theme, in the researcher's words
+             */
+            description?: string | null;
+            /** Id */
+            id?: string;
+            /**
+             * Job Id
+             * @description The Job this theme organizes, or None for a workspace-wide theme that outcomes of any job may join
+             */
+            job_id?: string | null;
+            /**
+             * Name
+             * @description Short human label for the theme
+             */
+            name: string;
+            /**
+             * Ordinal
+             * @description Display order among its siblings
+             * @default 0
+             */
+            ordinal: number;
+            /**
+             * Parent Id
+             * @description The theme one level above this one, if any
+             */
+            parent_id?: string | null;
         };
         /**
          * ThesisEnvelope
@@ -6501,6 +6680,41 @@ export interface operations {
             };
         };
     };
+    import_outcomes_api_api_outcomes_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_outcomes_api_api_outcomes_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     score_batch_api_outcomes_score_batch_post: {
         parameters: {
             query?: {
@@ -6515,6 +6729,51 @@ export interface operations {
                 "application/json": components["schemas"]["ScoreItem"][];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_outcomes_api_api_outcomes_search_get: {
+        parameters: {
+            query?: {
+                text?: string | null;
+                stage?: string | null;
+                theme_ids?: string[] | null;
+                confidence?: string | null;
+                tags?: string[] | null;
+                min_score?: number | null;
+                max_score?: number | null;
+                job_id?: string | null;
+                include_children?: boolean;
+                sort?: string;
+                limit?: number | null;
+                offset?: number;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -7666,6 +7925,59 @@ export interface operations {
             };
         };
     };
+    get_active_conversation_api_session_conversation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPreferenceResponse"];
+                };
+            };
+        };
+    };
+    put_active_conversation_api_session_conversation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationPreferenceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPreferenceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_settings_api_settings_get: {
         parameters: {
             query?: never;
@@ -8345,6 +8657,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_themes_api_themes_get: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Theme"][];
                 };
             };
             /** @description Validation Error */
