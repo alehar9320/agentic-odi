@@ -4,5 +4,5 @@
   "status": "Adopted",
   "file": "apps/studio/src/vendor/components/assistant/sources.tsx",
   "delivered": "#1366",
-  "notes": "Vendored `Sources` element wired through `SourcePart` in `apps/studio/src/assistant/parts.tsx`, keeping local-first initial icons, Studio `.source-chip` styling, and safe URL filtering via `href.ts`; vendored `elements-href` (`safeHref`, `hostOf`, `canPreload`, `safeBackgroundImage`) URL/preload security helpers blocking `javascript:`, `data:`, and indirect CSS across assistant-ui Elements (`href.test.ts`)."
+  "notes": "Vendored `Sources` element wired through `SourcePart` in `apps/studio/src/assistant/parts.tsx`: document sources keep the Studio `.source-chip` label, title, and filename tooltip; URL sources render as safe external links or non-clickable text for unsafe schemes, with local-first domain-initial icons. The trimmed `href.ts` keeps `safeHref` and `hostOf`, which block `javascript:`, `data:`, `vbscript:`, and other unsafe schemes (`href.test.ts`)."
 }

@@ -1,3 +1,4 @@
+// Tests for the vendored Sources element: safe links, domain-initial fallback, and document chips.
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 

@@ -1,126 +1,28 @@
-// vendored: https://r.assistant-ui.com/sources.json — MIT — retrieved 2026-11-26 — local edits: dropped duckDuckGoFaviconUrl for local-first privacy, replaced shadcn Badge and unstyled Tailwind color classes with Studio source-chip classes, dropped lucide-react FileTextIcon dependency, preserved filename/title tooltip support, and replaced useCallback ref mutation with assignRef for React Compiler lint
-import {
-  forwardRef,
-  memo,
-  useState,
-  type ComponentProps,
-  type ForwardedRef,
-} from "react";
-import { cva, type VariantProps } from "class-variance-authority";
+// vendored: https://r.assistant-ui.com/sources.json — MIT — retrieved 2026-11-26 — local edits: dropped duckDuckGoFaviconUrl and the unused opt-in favicon image/ref path for local-first domain-initial icons, replaced shadcn Badge and upstream color/variant classes with Studio source-chip classes, dropped lucide-react FileTextIcon dependency, preserved filename/title tooltip support, and removed unused static subcomponent exports
+import { memo } from "react";
 import type { SourceMessagePartComponent } from "@assistant-ui/react";
-import { cn } from "@/lib/utils";
+
 import { hostOf, safeHref } from "@/utils/href";
 
-const sourceVariants = cva("source-chip", {
-  variants: {
-    variant: {
-      outline: "",
-      secondary: "",
-      muted: "",
-      ghost: "",
-    },
-    size: {
-      sm: "source-chip--sm",
-      default: "",
-      lg: "source-chip--lg",
-    },
-  },
-  defaultVariants: {
-    variant: "outline",
-    size: "default",
-  },
-});
-
-function assignRef(ref: ForwardedRef<HTMLSpanElement>, el: HTMLImageElement | null) {
-  if (typeof ref === "function") {
-    return ref(el);
-  }
-  if (ref) {
-    ref.current = el;
-  }
-}
-
-const SourceIcon = forwardRef<
-  HTMLSpanElement,
-  ComponentProps<"span"> & {
-    url: string;
-    faviconUrl?: ((domain: string) => string) | undefined;
-  }
->(function SourceIcon({ url, className, faviconUrl, ...props }, ref) {
+function SourceIcon({ url }: { url: string }) {
   const domain = hostOf(url);
-  const src =
-    domain === undefined || faviconUrl === undefined ? undefined : faviconUrl(domain);
-  const [errorSrc, setErrorSrc] = useState<string | undefined>(undefined);
-  const hasError = src === undefined || errorSrc === src;
-  const imageRef = (el: HTMLImageElement | null) => {
-    if (el?.complete && el.naturalWidth === 0) setErrorSrc(src);
-    return assignRef(ref, el);
-  };
-
-  if (hasError) {
-    return (
-      <span
-        ref={ref}
-        aria-hidden
-        data-slot="source-icon-fallback"
-        className={cn("source-chip__icon", className)}
-        {...props}
-      >
-        {domain?.charAt(0).toUpperCase() || "?"}
-      </span>
-    );
-  }
-
   return (
-    <picture className="contents">
-      <img
-        data-slot="source-icon"
-        src={src}
-        alt=""
-        className={cn("source-chip__icon", className)}
-        onError={() => setErrorSrc(src)}
-        {...(props as ComponentProps<"img">)}
-        ref={imageRef}
-      />
-    </picture>
-  );
-});
-
-function SourceTitle({ className, ...props }: ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="source-title"
-      className={cn("source-chip__title", className)}
-      {...props}
-    />
+    <span aria-hidden data-slot="source-icon-fallback" className="source-chip__icon">
+      {domain?.charAt(0).toUpperCase() || "?"}
+    </span>
   );
 }
 
-export type SourceProps = ComponentProps<"a"> & VariantProps<typeof sourceVariants>;
-
-function Source({
-  className,
-  variant,
-  size,
-  target = "_blank",
-  rel = "noopener noreferrer",
-  ...props
-}: SourceProps) {
+function SourceTitle({ children }: { children: string }) {
   return (
-    <a
-      data-slot="source"
-      className={cn(sourceVariants({ variant, size }), "source-chip--link", className)}
-      target={target}
-      rel={rel}
-      {...props}
-    />
+    <span data-slot="source-title" className="source-chip__title">
+      {children}
+    </span>
   );
 }
 
 const SourcesImpl: SourceMessagePartComponent = (part) => {
-  const title = typeof part.title === "string" ? part.title : undefined;
-  const filename =
-    "filename" in part && typeof part.filename === "string" ? part.filename : undefined;
+  const title = typeof part.title === "string" && part.title ? part.title : undefined;
   if (part.sourceType === "url" && typeof part.url === "string" && part.url) {
     const href = safeHref(part.url);
     const domain = hostOf(part.url);
@@ -132,14 +34,25 @@ const SourcesImpl: SourceMessagePartComponent = (part) => {
       </>
     );
 
-    return href ? (
-      <Source href={href} title={part.url}>
-        {content}
-      </Source>
-    ) : (
+    if (href) {
+      return (
+        <a
+          data-slot="source"
+          className="source-chip source-chip--link"
+          href={href}
+          title={part.url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {content}
+        </a>
+      );
+    }
+
+    return (
       <span
         data-slot="source"
-        className={cn(sourceVariants(), "source-chip--blocked")}
+        className="source-chip source-chip--blocked"
         title={displayTitle}
       >
         {content}
@@ -148,13 +61,11 @@ const SourcesImpl: SourceMessagePartComponent = (part) => {
   }
 
   if (part.sourceType === "document") {
+    const filename =
+      "filename" in part && typeof part.filename === "string" ? part.filename : undefined;
     const displayTitle = title || filename || "Source";
     return (
-      <span
-        data-slot="source"
-        className={cn(sourceVariants())}
-        title={filename ?? displayTitle}
-      >
+      <span data-slot="source" className="source-chip" title={filename ?? displayTitle}>
         <span className="source-chip__label">Source</span>
         <SourceTitle>{displayTitle}</SourceTitle>
       </span>
@@ -164,15 +75,7 @@ const SourcesImpl: SourceMessagePartComponent = (part) => {
   return null;
 };
 
-const Sources = memo(SourcesImpl) as unknown as SourceMessagePartComponent & {
-  Root: typeof Source;
-  Icon: typeof SourceIcon;
-  Title: typeof SourceTitle;
-};
-
+const Sources = memo(SourcesImpl);
 Sources.displayName = "Sources";
-Sources.Root = Source;
-Sources.Icon = SourceIcon;
-Sources.Title = SourceTitle;
 
-export { Sources, Source, SourceIcon, SourceTitle, sourceVariants };
+export { Sources };

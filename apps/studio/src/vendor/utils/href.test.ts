@@ -1,23 +1,25 @@
+// Tests for the vendored href URL helpers: safe links and host extraction.
 import { describe, expect, it } from "vitest";
 
-import { canPreload, hostOf, safeBackgroundImage, safeHref } from "./href";
+import { hostOf, safeHref } from "./href";
 
 describe("href security utilities", () => {
-  it("allows https, http, mailto, and relative links while blocking script/data schemes", () => {
+  it("allows https, http, mailto, and relative links while blocking script, data, and vbscript schemes", () => {
     expect(safeHref("https://example.com/a")).toBe("https://example.com/a");
+    expect(safeHref("http://example.com/a")).toBe("http://example.com/a");
+    expect(safeHref("mailto:person@example.com")).toBe("mailto:person@example.com");
     expect(safeHref("/docs/guide")).toBe("/docs/guide");
+    expect(safeHref(" javascript:alert(1) ")).toBeUndefined();
     expect(safeHref("javascript:alert(1)")).toBeUndefined();
     expect(safeHref("data:text/html,<script>")).toBeUndefined();
     expect(safeHref("vbscript:msgbox")).toBeUndefined();
-    expect(hostOf("https://www.strategyn.com/odi")).toBe("strategyn.com");
-    expect(hostOf("javascript:alert(1)")).toBeUndefined();
   });
 
-  it("restricts remote preloads to listed origins and rejects indirect CSS", () => {
-    expect(canPreload("data:image/png;base64,AAA", undefined)).toBe(true);
-    expect(canPreload("https://cdn.example.com/a.png", ["https://cdn.example.com"])).toBe(true);
-    expect(canPreload("https://evil.example/a.png", ["https://cdn.example.com"])).toBe(false);
-    expect(safeBackgroundImage('url("/img/bg.png")', undefined)).toBe('url("/img/bg.png")');
-    expect(safeBackgroundImage("var(--x)", undefined)).toBeUndefined();
+  it("returns the host without www and rejects unsafe, relative, and missing URLs", () => {
+    expect(hostOf("https://www.strategyn.com/odi")).toBe("strategyn.com");
+    expect(hostOf("https://docs.example.com/path")).toBe("docs.example.com");
+    expect(hostOf("/docs/guide")).toBeUndefined();
+    expect(hostOf("javascript:alert(1)")).toBeUndefined();
+    expect(hostOf(undefined)).toBeUndefined();
   });
 });
