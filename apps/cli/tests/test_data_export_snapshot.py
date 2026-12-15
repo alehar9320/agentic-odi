@@ -57,6 +57,43 @@ def test_data_export_odi_writes_a_reopenable_snapshot(monkeypatch, tmp_path: Pat
     assert _rows(dest) == [(1,)]
 
 
+def test_data_export_odi_honours_the_db_flag(monkeypatch, tmp_path: Path) -> None:
+    _configure_stores(monkeypatch, tmp_path)
+    custom = tmp_path / "custom.db"
+    _make_database(custom, 3)
+    dest = tmp_path / "export.db"
+
+    result = runner.invoke(
+        app,
+        [
+            "--no-update",
+            "--db",
+            str(custom),
+            "data",
+            "export",
+            "--store",
+            "odi",
+            "--out",
+            str(dest),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert _rows(dest) == [(3,)]
+
+
+def test_data_export_odi_blank_db_flag_falls_back_to_env(monkeypatch, tmp_path: Path) -> None:
+    _configure_stores(monkeypatch, tmp_path)
+    dest = tmp_path / "export.db"
+
+    result = runner.invoke(
+        app, ["--no-update", "--db", "", "data", "export", "--store", "odi", "--out", str(dest)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert _rows(dest) == [(1,)]
+
+
 def test_data_export_studio_writes_a_reopenable_snapshot(monkeypatch, tmp_path: Path) -> None:
     _configure_stores(monkeypatch, tmp_path)
     dest = tmp_path / "export.db"

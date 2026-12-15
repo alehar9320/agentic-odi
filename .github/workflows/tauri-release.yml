@@ -181,6 +181,11 @@ jobs:
         run: npm ci
         working-directory: apps/studio
 
+      - name: Install test tooling
+        if: ${{ inputs.skip_updater_proof != true }}
+        working-directory: apps/studio
+        run: npm run install:test-tooling
+
       - name: Prove the updater against a local feed
         if: ${{ inputs.skip_updater_proof != true }}
         env:
@@ -369,9 +374,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          # The Tauri CLI is the locked one from apps/studio/package-lock.json,
+          # Pin the Tauri CLI at the version the tooling script installs,
           # not whatever `npx` would pull from the network.
           npm ci
+          npm run install:test-tooling
           # The key is a string; write it to a file so the CLI cannot mistake it
           # for a path, and so its permissions are ours to set.
           key="$(mktemp)"

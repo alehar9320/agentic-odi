@@ -44,7 +44,7 @@ jobs:
           cache-dependency-path: apps/studio/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --omit=optional
+        run: npm ci
 
       - name: Install test tooling
         run: npm run install:test-tooling
@@ -74,4 +74,3 @@ jobs:
             exit 1
           fi
           npm run chromatic
-

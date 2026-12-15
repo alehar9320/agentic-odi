@@ -10,6 +10,7 @@
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:visual": "vitest run --config vitest.visual.config.ts",
+    "chromatic": "chromatic --vitest",
     "test:e2e": "playwright test --project=chromium --project=mcp-backend",
     "test:e2e:smoke": "playwright test --project=chromium --project=mcp-backend --grep @smoke --retries=0",
     "test:e2e:visual": "playwright test --project=visual",
@@ -19,7 +20,8 @@
     "gen:api-types": "openapi-typescript openapi.json -o src/api/schema.d.ts",
     "dev:full": "concurrently -k -n mcp,sidecar,vite \"uv run python -m agentic_odi_mcp_server\" \"uv run python -m agentic_odi_studio_api.main\" \"vite\"",
     "tauri": "tauri",
-    "install:test-tooling": "node scripts/install-test-tooling.mjs"
+    "install:test-tooling": "node scripts/install-test-tooling.mjs",
+    "typecheck:tooling": "tsc -p tsconfig.e2e.json --noEmit"
   },
   "dependencies": {
     "@assistant-ui/react": "^0.15.37",
@@ -44,7 +46,6 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.0",
     "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
@@ -72,15 +73,6 @@
     "vite": "^8.3.8",
     "vitest": "^5.1.1",
     "vitest-axe": "^0.1.0"
-  },
-  "optionalDependencies": {
-    "@chromatic-com/vitest": "^1.0.4",
-    "@playwright/test": "1.65.1",
-    "@tauri-apps/cli": "^2.12.6",
-    "@vitest/browser-playwright": "^5.1.1",
-    "chromatic": "^18.15.0",
-    "playwright": "^1.64.1",
-    "vitest-browser-react": "^2.3.0"
   },
   "overrides": {
     "storybook": "10.6.3"
