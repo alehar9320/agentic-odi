@@ -6,11 +6,25 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from factory_queue import SCHEMA_VERSION, build_factory_queue
+from factory_queue import (
+    SCHEMA_VERSION,
+    _pick_size,
+    build_factory_queue,
+    compute_velocity,
+    find_stale_claims,
+)
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+
+
+def test_pick_size_picks_largest_present_and_defaults_to_m() -> None:
+    assert _pick_size(frozenset({"size/XS", "size/XL"})) == "size/XL"
+    assert _pick_size(frozenset({"size/S", "size/L"})) == "size/L"
+    assert _pick_size(frozenset()) == "size/M"
 
 
 def _pr(
@@ -107,6 +121,31 @@ def test_stale_claim_surfaces_when_over_24h_with_no_open_pr() -> None:
     assert result["top_3"][0]["action_type"] == "stale_claim"
 
 
+def _stale_issue(number: int) -> dict:
+    return {
+        "number": number,
+        "title": f"Issue {number}",
+        "updatedAt": (NOW - timedelta(hours=30)).isoformat(),
+    }
+
+
+def test_stale_claim_not_suppressed_by_longer_number_reference() -> None:
+    # "#12" is a substring of "#123" -- substring search hid issue #12's claim.
+    stale = find_stale_claims([_stale_issue(12), _stale_issue(123)], ["closing #123"], NOW)
+    assert [s["number"] for s in stale] == [12]
+
+
+def test_stale_claim_suppressed_by_exact_reference_forms() -> None:
+    for body in ("fixes #12", "(#12)", "work for #12.", "see ##12".replace("##12", "#12")):
+        stale = find_stale_claims([_stale_issue(12), _stale_issue(123)], [body], NOW)
+        assert [s["number"] for s in stale] == [123], body
+
+
+def test_stale_claim_not_suppressed_by_colour_code() -> None:
+    stale = find_stale_claims([_stale_issue(123)], ["brand color #123456"], NOW)
+    assert [s["number"] for s in stale] == [123]
+
+
 def test_velocity_reports_none_when_cost_unreported() -> None:
     merged = [
         {
@@ -128,6 +167,134 @@ def test_velocity_reports_none_when_cost_unreported() -> None:
     assert v7["prs_merged"] == 1
     assert v7["median_hours_to_merge"] == 3.0
     assert v7["reported_cost_usd"] is None
+
+
+def _cost_pr(token: str) -> dict:
+    return {
+        "number": 88,
+        "createdAt": (NOW - timedelta(hours=3)).isoformat(),
+        "mergedAt": (NOW - timedelta(hours=1)).isoformat(),
+        "headRefName": "feat/x",
+        "author": {"login": "someone", "type": "User"},
+        "body": f'<!-- AGENT_METADATA {{"cost_usd": {token}}} -->',
+    }
+
+
+@pytest.mark.parametrize("token", ["true", "-50", "NaN", "Infinity"])
+def test_velocity_ignores_invalid_reported_costs(token: str) -> None:
+    result = compute_velocity([_cost_pr(token)], NOW)
+
+    assert result["7d"]["reported_cost_usd"] is None
+
+
+@pytest.mark.parametrize("token,expected", [("12.5", 12.5), ("0", 0.0)])
+def test_velocity_reports_valid_costs(token: str, expected: float) -> None:
+    result = compute_velocity([_cost_pr(token)], NOW)
+
+    assert result["7d"]["reported_cost_usd"] == expected
+
+
+def _merged_at(number: int, *, created: datetime, merged: datetime) -> dict:
+    return {
+        "number": number,
+        "createdAt": created.isoformat(),
+        "mergedAt": merged.isoformat(),
+        "headRefName": "feat/x",
+        "author": {"login": "somehuman", "type": "User"},
+        "body": "",
+    }
+
+
+def test_velocity_excludes_a_future_dated_merge_from_both_windows() -> None:
+    past = _merged_at(1, created=NOW - timedelta(hours=13), merged=NOW - timedelta(hours=1))
+    future = _merged_at(2, created=NOW - timedelta(days=1), merged=NOW + timedelta(days=2))
+
+    result = compute_velocity([past, future], NOW)
+
+    for window in ("7d", "30d"):
+        assert result[window]["prs_merged"] == 1
+        assert result[window]["median_hours_to_merge"] == 12.0
+        assert sum(result[window]["by_vendor"].values()) == 1
+
+
+def test_velocity_includes_a_merge_exactly_at_now() -> None:
+    at_now = _merged_at(1, created=NOW - timedelta(hours=2), merged=NOW)
+
+    result = compute_velocity([at_now], NOW)
+
+    assert result["7d"]["prs_merged"] == 1
+    assert result["7d"]["median_hours_to_merge"] == 2.0
+
+
+def test_velocity_with_only_future_merges_reports_empty_windows() -> None:
+    future = _merged_at(1, created=NOW - timedelta(days=3), merged=NOW + timedelta(hours=6))
+
+    result = compute_velocity([future], NOW)
+
+    for window in ("7d", "30d"):
+        assert result[window]["prs_merged"] == 0
+        assert result[window]["median_hours_to_merge"] is None
+        assert result[window]["by_vendor"] == {}
+
+
+def _merged_pr(author: dict) -> dict:
+    return {
+        "number": 77,
+        "createdAt": (NOW - timedelta(hours=12)).isoformat(),
+        "mergedAt": (NOW - timedelta(hours=3)).isoformat(),
+        "headRefName": "feat/human-work",
+        "author": author,
+        "body": "",
+    }
+
+
+def test_velocity_counts_a_bot_typed_author_as_agent() -> None:
+    # The login carries no agent token and the branch is human-shaped; only
+    # author.type identifies this bot. Hardcoding "User" counted it human.
+    result = compute_velocity([_merged_pr({"login": "github-actions", "type": "Bot"})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"🤖 agent": 1}
+
+
+def test_velocity_without_author_type_still_detects_bot_login() -> None:
+    result = compute_velocity([_merged_pr({"login": "dependabot[bot]"})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"🤖 agent": 1}
+
+
+def test_velocity_counts_a_user_typed_author_as_human() -> None:
+    result = compute_velocity([_merged_pr({"login": "somehuman", "type": "User"})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"👤 human": 1}
+
+
+def test_open_pr_ranking_uses_the_payload_author_type() -> None:
+    pr = _pr(31)
+    pr["author"] = {"login": "somehuman", "type": "Bot"}
+    pr["headRefName"] = "feat/human-work"
+    result = build_factory_queue(raw_open_prs=[pr], merged_numbers=frozenset(), now=NOW)
+
+    item = result["top_3"][0]
+    assert item["number"] == 31
+    assert item["vendor"] == "🤖 agent"
+
+
+def test_velocity_counts_is_bot_author_as_agent() -> None:
+    # `gh pr list --json author` returns `is_bot` rather than REST's `type`.
+    result = compute_velocity([_merged_pr({"login": "app/renovate", "is_bot": True})], NOW)
+
+    assert result["7d"]["by_vendor"] == {"🤖 agent": 1}
+
+
+def test_open_pr_ranking_uses_is_bot_when_type_absent() -> None:
+    pr = _pr(32)
+    pr["author"] = {"login": "app/renovate", "is_bot": True}
+    pr["headRefName"] = "feat/human-work"
+    result = build_factory_queue(raw_open_prs=[pr], merged_numbers=frozenset(), now=NOW)
+
+    item = result["top_3"][0]
+    assert item["number"] == 32
+    assert item["vendor"] == "🤖 agent"
 
 
 def test_fetch_live_open_prs_two_stage_enrichment(monkeypatch) -> None:
