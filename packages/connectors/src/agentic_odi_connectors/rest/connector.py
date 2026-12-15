@@ -11,22 +11,24 @@ from __future__ import annotations
 import json
 import time
 import urllib.parse
-import urllib.request
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+from agentic_odi_connectors.http import new_http_client
 from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
     IngestRecord,
     LinkPreviewData,
     RestConnectorSettings,
+    validate_http_url,
 )
 from agentic_odi_connectors.paths import cache_path
 from agentic_odi_connectors.protocol import Connector
 
 FetchResult = tuple[int, bytes]
 Fetcher = Callable[[str, str, dict[str, str], bytes | None, float], FetchResult]
+AsyncFetcher = Callable[[str, str, dict[str, str], bytes | None, float], Awaitable[FetchResult]]
 
 # Health probes are harmless but not free: the studio polls connectors often,
 # and two probes within half a minute would report the same system.
@@ -86,17 +88,53 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
+# Bound the default async transport: an endpoint streaming unbounded bytes must
+# not exhaust memory.
+MAX_RESPONSE_BYTES = 10_000_000
 
-def _default_fetch(
+_validate_http_url = validate_http_url
+
+
+async def _default_async_fetch(
     method: str,
     url: str,
     headers: dict[str, str],
     body: bytes | None,
     timeout: float,
 ) -> FetchResult:
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-        return int(response.status), response.read()
+    """Fetch through the pooled async client, bounded and scheme-checked."""
+    _validate_http_url(url)
+    async with new_http_client() as client:
+        return await client.read_bytes(
+            method,
+            url,
+            max_bytes=MAX_RESPONSE_BYTES,
+            headers=headers,
+            content=body,
+            timeout=timeout,
+        )
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """(scheme, host, effective port) for http(s) URLs, else ``None``."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    if scheme not in ("http", "https") or not host:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (scheme, host, port)
+
+
+def _same_origin(url: str, base: str) -> bool:
+    """True when ``url`` resolves to the configured origin (scheme+host+port)."""
+    origin = _origin(url)
+    return origin is not None and origin == _origin(base)
 
 
 def _lookup(payload: Any, path: str) -> Any:
@@ -120,24 +158,29 @@ class RestConnector(Connector):
         *,
         kind: str | None = None,
         fetcher: Fetcher | None = None,
+        async_fetcher: AsyncFetcher | None = None,
     ) -> None:
+        _validate_http_url(settings.url)
         self.name = name
         self.settings = settings
         self.kind = kind or type(self).kind
-        self._fetch = fetcher or _default_fetch
+        # A synchronous fetcher is the injectable test seam; production uses
+        # the pooled async client so ingest never blocks the event loop.
+        self._fetch = fetcher
+        self._async_fetch = async_fetcher or _default_async_fetch
 
-    def _request(self, url: str | None = None) -> FetchResult:
+    async def _request(self, url: str | None = None) -> FetchResult:
+        target = url or self.settings.url
+        _validate_http_url(target)
         body = None
         headers = dict(self.settings.headers)
         if self.settings.json_body is not None:
             body = json.dumps(self.settings.json_body).encode("utf-8")
             headers.setdefault("Content-Type", "application/json")
-        return self._fetch(
-            self.settings.method,
-            url or self.settings.url,
-            headers,
-            body,
-            self.settings.timeout,
+        if self._fetch is not None:
+            return self._fetch(self.settings.method, target, headers, body, self.settings.timeout)
+        return await self._async_fetch(
+            self.settings.method, target, headers, body, self.settings.timeout
         )
 
     def _next_url(self, payload: Any) -> str | None:
@@ -148,10 +191,15 @@ class RestConnector(Connector):
         if not isinstance(value, str) or not value:
             return None
         if value.startswith(("http://", "https://")):
-            return value
-        # A relative cursor (e.g. "/records?page=2") is relative to the
-        # request that produced it, not to the process working directory.
-        return urllib.parse.urljoin(self.settings.url, value)
+            candidate = value
+        else:
+            # A relative cursor (e.g. "/records?page=2") is relative to the
+            # request that produced it, not to the process working directory.
+            candidate = urllib.parse.urljoin(self.settings.url, value)
+        # Pagination follows only the configured origin: a response naming
+        # another host (absolute or protocol-relative) ends paging instead
+        # of carrying the connector's credentials off-origin.
+        return candidate if _same_origin(candidate, self.settings.url) else None
 
     def _items(self, payload: Any) -> list[Any]:
         if self.settings.records_key:
@@ -209,7 +257,7 @@ class RestConnector(Connector):
         """
         url = self._item_url(external_id)
         try:
-            status, body = self._request(url)
+            status, body = await self._request(url)
         except Exception:  # noqa: BLE001
             return None
         if not 200 <= status < 300:
@@ -236,7 +284,9 @@ class RestConnector(Connector):
         The id is appended to the base path and percent-encoded; any query
         string on the base URL is preserved.
         """
-        if external_id.startswith(("http://", "https://")):
+        if external_id.startswith(("http://", "https://")) and _same_origin(
+            external_id, self.settings.url
+        ):
             return external_id
         parts = urllib.parse.urlsplit(self.settings.url)
         path = parts.path.rstrip("/")
@@ -255,7 +305,7 @@ class RestConnector(Connector):
         if cached is not None:
             return cached
         try:
-            status, _ = self._request()
+            status, _ = await self._request()
         except Exception as exc:  # noqa: BLE001
             result = HealthStatus(ok=False, message=str(exc))
         else:
@@ -274,11 +324,11 @@ class RestConnector(Connector):
         seen: set[str] = set()
         for _ in range(MAX_PAGES):
             try:
-                status, body = self._request(url)
+                status, body = await self._request(url)
             except Exception as exc:  # noqa: BLE001
                 batch.errors.append(str(exc))
                 return batch
-            if not 200 <= status < 400:
+            if not 200 <= status < 300:
                 batch.errors.append(f"HTTP {status} from {url or self.settings.url}")
                 return batch
             text = body.decode("utf-8", errors="replace")

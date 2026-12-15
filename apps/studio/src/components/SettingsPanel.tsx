@@ -7,6 +7,7 @@ import {
   rememberSettingsSection,
 } from "./settings/sections";
 import { AboutSection } from "./settings/sections/AboutSection";
+import { AppearanceSection } from "./settings/sections/AppearanceSection";
 import { ConnectionsSection } from "./settings/sections/ConnectionsSection";
 import { ContextSection } from "./settings/sections/ContextSection";
 import { DataSection } from "./settings/sections/DataSection";
@@ -158,6 +159,8 @@ export function SettingsPanel() {
             refreshModels={refreshModels}
           />
         ) : null}
+
+        {active.id === "settings-appearance" ? <AppearanceSection /> : null}
 
         {active.id === "settings-connections" ? (
           <ConnectionsSection
