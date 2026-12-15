@@ -839,6 +839,20 @@ describe("ChatStage /interview", () => {
     expect(screen.queryByRole("button", { name: "Start with my own context" })).toBeNull();
   });
 
+  it("shows reference mode before the thread has any messages", () => {
+    harness.state.brief = REFERENCE_BRIEF;
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    const strip = screen.getByRole("group", { name: "Starter reference" });
+    expect(strip).toHaveTextContent("Compliance for small clinics");
+    expect(screen.getByRole("button", { name: "Start with my own context" })).toBeInTheDocument();
+  });
+
   it("reopens the interview to try another reference", () => {
     harness.state.brief = REFERENCE_BRIEF;
     harness.state.canvas = { source: "local", jobs: [], steps: [], outcomes: [], evidence: [] };

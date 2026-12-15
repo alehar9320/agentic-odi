@@ -335,6 +335,41 @@ export function ChatStage({
     <BlockedReasonNote capability="endpoint-model" />
   ) : null;
 
+  // The reference strip is chrome, not thread content: it shows on the empty
+  // stage too, so someone sees reference mode before the first message.
+  const referenceStrip = reference ? (
+    <div className="mainstage__reference" role="group" aria-label="Starter reference">
+      <p className="mainstage__reference-line">
+        <span className="mainstage__reference-tag">
+          {reference.source_label}
+          {reference.batch ? ` · ${reference.batch}` : ""}
+        </span>
+        <span className="mainstage__reference-title">{reference.title}</span>
+        <a
+          className="mainstage__reference-link"
+          href={reference.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Source
+        </a>
+      </p>
+      <div className="mainstage__reference-actions">
+        <button type="button" className="quiet-action" onClick={openSetup}>
+          Try another reference
+        </button>
+        <button
+          type="button"
+          className="quiet-action"
+          onClick={() => void startOwnContext()}
+          disabled={clearingReference}
+        >
+          Start with my own context
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   const auraBackdrop = (
     <div className="chat__aura" aria-hidden="true">
       <div className="chat__aura-orb chat__aura-orb--indigo" />
@@ -353,6 +388,7 @@ export function ChatStage({
         className="chat--empty"
         aria-label="Studio conversation"
         backdrop={auraBackdrop}
+        header={referenceStrip}
         welcome={
           <>
             {/* Hold the hero until boot has looked for a stored thread, so a
@@ -422,38 +458,7 @@ export function ChatStage({
           {/* Reference mode says so above the thread, with the way out of it:
               a person exploring a starter canvas should never mistake it for
               their own board, and switching or leaving costs one click. */}
-          {reference ? (
-            <div className="mainstage__reference" role="group" aria-label="Starter reference">
-              <p className="mainstage__reference-line">
-                <span className="mainstage__reference-tag">
-                  {reference.source_label}
-                  {reference.batch ? ` · ${reference.batch}` : ""}
-                </span>
-                <span className="mainstage__reference-title">{reference.title}</span>
-                <a
-                  className="mainstage__reference-link"
-                  href={reference.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Source
-                </a>
-              </p>
-              <div className="mainstage__reference-actions">
-                <button type="button" className="quiet-action" onClick={openSetup}>
-                  Try another reference
-                </button>
-                <button
-                  type="button"
-                  className="quiet-action"
-                  onClick={() => void startOwnContext()}
-                  disabled={clearingReference}
-                >
-                  Start with my own context
-                </button>
-              </div>
-            </div>
-          ) : null}
+          {referenceStrip}
         </>
       }
       messages={<Conversation />}
