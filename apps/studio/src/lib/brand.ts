@@ -10,9 +10,36 @@
 export const PRODUCT_NAME = "Living Studio";
 export const COMPANY_NAME = "Agentic ODI";
 
+/**
+ * The one phrase for "no model connected, answering from this device".
+ *
+ * The bar reads this constant in both its measured and not-yet-measured
+ * cases so it never invents a synonym (#698 D35).
+ */
+export const LOCAL_MODE_LABEL = "Local mode";
+
 /** The one document title, used by the shell and the desktop bundle. */
 export function productTitle(): string {
   return PRODUCT_NAME;
+}
+
+/** The document title at home: the product, then who makes it. */
+export function homeTitle(): string {
+  return `The ${PRODUCT_NAME} | ${COMPANY_NAME}`;
+}
+
+/**
+ * The document title for a thread: what the thread is called, then the product.
+ * A thread with no name yet is the product alone rather than a trailing dash.
+ */
+export function threadTitle(name: string | null | undefined): string {
+  const trimmed = name?.trim();
+  return trimmed ? `${trimmed} — ${PRODUCT_NAME}` : productTitle();
+}
+
+/** The `(3) ` a browser tab shows when there is something unread. */
+export function unreadPrefix(count: number): string {
+  return count > 0 ? `(${count}) ` : "";
 }
 
 /** The version, named without the product: the banner is already inside it. */

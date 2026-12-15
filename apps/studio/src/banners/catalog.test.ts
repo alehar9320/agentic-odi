@@ -5,12 +5,13 @@ import type { BannerKind } from "./types";
 
 const ALL_KINDS: BannerKind[] = [
   "sidecar-down",
-  "model-offline",
   "offline",
   "app-update-ready",
   "update-available",
   "update-ready",
   "write-rejected",
+  "storage-full",
+  "model-key-unsaved",
   "info",
   "success",
   "error",
@@ -31,6 +32,14 @@ describe("BANNER_CATALOG", () => {
     }
   });
 
+  it("warns about an unsaved model key without blocking the studio", () => {
+    const entry = BANNER_CATALOG["model-key-unsaved"];
+    expect(entry.severity).toBe("warning");
+    expect(entry.life).toBe("persistent");
+    expect(entry.dock).toBe("top");
+    expect(entry.dismissible).toBe(true);
+  });
+
   it("treats the sidecar being down as a critical, persistent, top strip", () => {
     const entry = BANNER_CATALOG["sidecar-down"];
     expect(entry.severity).toBe("critical");
@@ -39,11 +48,12 @@ describe("BANNER_CATALOG", () => {
     expect(entry.dismissible).toBe(true);
   });
 
-  it("treats a missing model as a warning strip that cannot be dismissed away", () => {
-    const entry = BANNER_CATALOG["model-offline"];
-    expect(entry.severity).toBe("warning");
-    expect(entry.life).toBe("persistent");
-    expect(entry.dismissible).toBe(false);
+  it("has no banner for a supported state", () => {
+    // A studio with no model chosen is the product working: the turn is carried
+    // by the browser and labelled for what it is. The strip that said otherwise
+    // is gone (#507); this fails if it comes back. `sidecar-down` is not the
+    // same thing — it reports the loss of a sidecar this session was using.
+    expect(Object.keys(BANNER_CATALOG)).not.toContain("model-offline");
   });
 
   it("names what still works when the browser is offline, without claiming sync", () => {
@@ -65,17 +75,27 @@ describe("BANNER_CATALOG", () => {
     }
   });
 
-  it("offers a reload, never a forced one, when a new build is staged", () => {
+  it("offers a transient corner refresh, never a forced one, when a new web build is staged", () => {
     const entry = BANNER_CATALOG["app-update-ready"];
     expect(entry.severity).toBe("info");
-    expect(entry.life).toBe("persistent");
-    expect(entry.dock).toBe("top");
-    // The copy names the version and the action is an explicit reload, so the
-    // update never swaps code on its own.
-    expect(`${entry.title} ${entry.body}`).toMatch(/new version/i);
+    expect(entry.life).toBe("transient");
+    expect(entry.dock).toBe("corner");
+    expect(entry.durationMs).toBe(8000);
     expect(entry.actions?.[0]).toMatchObject({
-      label: "Reload for the new version",
+      label: "Refresh",
       action: "reload-app",
+    });
+  });
+
+  it("offers a transient corner restart when a desktop update is ready", () => {
+    const entry = BANNER_CATALOG["update-ready"];
+    expect(entry.severity).toBe("info");
+    expect(entry.life).toBe("transient");
+    expect(entry.dock).toBe("corner");
+    expect(entry.durationMs).toBe(8000);
+    expect(entry.actions?.[0]).toMatchObject({
+      label: "Restart",
+      action: "restart",
     });
   });
 });

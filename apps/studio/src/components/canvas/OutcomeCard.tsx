@@ -8,41 +8,56 @@ import {
 } from "../../api/studioApi";
 import {
   existingSolutionLabel,
+  confidencePill,
+  formatAdvances,
   formatBandProvenance,
   formatOpportunityScore,
-  formatSample,
   hasScore,
   isUnderserved,
   opportunityPill,
-  opportunityScore,
+  scoreConfidence,
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
-import type { ExistingSolution, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
+import type { ExistingSolution, Evidence, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
 import { CopyIcon } from "../icons";
+import { DetailBlock } from "../workspace/DetailBlock";
+import { ScorePopover } from "./ScorePopover";
 
 export function OutcomeCard({
   outcome,
   sample = false,
   detail = false,
+  startEditing = false,
 }: {
   outcome: Outcome;
   sample?: boolean;
   detail?: boolean;
+  /** Opens the score form on mount or when it flips true, so a caller can send
+   * the reader straight to the one control that fixes a missing score. */
+  startEditing?: boolean;
 }) {
-  const { ask, canvasState, deleteOutcome, pushToast, saveThesis, settings, updateOutcome } =
-    useStudio();
+  const {
+    ask,
+    canvasState,
+    deleteOutcome,
+    fetchOutcomeEvidence,
+    pushToast,
+    saveThesis,
+    settings,
+  } = useStudio();
   // Records captured against this outcome, with their way back to the source.
   const linkedEvidence = (canvasState.data?.evidence ?? []).filter(
     (item) => item.outcome_id === outcome.id,
   );
   const [showEvidence, setShowEvidence] = useState(false);
+  const [evidence, setEvidence] = useState<Evidence[] | null>(null);
+  const [evidenceError, setEvidenceError] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [editing, setEditing] = useState(false);
+  // The score panel is the one place the arithmetic and its two inputs are seen
+  // together, so the card opens it rather than growing a second edit surface.
+  const [scorePopoverOpen, setScorePopoverOpen] = useState(startEditing);
   const [thesisOpen, setThesisOpen] = useState(false);
   const [rationale, setRationale] = useState("");
-  const [importance, setImportance] = useState(outcome.importance ?? 5);
-  const [satisfaction, setSatisfaction] = useState(outcome.satisfaction ?? 5);
-  const [saving, setSaving] = useState(false);
   // The reason recorded with the most recent accepted score change. It is
   // snapshot metadata, not an Outcome field, so it is fetched from history and
   // tagged with its outcome so a switch never shows the previous one's note.
@@ -143,23 +158,52 @@ export function OutcomeCard({
     ? opportunityPill(opp)
     : { label: "Not scored — no ratings recorded", variant: "blue" };
 
-  // The interview behind the number. A score the reader cannot interrogate is the
-  // one thing this card must not present as settled, so an unverified score is
-  // marked apart and a bare number says plainly that nothing was asked.
+  // The interview behind the number, and what stands behind it. A score the
+  // reader cannot interrogate is the one thing this card must not present as
+  // settled, so the level is derived (verified / partly verified / hypothesis)
+  // and the indicator itself is the control that reveals the linked quotes.
   const check = outcome.claim_check ?? null;
-  const asked = check?.asked ?? [];
-  const answers = check?.answers ?? [];
-  const skips = check?.skips ?? [];
-  const verified = check?.verified === true;
-  // Sample rows are already badged as not the reader's work; a by-hand notice
+  const confidence = scoreConfidence(outcome, linkedEvidence);
+  const confidenceBadge = confidencePill(confidence);
+  // Sample rows are already badged as not the reader's work; a backing notice
   // belongs to the numbers they are being asked to trust.
-  const bareNumber = scored && check === null && !sample;
+  const showConfidence = scored && !sample;
+
+  const toggleEvidence = () => {
+    const next = !showEvidence;
+    setShowEvidence(next);
+    if (!next || !outcome.id || evidence !== null) {
+      return;
+    }
+    // Read the count from the store on open, never from a stored counter, so
+    // it cannot drift from the records it claims to summarise.
+    void fetchOutcomeEvidence(outcome.id)
+      .then((items) => setEvidence(items))
+      .catch(() => setEvidenceError(true));
+  };
 
   return (
-    <article className={`card${underserved ? " card--hot" : ""}`} aria-label={`Outcome ${outcomeId}`}>
+    <article
+      className={`card${underserved ? " card--hot" : ""}`}
+      aria-label={`Outcome ${outcomeId}`}
+      title={detail ? undefined : outcome.id}
+    >
       <header className="card__head">
-        <span className="card__id">{outcomeId}</span>
+        {detail ? (
+          <span className="card__id">{outcomeId}</span>
+        ) : null}
         <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+        {showConfidence && (
+          <button
+            type="button"
+            className={`badge badge--${confidenceBadge.variant} badge--button`}
+            aria-expanded={showEvidence}
+            title={`${confidence.label} — ${confidence.basis}. Show the evidence behind this score.`}
+            onClick={toggleEvidence}
+          >
+            {confidence.label}
+          </button>
+        )}
         {sample ? (
           <span
             className="badge badge--amber"
@@ -170,7 +214,9 @@ export function OutcomeCard({
         ) : null}
       </header>
 
-      <p className="card__statement">{statement}</p>
+      <DetailBlock eyebrow="What's happening">
+        <p className="card__statement">{statement}</p>
+      </DetailBlock>
 
       <p className="card__meta">
         Importance <b>{outcome.importance ?? "—"}</b>
@@ -178,11 +224,19 @@ export function OutcomeCard({
         Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
         <span aria-hidden="true"> · </span>
         Opportunity <b>{formatOpportunityScore(opp)}</b>
-        <span aria-hidden="true"> · </span>
-        <span title="How many people stand behind each score, and how it was obtained">
-          {formatSample(outcome)}
-        </span>
       </p>
+
+      <p className="card__advances">{formatAdvances(outcome)}</p>
+      <DetailBlock eyebrow="Impact">
+        <p className="card__meta">
+          Importance <b>{outcome.importance ?? "—"}</b>
+          <span aria-hidden="true"> · </span>
+          Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
+          <span aria-hidden="true"> · </span>
+          Opportunity <b>{formatOpportunityScore(opp)}</b>
+        </p>
+
+      </DetailBlock>
 
       {latestNote ? (
         <p className="card__meta" data-testid="outcome-note">
@@ -217,131 +271,67 @@ export function OutcomeCard({
           ) : null}
         </div>
       ) : null}
-      {(check || bareNumber) && (
-        <div className={`claim-check${verified ? "" : " claim-check--unverified"}`}>
+
+      {showConfidence && (
+        <div className={`claim-check claim-check--${confidence.level}`}>
+          <p className="claim-check__head">{confidence.basis}</p>
           {check ? (
+            <ul className="claim-check__list">
+              <li className="claim-check__group">Asked</li>
+              {(check.asked ?? []).map((question) => (
+                <li key={question} className="claim-check__item">
+                  {question}
+                </li>
+              ))}
+              <li className="claim-check__group">Answered</li>
+              {(check.answers ?? []).map((answer) => (
+                <li key={answer} className="claim-check__item">
+                  {answer}
+                </li>
+              ))}
+              <li className="claim-check__group">Skipped</li>
+              {(check.skips ?? []).map((skip) => (
+                <li key={skip.question} className="claim-check__item">
+                  {skip.question}
+                  <em>{skip.reason}</em>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      )}
+
+      {showEvidence && (
+        <div className="card__evidence">
+          {evidenceError ? (
+            <p>Could not load the evidence behind this outcome.</p>
+          ) : evidence === null ? (
+            <p>Loading evidence…</p>
+          ) : evidence.length === 0 ? (
+            <p>No transcript is linked to this outcome yet.</p>
+          ) : (
             <>
-              <p className="claim-check__head">
-                <b>{verified ? "Verified" : "Unverified"}</b>
-                <span aria-hidden="true"> · </span>
-                {answers.length} of {asked.length} answered
-                {skips.length > 0 && (
-                  <>
-                    <span aria-hidden="true"> · </span>
-                    {skips.length} skipped
-                  </>
-                )}
+              <p>
+                {evidence.length} source{evidence.length === 1 ? "" : "s"} behind this number
               </p>
-              <ul className="claim-check__list">
-                <li className="claim-check__group">Asked</li>
-                {asked.map((question) => (
-                  <li key={question} className="claim-check__item">
-                    {question}
-                  </li>
-                ))}
-                <li className="claim-check__group">Answered</li>
-                {answers.map((answer) => (
-                  <li key={answer} className="claim-check__item">
-                    {answer}
-                  </li>
-                ))}
-                <li className="claim-check__group">Skipped</li>
-                {skips.map((skip) => (
-                  <li key={skip.question} className="claim-check__item">
-                    {skip.question}
-                    <em>{skip.reason}</em>
+              <ul className="card__evidence-list">
+                {evidence.map((item) => (
+                  <li key={item.id}>
+                    <span className="card__evidence-source">
+                      {item.source_name ?? item.source_kind ?? "Source"}
+                    </span>
+                    <blockquote>{item.content ?? ""}</blockquote>
                   </li>
                 ))}
               </ul>
             </>
-          ) : (
-            <p className="claim-check__head">
-              <b>Unverified</b>
-              <span aria-hidden="true"> · </span>
-              <span>No questions recorded behind this score</span>
-            </p>
           )}
         </div>
       )}
 
-      {showEvidence &&
-        (linkedEvidence.length > 0 ? (
-          <div className="card__evidence">
-            {linkedEvidence.map((item) => (
-              <p key={item.id}>
-                {item.content ? `“${item.content}” ` : ""}
-                <span className="evidence__meta">
-                  {item.source_name ? `Via ${item.source_name}` : "Captured by hand"}
-                  {item.url && (
-                    <>
-                      {" · "}
-                      <a href={item.url} target="_blank" rel="noopener noreferrer">
-                        Source ↗
-                      </a>
-                    </>
-                  )}
-                </span>
-              </p>
-            ))}
-          </div>
-        ) : (
-          <p className="card__evidence">
-            {outcome.evidence?.trim() || "No transcript is linked to this outcome yet."}
-          </p>
-        ))}
-
-      {editing && (
-        <form
-          className="card__edit"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!outcome.id || saving) {
-              return;
-            }
-            setSaving(true);
-            void updateOutcome(outcomeId, { importance, satisfaction }).finally(() => {
-              setSaving(false);
-              setEditing(false);
-            });
-          }}
-        >
-          <label className="card__slider" htmlFor={`importance-${outcomeId}`}>
-            Importance · {importance.toFixed(1)}
-            <input
-              id={`importance-${outcomeId}`}
-              type="range"
-              min={1}
-              max={10}
-              step={0.1}
-              value={importance}
-              onChange={(event) => setImportance(Number(event.target.value))}
-            />
-          </label>
-          <label className="card__slider" htmlFor={`satisfaction-${outcomeId}`}>
-            Satisfaction · {satisfaction.toFixed(1)}
-            <input
-              id={`satisfaction-${outcomeId}`}
-              type="range"
-              min={1}
-              max={10}
-              step={0.1}
-              value={satisfaction}
-              onChange={(event) => setSatisfaction(Number(event.target.value))}
-            />
-          </label>
-          <p className="score-preview">
-            Opportunity <b>{formatOpportunityScore(opportunityScore(importance, satisfaction))}</b>
-          </p>
-          <div className="card__edit-actions">
-            <button type="submit" className="button button--ghost" disabled={saving}>
-              {saving ? "Saving…" : "Save scores"}
-            </button>
-            <button type="button" className="quiet-action" onClick={() => setEditing(false)}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
+      {scorePopoverOpen && outcome.id ? (
+        <ScorePopover outcome={outcome} onClose={() => setScorePopoverOpen(false)} />
+      ) : null}
 
       <div className="card__actions">
         <button
@@ -367,7 +357,7 @@ export function OutcomeCard({
           className="quiet-action"
           aria-expanded={showEvidence}
           title="Inspect customer interview transcripts and evidence line"
-          onClick={() => setShowEvidence((prev) => !prev)}
+          onClick={toggleEvidence}
         >
           {showEvidence ? "Hide evidence" : "Evidence"}
         </button>
@@ -388,10 +378,10 @@ export function OutcomeCard({
           <button
             type="button"
             className="quiet-action"
-            aria-expanded={editing}
-            onClick={() => setEditing((prev) => !prev)}
+            aria-expanded={scorePopoverOpen}
+            onClick={() => setScorePopoverOpen((prev) => !prev)}
           >
-            {editing ? "Stop editing" : "Adjust scores"}
+            {scorePopoverOpen ? "Stop editing" : "Adjust scores"}
           </button>
         )}
         <button

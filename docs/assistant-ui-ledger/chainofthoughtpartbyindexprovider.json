@@ -1,0 +1,8 @@
+{
+  "capability": "`ChainOfThoughtPartByIndexProvider`",
+  "group": "runtime-store-and-adapters",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Pairs with `ChainOfThoughtPrimitive`; rejected for the same reason (would fold pending approvals into completed tool runs)."
+}

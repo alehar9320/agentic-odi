@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { JOB_STAGES } from "../../domain/jobStages";
+import { WALK_THE_JOB_INTENT } from "../../lib/commands";
 import { JobMap } from "./JobMap";
 
 const mockCanvasData = {
@@ -28,6 +29,7 @@ const harness = vi.hoisted(() => ({
     canvasCached: false,
     refreshCanvas: vi.fn(),
     openPanel: vi.fn(),
+    sendMessage: vi.fn(),
     addStep: vi.fn(),
     focusedJobId: null as string | null,
     ...mocks,
@@ -104,6 +106,28 @@ describe("JobMap Interactive Visualization", () => {
     expect(mocks.focusSubject).toHaveBeenCalledWith("job", "JOB-2");
   });
 
+  it("names the job a destructive control would delete (D43)", () => {
+    render(<JobMap />);
+
+    expect(screen.getByRole("button", { name: "Delete “Deploy Service”" })).toBeInTheDocument();
+  });
+
+  it("falls back to a plain label when the job has no name (D43)", () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [{ id: "JOB-1", name: "   " }],
+        steps: [],
+        outcomes: [],
+        source: "seed" as const,
+      },
+    };
+
+    render(<JobMap />);
+
+    expect(screen.getByRole("button", { name: "Delete this job" })).toBeInTheDocument();
+  });
+
   it("names the Ulwick phase on each step row", () => {
     render(<JobMap />);
 
@@ -158,7 +182,7 @@ describe("JobMap Interactive Visualization", () => {
   it("exposes each phase card as a labelled toggle button", () => {
     render(<JobMap />);
 
-    const phase = screen.getByRole("button", { name: "Filter steps by 1. Define" });
+    const phase = screen.getByRole("button", { name: /Filter steps by 1\. Define/ });
     expect(phase).toHaveAttribute("aria-pressed", "false");
 
     fireEvent.click(phase);
@@ -295,5 +319,19 @@ describe("JobMap canvas cache", () => {
     expect(screen.getByText("No saved copy on this device")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /capture what you know/i }));
     expect(harness.state.openPanel).toHaveBeenCalledWith("capture");
+  });
+
+  it("offers the action that fills an empty job map (#698 D32)", () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: { ...mockCanvasData, steps: [] },
+    };
+
+    render(<JobMap />);
+
+    const walk = screen.getByRole("button", { name: "Walk me through the job" });
+    fireEvent.click(walk);
+
+    expect(harness.state.sendMessage).toHaveBeenCalledWith(WALK_THE_JOB_INTENT);
   });
 });
