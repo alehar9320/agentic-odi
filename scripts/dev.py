@@ -175,7 +175,7 @@ def main() -> None:
         exit_code = e.code if isinstance(e.code, int) else 1
     except Exception as e:  # noqa: BLE001 - reported to the developer below
         exit_code = 1
-        log.warning("dev launcher stopped: %s", e)
+        log.warning("dev launcher stopped: %s", type(e).__name__)
         print(f"\nError: {e}")
     finally:
         shutdown()

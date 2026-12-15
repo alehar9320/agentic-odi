@@ -51,7 +51,7 @@ class ToolRow(TypedDict):
     purpose: str
     effect: str
     required: list[str]
-    stage: str
+    stage: str | None
 
 
 def tool_rows() -> list[ToolRow]:
