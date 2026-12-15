@@ -26,6 +26,8 @@ import type {
   CreateJobPayload,
   ExistingSolution,
   Evidence,
+  ImportInterviewPayload,
+  ImportInterviewResult,
   Job,
   LatestConversation,
   LlmHealth,
@@ -53,6 +55,7 @@ import type {
   Thesis,
   V2MOM,
   Study,
+  Theme,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
@@ -813,6 +816,25 @@ export function scoreOutcomes(
 }
 
 /**
+ * Import a transcript the composer attached, through the shared importer.
+ *
+ * The browser sends the extracted text plus the attachment's filename and
+ * format, never a file: the same importer `odi interviews import` calls does
+ * the parsing and the refusal, so a `.vtt` and an extensionless paste both land
+ * as the same interview the CLI would produce.
+ */
+export function importInterview(
+  payload: ImportInterviewPayload,
+  mcpUrl?: string,
+): Promise<ImportInterviewResult> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return postJson<ImportInterviewResult>(
+    `/api/interviews/import${query}`,
+    mcpUrl ? { ...payload, mcp_url: mcpUrl } : payload,
+  );
+}
+
+/**
  * The verbatim evidence behind one outcome. The count a surface shows is this
  * list's length, never a stored counter, so it cannot drift from the records.
  */
@@ -1029,6 +1051,14 @@ export async function fetchStudies(mcpUrl: string, jobId?: string): Promise<Stud
     params.set("job_id", jobId);
   }
   return getJson<Study[]>(`/api/studies?${params.toString()}`);
+}
+
+export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme[]> {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  if (jobId) {
+    params.set("job_id", jobId);
+  }
+  return getJson<Theme[]>(`/api/themes?${params.toString()}`);
 }
 
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
@@ -1260,6 +1290,30 @@ export async function fetchConversation(conversationId: string): Promise<Convers
         })),
         head_id: tree.head_id,
       };
+    },
+  );
+}
+
+/** The active thread remembered by the sidecar, or this browser's IndexedDB BFF. */
+export async function fetchActiveConversationId(): Promise<string | null> {
+  const result = await withLocal(
+    () => getJson<{ conversation_id: string | null }>("/api/session/conversation"),
+    async (bff) => ({
+      conversation_id: await bff.store.getPreference("active_conversation_id"),
+    }),
+  );
+  return result.conversation_id;
+}
+
+/** Remember the active thread for all clients using this sidecar. */
+export async function setActiveConversationId(conversationId: string | null): Promise<void> {
+  await withLocal(
+    () => sendJson<{ conversation_id: string | null }>("PUT", "/api/session/conversation", {
+      conversation_id: conversationId,
+    }),
+    async (bff) => {
+      await bff.store.setPreference("active_conversation_id", conversationId);
+      return { conversation_id: conversationId };
     },
   );
 }

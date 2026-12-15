@@ -44,6 +44,7 @@ from agentic_odi_cli.steps import steps_app
 from agentic_odi_cli.strategy import strategy_app
 from agentic_odi_cli.studies import studies_app
 from agentic_odi_cli.survey import survey_app
+from agentic_odi_cli.themes import themes_app
 from agentic_odi_cli.top import register as register_top
 from agentic_odi_cli.version import __version__  # noqa: F401  (re-exported for tests)
 
@@ -109,6 +110,11 @@ app.add_typer(
     strategy_app,
     name="strategy",
     help="Stage 6: the innovation path the segments support, with the paths it beat.",
+)
+app.add_typer(
+    themes_app,
+    name="themes",
+    help="Group desired outcomes into a named theme tree (M2-01).",
 )
 app.add_typer(
     customer_outcomes_app,
@@ -479,7 +485,8 @@ def store_cmd(
     from agentic_odi_core.paths import default_odi_db_path
     from agentic_odi_core.sqlite_repository import SQLiteRepository
 
-    db_path = context.config().db_path or str(default_odi_db_path())
+    configured_db_path = context.config().db_path
+    db_path = configured_db_path if configured_db_path is not None else str(default_odi_db_path())
     try:
         repo = SQLiteRepository(db_path=db_path)
     except Exception as exc:  # noqa: BLE001 - surfaced verbatim, it is the point
