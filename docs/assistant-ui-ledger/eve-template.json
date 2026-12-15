@@ -1,0 +1,8 @@
+{
+  "capability": "`eve` template",
+  "group": "templates",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "A runtime we do not run. No path to the sidecar's store."
+}
