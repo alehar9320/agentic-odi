@@ -53,64 +53,7 @@ export const LOCAL_SESSION_ONLY_REASON =
 export const LOCAL_EVICTION_REASON =
   "This browser may clear this site's data under storage pressure.";
 
-const localStatuses: Record<CapabilityId, Capability> = {
-  "local-data": {
-    id: "local-data",
-    label: "Local canvas data",
-    description: "Jobs, steps, and outcomes stored in your browser.",
-    status: "available",
-  },
-  "local-memory": {
-    id: "local-memory",
-    label: "Local memory and conversations",
-    description: "Observations, conversation history, and context stored locally.",
-    status: "available",
-  },
-  "deterministic-assistant": {
-    id: "deterministic-assistant",
-    label: "Deterministic assistant",
-    description: "Answers about your canvas and updates it without a model.",
-    status: "available",
-  },
-  "browser-model": {
-    id: "browser-model",
-    label: "Browser built-in model",
-    description: "Uses the browser's built-in large language model when present.",
-    status: "unavailable",
-  },
-  "endpoint-model": {
-    id: "endpoint-model",
-    label: "Configured",
-    description: "Calls the model endpoint you configured in Settings directly.",
-    status: "unavailable",
-  },
-  "sidecar-llm": {
-    id: "sidecar-llm",
-    label: "Sidecar model proxy",
-    description: "Streams model responses through the local Python sidecar.",
-    status: "unavailable",
-  },
-  "sidecar-connectors": {
-    id: "sidecar-connectors",
-    label: "Sidecar connectors",
-    description: "Adds third-party data sources through the sidecar.",
-    status: "unavailable",
-  },
-  "sidecar-mcp": {
-    id: "sidecar-mcp",
-    label: "Sidecar MCP",
-    description: "Runs MCP servers through the sidecar.",
-    status: "unavailable",
-  },
-  "sidecar-import": {
-    id: "sidecar-import",
-    label: "Sidecar import",
-    description: "Imports canvas data and memory from a reachable sidecar.",
-    status: "unavailable",
-  },
-};
 
-import { browserLlmRouter } from "../chat/localRouter";
 
 /** Probe a same-origin sidecar route. In the browser this is the Worker
  * origin; in Tauri it is the local sidecar at 127.0.0.1:8100. When
