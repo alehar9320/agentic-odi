@@ -6,6 +6,8 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 from agentic_odi_core.errors import ConflictError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE, Event
+from agentic_odi_core.funnel import FUNNEL_EVENT, FUNNEL_RESET
 from agentic_odi_core.intent_store import IntentStore
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
@@ -49,6 +52,7 @@ from agentic_odi_core.models import (
     Strategy,
     Study,
     SurveyInputSet,
+    Theme,
     parse_iso_timestamp,
 )
 from agentic_odi_core.paths import default_odi_db_path
@@ -80,6 +84,14 @@ _DERIVED_EVENT_TYPES = frozenset(
         "SIGNAL_DISMISSED",
     }
 )
+
+#: Non-entity events that share the log by design. Funnel analytics are
+#: replayed straight from the store by the funnel reader; repository replay
+#: intentionally does nothing with them (and must not warn -- every CLI
+#: command that syncs would otherwise print it). Both funnel types are listed:
+#: ``FUNNEL_RESET`` is written by ``stats reset``, so leaving it out warns on
+#: an ordinary command and pollutes its output.
+_IGNORED_EVENT_TYPES = frozenset({FUNNEL_EVENT, FUNNEL_RESET})
 
 
 class SQLiteRepository(Repository):
@@ -139,10 +151,12 @@ class SQLiteRepository(Repository):
         self.quotes: dict[str, InterviewQuote] = {}
         self.outcome_candidates: dict[str, OutcomeCandidate] = {}
         self.links: dict[str, Link] = {}
+        self.themes: dict[str, Theme] = {}
         self._last_event_id = 0
         self._last_input_event_id = 0
         self._legacy_method_ids = set()
         self._method_backfilled_ids = set()
+        self._warned_unknown_event_types: set[str] = set()
         self._warned_merge_drops: set[tuple[str, str, str]] = set()
         for ev in self.store.get_stream(workspace_id=self._workspace_id, replay_order=True):
             self._apply_event(ev)
@@ -471,6 +485,46 @@ class SQLiteRepository(Repository):
             self.links[p["id"]] = Link.model_validate(p)
         elif et == "LINK_DELETED":
             self.links.pop(p["id"], None)
+        elif et == "THEME_CREATED":
+            self.themes[p["id"]] = Theme.model_validate(p)
+        elif et == "THEME_UPDATED":
+            self._merge_updates(self.themes, p, Theme)
+        elif et == "THEME_DELETED":
+            self.themes.pop(p["id"], None)
+            for child_id in p.get("reparented", []):
+                child = self.themes.get(child_id)
+                if child is not None:
+                    self.themes[child_id] = child.model_copy(
+                        update={"parent_id": p.get("parent_id")}
+                    )
+            for stripped in list(self.outcomes.values()):
+                if p["id"] in stripped.theme_ids:
+                    self.outcomes[stripped.id] = stripped.model_copy(
+                        update={"theme_ids": [t for t in stripped.theme_ids if t != p["id"]]}
+                    )
+        elif et == "THEME_MEMBERSHIP_CHANGED":
+            member = self.outcomes.get(p["outcome_id"])
+            if member is not None:
+                remaining = [t for t in member.theme_ids if t not in p.get("removed", [])]
+                for theme_id in p.get("added", []):
+                    if theme_id not in remaining:
+                        remaining.append(theme_id)
+                self.outcomes[member.id] = member.model_copy(update={"theme_ids": remaining})
+        elif et in _IGNORED_EVENT_TYPES:
+            pass
+        else:
+            # Forward compatibility: an older binary opening a newer store
+            # skips event types it does not know (pinned semantics) -- but
+            # never silently: warn once per type per instance so the skip
+            # is visible in logs instead of masquerading as a clean replay.
+            if et not in self._warned_unknown_event_types:
+                self._warned_unknown_event_types.add(et)
+                log.warning(
+                    "ignoring unknown event type %r (event id=%s); "
+                    "the store may be ahead of this version",
+                    et,
+                    ev["id"],
+                )
         self._last_event_id = max(self._last_event_id, ev["id"])
         if et not in _DERIVED_EVENT_TYPES:
             self._last_input_event_id = max(self._last_input_event_id, ev["id"])
@@ -1784,6 +1838,88 @@ class SQLiteRepository(Repository):
             self._sync()
             return True
 
+    def add_theme(self, theme: Theme) -> Theme:
+        with self._lock:
+            self.store.append(
+                "THEME_CREATED",
+                theme.model_dump(mode="json"),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return theme
+
+    def get_theme(self, theme_id: str) -> Theme | None:
+        with self._lock:
+            self._sync()
+            return self.themes.get(theme_id)
+
+    def list_themes(self, job_id: str | None = None) -> list[Theme]:
+        with self._lock:
+            self._sync()
+            items = list(self.themes.values())
+            if job_id is not None:
+                items = [theme for theme in items if theme.job_id in (job_id, None)]
+            return items
+
+    def update_theme(self, theme_id: str, updates: dict[str, Any]) -> Theme | None:
+        with self._lock:
+            self._sync()
+            theme = self.themes.get(theme_id)
+            if theme is None:
+                return None
+            current = theme.model_dump(exclude_unset=True)
+            current.update(updates)
+            try:
+                new_theme = theme.model_validate(current)
+            except ValidationError:
+                return None
+            self.store.append(
+                "THEME_UPDATED",
+                {"id": theme_id, "updates": updates},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return new_theme
+
+    def delete_theme(self, theme_id: str) -> bool:
+        with self._lock:
+            self._sync()
+            theme = self.themes.get(theme_id)
+            if theme is None:
+                return False
+            reparented = [child.id for child in self.themes.values() if child.parent_id == theme_id]
+            self.store.append(
+                "THEME_DELETED",
+                {"id": theme_id, "parent_id": theme.parent_id, "reparented": reparented},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return True
+
+    def change_theme_membership(
+        self, outcome_id: str, added: list[str], removed: list[str]
+    ) -> Outcome | None:
+        with self._lock:
+            self._sync()
+            outcome = self.outcomes.get(outcome_id)
+            if outcome is None:
+                return None
+            current = [t for t in outcome.theme_ids if t not in removed]
+            for theme_id in added:
+                if theme_id not in current:
+                    current.append(theme_id)
+            self.store.append(
+                "THEME_MEMBERSHIP_CHANGED",
+                {"outcome_id": outcome_id, "added": added, "removed": removed},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return self.outcomes[outcome_id]
+
     def add_strategy(self, strategy: Strategy) -> Strategy:
         with self._lock:
             self.store.append(
@@ -2062,7 +2198,30 @@ class SQLiteRepository(Repository):
 
     def reload(self) -> None:
         """Re‑load the local snapshot from the event store."""
-        self._load_snapshot()
+        with self._lock:
+            self._load_snapshot()
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Run a multi-event write as one atomic unit.
+
+        The SQLite transaction is opened before the first append, so a failure
+        anywhere in the block rolls back every event it wrote. The in-memory
+        projection is re-read from the surviving log on failure, so a caller
+        never sees rows the database no longer has. ``self._lock`` is re-entrant,
+        so the repository methods called inside the block keep working.
+        """
+        with self._lock:
+            try:
+                with self.store.write_transaction():
+                    yield
+            except BaseException as exc:
+                log.warning(
+                    "sqlite transaction rolled back (%s)",
+                    type(exc).__name__,
+                )
+                self._load_snapshot()
+                raise
 
     def commit(self) -> None:
         """Flush any open transaction in the event store to disk."""
