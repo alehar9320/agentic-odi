@@ -1174,6 +1174,7 @@ function OpportunityTableView({
               <tr
                 key={outcome.id ?? idx}
                 className="landscape-table__row"
+                role="row"
                 tabIndex={0}
                 aria-selected={isSelected}
                 title={outcome.id ?? undefined}
