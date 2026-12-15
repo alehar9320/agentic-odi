@@ -1,7 +1,7 @@
 """Generate the test-to-source coverage map (issue #88).
 
 The map pairs every test file with the source files it exercises, by import
-path and by name. It is committed between markers in ``docs/development.md``;
+path and by name. It is committed between markers in ``docs/test-coverage.md``;
 CI regenerates it and fails when the two disagree.
 
     uv run python scripts/coverage_map.py --write   # update the document
@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEVELOPMENT_DOC = "docs/development.md"
+COVERAGE_DOC = "docs/test-coverage.md"
 START = "<!-- coverage-map:start -->"
 END = "<!-- coverage-map:end -->"
 
@@ -214,13 +214,13 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--write", action="store_true", help="rewrite the committed map")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    document_path = ROOT / DEVELOPMENT_DOC
+    document_path = ROOT / COVERAGE_DOC
     if args.write:
         document_path.write_text(
             updated_document(ROOT, document_path.read_text(encoding="utf-8")),
             encoding="utf-8",
         )
-        print(f"updated {DEVELOPMENT_DOC}")
+        print(f"updated {COVERAGE_DOC}")
         return 0
     if args.check:
         problems = drift(ROOT, document_path)

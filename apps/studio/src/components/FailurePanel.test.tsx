@@ -53,5 +53,6 @@ describe("FailurePanel copy details", () => {
     expect(writeText).toHaveBeenCalledWith(
       "The Living Studio sidecar is not answering.\nRequest id: req-9",
     );
+    expect(await screen.findByRole("button", { name: "Details copied" })).toBeInTheDocument();
   });
 });

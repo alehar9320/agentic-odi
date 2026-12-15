@@ -3695,6 +3695,43 @@ input[type="range"] {
   text-transform: uppercase;
 }
 
+/* The theme radios. The native fieldset border is the panel's own spacing, not
+   a second frame, so it is reset; the checked state is the native radio fill and
+   the :focus-visible ring, which both palettes render. */
+.settings__theme {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings__theme-legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.settings__theme-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.84rem;
+}
+
+.settings__theme-option input[type="radio"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.settings__theme-palette {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
 .settings__about dl {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -5296,6 +5333,12 @@ html.theme-fading *::after {
 
 .ui-table__row--urgent .ui-card__id {
   color: var(--studio-amber);
+}
+
+/* Theme tree: a child sits under the theme it was filed into. */
+.ui-themmtree__row--child td:first-child {
+  padding-left: 26px;
+  color: var(--studio-muted);
 }
 
 /* Impact simulation */
@@ -10123,4 +10166,26 @@ textarea,
 .code-block:hover .code-block__copy,
 .code-block:focus-within .code-block__copy {
   opacity: 1;
+}
+
+/* Batch scoring */
+.ui-card--scoring {
+  border-color: rgba(129, 140, 248, 0.24);
+}
+
+.ui-scoring__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--studio-muted);
+}
+
+.ui-scoring__field input[type="range"] {
+  width: 100%;
+  accent-color: var(--studio-indigo, #818cf8);
+}
+
+.ui-scoring__field input[type="range"]:disabled {
+  opacity: 0.6;
 }

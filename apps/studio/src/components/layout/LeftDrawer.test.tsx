@@ -12,6 +12,7 @@ vi.mock("../../state/StudioContext", () => ({
 
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
 import { useStudio } from "../../state/StudioContext";
+import { SettingsProvider } from "../../state/settings/SettingsContext";
 import { useUpdateSnapshot } from "../../updater";
 import type { UpdateSnapshot } from "../../updater/types";
 import { LeftDrawer, type LeftDrawerProps } from "./LeftDrawer";
@@ -66,7 +67,11 @@ function renderDrawer(props: Partial<LeftDrawerProps> = {}) {
     onChangelog: vi.fn(),
     ...props,
   };
-  const wrap = (ui: ReactNode) => <StudioRuntimeProvider>{ui}</StudioRuntimeProvider>;
+  const wrap = (ui: ReactNode) => (
+    <SettingsProvider>
+      <StudioRuntimeProvider>{ui}</StudioRuntimeProvider>
+    </SettingsProvider>
+  );
   const view = render(wrap(<LeftDrawer {...defaultProps} />));
   return {
     ...view,
@@ -78,9 +83,11 @@ function renderDrawer(props: Partial<LeftDrawerProps> = {}) {
 
 function StudioBar(props: Pick<LeftDrawerProps, "onHome" | "onNew" | "onChangelog">) {
   return (
-    <StudioRuntimeProvider>
-      <LeftDrawer open isMobile={false} onClose={() => {}} {...props} />
-    </StudioRuntimeProvider>
+    <SettingsProvider>
+      <StudioRuntimeProvider>
+        <LeftDrawer open isMobile={false} onClose={() => {}} {...props} />
+      </StudioRuntimeProvider>
+    </SettingsProvider>
   );
 }
 
