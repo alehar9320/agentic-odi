@@ -1,5 +1,3 @@
-@import "./desktop.css";
-
 /*
  * The mainstage: the inquiry's own bar above the thread, and the anatomy of a
  * turn inside it (#737). Styles live here, never in `:root` — the type and
