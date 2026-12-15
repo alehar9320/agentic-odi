@@ -58,6 +58,17 @@
   --destructive-foreground: #0a0a0a;
   --success: #4ade80;
   --warning: #f0b34a;
+  /* Main-era names kept as aliases so styles merged from main keep resolving
+     on the canonical tokens above (realignment #331). */
+  --text: var(--foreground);
+  --studio-muted: var(--muted-foreground);
+  --amber: var(--warning);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --bg-raised: var(--card);
+  --mono: var(--font-mono);
+  --surface: rgba(255, 255, 255, 0.03);
+  --surface-hover: rgba(255, 255, 255, 0.06);
   --border: rgba(255, 255, 255, 0.12);
   --border-strong: rgba(255, 255, 255, 0.22);
   --input: #737373;
@@ -247,6 +258,15 @@ html.theme-light {
   --destructive-foreground: #ffffff;
   --success: #137a3a;
   --warning: #9a4a06;
+  --text: var(--foreground);
+  --studio-muted: var(--muted-foreground);
+  --amber: var(--warning);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --bg-raised: var(--card);
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --surface: rgba(15, 23, 42, 0.035);
+  --surface-hover: rgba(15, 23, 42, 0.07);
   --border: rgba(10, 10, 10, 0.12);
   --border-strong: rgba(10, 10, 10, 0.22);
   --input: #828282;
@@ -10217,7 +10237,7 @@ textarea,
   inset: 0;
   padding: 0;
   border: 0;
-  background: rgba(11, 13, 19, 0.7);
+  background: var(--scrim);
   backdrop-filter: blur(6px);
   cursor: default;
 }
@@ -10232,7 +10252,7 @@ textarea,
   border: 1px solid var(--line-strong);
   border-radius: 16px;
   background: var(--bg-raised);
-  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-dialog);
   animation: fade-in var(--motion-fast) ease;
   overflow: hidden;
 }
