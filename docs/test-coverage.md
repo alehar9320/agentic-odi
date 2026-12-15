@@ -270,6 +270,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | `apps/studio/src/components/workspace/WorkbenchRail.tsx`<br>`apps/studio/src/components/workspace/panels.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | `apps/studio/src/components/workspace/WorkbenchRail.tsx` |
 | `apps/studio/src/components/workspace/WorkspacePanel.test.tsx` | `apps/studio/src/components/workspace/WorkspacePanel.tsx` |
+| `apps/studio/src/components/workspace/WorkspaceStage.test.tsx` | `apps/studio/src/components/workspace/WorkspaceStage.tsx` |
 | `apps/studio/src/components/workspace/panelContext.test.ts` | `apps/studio/src/components/workspace/panelContext.ts`<br>`apps/studio/src/domain/jobStages.ts` |
 | `apps/studio/src/components/workspace/panels.test.tsx` | `apps/studio/src/components/workspace/panels.tsx` |
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | `apps/studio/src/components/SettingsPanel.tsx`<br>`apps/studio/src/diagnostics/DiagnosticsModal.tsx`<br>`apps/studio/src/onboarding/OnboardingProvider.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/updater/types.ts` |
@@ -506,7 +507,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_recovery.py` | `packages/core/src/agentic_odi_core/recovery.py` |
 | `packages/core/tests/test_remote.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/remote.py`<br>`packages/core/src/agentic_odi_core/services.py` |
 | `packages/core/tests/test_repository.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
-| `packages/core/tests/test_repository_factory.py` | `packages/core/src/agentic_odi_core/sqlite_repository.py` |
+| `packages/core/tests/test_repository_factory.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_repository_health.py` | `packages/core/src/agentic_odi_core/factory.py` |
 | `packages/core/tests/test_review.py` | `packages/core/src/agentic_odi_core/decision_review.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/review.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/spine_extraction.py` |
 | `packages/core/tests/test_review_summary.py` | `packages/core/src/agentic_odi_core/decision_review.py` |
@@ -576,7 +577,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_factory_pipeline_skill.py` | — no direct source pair |
 | `tests/scripts/test_factory_queue.py` | `scripts/factory_queue.py` |
 | `tests/scripts/test_factory_ui.py` | `scripts/factory_queue.py` |
-| `tests/scripts/test_gen_corpus.py` | `packages/core/src/agentic_odi_core/corpus.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`scripts/gen_corpus.py` |
+| `tests/scripts/test_gen_corpus.py` | `packages/core/src/agentic_odi_core/corpus.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`scripts/gen_corpus.py` |
 | `tests/scripts/test_gen_job_stages.py` | `scripts/gen_job_stages.py` |
 | `tests/scripts/test_hosted_first_run_workflow.py` | — no direct source pair |
 | `tests/scripts/test_label_merge_conflicts.py` | `scripts/pr_labels.py` |
