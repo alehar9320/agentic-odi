@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../fixtures";
+
+import { banners, waitForStudioReady } from "../helpers";
 
 /**
  * #545: the built app opens with no network.
@@ -20,18 +22,22 @@ const APP = "/?flags=firstRunWizard:off";
  * precached the shell.
  *
  * A freshly registered worker does not control the page that registered it until
- * it activates and claims clients, so the reload makes control certain before the
- * network is cut. The cache wait makes the precache certain too — a navigation
- * that lands before the install finished would be answered by the network, not
- * the shell.
+ * it activates and claims clients. `registration.active` is set when activation
+ * starts, so reloading on that alone races the claim: the reload can land while
+ * the worker is still activating and stay uncontrolled forever. Wait for the
+ * claim itself, then the reload makes control certain before the network is cut.
+ * The cache wait makes the precache certain too — a navigation that lands before
+ * the install finished would be answered by the network, not the shell.
  */
 async function openStudioWithWorker(page: import("@playwright/test").Page) {
-  await page.goto(APP);
+  await page.goto(APP, { waitUntil: "load" });
+  await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(async () => {
     const registration = await navigator.serviceWorker.getRegistration();
-    return Boolean(registration?.active);
+    return Boolean(registration?.active && navigator.serviceWorker.controller);
   });
-  await page.reload();
+  await page.reload({ waitUntil: "load" });
+  await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   // The update listener attaches on `load`; wait for it so a test that stages a
   // new build cannot fire `updatefound` before the page is listening.
@@ -45,6 +51,10 @@ async function openStudioWithWorker(page: import("@playwright/test").Page) {
     const cache = await caches.open(name);
     return Boolean(await cache.match(shell));
   }, SHELL);
+  // The studio this worker controls is empty, so it opens the connector offer
+  // over everything else — including the banners these tests assert on, which a
+  // modal hides. Readiness answers the offer; every test here starts from it.
+  await waitForStudioReady(page);
 }
 
 test.describe("the shell opens with no network", () => {
@@ -57,10 +67,10 @@ test.describe("the shell opens with no network", () => {
     const response = await page.goto(APP);
 
     expect(response?.status()).toBe(200);
-    await expect(page.getByRole("textbox", { name: "Message the studio" })).toBeVisible();
+    await waitForStudioReady(page);
     // The banner renders its title and an aria-live announcement, so match the
     // visible title rather than the text, which would be two elements.
-    await expect(page.locator(".banner__title", { hasText: /you're offline/i })).toBeVisible();
+    await expect(banners(page).filter({ hasText: /you're offline/i })).toBeVisible();
   });
 
   test("serves the offline page only when the shell cache was evicted", async ({ page, context }) => {
@@ -147,12 +157,12 @@ test.describe("a new build waits for a person", () => {
       await registration?.update();
     });
 
-    const offer = page.locator(".banner__title", { hasText: /a new version of the studio is ready/i });
+    const offer = banners(page).filter({ hasText: /update ready/i });
     await expect(offer).toBeVisible();
     // One offer, never a loop.
     await expect(offer).toHaveCount(1);
 
     // The page did not reload on its own: the offer is still the old document.
-    await expect(page.getByRole("button", { name: "Reload for the new version" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
   });
 });

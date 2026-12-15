@@ -1,0 +1,8 @@
+{
+  "capability": "`makeAssistantTool` / `useAssistantTool` / `makeAssistantToolUI` / `useAssistantToolUI` / `useAuiToolOverrides`",
+  "group": "tools-and-toolkits",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "The MCP server owns execution and approval. A client-side path could run a tool twice and split the audit trail."
+}

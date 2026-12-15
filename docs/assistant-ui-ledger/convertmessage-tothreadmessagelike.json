@@ -1,0 +1,8 @@
+{
+  "capability": "`convertMessage` (`toThreadMessageLike`)",
+  "group": "runtime-store-and-adapters",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/convert.ts",
+  "delivered": "#238",
+  "notes": "The only mapping between `ChatMessage`/`ChatPart` and runtime messages."
+}
