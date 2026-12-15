@@ -369,12 +369,20 @@ export interface ShareLink {
 
 export type StudioTheme = "light" | "dark";
 
+/**
+ * What the reader asked for, as opposed to what is painted. `undefined` and
+ * `"system"` behave the same way — follow the operating system — and the
+ * difference is kept because a person who chose *Follow the system* made a
+ * decision the Settings control must still show after a reload.
+ */
+export type StudioThemePreference = StudioTheme | "system";
+
 export interface StudioConfig {
   base_url: string;
   api_key: string;
   model_name: string;
   mcp_url: string;
-  theme?: StudioTheme;
+  theme?: StudioThemePreference;
 }
 
 export interface LlmHealth {
