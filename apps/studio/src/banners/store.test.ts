@@ -67,7 +67,7 @@ describe("selectBanners", () => {
     let state = EMPTY_BANNER_STATE;
     for (const kind of [
       "sidecar-down",
-      "model-offline",
+      "model-key-unsaved",
       "offline",
       "storage-full",
       "write-rejected",
@@ -83,7 +83,7 @@ describe("selectBanners", () => {
     let state = EMPTY_BANNER_STATE;
     for (const kind of [
       "sidecar-down",
-      "model-offline",
+      "model-key-unsaved",
       "offline",
       "storage-full",
       "write-rejected",
@@ -101,7 +101,7 @@ describe("selectBanners", () => {
     for (const kind of [
       "offline",
       "model-key-unsaved",
-      "model-offline",
+      "storage-full",
       "sidecar-down",
       "write-rejected",
     ] as const) {
