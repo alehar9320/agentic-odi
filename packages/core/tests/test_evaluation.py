@@ -37,6 +37,21 @@ def test_a_solution_framed_statement_is_flagged() -> None:
     assert result["suggestions"]
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "Minimize the time it takes to review the dashboard, when a customer signs up.",
+        "Minimize the time it takes to review the dashboards when a customer signs up.",
+        "Minimize the time it takes to use dashboard-driven workflows when a customer signs up.",
+    ],
+)
+def test_solution_nouns_are_detected_despite_punctuation_and_plurals(statement) -> None:
+    result = evaluate_outcome_statement(statement)
+
+    checks = {check["id"]: check for check in result["checks"]}
+    assert checks["solution_nouns"]["ok"] is False
+
+
 def test_a_vague_statement_is_flagged_with_the_term_to_replace() -> None:
     result = evaluate_outcome_statement("Make it faster")
 

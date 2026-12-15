@@ -16,9 +16,10 @@ import pytest
 from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.models import Outcome
 from agentic_odi_core.repository import InMemoryRepository, Repository
-from agentic_odi_core.services import ODIService
+from agentic_odi_core.services import ODIService, OutcomeNotFoundError
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 from agentic_odi_core.stats import opportunity_interval as bootstrap_interval
+from agentic_odi_core.survey import SurveyAggregate, SurveyPlan
 from agentic_odi_core.trust import build_survey_input_set
 
 _STATEMENT = "Minimize the time it takes to onboard a new engineer when they join."
@@ -42,6 +43,19 @@ def _seed_outcome(service: ODIService, statement: str = _STATEMENT) -> str:
     outcome = service.add_outcome(job.id, statement, 5.0, 5.0)
     service.add_step(job.id, name="Evaluate", order=1)
     return outcome.id
+
+
+def _aggregate(outcome_id: str) -> SurveyAggregate:
+    return SurveyAggregate(
+        outcome_id=outcome_id,
+        importance_mean=8.0,
+        satisfaction_mean=5.0,
+        importance_p10=7.0,
+        importance_p90=9.0,
+        satisfaction_p10=4.0,
+        satisfaction_p90=6.0,
+        n=4,
+    )
 
 
 def _survey_rows(outcome_id: str, pairs: list[tuple[float, float]]) -> list[dict[str, object]]:
@@ -187,3 +201,27 @@ def test_an_input_set_for_an_unknown_outcome_is_rejected(repo: Repository) -> No
 
     with pytest.raises(ValidationError):
         repo.add_survey_input_set(input_set)
+
+
+def test_a_plan_that_fails_on_a_later_outcome_leaves_the_first_untouched(
+    repo: Repository,
+) -> None:
+    service = ODIService(repo)
+    outcome_id = _seed_outcome(service)
+    missing_id = "outcome-that-does-not-exist"
+    plan = SurveyPlan(
+        rows=[],
+        accepted=[],
+        aggregates={
+            outcome_id: _aggregate(outcome_id),
+            missing_id: _aggregate(missing_id),
+        },
+    )
+
+    with pytest.raises(OutcomeNotFoundError):
+        service.commit_survey_plan(plan)
+
+    stored = ODIService(_reopen(repo)).get_outcome(outcome_id)
+    assert stored is not None
+    assert (stored.importance, stored.satisfaction) == (5.0, 5.0)
+    assert stored.score_method == "estimate"
