@@ -58,6 +58,20 @@ def test_local_engine_caches_probe_with_ttl():
     assert second is False
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:99999/v1",
+        "http://localhost:abc/v1",
+        "http://[::1/v1",
+        "http://localhost:-1/v1",
+    ],
+)
+def test_local_engine_is_unavailable_not_raising_on_a_malformed_url(url):
+    engine = LocalOpenAIEngine(base_url=url, timeout=0.5, ttl_seconds=0)
+    assert engine.is_available() is False
+
+
 def test_local_engine_reports_endpoint_and_model():
     engine = LocalOpenAIEngine(base_url="http://localhost:8001/v1", model_name="my-local-model")
     assert engine.base_url == "http://localhost:8001/v1"
