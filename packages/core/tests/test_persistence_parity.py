@@ -8,11 +8,13 @@ backends diverge silently after a reload.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 from agentic_odi_core.models import (
+    BetStatus,
     BusinessImpactCategory,
     BusinessValue,
     CandidateStatus,
@@ -29,9 +31,10 @@ from agentic_odi_core.models import (
     Step,
 )
 from agentic_odi_core.repository import InMemoryRepository, Repository
+from agentic_odi_core.services import ODIService
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
-_STATEMENT = "Minimize the time it takes to onboard a new engineer."
+_STATEMENT = "Minimize the time it takes to publish a plugin when a release is ready"
 
 
 def _seed(repo: Repository) -> Outcome:
@@ -409,6 +412,152 @@ def test_job_delete_cascades_interviews_and_quotes(tmp_path) -> None:
         assert repo.list_outcome_candidates() == []
 
 
+def test_clear_empties_every_entity_surface(repo: Repository) -> None:
+    from agentic_odi_core.mapping import OutcomeProposal
+    from agentic_odi_core.models import Brief, Conversation, Message, Observation, Study
+
+    _seed_entities(repo)
+    repo.add_proposal(
+        OutcomeProposal(
+            id="p1",
+            evidence_id="ev-1",
+            statement="Minimize the time it takes to onboard",
+            direction=Direction.MINIMIZE,
+            confidence=0.8,
+            rationale="Repeated across interviews",
+            source_name="Interview 1",
+        )
+    )
+    repo.add_study(Study(id="s1", job_id="job-1", name="Onboarding wave", wave=1))
+    repo.add_conversation(Conversation(id="c1", title="Onboarding chat"))
+    repo.add_message(Message(id="m1", conversation_id="c1", role="user", content="hello"))
+    repo.add_observation(Observation(id="o1", text="Prefers concise briefs"))
+    repo.save_brief(Brief(product_name="Agentic ODI"))
+
+    repo.clear()
+
+    assert repo.list_proposals() == []
+    assert repo.list_studies() == []
+    assert repo.list_conversations() == []
+    assert repo.list_messages("c1") == []
+    assert repo.list_observations() == []
+    assert repo.get_brief() is None
+    assert repo.list_jobs() == []
+    assert repo.last_event_id() == 0
+    assert repo.last_input_event_id() == 0
+
+
+def test_clear_resets_every_in_memory_state_attribute() -> None:
+    repo = InMemoryRepository()
+    empty = InMemoryRepository()
+    for name, value in vars(repo).items():
+        if isinstance(value, dict):
+            value[object()] = object()
+        elif isinstance(value, list):
+            value.append(object())
+        elif isinstance(value, int):
+            setattr(repo, name, 42)
+        else:
+            raise AssertionError(f"Unexpected state attribute type on InMemoryRepository: {name}")
+
+    repo.clear()
+
+    assert vars(repo) == vars(empty)
+
+
+def _seed_cascade_entities(repo: Repository) -> None:
+    from agentic_odi_core.models import (
+        BetRecord,
+        DecisionRecord,
+        ExtractedCandidate,
+        MeasurementRecord,
+        SurveyInputSet,
+    )
+
+    repo.add_extracted_candidate(
+        ExtractedCandidate(
+            id="ec-1",
+            quote_id="quote-1",
+            statement="Minimize setup time",
+            job_id="job-1",
+            step_id="step-1",
+            outcome_id="outcome-1",
+        )
+    )
+    repo.add_decision_record(
+        DecisionRecord(
+            id="dec-1",
+            subject_id="outcome-1",
+            choice="ship",
+            rationale="evidence",
+            decided_at="2026-01-01T00:00:00+00:00",
+        )
+    )
+    repo.add_bet_record(
+        BetRecord(
+            id="bet-1",
+            decision_id="dec-1",
+            statement="Activation rises",
+            metric="activation_rate",
+        )
+    )
+    repo.add_measurement(
+        MeasurementRecord(
+            id="meas-1",
+            bet_id="bet-1",
+            metric="activation_rate",
+            observed_at="2026-01-02T00:00:00+00:00",
+        )
+    )
+    repo.add_survey_input_set(
+        SurveyInputSet(
+            outcome_id="outcome-1",
+            job_id="job-1",
+            input_ref="survey-inputs-v1:test",
+            pairs=[(8.0, 6.0)],
+            respondent_refs=["r-1"],
+        )
+    )
+
+
+def test_delete_job_cascades_extracted_decisions_and_survey_sets(repo: Repository) -> None:
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+
+    assert repo.delete_job("job-1") is True
+
+    assert repo.list_extracted_candidates() == []
+    assert repo.get_decision_record("dec-1") is None
+    assert repo.get_bet_record("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+    assert repo.get_survey_input_set("outcome-1") is None
+
+
+def test_delete_step_cascades_extracted_decisions_and_survey_sets(repo: Repository) -> None:
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+
+    assert repo.delete_step("step-1") is True
+
+    assert repo.list_extracted_candidates() == []
+    assert repo.get_decision_record("dec-1") is None
+    assert repo.get_bet_record("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+    assert repo.get_survey_input_set("outcome-1") is None
+
+
+def test_delete_outcome_cascades_extracted_and_decisions(repo: Repository) -> None:
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+
+    assert repo.delete_outcome("outcome-1") is True
+
+    assert repo.list_extracted_candidates() == []
+    assert repo.get_decision_record("dec-1") is None
+    assert repo.get_bet_record("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+
+
 @pytest.mark.parametrize(
     "entity",
     [
@@ -496,3 +645,124 @@ def test_candidate_acceptance_round_trips_through_sqlite(tmp_path) -> None:
     assert replayed.outcome_id == outcome.id
     assert [e.id for e in reopened.list_evidence(outcome_id=outcome.id)] == [evidence.id]
     assert accepted.status.value == "accepted"
+
+
+def _build(service: ODIService):
+    job = service.add_job("Publish a plugin")
+    outcome = service.add_outcome(job.id, _STATEMENT, 9.0, 3.0, at="2026-01-01T00:00:00Z")
+    decision = service.record_decision(
+        job.id,
+        [outcome.id],
+        rationale="Publishing speed blocks every release.",
+        decided_by="alex",
+        decided_at="2026-01-02T00:00:00Z",
+    )
+    bet = service.record_bet(
+        decision.id,
+        outcome.id,
+        "Publishing gets under 5 minutes",
+        target=6.0,
+        measure_by="2026-04-01",
+        at="2026-01-02T01:00:00Z",
+    )
+    service.update_outcome(outcome.id, {"satisfaction": 4.5}, at="2026-03-01T00:00:00Z")
+    service.advance_bet(bet.id, "running")
+    return job, outcome, decision, bet
+
+
+def _snapshot_state(service: ODIService):
+    """The replayed state with random ids stripped, so two builds compare."""
+
+    def strip(record: dict) -> dict:
+        return {k: v for k, v in record.items() if not k.endswith("_id") and k != "id"}
+
+    return (
+        [strip(b.model_dump(mode="json")) for b in service.list_bets()],
+        [strip(s.model_dump(mode="json")) for s in service.list_score_snapshots()],
+    )
+
+
+def test_in_memory_and_sqlite_read_back_the_same_bets_and_snapshots(tmp_path) -> None:
+    memory_service = ODIService(InMemoryRepository())
+    _build(memory_service)
+
+    path = str(tmp_path / "parity.db")
+    sqlite_service = ODIService(SQLiteRepository(db_path=path))
+    _build(sqlite_service)
+    sqlite_service.repo.commit()
+    sqlite_service.repo.close()
+
+    # Replay from disk, so the assertion is over replayed state, not live state.
+    replayed = ODIService(SQLiteRepository(db_path=path))
+    assert _snapshot_state(replayed) == _snapshot_state(memory_service)
+    replayed.repo.close()
+
+
+def test_a_bet_baseline_does_not_drift_across_replay(tmp_path) -> None:
+    path = str(tmp_path / "baseline.db")
+    service = ODIService(SQLiteRepository(db_path=path))
+    _, outcome, _, bet = _build(service)
+    created = service.get_bet(bet.id)
+    assert created is not None
+    captured = created.baseline
+    service.repo.commit()
+    service.repo.close()
+
+    replayed = ODIService(SQLiteRepository(db_path=path))
+    reread = replayed.get_bet(bet.id)
+    assert reread is not None
+    assert reread.baseline == captured
+    assert reread.status is BetStatus.RUNNING
+    # The live score moved; the baseline did not follow it.
+    live = replayed.get_outcome(outcome.id)
+    assert live is not None and live.satisfaction == 4.5
+    assert reread.baseline != live.satisfaction
+    replayed.repo.close()
+
+
+def test_a_review_reads_the_same_after_replay(tmp_path) -> None:
+    path = str(tmp_path / "review.db")
+    service = ODIService(SQLiteRepository(db_path=path))
+    _, _, decision, _ = _build(service)
+    before = service.review_decision(decision.id, today=date(2026, 4, 1))
+    service.repo.commit()
+    service.repo.close()
+
+    replayed = ODIService(SQLiteRepository(db_path=path))
+    after = replayed.review_decision(decision.id, today=date(2026, 4, 1))
+    assert [(o.state, o.satisfaction_change) for o in after.outcomes] == [
+        (o.state, o.satisfaction_change) for o in before.outcomes
+    ]
+    replayed.repo.close()
+
+
+def test_deleting_a_job_cascades_identically_in_both_stores(tmp_path) -> None:
+    memory_service = ODIService(InMemoryRepository())
+    job, _, _, _ = _build(memory_service)
+    memory_service.delete_job(job.id)
+
+    path = str(tmp_path / "cascade.db")
+    sqlite_service = ODIService(SQLiteRepository(db_path=path))
+    job2, _, _, _ = _build(sqlite_service)
+    sqlite_service.delete_job(job2.id)
+    sqlite_service.repo.commit()
+    sqlite_service.repo.close()
+
+    replayed = ODIService(SQLiteRepository(db_path=path))
+    assert replayed.list_bets() == memory_service.list_bets() == []
+    assert replayed.list_score_snapshots() == memory_service.list_score_snapshots() == []
+    replayed.repo.close()
+
+
+def _normalise(record: dict) -> dict:
+    """Replace random ids with their position so two builds compare.
+
+    A segment's member ids are freshly generated per build, so the cross-store
+    assertion is over structure: the same name, criterion, origin and *shape* of
+    membership. Reload parity (below) keeps the real ids.
+    """
+    normalised = {k: v for k, v in record.items() if not k.endswith("_id") and k != "id"}
+    members = normalised.pop("outcome_ids", None)
+    if members is not None:
+        normalised["member_count"] = len(members)
+    return normalised

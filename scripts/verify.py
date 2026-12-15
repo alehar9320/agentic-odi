@@ -258,7 +258,7 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
         if (
             path.startswith(("docs/", ".agents/"))
             or path.endswith(".md")
-            or path == "skills-lock.json"
+            or path in {"skills-lock.json", ".gitignore"}
         ):
             targets["tests_root"] = True
             mapped = True
