@@ -184,19 +184,19 @@ def render_promote() -> str:
     return json.dumps(build_promote_fixture(), indent=2, sort_keys=False) + "\n"
 
 
-# The CLI is a positional domain, matching #1363's schedule generator, so the
-# two branches merge by adding one GENERATORS entry and one test group.
 GENERATORS = {"promote": ("promote-evidence.json", render_promote)}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("domain", choices=sorted(GENERATORS))
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="Fail when the committed fixture is not what core produces.",
-    )
+    subparsers = parser.add_subparsers(dest="domain", required=True)
+    for name in sorted(GENERATORS):
+        subparser = subparsers.add_parser(name)
+        subparser.add_argument(
+            "--check",
+            action="store_true",
+            help="Fail when the committed fixture is not what core produces.",
+        )
     args = parser.parse_args(argv)
 
     filename, render = GENERATORS[args.domain]
