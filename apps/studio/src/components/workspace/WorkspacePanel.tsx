@@ -126,6 +126,7 @@ function LensChrome({
           {WORKSPACE_PANELS.filter((item) => item.id !== panel.id).map((item) => {
             const count = siblingCounts[item.id];
             const label = typeof count === "number" ? `${item.label} (${count})` : item.label;
+            const current = item.id === panel.id;
             return (
               <button
                 key={item.id}
