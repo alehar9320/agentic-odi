@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -23,6 +23,9 @@ import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalett
 import { PanelBoundary } from "./components/workspace/PanelBoundary";
 import { SearchBox } from "./components/search/SearchBox";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
+const WorkspaceStage = lazy(() =>
+  import("./components/workspace/WorkspaceStage").then((m) => ({ default: m.WorkspaceStage })),
+);
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
 import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
 import { isEditableTarget } from "./lib/commands";
@@ -61,9 +64,11 @@ function readDesktopLeftDrawerPref(): boolean {
  */
 function StudioShell() {
   const {
-    activePanel,
-    openPanel,
-    closePanel,
+    stageView,
+    closeStageView,
+    detail,
+    openDetail,
+    closeDetail,
     closeSetup,
     customizeOpen,
     closeCustomize,
@@ -98,8 +103,10 @@ function StudioShell() {
   });
   const [prevMobile, setPrevMobile] = useState(isMobile);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
-  const [prevPanel, setPrevPanel] = useState<WorkspacePanelId | null>(activePanel);
-  const [lastPanel, setLastPanel] = useState<WorkspacePanelId | null>(activePanel);
+  const detailPanel = detail?.panel ?? null;
+  const [prevDetailPanel, setPrevDetailPanel] = useState<WorkspacePanelId | null>(detailPanel);
+  const [lastDetailPanel, setLastDetailPanel] = useState<WorkspacePanelId | null>(detailPanel);
+  const [prevStageView, setPrevStageView] = useState<WorkspacePanelId | null>(stageView);
   const leftToggleRef = useRef<HTMLButtonElement>(null);
   const focusLeftToggleOnCloseRef = useRef(false);
   const prevMobileRef = useRef(isMobile);
@@ -109,10 +116,10 @@ function StudioShell() {
     setLeftDrawerOpen(isMobile ? false : readDesktopLeftDrawerPref());
   }
 
-  if (activePanel !== prevPanel) {
-    setPrevPanel(activePanel);
-    if (activePanel) {
-      setLastPanel(activePanel);
+  if (detailPanel !== prevDetailPanel) {
+    setPrevDetailPanel(detailPanel);
+    if (detailPanel) {
+      setLastDetailPanel(detailPanel);
       setRightDrawerOpen(false);
       if (isMobile) {
         setLeftDrawerOpen(false);
@@ -120,7 +127,14 @@ function StudioShell() {
     }
   }
 
-  const isRightDrawerOpen = activePanel !== null || rightDrawerOpen;
+  if (stageView !== prevStageView) {
+    setPrevStageView(stageView);
+    if (stageView && isMobile) {
+      setLeftDrawerOpen(false);
+    }
+  }
+
+  const isRightDrawerOpen = detail !== null || rightDrawerOpen;
 
   // The tab says where you are: the thread's own name when a thread is open, the
   // product at home, and a `(3) ` when signals are waiting. The name is what the
@@ -156,9 +170,9 @@ function StudioShell() {
   }, [leftDrawerOpen, isMobile]);
 
   const closeRightDrawer = useCallback(() => {
-    closePanel();
+    closeDetail();
     setRightDrawerOpen(false);
-  }, [closePanel]);
+  }, [closeDetail]);
 
   function toggleLeftDrawer() {
     const next = !leftDrawerOpen;
@@ -184,8 +198,8 @@ function StudioShell() {
     if (isMobile) {
       setLeftDrawerOpen(false);
     }
-    if (lastPanel) {
-      openPanel(lastPanel);
+    if (lastDetailPanel) {
+      openDetail(lastDetailPanel);
     } else {
       setRightDrawerOpen(true);
     }
@@ -195,6 +209,7 @@ function StudioShell() {
     // Home closes what is open; `newThread` starts the new one, so the brand
     // action calls both and this half stays the surface-closing half.
     closeRightDrawer();
+    closeStageView();
     closeSetup();
     closeCustomize();
     navigateTo({ name: "home" }, true);
@@ -203,6 +218,7 @@ function StudioShell() {
   function newThread(options?: { stop?: boolean }) {
     startNewThread(options);
     closeRightDrawer();
+    closeStageView();
     closeSetup();
     closeCustomize();
     navigateTo({ name: "home" }, true);
@@ -249,8 +265,12 @@ function StudioShell() {
           stopStreaming();
           return;
         }
-        if (activePanel || rightDrawerOpen) {
+        if (detail || rightDrawerOpen) {
           closeRightDrawer();
+          return;
+        }
+        if (stageView) {
+          closeStageView();
           return;
         }
         // Nothing is open, so Escape does the one thing it can: it takes you
@@ -260,7 +280,7 @@ function StudioShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activePanel, rightDrawerOpen, closeRightDrawer, streaming, stopStreaming]);
+  }, [detail, rightDrawerOpen, closeRightDrawer, stageView, closeStageView, streaming, stopStreaming]);
 
   // Capture the install prompt as early as possible so the browser's
   // beforeinstallprompt event is not missed before Settings is opened.
@@ -380,6 +400,10 @@ function StudioShell() {
                         <CustomizePage />
                       </Suspense>
                     </PanelBoundary>
+                  ) : stageView ? (
+                    <Suspense fallback={null}>
+                      <WorkspaceStage panelId={stageView} />
+                    </Suspense>
                   ) : (
                     <ChatStage onClearWorkspace={closeRightDrawer} />
                   )}
