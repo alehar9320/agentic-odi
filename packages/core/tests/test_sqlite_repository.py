@@ -1055,6 +1055,7 @@ def test_replay_logs_and_drops_an_unappliable_update(tmp_path: Path, caplog) -> 
     assert restored.importance == 5.0  # dropped: pre-event state kept
     assert outcome.id in caplog.text
     assert "Outcome" in caplog.text
+    assert "importance: less_than_equal" in caplog.text
     assert "999" not in caplog.text
     assert "secrets-MAYBE-LEAK" not in caplog.text
 
