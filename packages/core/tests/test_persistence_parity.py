@@ -923,9 +923,7 @@ def test_every_invalid_update_raises_domain_error_without_advancing_revision(
         ),
         (
             "update_customer_outcome",
-            lambda: repo.update_customer_outcome(
-                "co-1", {"customer_value": {"importance": 99.0}}
-            ),
+            lambda: repo.update_customer_outcome("co-1", {"customer_value": {"importance": 99.0}}),
             lambda: repo.get_customer_outcome("co-1"),
             "customer_value",
         ),
