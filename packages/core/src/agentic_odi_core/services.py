@@ -61,6 +61,7 @@ from agentic_odi_core.memo import (
 )
 from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
+    DEMO_EVIDENCE_SOURCE_KIND,
     JOB_STAGE_INDEX,
     JOB_STAGE_ORDER,
     MAX_VALUE_SOURCE,
@@ -3539,10 +3540,12 @@ class ODIService:
         strategy = self.segmentation or OutcomeClusterStrategy(
             steps=list(self.repo.steps.values()),
             people=people,
+            #: Fixture rows are stored but record nothing a person said (#78),
+            #: so they never promote a group to `research_evidence`.
             evidenced_outcome_ids=frozenset(
                 record.outcome_id
                 for record in self.repo.list_evidence()
-                if record.outcome_id is not None
+                if record.outcome_id is not None and record.source_kind != DEMO_EVIDENCE_SOURCE_KIND
             ),
         )
         #: One read for the whole derivation: the revision the clusters were

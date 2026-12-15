@@ -795,7 +795,7 @@ def render_segment_list(segments: Any, *, as_json: bool) -> str:
                 _cell(item, "job_id"),
                 str(len(item.get("outcome_ids") or [])),
                 _verdict(item),
-                _cell(item, "basis"),
+                _cell(item, "basis") or "—",
                 _freshness(item),
             )
             for item in segments
@@ -821,7 +821,7 @@ def render_segment(segment: Any, *, as_json: bool) -> str:
                     ("inferred", _cell(segment, "people_inferred")),
                     ("job", _cell(segment, "job_statement")),
                     ("verdict", _verdict(segment)),
-                    ("basis", _cell(segment, "basis")),
+                    ("basis", _cell(segment, "basis") or "—"),
                     ("freshness", _freshness(segment)),
                     ("evidence", f"{len(outcome_ids)} outcomes"),
                 ]
@@ -990,6 +990,7 @@ def render_strategy(strategy: Any, *, as_json: bool) -> str:
                 ("id", _cell(strategy, "id")),
                 ("path", _cell(strategy, "kind")),
                 ("segment", _cell(strategy, "segment_id") or "—"),
+                ("basis", _cell(strategy, "basis") or "—"),
                 ("bets", str(len(strategy.get("bets") or []))),
                 ("freshness", _freshness(strategy)),
             ]
