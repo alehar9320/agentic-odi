@@ -1,0 +1,301 @@
+[
+  {
+    "name": "empty_draft_no_job",
+    "state": {
+      "jobCount": 0,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": [],
+      "outcomeStatements": []
+    },
+    "draft": "",
+    "expected": {
+      "fullText": "Help me name the job my customers are trying to get done.",
+      "suffix": "Help me name the job my customers are trying to get done.",
+      "stage": "no_job",
+      "source": "journey"
+    }
+  },
+  {
+    "name": "empty_draft_no_outcomes",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": []
+    },
+    "draft": "",
+    "expected": {
+      "fullText": "Help me draft desired outcomes for my job in ODI form.",
+      "suffix": "Help me draft desired outcomes for my job in ODI form.",
+      "stage": "no_outcomes",
+      "source": "journey"
+    }
+  },
+  {
+    "name": "empty_draft_unscored_outcomes",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 2,
+      "scoredOutcomeCount": 1,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": ["Minimize time to first value"]
+    },
+    "draft": "",
+    "expected": {
+      "fullText": "Help me rate the importance and satisfaction of my outcomes.",
+      "suffix": "Help me rate the importance and satisfaction of my outcomes.",
+      "stage": "unscored_outcomes",
+      "source": "journey"
+    }
+  },
+  {
+    "name": "empty_draft_needs_evidence",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 2,
+      "scoredOutcomeCount": 2,
+      "underservedCount": 1,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": ["Minimize time to first value"]
+    },
+    "draft": "",
+    "expected": {
+      "fullText": "I heard something from a customer. Help me capture it as evidence.",
+      "suffix": "I heard something from a customer. Help me capture it as evidence.",
+      "stage": "needs_evidence",
+      "source": "journey"
+    }
+  },
+  {
+    "name": "empty_draft_underserved_ready",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 2,
+      "scoredOutcomeCount": 2,
+      "underservedCount": 1,
+      "evidenceCount": 3,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": ["Minimize time to first value"]
+    },
+    "draft": "",
+    "expected": {
+      "fullText": "Pressure-test a bet on my most underserved outcome.",
+      "suffix": "Pressure-test a bet on my most underserved outcome.",
+      "stage": "underserved_ready",
+      "source": "journey"
+    }
+  },
+  {
+    "name": "empty_draft_explore",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 2,
+      "scoredOutcomeCount": 2,
+      "underservedCount": 0,
+      "evidenceCount": 3,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": ["Minimize time to first value"]
+    },
+    "draft": "",
+    "expected": {
+      "fullText": "Show me where the market is most underserved.",
+      "suffix": "Show me where the market is most underserved.",
+      "stage": "explore",
+      "source": "journey"
+    }
+  },
+  {
+    "name": "typing_odi_opener_with_job",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": []
+    },
+    "draft": "Min",
+    "expected": {
+      "fullText": "Minimize the time it takes to ",
+      "suffix": "imize the time it takes to ",
+      "stage": "no_outcomes",
+      "source": "odi"
+    }
+  },
+  {
+    "name": "typing_odi_opener_without_job_returns_null",
+    "state": {
+      "jobCount": 0,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": [],
+      "outcomeStatements": []
+    },
+    "draft": "Min",
+    "expected": null
+  },
+  {
+    "name": "typing_preserves_casing",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": []
+    },
+    "draft": "MIN",
+    "expected": {
+      "fullText": "MINimize the time it takes to ",
+      "suffix": "imize the time it takes to ",
+      "stage": "no_outcomes",
+      "source": "odi"
+    }
+  },
+  {
+    "name": "typing_entity_job_draft_outcomes",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": []
+    },
+    "draft": "Draft des",
+    "expected": {
+      "fullText": "Draft desired outcomes for Onboard a customer",
+      "suffix": "ired outcomes for Onboard a customer",
+      "stage": "no_outcomes",
+      "source": "entity"
+    }
+  },
+  {
+    "name": "typing_entity_outcome_evidence",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 1,
+      "scoredOutcomeCount": 1,
+      "underservedCount": 1,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": ["Minimize time to first value"]
+    },
+    "draft": "Capture customer",
+    "expected": {
+      "fullText": "Capture customer evidence for: Minimize time to first value",
+      "suffix": " evidence for: Minimize time to first value",
+      "stage": "needs_evidence",
+      "source": "entity"
+    }
+  },
+  {
+    "name": "single_char_draft_returns_null",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": []
+    },
+    "draft": "M",
+    "expected": null
+  },
+  {
+    "name": "slash_draft_returns_null",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": []
+    },
+    "draft": "/st",
+    "expected": null
+  },
+  {
+    "name": "multiline_draft_returns_null",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": []
+    },
+    "draft": "a\nb",
+    "expected": null
+  },
+  {
+    "name": "no_match_returns_null",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["Onboard a customer"],
+      "outcomeStatements": []
+    },
+    "draft": "zzzzzz",
+    "expected": null
+  },
+  {
+    "name": "unknown_state_returns_null",
+    "state": null,
+    "draft": "",
+    "expected": null
+  },
+  {
+    "name": "exact_full_candidate_returns_null",
+    "state": {
+      "jobCount": 0,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": [],
+      "outcomeStatements": []
+    },
+    "draft": "Help me name the job my customers are trying to get done.",
+    "expected": null
+  },
+  {
+    "name": "long_job_name_truncated_to_80_chars",
+    "state": {
+      "jobCount": 1,
+      "outcomeCount": 0,
+      "scoredOutcomeCount": 0,
+      "underservedCount": 0,
+      "evidenceCount": 0,
+      "jobNames": ["01234567890123456789012345678901234567890123456789012345678901234567890123456789EXTRA"],
+      "outcomeStatements": []
+    },
+    "draft": "Map the job",
+    "expected": {
+      "fullText": "Map the job steps for 01234567890123456789012345678901234567890123456789012345678901234567890123456789",
+      "suffix": " steps for 01234567890123456789012345678901234567890123456789012345678901234567890123456789",
+      "stage": "no_outcomes",
+      "source": "entity"
+    }
+  }
+]

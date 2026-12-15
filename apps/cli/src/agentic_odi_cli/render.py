@@ -7,10 +7,12 @@ terminal and a script piping into ``jq`` without a second code path.
 from __future__ import annotations
 
 import json
+import textwrap
 from datetime import datetime, timezone
 from typing import Any
 
 _STATEMENT_WIDTH = 60
+_REASON_WIDTH = 80
 
 
 def _json(payload: Any) -> str:
@@ -329,7 +331,8 @@ def render_job_summary(
     missing = [stage for stage in range(1, JOB_MAP_STAGES + 1) if stage not in covered]
     scored = [item for item in outcomes if isinstance(item.get("opportunity_score"), (int, float))]
     ranked = sorted(scored, key=lambda item: item["opportunity_score"], reverse=True)
-    underserved = [item for item in ranked if item["opportunity_score"] > 10][:top]
+    underserved_all = [item for item in ranked if item["opportunity_score"] > 10]
+    underserved = underserved_all[: max(top, 0)]
 
     if as_json:
         return _json(
@@ -337,6 +340,7 @@ def render_job_summary(
                 "job": job,
                 "step_count": len(steps),
                 "outcome_count": len(outcomes),
+                "underserved_count": len(underserved_all),
                 "underserved": underserved,
                 "phase_coverage": {"covered": covered, "missing": missing},
             }
@@ -356,7 +360,7 @@ def render_job_summary(
                         else ""
                     ),
                 ),
-                ("outcomes", f"{len(outcomes)} captured, {len(underserved)} underserved"),
+                ("outcomes", f"{len(outcomes)} captured, {len(underserved_all)} underserved"),
             ]
         )
     ]
@@ -372,6 +376,11 @@ def render_job_summary(
                 ],
                 empty="No outcome scores above 10 yet.",
             )
+        )
+    elif underserved_all:
+        lines.append("")
+        lines.append(
+            f"{len(underserved_all)} underserved outcome(s) score above 10; showing 0 (--top 0)."
         )
     else:
         lines.append("")
@@ -399,6 +408,113 @@ def render_outcome_list(outcomes: Any, *, as_json: bool) -> str:
         ],
         empty="No outcomes found.",
     )
+
+
+def render_search(result: dict[str, Any], *, as_json: bool, theme_names: dict[str, str]) -> str:
+    """Render a search_outcomes reply: the page, its total, and the facet counts."""
+    if as_json:
+        return _json(result)
+    items = result.get("items", [])
+    total = result.get("total", len(items))
+    lines = [
+        (
+            "Nothing matches these filters — widen them or clear one and search again."
+            if total == 0
+            else f"{total} outcome(s) match"
+            + (f"; showing {len(items)}." if len(items) != total else ".")
+        )
+    ]
+    lines.append(
+        _table(
+            ("id", "statement", "importance", "satisfaction", "opportunity"),
+            [
+                (
+                    str(item.get("id", "")),
+                    _truncate(str(item.get("statement", ""))),
+                    _num(item.get("importance", "")),
+                    _num(item.get("satisfaction", "")),
+                    _num(item.get("opportunity_score", "")),
+                )
+                for item in items
+            ],
+            empty="",
+        )
+    )
+    facets = result.get("facets", {})
+    for dimension, label, names in (
+        ("stage", "stage", {}),
+        ("theme", "theme", theme_names),
+        ("confidence", "confidence", {}),
+    ):
+        counts = facets.get(dimension, {})
+        shown = [f"{names.get(key, key)}={value}" for key, value in counts.items() if value]
+        if shown:
+            lines.append(f"{label}: " + "  ".join(shown))
+    return "\n".join(line for line in lines if line)
+
+
+def _line_span(lines: Any) -> str:
+    """The file lines a theme note covers: ``line 8`` or ``lines 8, 10, 11``."""
+    if not isinstance(lines, list):
+        return str(lines)
+    named = ", ".join(str(line) for line in lines)
+    return f"lines {named}" if len(lines) > 1 else f"line {named}"
+
+
+def render_import_report(report: Any, *, as_json: bool) -> str:
+    """Render an import: what it wrote, what it refused, and what it could not decide."""
+    data = report.as_dict() if hasattr(report, "as_dict") else report
+    if as_json:
+        return _json(data)
+    if not isinstance(data, dict):
+        return str(data)
+    created = data.get("created", [])
+    refused = data.get("refused", [])
+    dry_run = bool(data.get("dry_run"))
+    verb = "Would create" if dry_run else "Created"
+    headline = f"{verb} {len(created)} outcome(s)"
+    lines = [f"{headline}; {len(refused)} refused." if refused else f"{headline}."]
+    lines.append(
+        _table(
+            ("line", "statement", "reason"),
+            [
+                (
+                    str(row.get("line", "")),
+                    _truncate(str(row.get("statement", ""))),
+                    # The ODI-format verdict can run to a paragraph, which would stretch every
+                    # row of the table to its length; ``--json`` carries it whole.
+                    _truncate(str(row.get("reason", "")), _REASON_WIDTH),
+                )
+                for row in refused
+            ],
+            empty="Every row wrote.",
+        )
+    )
+    for entry in data.get("unmatched_themes", []):
+        lines.append(
+            f'theme "{entry.get("name", "")}" matches no theme on this job, so those rows '
+            f"were created unfiled ({_line_span(entry.get('lines', []))})"
+        )
+    for entry in data.get("ambiguous_themes", []):
+        candidates = entry.get("candidate_ids", [])
+        ids = ", ".join(str(candidate) for candidate in candidates)
+        lines.append(
+            f'theme "{entry.get("name", "")}" matches {len(candidates)} themes ({ids}), so '
+            f"those rows were created unfiled ({_line_span(entry.get('lines', []))})"
+        )
+    for column, why in sorted(data.get("ignored_columns", {}).items()):
+        lines.append(f'column "{column}" ignored: {why}')
+    lines.extend(str(warning) for warning in data.get("warnings", []))
+    aborted = data.get("aborted")
+    if aborted:
+        lines.append(f"stopped at line {aborted.get('line', '')}: {aborted.get('reason', '')}")
+    if created and not dry_run:
+        ids = " ".join(str(row.get("outcome_id", "")) for row in created)
+        lines.append(
+            "To take this back, delete each outcome created: agentic-odi desired-outcomes delete <id>"
+        )
+        lines.extend(textwrap.wrap(ids, width=80))
+    return "\n".join(line for line in lines if line)
 
 
 def render_evidence(item: Any, *, as_json: bool) -> str:
@@ -650,6 +766,20 @@ def _verdict(segment: dict[str, Any]) -> str:
     return f"{verdict} (confidence {_num(segment.get('confidence', ''))})"
 
 
+def _freshness(artifact: dict[str, Any]) -> str:
+    """Whether the store has moved on since this was derived.
+
+    ``stale`` is computed when the record is read, so it is absent from a record
+    an older backend returned. That absence reads as "unknown", never "current".
+    """
+    stale = artifact.get("stale")
+    if stale is True:
+        return "stale — re-run"
+    if stale is False:
+        return "current"
+    return "unknown"
+
+
 def render_segment_list(segments: Any, *, as_json: bool) -> str:
     """Render segments as a table where every verdict carries its confidence."""
     if not isinstance(segments, list):
@@ -657,7 +787,7 @@ def render_segment_list(segments: Any, *, as_json: bool) -> str:
     if as_json:
         return _json(segments)
     return _table(
-        ("id", "people", "job_id", "outcomes", "verdict"),
+        ("id", "people", "job_id", "outcomes", "verdict", "freshness"),
         [
             (
                 _cell(item, "id"),
@@ -665,6 +795,7 @@ def render_segment_list(segments: Any, *, as_json: bool) -> str:
                 _cell(item, "job_id"),
                 str(len(item.get("outcome_ids") or [])),
                 _verdict(item),
+                _freshness(item),
             )
             for item in segments
         ],
@@ -689,6 +820,7 @@ def render_segment(segment: Any, *, as_json: bool) -> str:
                     ("inferred", _cell(segment, "people_inferred")),
                     ("job", _cell(segment, "job_statement")),
                     ("verdict", _verdict(segment)),
+                    ("freshness", _freshness(segment)),
                     ("evidence", f"{len(outcome_ids)} outcomes"),
                 ]
             ),
@@ -740,6 +872,104 @@ def render_study(study: Any, *, as_json: bool) -> str:
     )
 
 
+def render_theme_list(themes: Any, *, as_json: bool) -> str:
+    """Render themes as a table: name, parent, and the job they organize."""
+    if not isinstance(themes, list):
+        return _json(themes) if as_json else str(themes)
+    if as_json:
+        return _json(themes)
+    return _table(
+        ("id", "name", "parent", "job_id", "ordinal"),
+        [
+            (
+                _cell(item, "id"),
+                _truncate(_cell(item, "name")),
+                _cell(item, "parent_id"),
+                _cell(item, "job_id"),
+                _cell(item, "ordinal"),
+            )
+            for item in themes
+        ],
+        empty="No themes yet — `odi themes add --name <name>` names your first group.",
+    )
+
+
+def render_theme(theme: Any, *, as_json: bool) -> str:
+    """Render one theme: its name and its place in the tree."""
+    if not isinstance(theme, dict):
+        return _json(theme) if as_json else str(theme)
+    if as_json:
+        return _json(theme)
+    return _block(
+        [
+            ("id", _cell(theme, "id")),
+            ("name", _cell(theme, "name")),
+            ("parent", _cell(theme, "parent_id")),
+            ("job", _cell(theme, "job_id")),
+            ("ordinal", _cell(theme, "ordinal")),
+            ("description", _cell(theme, "description")),
+        ]
+    )
+
+
+def render_theme_deleted(result: dict[str, Any], *, as_json: bool) -> str:
+    """Report a deletion and the children that moved up."""
+    if as_json:
+        return _json(result)
+    reparented = result.get("reparented") or []
+    return f"Deleted theme {result.get('name')!r}; moved {len(reparented)} child theme(s) up."
+
+
+def _rollup_top(rollup: dict[str, Any]) -> str:
+    """The branch's top opportunity, or the reason there isn't one.
+
+    A theme nobody has scored has no opportunity to name, and printing ``0.00`` for it would
+    read as a measured low rather than a missing measurement.
+    """
+    top = rollup.get("top_opportunity")
+    if top is None:
+        return "no outcomes yet" if not rollup.get("outcomes") else "nothing measured yet"
+    statement = str(rollup.get("top_statement") or "")
+    return f"{_num(top)} — {_truncate(statement)}" if statement else _num(top)
+
+
+def render_theme_rollup(rollup: Any, *, as_json: bool) -> str:
+    """Render one theme's rollup: what its branch holds and the top of it."""
+    if not isinstance(rollup, dict):
+        return _json(rollup) if as_json else str(rollup)
+    if as_json:
+        return _json(rollup)
+    rows = [("theme", _cell(rollup, "name"))]
+    outcomes = rollup.get("outcomes") or 0
+    if not outcomes:
+        rows.append(("holds", "no outcomes yet"))
+        return _block(rows)
+    rows.append(("holds", f"{outcomes} outcome(s), {rollup.get('measured') or 0} measured"))
+    rows.append(("top", _rollup_top(rollup)))
+    return _block(rows)
+
+
+def render_theme_rollup_list(rollups: Any, *, as_json: bool) -> str:
+    """Render every rollup in scope, in the order a tree is drawn."""
+    if not isinstance(rollups, list):
+        return _json(rollups) if as_json else str(rollups)
+    if as_json:
+        return _json(rollups)
+    return _table(
+        ("theme", "outcomes", "measured", "top"),
+        [
+            (
+                _truncate(_cell(item, "name")),
+                _cell(item, "outcomes"),
+                _cell(item, "measured"),
+                _rollup_top(item),
+            )
+            for item in rollups
+        ],
+        empty="No themes yet — `odi themes add --name <name>` names your first group.",
+    )
+
+
 def render_strategy(strategy: Any, *, as_json: bool) -> str:
     """Render the chosen path with every path it beat.
 
@@ -759,6 +989,7 @@ def render_strategy(strategy: Any, *, as_json: bool) -> str:
                 ("path", _cell(strategy, "kind")),
                 ("segment", _cell(strategy, "segment_id") or "—"),
                 ("bets", str(len(strategy.get("bets") or []))),
+                ("freshness", _freshness(strategy)),
             ]
         ),
         "",
@@ -777,6 +1008,66 @@ def render_strategy(strategy: Any, *, as_json: bool) -> str:
         lines.append("")
         lines.append("No rejected paths recorded — this is a conclusion, not a recommendation.")
     return "\n".join(lines)
+
+
+def render_interview(item: Any, *, as_json: bool) -> str:
+    """Render one interview as a labelled block or JSON."""
+    if not isinstance(item, dict):
+        return _json(item) if as_json else str(item)
+    if as_json:
+        return _json(item)
+    return _block(
+        [
+            ("id", item.get("id", "")),
+            ("title", item.get("title", "")),
+            ("participant", item.get("participant_label", "")),
+            ("role", item.get("participant_role") or ""),
+            ("job_id", item.get("job_id") or ""),
+            ("conducted_at", item.get("conducted_at") or ""),
+            ("source_kind", item.get("source_kind", "")),
+        ]
+    )
+
+
+def render_interview_list(items: Any, *, as_json: bool) -> str:
+    """Render interviews as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "title", "participant", "role"),
+        [
+            (
+                str(item.get("id", "")),
+                _truncate(str(item.get("title", ""))),
+                _truncate(str(item.get("participant_label", ""))),
+                _truncate(str(item.get("participant_role") or "")),
+            )
+            for item in items
+        ],
+        empty="No interviews found.",
+    )
+
+
+def render_quote_list(items: Any, *, as_json: bool) -> str:
+    """Render quotes as an aligned table or JSON, with ordinal and speaker."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("#", "speaker", "text"),
+        [
+            (
+                str(item.get("ordinal", "")),
+                _truncate(str(item.get("speaker") or "—"), 18),
+                _truncate(str(item.get("text", ""))),
+            )
+            for item in items
+        ],
+        empty="No quotes found.",
+    )
 
 
 def _when(value: Any) -> str:
@@ -826,3 +1117,239 @@ def render_funnel_summary(counts: Any, conversions: Any, *, as_json: bool) -> st
         ],
         empty="Nothing counted yet — this store has no funnel events.",
     )
+
+
+def render_candidate(item: Any, *, as_json: bool) -> str:
+    """Render one outcome candidate as a labelled block or JSON."""
+    if not isinstance(item, dict):
+        return _json(item) if as_json else str(item)
+    if as_json:
+        return _json(item)
+    return _block(
+        [
+            ("id", item.get("id", "")),
+            ("status", item.get("status", "")),
+            ("statement", item.get("statement", "")),
+            ("confidence", item.get("confidence", "")),
+            ("quote_id", item.get("quote_id") or ""),
+            ("rationale", item.get("rationale") or ""),
+            ("outcome_id", item.get("outcome_id") or ""),
+        ]
+    )
+
+
+def render_candidate_list(items: Any, *, as_json: bool) -> str:
+    """Render outcome candidates as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "status", "statement"),
+        [
+            (
+                str(item.get("id", "")),
+                str(item.get("status", "")),
+                _truncate(str(item.get("statement", ""))),
+            )
+            for item in items
+        ],
+        empty="No outcome candidates found.",
+    )
+
+
+def render_duplicate_groups(payload: Any, *, as_json: bool) -> str:
+    """Render suggested duplicate candidate groups as a table or JSON."""
+    if as_json:
+        return _json(payload)
+    groups = payload.get("groups", []) if isinstance(payload, dict) else payload
+    if not isinstance(groups, list):
+        return str(payload)
+    return _table(
+        ("group", "candidate_ids"),
+        [
+            (str(index), ", ".join(str(candidate_id) for candidate_id in group))
+            for index, group in enumerate(groups, start=1)
+        ],
+        empty="No duplicate candidates suggested.",
+    )
+
+
+def render_candidate_merge(payload: Any, *, as_json: bool) -> str:
+    """Render a group merge: the target outcome, new evidence, merged candidates."""
+    if not isinstance(payload, dict):
+        return _json(payload) if as_json else str(payload)
+    if as_json:
+        return _json(payload)
+    outcome = payload.get("outcome") or {}
+    evidence = payload.get("evidence") or []
+    merged = payload.get("merged") or []
+    return _block(
+        [
+            ("outcome_id", outcome.get("id", "")),
+            ("statement", outcome.get("statement", "")),
+            ("evidence_added", len(evidence)),
+            (
+                "candidates_merged",
+                ", ".join(str(item.get("id", "")) for item in merged) or "none",
+            ),
+        ]
+    )
+
+
+def render_link_list(items: Any, *, as_json: bool) -> str:
+    """Render links as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "source", "target", "relationship"),
+        [
+            (
+                str(item.get("id", "")),
+                f"{item.get('source_type', '')}:{item.get('source_id', '')}",
+                f"{item.get('target_type', '')}:{item.get('target_id', '')}",
+                str(item.get("relationship_type", "")),
+            )
+            for item in items
+        ],
+        empty="No links found.",
+    )
+
+
+def render_solution(item: Any, *, as_json: bool) -> str:
+    """Render one proposed solution as a labelled block or JSON."""
+    if not isinstance(item, dict):
+        return _json(item) if as_json else str(item)
+    if as_json:
+        return _json(item)
+    return _block(
+        [
+            ("id", item.get("id", "")),
+            ("title", item.get("title", "")),
+            ("hypothesis", item.get("hypothesis", "")),
+            ("status", item.get("status", "")),
+            ("strategy_path", item.get("strategy_path") or ""),
+            ("outcome_ids", ", ".join(item.get("outcome_ids", [])) or ""),
+            ("evidence_ids", ", ".join(item.get("evidence_ids", [])) or ""),
+            ("created_at", item.get("created_at", "")),
+        ]
+    )
+
+
+def render_solution_list(items: Any, *, as_json: bool) -> str:
+    """Render proposed solutions as an aligned table or JSON."""
+    if not isinstance(items, list):
+        return _json(items) if as_json else str(items)
+    if as_json:
+        return _json(items)
+    return _table(
+        ("id", "title", "status", "strategy_path", "outcomes"),
+        [
+            (
+                str(item.get("id", "")),
+                _truncate(str(item.get("title", ""))),
+                str(item.get("status", "")),
+                str(item.get("strategy_path") or ""),
+                str(len(item.get("outcome_ids", []))),
+            )
+            for item in items
+        ],
+        empty="No solutions found.",
+    )
+
+
+def render_candidate_acceptance(result: Any, *, as_json: bool) -> str:
+    """Render an acceptance: the new outcome, its score, and the evidence quote."""
+    if not isinstance(result, dict):
+        return _json(result) if as_json else str(result)
+    if as_json:
+        return _json(result)
+    outcome = result.get("outcome", {})
+    return f"Outcome created: {outcome.get('id', '')}"
+
+
+def render_review_prompt(
+    position: int,
+    total: int,
+    candidate: dict[str, Any],
+    quote: dict[str, Any] | None,
+) -> str:
+    """One review step: the progress line, the statement, and its source quote.
+
+    The candidate statement and the verbatim quote stay paired so a person
+    decides with the evidence in view.
+    """
+    lines = [f"[{position}/{total}] {candidate.get('id', '')}"]
+    statement = str(candidate.get("statement", "")).strip()
+    lines.append(f"  statement  {statement}")
+    if quote is not None:
+        speaker = quote.get("speaker")
+        prefix = f"{speaker}: " if speaker else ""
+        lines.append(f"  quote      {prefix}{quote.get('text', '')}")
+    else:
+        lines.append("  quote      (the source quote is missing)")
+    if candidate.get("confidence") is not None:
+        lines.append(f"  confidence {_num(candidate.get('confidence'))}")
+    return "\n".join(lines)
+
+
+def render_review_summary(result: dict[str, Any]) -> str:
+    """The end-of-pass tally: what was accepted, merged, rejected, or skipped."""
+    parts = [
+        f"accepted {result.get('accepted', 0)}",
+        f"merged {result.get('merged', 0)}",
+        f"rejected {result.get('rejected', 0)}",
+        f"skipped {result.get('skipped', 0)}",
+    ]
+    failed = result.get("failed", 0)
+    if failed:
+        parts.append(f"failed {failed}")
+    return "Review complete: " + ", ".join(parts) + "."
+
+
+def render_score_prompt(
+    position: int,
+    total: int,
+    outcome: dict[str, Any],
+    sentence: str | None,
+) -> str:
+    """One scoring step: the progress line, the current score, and the sentence.
+
+    The customer's sentence stays beside the number so a person scores with the
+    evidence in view. When no sentence was captured the prompt says so rather
+    than inventing one.
+    """
+    lines = [f"[{position}/{total}] {outcome.get('id', '')}"]
+    statement = str(outcome.get("statement", "")).strip()
+    lines.append(f"  statement    {statement}")
+    importance = outcome.get("importance")
+    satisfaction = outcome.get("satisfaction")
+    if importance is None or satisfaction is None:
+        lines.append("  current      unscored")
+    else:
+        lines.append(
+            f"  current      importance {_num(importance)}  satisfaction {_num(satisfaction)}"
+        )
+    lines.append(
+        f"  customer     {sentence}"
+        if sentence
+        else "  customer     (no customer sentence captured)"
+    )
+    return "\n".join(lines)
+
+
+def render_score_summary(result: dict[str, Any]) -> str:
+    """The end-of-pass tally: what was scored, skipped, failed, or undone."""
+    parts = [
+        f"scored {result.get('scored', 0)}",
+        f"skipped {result.get('skipped', 0)}",
+    ]
+    undone = result.get("undone", 0)
+    if undone:
+        parts.append(f"undone {undone}")
+    failed = result.get("failed", 0)
+    if failed:
+        parts.append(f"failed {failed}")
+    return "Scoring complete: " + ", ".join(parts) + "."

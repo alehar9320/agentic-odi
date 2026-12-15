@@ -4,58 +4,7 @@
  */
 
 export interface paths {
-    "/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Health */
-        get: operations["health_health_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/capabilities": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Capabilities */
-        get: operations["capabilities_capabilities_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/config": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Config */
-        get: operations["get_config_api_config_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/diagnostics": {
+    "/api/alignments": {
         parameters: {
             query?: never;
             header?: never;
@@ -63,10 +12,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Diagnostics
-         * @description Return diagnostic metadata only; never return database paths or records.
+         * Get Alignments
+         * @description The V2MOM links recorded on outcomes, optionally for one outcome.
          */
-        get: operations["get_diagnostics_api_diagnostics_get"];
+        get: operations["get_alignments_api_alignments_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -75,7 +24,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stats": {
+    "/api/alternative-links": {
         parameters: {
             query?: never;
             header?: never;
@@ -83,14 +32,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Stats
-         * @description The onboarding funnel, counted from this machine's own event log.
+         * Get Alternative Links
+         * @description Every recorded alternative for one Job, with its outcome and link (M2-07.2).
          *
-         *     Every counter is always named, and one that has not happened answers with a
-         *     zero and no timestamps rather than an invented history. Nothing leaves the
-         *     machine: these numbers come from the same store the records do.
+         *     One read for the whole Job so the landscape facet can compute a solution
+         *     state per outcome without a request per row.
          */
-        get: operations["get_stats_api_stats_get"];
+        get: operations["get_alternative_links_api_alternative_links_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -99,7 +47,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/stats/reset": {
+    "/api/alternatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Alternatives */
+        get: operations["get_alternatives_api_alternatives_get"];
+        put?: never;
+        /** Post Alternative */
+        post: operations["post_alternative_api_alternatives_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alternatives/{alternative_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Alternative */
+        get: operations["get_alternative_api_alternatives__alternative_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Alternative */
+        delete: operations["delete_alternative_api_alternatives__alternative_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/approvals/{approval_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -109,14 +93,174 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reset Stats
-         * @description Start the measurement over and return the counters as they now stand.
-         *
-         *     A reset appends a marker; the events it supersedes stay in the log. The
-         *     asking happens in whatever surface calls this — a click that erases a
-         *     measurement should not be the kind that fires straight away.
+         * Resolve Approval
+         * @description Answer a paused write. The paused turn resumes on its own stream.
          */
-        post: operations["reset_stats_api_stats_reset_post"];
+        post: operations["resolve_approval_api_approvals__approval_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Bets */
+        get: operations["get_bets_api_bets_get"];
+        put?: never;
+        /**
+         * Post Bet
+         * @description Record a bet, capturing its baseline at creation.
+         */
+        post: operations["post_bet_api_bets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bets/{bet_id}/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Bet Advance
+         * @description Move a bet to a new status, refusing an illegal transition.
+         */
+        post: operations["post_bet_advance_api_bets__bet_id__advance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Brief */
+        get: operations["get_brief_api_brief_get"];
+        /** Put Brief */
+        put: operations["put_brief_api_brief_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Candidates
+         * @description List proposed candidates, filtered by interview and/or status.
+         */
+        get: operations["get_candidates_api_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Duplicate Candidates
+         * @description Suggest groups of proposed candidates that look like the same need.
+         *
+         *     Read-only: nothing is written and nothing is merged. A match is a
+         *     suggestion; a person picks the target and merges the rest into it.
+         */
+        get: operations["get_duplicate_candidates_api_candidates_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/candidates/{candidate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Candidate
+         * @description Accept, reject, merge, or edit one candidate without losing its evidence.
+         *
+         *     ``{"status": "accepted"}`` needs the outcome's importance and satisfaction;
+         *     ``{"status": "rejected"}`` needs a nonblank reason; ``{"status": "merged"}``
+         *     needs the accepted outcome id in ``merged_into``; omitting ``status`` edits
+         *     the statement only.
+         */
+        patch: operations["patch_candidate_api_candidates__candidate_id__patch"];
+        trace?: never;
+    };
+    "/api/canvas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Canvas */
+        get: operations["get_canvas_api_canvas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Capabilities
+         * @description Manifest of what this sidecar can provide to a browser BFF.
+         */
+        get: operations["get_capabilities_api_capabilities_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -140,7 +284,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/health/mcp": {
+    "/api/chat": {
         parameters: {
             query?: never;
             header?: never;
@@ -149,96 +293,60 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Post Mcp Health */
-        post: operations["post_mcp_health_api_health_mcp_post"];
+        /** Post Chat */
+        post: operations["post_chat_api_chat_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/health/llm": {
+    "/api/compare": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Compare
+         * @description Align two or three outcomes on shared axes, one row per metric.
+         *
+         *     The ids are taken explicitly and in order, so the surface cannot compare a
+         *     different set than the one the user saw. A missing metric renders the
+         *     literal ``not measured``; a real recorded ``0`` stays ``0``.
+         */
+        get: operations["get_compare_api_compare_get"];
         put?: never;
-        /** Post Llm Health */
-        post: operations["post_llm_health_api_health_llm_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/models": {
+    "/api/config": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Config
+         * @description Defaults for the client. The model key is reported as a state, never a value.
+         */
+        get: operations["get_config_api_config_get"];
         put?: never;
         /**
-         * Post Models
-         * @description The model ids this backend serves, for the composer's model picker.
+         * Save Config
+         * @description Persist LLM connection settings and invalidate the probe cache.
+         *
+         *     The probe cache is keyed on (endpoint, model, key_hash), so a credential
+         *     rotation naturally misses the cache. This endpoint additionally clears the
+         *     cache for base_url or model_name changes, which do not include the key.
          */
-        post: operations["post_models_api_models_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/connectors/catalog": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Connectors Catalog */
-        get: operations["get_connectors_catalog_api_connectors_catalog_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/marketplace/servers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Search Marketplace */
-        get: operations["search_marketplace_api_marketplace_servers_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/marketplace/featured": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Featured Marketplace */
-        get: operations["featured_marketplace_api_marketplace_featured_get"];
-        put?: never;
-        post?: never;
+        post: operations["save_config_api_config_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -257,6 +365,23 @@ export interface paths {
         put?: never;
         /** Add Connector */
         post: operations["add_connector_api_connectors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/connectors/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Connectors Catalog */
+        get: operations["get_connectors_catalog_api_connectors_catalog_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -297,100 +422,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/canvas": {
+    "/api/conversations": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Canvas */
-        get: operations["get_canvas_api_canvas_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/jobs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Jobs */
-        get: operations["get_jobs_api_jobs_get"];
-        put?: never;
         /**
-         * Post Job
-         * @description Create a Job — works with the model offline because it is manual.
+         * List Conversations
+         * @description The history a switcher lists: at most 20 threads, most recent touch first.
+         *
+         *     Titles come from the first question, so the list names each thread without
+         *     carrying a single turn body.
          */
-        post: operations["post_job_api_jobs_post"];
+        get: operations["list_conversations_api_conversations_get"];
+        put?: never;
+        /** Create Conversation */
+        post: operations["create_conversation_api_conversations_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/jobs/{job_id}": {
+    "/api/conversations/latest": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Job */
-        get: operations["get_job_api_jobs__job_id__get"];
+        /** Latest Conversation */
+        get: operations["latest_conversation_api_conversations_latest_get"];
         put?: never;
         post?: never;
-        /** Delete Job */
-        delete: operations["delete_job_api_jobs__job_id__delete"];
-        options?: never;
-        head?: never;
-        /** Patch Job */
-        patch: operations["patch_job_api_jobs__job_id__patch"];
-        trace?: never;
-    };
-    "/api/steps": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Steps */
-        get: operations["get_steps_api_steps_get"];
-        put?: never;
-        /** Post Step */
-        post: operations["post_step_api_steps_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/outcomes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Outcomes */
-        get: operations["get_outcomes_api_outcomes_get"];
-        put?: never;
-        /** Post Outcome */
-        post: operations["post_outcome_api_outcomes_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/steps/{step_id}": {
+    "/api/conversations/{conversation_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -400,33 +473,21 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Step */
-        delete: operations["delete_step_api_steps__step_id__delete"];
+        /**
+         * Delete Conversation
+         * @description Remove one thread and its turns; an unknown id is a 404, not a no-op.
+         */
+        delete: operations["delete_conversation_api_conversations__conversation_id__delete"];
         options?: never;
         head?: never;
-        /** Patch Step */
-        patch: operations["patch_step_api_steps__step_id__patch"];
+        /**
+         * Patch Conversation
+         * @description Record the visible branch, or rename the thread.
+         */
+        patch: operations["patch_conversation_api_conversations__conversation_id__patch"];
         trace?: never;
     };
-    "/api/outcomes/{outcome_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Outcome */
-        delete: operations["delete_outcome_api_outcomes__outcome_id__delete"];
-        options?: never;
-        head?: never;
-        /** Patch Outcome */
-        patch: operations["patch_outcome_api_outcomes__outcome_id__patch"];
-        trace?: never;
-    };
-    "/api/outcomes/{outcome_id}/history": {
+    "/api/conversations/{conversation_id}/tree": {
         parameters: {
             query?: never;
             header?: never;
@@ -434,254 +495,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Outcome History
-         * @description Return an outcome's accepted score snapshots, oldest first.
-         *
-         *     Snapshots carry the score and its sample/method companions. The signed delta
-         *     is served separately at ``/outcomes/{id}/delta`` so this list shape stays
-         *     identical across the local and MCP backends.
+         * Conversation Tree
+         * @description The whole branch tree, so a reload reopens the branch that was on screen.
          */
-        get: operations["get_outcome_history_api_outcomes__outcome_id__history_get"];
+        get: operations["conversation_tree_api_conversations__conversation_id__tree_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/outcomes/{outcome_id}/delta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Outcome Delta
-         * @description Return the signed change across an outcome's snapshots (B6.1).
-         *
-         *     ``since`` chooses the baseline (the last snapshot at or before it; the
-         *     earliest when omitted). ``direction`` is the product's sign rule, so a
-         *     consumer never invents an "improvement" from a bare number.
-         */
-        get: operations["get_outcome_delta_api_outcomes__outcome_id__delta_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/outcomes/{outcome_id}/interval": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Outcome Interval
-         * @description Return an outcome's stored band and its provenance (B3.2).
-         *
-         *     ``band: null`` means the score carries no band at all — an estimate or an
-         *     unscored outcome — which is a distinct state from a zero-width band. A
-         *     stored band reports the sample, seed, confidence level, method and
-         *     computed-at it was recorded with, plus whether a later snapshot moved the
-         *     score it came from, so a consumer never presents a stale band as current.
-         */
-        get: operations["get_outcome_interval_api_outcomes__outcome_id__interval_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/outcomes/{outcome_id}/inputs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Outcome Inputs
-         * @description Return the paired survey inputs a stored band was reproduced from (B3.1).
-         *
-         *     ``inputs: null`` means no input set is retained — a legacy or aggregate-only
-         *     outcome — which is a distinct state from a retained set and never an empty
-         *     list that would read as zero responses. Each input carries only an opaque
-         *     per-pair token and the two numbers, so the read shape is de-identified.
-         */
-        get: operations["get_outcome_inputs_api_outcomes__outcome_id__inputs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/signals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Signals
-         * @description The signal feed, newest first. Same facts under both backends.
-         */
-        get: operations["get_signals_api_signals_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/signals/unread-count": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Signal Unread Count
-         * @description What the bell badge shows. Suppressed and dismissed signals never count.
-         */
-        get: operations["get_signal_unread_count_api_signals_unread_count_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/signals/{signal_id}/read": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Post Signal Read */
-        post: operations["post_signal_read_api_signals__signal_id__read_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/signals/{signal_id}/dismiss": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Post Signal Dismiss */
-        post: operations["post_signal_dismiss_api_signals__signal_id__dismiss_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/segments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Segments
-         * @description Stage 5's segments, same records under both backends.
-         *
-         *     Empty until the agent has run ``segment_market``: a segment is derived from
-         *     scored outcomes, never typed in.
-         */
-        get: operations["get_segments_api_segments_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/studies": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Studies
-         * @description The opened studies, same records under both backends.
-         *
-         *     Empty until the agent has run ``open_study``: a study is opened as a named
-         *     pass over a job, never typed into the canvas.
-         */
-        get: operations["get_studies_api_studies_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/strategy": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Strategy
-         * @description The recorded strategy and the paths it beat, or ``null`` before Stage 6.
-         */
-        get: operations["get_strategy_api_strategy_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/strategy/propose": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post Strategy Propose
-         * @description Ask which innovation path the evidence supports.
-         *
-         *     A 422 with the missing evidence spelled out is the honest answer when no
-         *     path has support: the tool refuses rather than inventing a bet.
-         */
-        post: operations["post_strategy_propose_api_strategy_propose_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -725,61 +544,84 @@ export interface paths {
         patch: operations["patch_customer_outcome_api_customer_outcomes__outcome_id__patch"];
         trace?: never;
     };
-    "/api/alternatives": {
+    "/api/data/export": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Alternatives */
-        get: operations["get_alternatives_api_alternatives_get"];
-        put?: never;
-        /** Post Alternative */
-        post: operations["post_alternative_api_alternatives_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/alternatives/{alternative_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Alternative */
-        get: operations["get_alternative_api_alternatives__alternative_id__get"];
+        /**
+         * Export Data
+         * @description Stream a consistent SQLite snapshot of one sidecar store.
+         *
+         *     The copy is taken through SQLite's online backup API, so the live database
+         *     stays usable while it is written. The download is a real SQLite file named
+         *     ``<store>.db``. An unknown store or a missing database is a concise error
+         *     and leaves no partial file behind.
+         */
+        get: operations["export_data_api_data_export_get"];
         put?: never;
         post?: never;
-        /** Delete Alternative */
-        delete: operations["delete_alternative_api_alternatives__alternative_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/outcomes/{outcome_id}/alternatives": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Outcome Alternatives */
-        get: operations["get_outcome_alternatives_api_outcomes__outcome_id__alternatives_get"];
-        put?: never;
-        /** Link Alternative */
-        post: operations["link_alternative_api_outcomes__outcome_id__alternatives_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/outcomes/{outcome_id}/alternatives/{alternative_id}": {
+    "/api/data/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Data Status
+         * @description Report the resolved paths and sizes of the sidecar's two SQLite stores.
+         *
+         *     Metadata only: no entity rows, no credentials, no record counts. A store
+         *     whose file does not yet exist reports its resolved configuration path with
+         *     unavailable size and modification time rather than inventing values.
+         */
+        get: operations["get_data_status_api_data_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Decisions
+         * @description The decision history for a job, oldest first, superseded entries kept.
+         */
+        get: operations["get_decisions_api_decisions_get"];
+        put?: never;
+        /**
+         * Post Decision
+         * @description Record a decision, optionally superseding an earlier one.
+         *
+         *     The transport is all this adds: the service validates the rationale, the
+         *     chosen and rejected ids, and the supersession, so the CLI and this route
+         *     cannot disagree about what a valid decision is.
+         */
+        post: operations["post_decision_api_decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/memo": {
         parameters: {
             query?: never;
             header?: never;
@@ -788,23 +630,65 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
-        /** Unlink Alternative */
-        delete: operations["unlink_alternative_api_outcomes__outcome_id__alternatives__alternative_id__delete"];
+        /**
+         * Post Decision Memo
+         * @description Assemble the decision memo from what is already recorded.
+         *
+         *     A read-only projection: it writes nothing and invokes no provider. Every
+         *     section is a projection of rows that already exist; a missing one is omitted
+         *     with a one-line reason, never placeholder prose and never a zero.
+         *
+         *     ``format=html`` returns the same facts as a standalone, printable document
+         *     that carries the supplied timestamp and the store's schema version, so the
+         *     Studio's download action and the CLI export share one projection.
+         */
+        post: operations["post_decision_memo_api_decisions_memo_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/outcomes/{outcome_id}/existing-solution": {
+    "/api/decisions/review": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Has Existing Solution */
-        get: operations["get_has_existing_solution_api_outcomes__outcome_id__existing_solution_get"];
+        get?: never;
+        put?: never;
+        /**
+         * Post Decision Review
+         * @description Re-examine a past decision against today's numbers.
+         *
+         *     A read-only projection: it writes nothing, not even a review record. Each
+         *     chosen outcome is improved, degraded, no change, no evidence, or orphaned.
+         *     ``today`` is supplied so the elapsed-days figure is reproducible.
+         */
+        post: operations["post_decision_review_api_decisions_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/{decision_id}/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Decision Message
+         * @description Cut the decision's memo to a short, pasteable stakeholder message.
+         *
+         *     A read-only projection: it writes nothing and sends nothing. The largest
+         *     unknown is never dropped for length; a budget that cannot fit it is a 422,
+         *     not a silently caveat-free message.
+         */
+        get: operations["get_decision_message_api_decisions__decision_id__message_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -813,7 +697,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/alternative-links": {
+    "/api/diagnostics": {
         parameters: {
             query?: never;
             header?: never;
@@ -821,13 +705,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Alternative Links
-         * @description Every recorded alternative for one Job, with its outcome and link (M2-07.2).
-         *
-         *     One read for the whole Job so the landscape facet can compute a solution
-         *     state per outcome without a request per row.
+         * Get Diagnostics
+         * @description Return diagnostic metadata only; never return database paths or records.
          */
-        get: operations["get_alternative_links_api_alternative_links_get"];
+        get: operations["get_diagnostics_api_diagnostics_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -875,6 +756,223 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/evidence/{evidence_id}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote Evidence
+         * @description Promote a record into a Job or a Desired Outcome.
+         */
+        post: operations["promote_evidence_api_evidence__evidence_id__promote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health/llm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Llm Health
+         * @description Probe the configured LLM endpoint, cached per (endpoint, model).
+         *
+         *     Concurrent tabs within the TTL cause a single upstream probe. ``?fresh=true``
+         *     bypasses the cache so a user-initiated "check now" is never stale.
+         */
+        post: operations["post_llm_health_api_health_llm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Mcp Health */
+        post: operations["post_mcp_health_api_health_mcp_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interviews/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Interview
+         * @description Import a transcript the thread handed over as one interview.
+         *
+         *     This is the same shared importer ``odi interviews import`` calls — the
+         *     browser never re-sniffs the format. A refusal names the file and the reason
+         *     the parser gave, and because the parse runs before any write, a refusal
+         *     leaves no partial interview. The route returns the created interview and its
+         *     quote count so the thread can show what landed.
+         */
+        post: operations["import_interview_api_interviews_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Jobs */
+        get: operations["get_jobs_api_jobs_get"];
+        put?: never;
+        /**
+         * Post Job
+         * @description Create a Job — works with the model offline because it is manual.
+         */
+        post: operations["post_job_api_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Job */
+        get: operations["get_job_api_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Job */
+        delete: operations["delete_job_api_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Job */
+        patch: operations["patch_job_api_jobs__job_id__patch"];
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/segment-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Segment Candidates
+         * @description Propose segment candidates from the scores. Writes nothing.
+         */
+        get: operations["get_segment_candidates_api_jobs__job_id__segment_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/llm/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Proxy Llm Chat
+         * @description Proxy a streaming model call so provider keys stay server-side.
+         */
+        post: operations["proxy_llm_chat_api_llm_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace/featured": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Featured Marketplace */
+        get: operations["featured_marketplace_api_marketplace_featured_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Marketplace */
+        get: operations["search_marketplace_api_marketplace_servers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Clear Memory */
+        delete: operations["clear_memory_api_memory_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/memory/observations": {
         parameters: {
             query?: never;
@@ -911,7 +1009,45 @@ export interface paths {
         patch: operations["update_observation_api_memory_observations__observation_id__patch"];
         trace?: never;
     };
-    "/api/memory": {
+    "/api/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Models
+         * @description The model ids this backend serves, for the composer's model picker.
+         */
+        post: operations["post_models_api_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Store Observations */
+        get: operations["list_store_observations_api_observations_get"];
+        put?: never;
+        /** Create Store Observation */
+        post: operations["create_store_observation_api_observations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observations/{observation_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -921,55 +1057,93 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Clear Memory */
-        delete: operations["clear_memory_api_memory_delete"];
+        /** Delete Store Observation */
+        delete: operations["delete_store_observation_api_observations__observation_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update Store Observation */
+        patch: operations["update_store_observation_api_observations__observation_id__patch"];
         trace?: never;
     };
-    "/api/conversations/latest": {
+    "/api/outcomes": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Latest Conversation */
-        get: operations["latest_conversation_api_conversations_latest_get"];
+        /** Get Outcomes */
+        get: operations["get_outcomes_api_outcomes_get"];
         put?: never;
-        post?: never;
+        /** Post Outcome */
+        post: operations["post_outcome_api_outcomes_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/conversations": {
+    "/api/outcomes/import": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
-         * List Conversations
-         * @description The history a switcher lists: at most 20 threads, most recent touch first.
+         * Import Outcomes Api
+         * @description Import a spreadsheet of desired Outcomes into one Job.
          *
-         *     Titles come from the first question, so the list names each thread without
-         *     carrying a single turn body.
+         *     The body is ``ImportReport``'s own dictionary — ``created`` with a line number
+         *     and an outcome id per row, ``refused`` with the service's own sentence per bad
+         *     row, the theme names that matched nothing or matched two, the columns read and
+         *     ignored, and ``aborted`` when the server stopped answering — so the Studio
+         *     shows what the terminal shows. A bad row is a 200 with a reason; a bad request
+         *     (no file, an unknown job, a name that is not a spreadsheet this build can read)
+         *     is the 422 or 404 or 400 every other outcome route gives.
+         *
+         *     The uploaded file's name picks the reader, the same way the terminal's does, so
+         *     a ``.xlsx`` needs no extra field; ``sheet`` names the tab when the workbook
+         *     holds rows in more than one and refuses to guess.
          */
-        get: operations["list_conversations_api_conversations_get"];
-        put?: never;
-        /** Create Conversation */
-        post: operations["create_conversation_api_conversations_post"];
+        post: operations["import_outcomes_api_api_outcomes_import_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/conversations/{conversation_id}/tree": {
+    "/api/outcomes/score-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Score Batch
+         * @description Score many outcomes in one request, one result per item.
+         *
+         *     Each item is applied on its own, through the same
+         *     :meth:`ODIService.update_outcome` the single-outcome route uses, so the
+         *     1–10 bounds and the opportunity recompute cannot be bypassed. A bad row
+         *     fails only itself: the rest of the batch still lands, and every item comes
+         *     back with ``ok`` and either the updated ``outcome`` or the ``error`` that
+         *     refused it. This is the pass behind ``odi score`` and the Studio's
+         *     ``batch-scoring`` card, so one keypress and one click reach the same store.
+         */
+        post: operations["score_batch_api_outcomes_score_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/search": {
         parameters: {
             query?: never;
             header?: never;
@@ -977,10 +1151,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Conversation Tree
-         * @description The whole branch tree, so a reload reopens the branch that was on screen.
+         * Search Outcomes Api
+         * @description Narrow the library the way the terminal does, and get the same answer.
+         *
+         *     The body is the contract's own ``{items, total, facets}``, so a query spelled
+         *     the same here and in ``agentic-odi desired-outcomes search`` returns identical
+         *     ids, totals, and facet counts. ``job_id`` is optional on purpose: searching
+         *     across every job is a request, not a missing parameter. ``include_children``
+         *     lets each named theme stand for the themes filed under it too, which is the
+         *     same subtree the theme's rollup counts.
          */
-        get: operations["conversation_tree_api_conversations__conversation_id__tree_get"];
+        get: operations["search_outcomes_api_api_outcomes_search_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -989,7 +1170,241 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/conversations/{conversation_id}": {
+    "/api/outcomes/{outcome_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Outcome */
+        delete: operations["delete_outcome_api_outcomes__outcome_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Outcome */
+        patch: operations["patch_outcome_api_outcomes__outcome_id__patch"];
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/alignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Outcome Alignment
+         * @description Link an outcome to one method or measure the vision currently holds.
+         */
+        post: operations["post_outcome_alignment_api_outcomes__outcome_id__alignments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/alignments/{field}/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Outcome Alignment
+         * @description Remove one recorded link. Removing a link that is not there is a no-op.
+         */
+        delete: operations["delete_outcome_alignment_api_outcomes__outcome_id__alignments__field___key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/alternatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Outcome Alternatives */
+        get: operations["get_outcome_alternatives_api_outcomes__outcome_id__alternatives_get"];
+        put?: never;
+        /** Link Alternative */
+        post: operations["link_alternative_api_outcomes__outcome_id__alternatives_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/alternatives/{alternative_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unlink Alternative */
+        delete: operations["unlink_alternative_api_outcomes__outcome_id__alternatives__alternative_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/delta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Outcome Delta
+         * @description Return the signed change across an outcome's snapshots (B6.1).
+         *
+         *     ``since`` chooses the baseline (the last snapshot at or before it; the
+         *     earliest when omitted). ``direction`` is the product's sign rule, so a
+         *     consumer never invents an "improvement" from a bare number. An outcome
+         *     with no recorded history has no delta: ``null``, never a fabricated zero.
+         */
+        get: operations["get_outcome_delta_api_outcomes__outcome_id__delta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Outcome Evidence
+         * @description The verbatim evidence behind one outcome, read from ``list_evidence``.
+         *
+         *     The count a surface shows is the length of this list, never a stored
+         *     counter, so a second truth cannot drift from the first. An unknown outcome
+         *     is a not-found error, distinct from an outcome that simply has no evidence.
+         */
+        get: operations["get_outcome_evidence_api_outcomes__outcome_id__evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/existing-solution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Has Existing Solution */
+        get: operations["get_has_existing_solution_api_outcomes__outcome_id__existing_solution_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Outcome History
+         * @description Return an outcome's accepted score snapshots, oldest first.
+         *
+         *     Snapshots carry the score and its sample/method companions. The signed delta
+         *     is served separately at ``/outcomes/{id}/delta`` so this list shape stays
+         *     identical across the local and MCP backends.
+         */
+        get: operations["get_outcome_history_api_outcomes__outcome_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Outcome Inputs
+         * @description Return the paired survey inputs a stored band was reproduced from (B3.1).
+         *
+         *     ``inputs: null`` means no input set is retained — a legacy or aggregate-only
+         *     outcome — which is a distinct state from a retained set and never an empty
+         *     list that would read as zero responses. Each input carries only an opaque
+         *     per-pair token and the two numbers, so the read shape is de-identified.
+         */
+        get: operations["get_outcome_inputs_api_outcomes__outcome_id__inputs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/interval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Outcome Interval
+         * @description Return an outcome's stored band and its provenance (B3.2).
+         *
+         *     ``band: null`` means the score carries no band at all — an estimate or an
+         *     unscored outcome — which is a distinct state from a zero-width band. A
+         *     stored band reports the sample, seed, confidence level, method and
+         *     computed-at it was recorded with, plus whether a later snapshot moved the
+         *     score it came from, so a consumer never presents a stale band as current.
+         */
+        get: operations["get_outcome_interval_api_outcomes__outcome_id__interval_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outcomes/{outcome_id}/value": {
         parameters: {
             query?: never;
             header?: never;
@@ -1003,159 +1418,14 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Patch Conversation
-         * @description Record the visible branch, or rename the thread.
+         * Set Outcome Value
+         * @description Record what an opportunity is worth, with its unit and its basis (W1).
+         *
+         *     A separate route, not a patch field, because setting a value is a distinct
+         *     act from editing a statement and the basis rules differ. A market or pilot
+         *     basis without a source is refused by the service, so the API and CLI agree.
          */
-        patch: operations["patch_conversation_api_conversations__conversation_id__patch"];
-        trace?: never;
-    };
-    "/api/approvals/{approval_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resolve Approval
-         * @description Answer a paused write. The paused turn resumes on its own stream.
-         */
-        post: operations["resolve_approval_api_approvals__approval_id__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Post Chat */
-        post: operations["post_chat_api_chat_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/capabilities": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Capabilities
-         * @description Manifest of what this sidecar can provide to a browser BFF.
-         */
-        get: operations["get_capabilities_api_capabilities_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/llm/chat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Proxy Llm Chat
-         * @description Proxy a streaming model call so provider keys stay server-side.
-         */
-        post: operations["proxy_llm_chat_api_llm_chat_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/schedule": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Scheduled Work */
-        get: operations["get_scheduled_work_api_schedule_get"];
-        put?: never;
-        /** Post Scheduled Work */
-        post: operations["post_scheduled_work_api_schedule_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/schedule/{work_id}/trigger": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Post Trigger Scheduled Work */
-        post: operations["post_trigger_scheduled_work_api_schedule__work_id__trigger_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/schedule/{work_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Post Cancel Scheduled Work */
-        post: operations["post_cancel_scheduled_work_api_schedule__work_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/evidence/{evidence_id}/promote": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Promote Evidence
-         * @description Promote a record into a Job or a Desired Outcome.
-         */
-        post: operations["promote_evidence_api_evidence__evidence_id__promote_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
+        patch: operations["set_outcome_value_api_outcomes__outcome_id__value_patch"];
         trace?: never;
     };
     "/api/proposals": {
@@ -1222,23 +1492,765 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/roadmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Roadmap
+         * @description The derived outcome roadmap for a job, from its recorded decisions.
+         *
+         *     A view over the decision log, not a store: entries are grouped by the
+         *     quarter of the decision date in UTC. Undecided outcomes are excluded and
+         *     counted, and a baseline nobody measured renders ``not measured`` — never
+         *     ``0``. ``today`` pins the window so a caller's view is reproducible.
+         */
+        get: operations["get_roadmap_api_roadmap_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Scheduled Work */
+        get: operations["get_scheduled_work_api_schedule_get"];
+        put?: never;
+        /** Post Scheduled Work */
+        post: operations["post_scheduled_work_api_schedule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/{work_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Cancel Scheduled Work */
+        post: operations["post_cancel_scheduled_work_api_schedule__work_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/{work_id}/trigger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Trigger Scheduled Work */
+        post: operations["post_trigger_scheduled_work_api_schedule__work_id__trigger_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Artifacts */
+        get: operations["search_artifacts_api_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/segment-candidates/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Accept Segment Candidate
+         * @description Accept a suggested candidate into a segment.
+         */
+        post: operations["post_accept_segment_candidate_api_segment_candidates_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/segments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Segments
+         * @description Stage 5's segments, same records under both backends.
+         *
+         *     Empty until the agent has run ``segment_market``: a segment is derived from
+         *     scored outcomes, never typed in.
+         */
+        get: operations["get_segments_api_segments_get"];
+        put?: never;
+        /**
+         * Post Segment
+         * @description Create a segment from its member outcomes.
+         */
+        post: operations["post_segment_api_segments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/segments/{segment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Segment */
+        get: operations["get_segment_api_segments__segment_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Segment
+         * @description Delete a segment. Outcomes are never touched.
+         */
+        delete: operations["delete_segment_api_segments__segment_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/segments/{segment_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Segment Profile
+         * @description Read a segment's servability: underserved vs overserved, kept separate.
+         */
+        get: operations["get_segment_profile_api_segments__segment_id__profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/segments/{segment_id}/strategy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Strategy
+         * @description Record a strategy for a segment, refusing one its data does not support.
+         */
+        post: operations["post_strategy_api_segments__segment_id__strategy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Active Conversation
+         * @description Return the active thread remembered by this local Studio sidecar.
+         */
+        get: operations["get_active_conversation_api_session_conversation_get"];
+        /**
+         * Put Active Conversation
+         * @description Remember or clear the active thread for clients of this sidecar.
+         */
+        put: operations["put_active_conversation_api_session_conversation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Settings
+         * @description The redacted settings: whether a key is set, never the key itself.
+         */
+        get: operations["get_settings_api_settings_get"];
+        put?: never;
+        /**
+         * Post Settings
+         * @description Save the connection settings; a supplied key goes to the secret store.
+         *
+         *     The key is never written to ``studio.json``: it belongs to the write-only
+         *     store, so a settings form and the ``/settings/model-key`` route rotate the
+         *     same credential instead of two copies that can disagree.
+         */
+        post: operations["post_settings_api_settings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/model-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Model Key
+         * @description Whether a model key is set, and when -- the value is never returned.
+         */
+        get: operations["get_model_key_api_settings_model_key_get"];
+        /**
+         * Put Model Key
+         * @description Store a model key once. The response reports its state, not its value.
+         */
+        put: operations["put_model_key_api_settings_model_key_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Shares
+         * @description The owner's links, without tokens: id, artifact, and the key dates.
+         */
+        get: operations["list_shares_api_share_get"];
+        put?: never;
+        /**
+         * Mint Share
+         * @description Mint a scoped, expiring, read-only link for one artifact.
+         *
+         *     The raw token is returned exactly once; only its hash is stored. Creation
+         *     happens through this route only, so the token is never minted by a page.
+         */
+        post: operations["mint_share_api_share_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/share/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Share
+         * @description Revoke a link. Effective immediately, and idempotent.
+         */
+        delete: operations["revoke_share_api_share__share_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/share/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Shared
+         * @description Read exactly the one artifact a token names, and its own evidence.
+         *
+         *     A malformed, unknown, expired, or revoked token is the same ``404``; the
+         *     response never says which. There is no list and no canvas here.
+         */
+        get: operations["read_shared_api_share__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Signals
+         * @description The signal feed, newest first. Same facts under both backends.
+         */
+        get: operations["get_signals_api_signals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/signals/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Signal Unread Count
+         * @description What the bell badge shows. Suppressed and dismissed signals never count.
+         */
+        get: operations["get_signal_unread_count_api_signals_unread_count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/signals/{signal_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Signal Dismiss */
+        post: operations["post_signal_dismiss_api_signals__signal_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/signals/{signal_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Signal Read */
+        post: operations["post_signal_read_api_signals__signal_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stats
+         * @description The onboarding funnel, counted from this machine's own event log.
+         *
+         *     Every counter is always named, and one that has not happened answers with a
+         *     zero and no timestamps rather than an invented history. Nothing leaves the
+         *     machine: these numbers come from the same store the records do.
+         */
+        get: operations["get_stats_api_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Stats
+         * @description Start the measurement over and return the counters as they now stand.
+         *
+         *     A reset appends a marker; the events it supersedes stay in the log. The
+         *     asking happens in whatever surface calls this — a click that erases a
+         *     measurement should not be the kind that fires straight away.
+         */
+        post: operations["reset_stats_api_stats_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Steps */
+        get: operations["get_steps_api_steps_get"];
+        put?: never;
+        /** Post Step */
+        post: operations["post_step_api_steps_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/steps/{step_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Step */
+        delete: operations["delete_step_api_steps__step_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Step */
+        patch: operations["patch_step_api_steps__step_id__patch"];
+        trace?: never;
+    };
+    "/api/strategies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Strategies */
+        get: operations["get_strategies_api_strategies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/strategy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Strategy
+         * @description The recorded strategy and the paths it beat, or ``null`` before Stage 6.
+         */
+        get: operations["get_strategy_api_strategy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/strategy/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Strategy Propose
+         * @description Ask which innovation path the evidence supports.
+         *
+         *     A 422 with the missing evidence spelled out is the honest answer when no
+         *     path has support: the tool refuses rather than inventing a bet.
+         */
+        post: operations["post_strategy_propose_api_strategy_propose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/studies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Studies
+         * @description The opened studies, same records under both backends.
+         *
+         *     Empty until the agent has run ``open_study``: a study is opened as a named
+         *     pass over a job, never typed into the canvas.
+         */
+        get: operations["get_studies_api_studies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Themes
+         * @description M2's theme tree, same records under both backends.
+         *
+         *     Empty until the agent has run ``add_theme``: a theme names groups of
+         *     outcomes, it is never typed into the canvas.
+         */
+        get: operations["get_themes_api_themes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/theses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Theses */
+        get: operations["list_theses_api_theses_get"];
+        put?: never;
+        /** Create Thesis */
+        post: operations["create_thesis_api_theses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/theses/{thesis_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Thesis */
+        delete: operations["delete_thesis_api_theses__thesis_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/traceability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Traceability
+         * @description Orphans, unfunded objectives, and links the vision dropped.
+         *
+         *     Read-only. With no objectives defined the report carries
+         *     ``objectives_defined: false`` and a message, not three empty sections that
+         *     would read as a clean bill of health.
+         */
+        get: operations["get_traceability_api_traceability_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vision */
+        get: operations["get_vision_api_vision_get"];
+        /** Put Vision */
+        put: operations["put_vision_api_vision_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Capabilities */
+        get: operations["capabilities_capabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Health */
+        get: operations["health_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** AddAlternativeRequest */
-        AddAlternativeRequest: {
+        /**
+         * AcceptSegmentCandidateRequest
+         * @description Accept a suggested candidate, matched by its stable fingerprint.
+         */
+        AcceptSegmentCandidateRequest: {
+            /** Criterion */
+            criterion?: string | null;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Job Id */
+            job_id: string;
             /**
              * Mcp Url
              * @default
              */
             mcp_url: string;
+            /** Name */
+            name?: string | null;
+        };
+        /** AddAlternativeRequest */
+        AddAlternativeRequest: {
             /** Job Id */
             job_id: string;
-            /** Name */
-            name: string;
             /** Kind */
             kind: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Name */
+            name: string;
             /** Notes */
             notes?: string | null;
             /**
@@ -1249,26 +2261,26 @@ export interface components {
         };
         /** AddConnectorRequest */
         AddConnectorRequest: {
+            /** Marketplace Id */
+            marketplace_id?: string | null;
             /** Name */
             name?: string | null;
             /** Preset */
             preset?: string | null;
             /** Url */
             url?: string | null;
-            /** Marketplace Id */
-            marketplace_id?: string | null;
         };
         /** AddCustomerOutcomeRequest */
         AddCustomerOutcomeRequest: {
+            business_value: components["schemas"]["BusinessValue"];
+            customer_value: components["schemas"]["CustomerValue"];
+            /** Job Id */
+            job_id: string;
             /**
              * Mcp Url
              * @default
              */
             mcp_url: string;
-            /** Job Id */
-            job_id: string;
-            customer_value: components["schemas"]["CustomerValue"];
-            business_value: components["schemas"]["BusinessValue"];
             /** Step Id */
             step_id?: string | null;
         };
@@ -1277,19 +2289,8 @@ export interface components {
          * @description A research record delegated from an external tool, or captured by hand.
          */
         AddEvidenceRequest: {
-            /** Source Name */
-            source_name: string;
-            /**
-             * Source Kind
-             * @default manual
-             */
-            source_kind: string;
-            /** Name */
-            name: string;
             /** Content */
             content: string;
-            /** Url */
-            url?: string | null;
             /**
              * Item Type
              * @default manual
@@ -1298,31 +2299,42 @@ export interface components {
             item_type: "catalog" | "resource" | "tool_result" | "manual" | "note";
             /** Job Id */
             job_id?: string | null;
-            /** Step Id */
-            step_id?: string | null;
-            /** Outcome Id */
-            outcome_id?: string | null;
             /**
              * Mcp Url
              * @default
              */
             mcp_url: string;
+            /** Name */
+            name: string;
+            /** Outcome Id */
+            outcome_id?: string | null;
+            /**
+             * Source Kind
+             * @default manual
+             */
+            source_kind: string;
+            /** Source Name */
+            source_name: string;
+            /** Step Id */
+            step_id?: string | null;
+            /** Url */
+            url?: string | null;
         };
         /** AddOutcomeRequest */
         AddOutcomeRequest: {
-            /** Mcp Url */
-            mcp_url: string;
-            /** Job Id */
-            job_id: string;
-            /** Statement */
-            statement: string;
+            claim_check?: components["schemas"]["ClaimCheck"] | null;
             /** Importance */
             importance?: number | null;
-            /** Satisfaction */
-            satisfaction?: number | null;
-            claim_check?: components["schemas"]["ClaimCheck"] | null;
             /** Importance N */
             importance_n?: number | null;
+            /** Job Id */
+            job_id: string;
+            /** Mcp Url */
+            mcp_url: string;
+            /** Note */
+            note?: string | null;
+            /** Satisfaction */
+            satisfaction?: number | null;
             /** Satisfaction N */
             satisfaction_n?: number | null;
             /**
@@ -1331,25 +2343,62 @@ export interface components {
              * @enum {string}
              */
             score_method: "estimate" | "survey" | "import";
-            /** Note */
-            note?: string | null;
+            /** Statement */
+            statement: string;
+        };
+        /**
+         * AddSegmentRequest
+         * @description Create a segment from its member outcomes.
+         */
+        AddSegmentRequest: {
+            /** Criterion */
+            criterion: string;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Name */
+            name: string;
+            /** Notes */
+            notes?: string | null;
+            /** @default manual */
+            origin: components["schemas"]["SegmentOrigin"];
+            /** Outcome Ids */
+            outcome_ids: string[];
         };
         /** AddStepRequest */
         AddStepRequest: {
-            /** Mcp Url */
-            mcp_url: string;
-            /** Job Id */
-            job_id: string;
-            /** Name */
-            name: string;
-            /** Order */
-            order: number;
-            stage?: components["schemas"]["JobStage"] | null;
             /**
              * Allow Empty Job Map
              * @default false
              */
             allow_empty_job_map: boolean;
+            /** Job Id */
+            job_id: string;
+            /** Mcp Url */
+            mcp_url: string;
+            /** Name */
+            name: string;
+            /** Order */
+            order: number;
+            stage?: components["schemas"]["JobStage"] | null;
+        };
+        /**
+         * AdvanceBetRequest
+         * @description Advance a bet. The bet is named by the path, so it is not in the body.
+         */
+        AdvanceBetRequest: {
+            /** At */
+            at?: string | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            status: components["schemas"]["BetStatus"];
         };
         /** ApprovalDecisionRequest */
         ApprovalDecisionRequest: {
@@ -1363,27 +2412,27 @@ export interface components {
         };
         /** ApprovalDecisionResponse */
         ApprovalDecisionResponse: {
-            /** Ok */
-            ok: boolean;
             /** Id */
             id: string;
+            /** Ok */
+            ok: boolean;
         };
         /**
          * ApproveProposalRequest
          * @description Approve a proposal, optionally with edits.
          */
         ApproveProposalRequest: {
-            /** Statement */
-            statement?: string | null;
             /** Importance */
             importance?: number | null;
-            /** Satisfaction */
-            satisfaction?: number | null;
             /**
              * Mcp Url
              * @default
              */
             mcp_url: string;
+            /** Satisfaction */
+            satisfaction?: number | null;
+            /** Statement */
+            statement?: string | null;
         };
         /**
          * AttachmentRef
@@ -1394,13 +2443,15 @@ export interface components {
          *     as data URLs for backends that accept them.
          */
         AttachmentRef: {
-            /** Name */
-            name: string;
             /**
              * Content Type
              * @default application/octet-stream
              */
             content_type: string;
+            /** Data Url */
+            data_url?: string | null;
+            /** Name */
+            name: string;
             /**
              * Size
              * @default 0
@@ -1408,8 +2459,44 @@ export interface components {
             size: number;
             /** Text */
             text?: string | null;
-            /** Data Url */
-            data_url?: string | null;
+        };
+        /**
+         * BetStatus
+         * @description A bet's lifecycle. ``measured`` and ``abandoned`` are terminal.
+         * @enum {string}
+         */
+        BetStatus: "planned" | "running" | "measured" | "abandoned";
+        /** Body_import_outcomes_api_api_outcomes_import_post */
+        Body_import_outcomes_api_api_outcomes_import_post: {
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /** File */
+            file: string;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /**
+             * Sheet
+             * @default
+             */
+            sheet: string;
+        };
+        /**
+         * BriefResponse
+         * @description The standing brief, or null before anything was saved.
+         */
+        BriefResponse: {
+            /** Brief */
+            brief?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * BusinessImpactCategory
@@ -1419,14 +2506,14 @@ export interface components {
         /** BusinessValue */
         BusinessValue: {
             category: components["schemas"]["BusinessImpactCategory"];
-            /** Statement */
-            statement: string;
+            /** Confidence */
+            confidence?: number | null;
             /** Detail */
             detail?: string | null;
             /** Estimated Annual Value */
             estimated_annual_value?: number | null;
-            /** Confidence */
-            confidence?: number | null;
+            /** Statement */
+            statement: string;
         };
         /** CapabilitiesResponse */
         CapabilitiesResponse: {
@@ -1435,24 +2522,19 @@ export interface components {
         };
         /** CapabilityItem */
         CapabilityItem: {
+            /** Available */
+            available: boolean;
+            /** Description */
+            description: string;
             /** Id */
             id: string;
             /** Label */
             label: string;
-            /** Description */
-            description: string;
-            /** Available */
-            available: boolean;
             /** Reason */
             reason?: string | null;
         };
         /** ChatMessage */
         ChatMessage: {
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "system" | "user" | "assistant" | "tool";
             /**
              * Content
              * @default
@@ -1462,33 +2544,19 @@ export interface components {
             id?: string | null;
             /** Parent Id */
             parent_id?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "system" | "user" | "assistant" | "tool";
         };
         /** ChatRequest */
         ChatRequest: {
-            /** Base Url */
-            base_url: string;
             /**
              * Api Key
              * @default
              */
             api_key: string;
-            /** Model */
-            model: string;
-            /** Mcp Url */
-            mcp_url: string;
-            /**
-             * Routing Mode
-             * @default auto
-             */
-            routing_mode: string;
-            /** Messages */
-            messages?: components["schemas"]["ChatMessage"][];
-            brief?: components["schemas"]["StudioBrief"] | null;
-            ui_catalog?: components["schemas"]["UiCatalogRequest"] | null;
-            /** Conversation Id */
-            conversation_id?: string | null;
-            /** Attachments */
-            attachments?: components["schemas"]["AttachmentRef"][];
             /**
              * Approvals
              * @default false
@@ -1496,7 +2564,51 @@ export interface components {
             approvals: boolean;
             /** Assistant Id */
             assistant_id?: string | null;
+            /** Attachments */
+            attachments?: components["schemas"]["AttachmentRef"][];
+            /** Base Url */
+            base_url: string;
+            brief?: components["schemas"]["StudioBrief"] | null;
+            /** Conversation Id */
+            conversation_id?: string | null;
             focus?: components["schemas"]["FocusRef"] | null;
+            /** Mcp Url */
+            mcp_url: string;
+            /** Messages */
+            messages?: components["schemas"]["ChatMessage"][];
+            /** Model */
+            model: string;
+            /**
+             * Routing Mode
+             * @default auto
+             */
+            routing_mode: string;
+            ui_catalog?: components["schemas"]["UiCatalogRequest"] | null;
+        };
+        /**
+         * ChooseStrategyRequest
+         * @description Record a strategy for a segment.
+         */
+        ChooseStrategyRequest: {
+            /** Chosen At */
+            chosen_at?: string | null;
+            /** Expected Effect */
+            expected_effect: string;
+            kind: components["schemas"]["StrategyKind"];
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Rationale */
+            rationale: string;
+            /**
+             * Rejected
+             * @description The paths this one beat: [{"kind": "disruptive", "why": "..."}]
+             */
+            rejected?: {
+                [key: string]: unknown;
+            }[];
         };
         /**
          * ClaimCheck
@@ -1513,15 +2625,15 @@ export interface components {
          */
         ClaimCheck: {
             /**
-             * Asked
-             * @description The questions put to the person
-             */
-            asked?: string[];
-            /**
              * Answers
              * @description The answers the person gave, in order
              */
             answers?: string[];
+            /**
+             * Asked
+             * @description The questions put to the person
+             */
+            asked?: string[];
             /**
              * Skips
              * @description Questions skipped, each with a reason
@@ -1551,16 +2663,16 @@ export interface components {
          * @description One declarative sentence and what stands behind it.
          */
         ClaimOut: {
-            /** Index */
-            index: number;
-            /** Text */
-            text: string;
-            /** Status */
-            status: string;
             /** Evidence */
             evidence?: components["schemas"]["ClaimCitationOut"][];
+            /** Index */
+            index: number;
             /** Reason */
             reason?: string | null;
+            /** Status */
+            status: string;
+            /** Text */
+            text: string;
         };
         /**
          * ClaimSkip
@@ -1583,22 +2695,22 @@ export interface components {
         };
         /** ConnectorListItem */
         ConnectorListItem: {
-            /** Name */
-            name: string;
-            /** Kind */
-            kind: string;
             /**
              * Enabled
              * @default true
              */
             enabled: boolean;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
         };
         /** ConnectorOperationResponse */
         ConnectorOperationResponse: {
-            /** Ok */
-            ok: boolean;
             /** Name */
             name: string;
+            /** Ok */
+            ok: boolean;
         };
         /** ConversationListResponse */
         ConversationListResponse: {
@@ -1607,16 +2719,26 @@ export interface components {
         };
         /** ConversationModel */
         ConversationModel: {
+            /** Created At */
+            created_at: string;
+            /** Head Id */
+            head_id?: string | null;
             /** Id */
             id: string;
             /** Title */
             title: string;
-            /** Created At */
-            created_at: string;
             /** Updated At */
             updated_at: string;
-            /** Head Id */
-            head_id?: string | null;
+        };
+        /** ConversationPreferenceResponse */
+        ConversationPreferenceResponse: {
+            /** Conversation Id */
+            conversation_id?: string | null;
+        };
+        /** ConversationPreferenceUpdate */
+        ConversationPreferenceUpdate: {
+            /** Conversation Id */
+            conversation_id?: string | null;
         };
         /** ConversationResponse */
         ConversationResponse: {
@@ -1627,37 +2749,35 @@ export interface components {
          * @description A conversation in the history list: its metadata plus how much is in it.
          */
         ConversationSummaryModel: {
+            /** Created At */
+            created_at: string;
+            /** Head Id */
+            head_id?: string | null;
             /** Id */
             id: string;
             /** Title */
             title: string;
-            /** Created At */
-            created_at: string;
-            /** Updated At */
-            updated_at: string;
-            /** Head Id */
-            head_id?: string | null;
             /**
              * Turn Count
              * @default 0
              */
             turn_count: number;
+            /** Updated At */
+            updated_at: string;
         };
         /** ConversationTreeResponse */
         ConversationTreeResponse: {
             conversation: components["schemas"]["ConversationModel"];
-            /** Messages */
-            messages?: components["schemas"]["TurnNode"][];
             /** Head Id */
             head_id?: string | null;
+            /** Messages */
+            messages?: components["schemas"]["TurnNode"][];
         };
         /**
          * CreateJobRequest
          * @description Create a Job by hand, with or without the model.
          */
         CreateJobRequest: {
-            /** Name */
-            name: string;
             /** Description */
             description?: string | null;
             /**
@@ -1665,25 +2785,62 @@ export interface components {
              * @default
              */
             mcp_url: string;
+            /** Name */
+            name: string;
         };
         /** CustomerValue */
         CustomerValue: {
-            direction: components["schemas"]["Direction"];
-            /** Unit Of Measure */
-            unit_of_measure: string;
-            /** Object Of Control */
-            object_of_control: string;
             /** Contextual Clarifier */
             contextual_clarifier?: string | null;
-            /** Statement */
-            statement: string;
+            direction: components["schemas"]["Direction"];
             /** Importance */
             importance: number;
+            /** Object Of Control */
+            object_of_control: string;
             /** Satisfaction */
             satisfaction: number;
+            /** Statement */
+            statement: string;
+            /** Unit Of Measure */
+            unit_of_measure: string;
             /** Value Metrics */
             value_metrics?: components["schemas"]["ValueMetric"][];
         };
+        /**
+         * DecideCandidateRequest
+         * @description One reviewer decision on a candidate.
+         *
+         *     ``status`` is ``accepted``, ``rejected`` or ``merged``. Accepting requires
+         *     the importance and satisfaction the outcome contract needs; rejecting
+         *     requires a nonblank ``reason``; merging requires the accepted outcome id in
+         *     ``merged_into``. Omitting ``status`` edits the statement only.
+         */
+        DecideCandidateRequest: {
+            /** Importance */
+            importance?: number | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Merged Into */
+            merged_into?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Satisfaction */
+            satisfaction?: number | null;
+            /** Statement */
+            statement?: string | null;
+            /** Status */
+            status?: ("accepted" | "rejected" | "merged") | null;
+            /** Step Id */
+            step_id?: string | null;
+        };
+        /**
+         * DecisionConfidence
+         * @enum {string}
+         */
+        DecisionConfidence: "low" | "medium" | "high";
         /**
          * Direction
          * @enum {string}
@@ -1697,13 +2854,13 @@ export interface components {
          *     rejected so a browser cannot slip its own label into the prompt.
          */
         FocusRef: {
+            /** Id */
+            id: string;
             /**
              * Kind
              * @enum {string}
              */
             kind: "job" | "step" | "outcome" | "evidence";
-            /** Id */
-            id: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1712,14 +2869,109 @@ export interface components {
         };
         /** HealthStatus */
         HealthStatus: {
-            /** Ok */
-            ok: boolean;
-            /** Message */
-            message: string;
             /** Details */
             details?: {
                 [key: string]: unknown;
             };
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /**
+         * ImportInterviewRequest
+         * @description One transcript handed to the shared importer from the thread.
+         *
+         *     The composer already holds the attachment's text, so the route takes text
+         *     plus metadata rather than a multipart upload — a second upload path would
+         *     double the refusal surface. ``filename`` and ``format`` are the metadata the
+         *     shared importer already accepts: the filename drives extension detection and
+         *     names the refusal, and ``format`` overrides detection for an extensionless
+         *     file. ``participant`` and ``role`` map onto the importer's
+         *     ``participant_label`` and ``participant_role``.
+         */
+        ImportInterviewRequest: {
+            /** Conducted At */
+            conducted_at?: string | null;
+            /** Filename */
+            filename?: string | null;
+            /** Format */
+            format?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /**
+             * Participant
+             * @default Participant
+             */
+            participant: string;
+            /** Role */
+            role?: string | null;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ImportInterviewResponse
+         * @description The interview the shared importer created, and its quote count.
+         */
+        ImportInterviewResponse: {
+            interview: components["schemas"]["Interview"];
+            /** Quote Count */
+            quote_count: number;
+        };
+        /**
+         * Interview
+         * @description A research conversation: who took part, when, and the job it informs.
+         *
+         *     ``participant_label`` is a free-text label, never a real name, email, or
+         *     company. The quote rows are the unit of work; there is no raw-transcript
+         *     field, because a filesystem/BLOB store would be a second record of truth.
+         */
+        Interview: {
+            /**
+             * Conducted At
+             * @description ISO-8601 date/time the interview was conducted
+             */
+            conducted_at?: string | null;
+            /** Id */
+            id?: string;
+            /**
+             * Job Id
+             * @description The Job this interview informs
+             */
+            job_id?: string | null;
+            /**
+             * Notes
+             * @description Researcher notes about the interview
+             */
+            notes?: string | null;
+            /**
+             * Participant Label
+             * @description Free-text label such as 'Ana' or 'Participant 3', never a real name
+             */
+            participant_label: string;
+            /**
+             * Participant Role
+             * @description The participant's role, if known
+             */
+            participant_role?: string | null;
+            /**
+             * Source Kind
+             * @description Where the transcript came from, e.g. manual
+             * @default manual
+             */
+            source_kind: string;
+            /**
+             * Title
+             * @description Short human-readable title for the interview
+             */
+            title: string;
         };
         /**
          * JobStage
@@ -1735,100 +2987,117 @@ export interface components {
         };
         /** LinkAlternativeRequest */
         LinkAlternativeRequest: {
+            /** Adequacy */
+            adequacy: number;
+            /** Alternative Id */
+            alternative_id: string;
             /**
              * Mcp Url
              * @default
              */
             mcp_url: string;
-            /** Alternative Id */
-            alternative_id: string;
-            /** Adequacy */
-            adequacy: number;
-            /** Usage N */
-            usage_n?: number | null;
             /** Note */
             note?: string | null;
+            /** Usage N */
+            usage_n?: number | null;
+        };
+        /**
+         * LinkOutcomeRequest
+         * @description Link an outcome to one V2MOM method or measure.
+         *
+         *     ``text`` must match an entry the vision currently holds; unknown text is
+         *     refused rather than guessed.
+         */
+        LinkOutcomeRequest: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "method" | "measure";
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Text */
+            text: string;
         };
         /** LlmHealthRequest */
         LlmHealthRequest: {
-            /** Base Url */
-            base_url: string;
             /**
              * Api Key
              * @default
              */
             api_key: string;
+            /** Base Url */
+            base_url: string;
             /**
              * Model
              * @default
              */
             model: string;
         };
+        /** LlmHealthResponse */
+        LlmHealthResponse: {
+            /** Cached */
+            cached: boolean;
+            /** Checked At */
+            checked_at: string;
+            /** Healthy */
+            healthy: boolean;
+            /** Message */
+            message: string;
+        };
         /** LlmProxyMessage */
         LlmProxyMessage: {
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "system" | "user" | "assistant" | "tool";
             /**
              * Content
              * @default
              */
             content: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "system" | "user" | "assistant" | "tool";
         };
         /** LlmProxyRequest */
         LlmProxyRequest: {
-            /** Base Url */
-            base_url: string;
             /**
              * Api Key
              * @default
              */
             api_key: string;
-            /** Model */
-            model: string;
+            /** Base Url */
+            base_url: string;
             /** Messages */
             messages?: components["schemas"]["LlmProxyMessage"][];
-            /** Tools */
-            tools?: {
-                [key: string]: unknown;
-            }[] | null;
+            /** Model */
+            model: string;
             /**
              * Stream
              * @default true
              */
             stream: boolean;
+            /** Tools */
+            tools?: {
+                [key: string]: unknown;
+            }[] | null;
         };
         /** MarketplaceListingOut */
         MarketplaceListingOut: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Title */
-            title?: string | null;
-            /**
-             * Summary
-             * @default
-             */
-            summary: string;
-            /**
-             * Version
-             * @default
-             */
-            version: string;
-            /** Url */
-            url?: string | null;
-            /**
-             * Source
-             * @default official
-             */
-            source: string;
             /** Area */
             area?: string | null;
-            /** Repository */
-            repository?: string | null;
+            /**
+             * Auth
+             * @default none
+             */
+            auth: string;
+            /**
+             * Connector Name
+             * @default
+             */
+            connector_name: string;
             /** Docs */
             docs?: string | null;
             /** Env Vars */
@@ -1837,43 +3106,56 @@ export interface components {
             headers?: {
                 [key: string]: string;
             };
-            /**
-             * Auth
-             * @default none
-             */
-            auth: string;
+            /** Id */
+            id: string;
             /**
              * Installable
              * @default false
              */
             installable: boolean;
             /**
-             * Verified
+             * Is Recommended
              * @default false
              */
-            verified: boolean;
+            is_recommended: boolean;
+            /** Name */
+            name: string;
             /**
              * Pull Count
              * @default 0
              */
             pull_count: number;
+            /** Repository */
+            repository?: string | null;
             /**
-             * Is Recommended
-             * @default false
+             * Source
+             * @default official
              */
-            is_recommended: boolean;
-            /** Unavailable Reason */
-            unavailable_reason?: string | null;
+            source: string;
             /**
-             * Connector Name
+             * Summary
              * @default
              */
-            connector_name: string;
+            summary: string;
+            /** Title */
+            title?: string | null;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
+            /** Url */
+            url?: string | null;
+            /**
+             * Verified
+             * @default false
+             */
+            verified: boolean;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
         };
         /** MarketplaceSearchResponse */
         MarketplaceSearchResponse: {
-            /** Listings */
-            listings?: components["schemas"]["MarketplaceListingOut"][];
             /** Areas */
             areas?: {
                 [key: string]: string;
@@ -1883,6 +3165,8 @@ export interface components {
              * @default false
              */
             cached: boolean;
+            /** Listings */
+            listings?: components["schemas"]["MarketplaceListingOut"][];
             /** Types */
             types?: {
                 [key: string]: unknown;
@@ -1898,15 +3182,26 @@ export interface components {
          * @description Mint one scoped, expiring, read-only link for one artifact.
          */
         MintShareRequest: {
+            /** Artifact Id */
+            artifact_id: string;
             /**
              * Artifact Kind
              * @enum {string}
              */
             artifact_kind: "outcome" | "segment" | "strategy";
-            /** Artifact Id */
-            artifact_id: string;
             /** Ttl Days */
             ttl_days?: number | null;
+        };
+        /**
+         * ModelKeyRequest
+         * @description A model key on its way to the sidecar's write-only store.
+         *
+         *     The value travels in the body and is never echoed back: the response to a
+         *     write reports only whether a key is set and when it was set.
+         */
+        ModelKeyRequest: {
+            /** Value */
+            value: string;
         };
         /**
          * ModelListRequest
@@ -1914,27 +3209,18 @@ export interface components {
          *     the query string, so it never lands in a URL or an access log.
          */
         ModelListRequest: {
-            /** Base Url */
-            base_url: string;
             /**
              * Api Key
              * @default
              */
             api_key: string;
+            /** Base Url */
+            base_url: string;
         };
         /** ObservationCreateRequest */
         ObservationCreateRequest: {
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "career" | "opportunity" | "business" | "stakeholder" | "constraint" | "evidence" | "preference";
-            /** Text */
-            text: string;
-            /** Data */
-            data?: {
-                [key: string]: unknown;
-            } | null;
+            /** Category */
+            category?: string | null;
             /**
              * Confidence
              * @default 0.6
@@ -1945,6 +3231,18 @@ export interface components {
              * @default false
              */
             confirmed: boolean;
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            } | null;
+            /** Kind */
+            kind?: ("career" | "opportunity" | "business" | "stakeholder" | "constraint" | "evidence" | "preference") | null;
+            /** Subject Id */
+            subject_id?: string | null;
+            /** Subject Type */
+            subject_type?: ("job" | "step" | "outcome" | "evidence") | null;
+            /** Text */
+            text: string;
         };
         /** ObservationListResponse */
         ObservationListResponse: {
@@ -1953,24 +3251,28 @@ export interface components {
         };
         /** ObservationModel */
         ObservationModel: {
-            /** Id */
-            id: string;
-            /** Kind */
-            kind: string;
-            /** Text */
-            text: string;
+            /** Confidence */
+            confidence: number;
+            /** Created At */
+            created_at: string;
             /** Data */
             data?: {
                 [key: string]: unknown;
             };
-            /** Status */
-            status: string;
-            /** Confidence */
-            confidence: number;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
             /** Source Turn */
             source_turn?: number | null;
-            /** Created At */
-            created_at: string;
+            /** Status */
+            status: string;
+            /** Subject Id */
+            subject_id?: string | null;
+            /** Subject Type */
+            subject_type?: string | null;
+            /** Text */
+            text: string;
             /** Updated At */
             updated_at: string;
         };
@@ -1980,16 +3282,36 @@ export interface components {
         };
         /** ObservationUpdateRequest */
         ObservationUpdateRequest: {
-            /** Text */
-            text?: string | null;
-            /** Status */
-            status?: ("suggested" | "confirmed" | "dismissed") | null;
+            /** Confidence */
+            confidence?: number | null;
             /** Data */
             data?: {
                 [key: string]: unknown;
             } | null;
-            /** Confidence */
-            confidence?: number | null;
+            /** Status */
+            status?: ("suggested" | "confirmed" | "dismissed") | null;
+            /** Text */
+            text?: string | null;
+        };
+        /** OkResponse */
+        OkResponse: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+        };
+        /** OutcomeEvidenceResponse */
+        OutcomeEvidenceResponse: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            }[];
         };
         /**
          * PromoteEvidenceRequest
@@ -1997,25 +3319,30 @@ export interface components {
          */
         PromoteEvidenceRequest: {
             /**
-             * Target
-             * @enum {string}
+             * Force
+             * @default false
              */
-            target: "job" | "outcome";
-            /** Job Id */
-            job_id?: string | null;
-            /** Statement */
-            statement?: string | null;
-            /** Name */
-            name?: string | null;
+            force: boolean;
             /** Importance */
             importance?: number | null;
-            /** Satisfaction */
-            satisfaction?: number | null;
+            /** Job Id */
+            job_id?: string | null;
             /**
              * Mcp Url
              * @default
              */
             mcp_url: string;
+            /** Name */
+            name?: string | null;
+            /** Satisfaction */
+            satisfaction?: number | null;
+            /** Statement */
+            statement?: string | null;
+            /**
+             * Target
+             * @enum {string}
+             */
+            target: "job" | "outcome";
         };
         /**
          * ProposeOutcomeRequest
@@ -2047,6 +3374,61 @@ export interface components {
             mcp_url: string;
         };
         /**
+         * RecordBetRequest
+         * @description Record a bet: a hypothesis with its baseline captured at creation.
+         */
+        RecordBetRequest: {
+            /** Baseline */
+            baseline?: number | null;
+            /** Decision Id */
+            decision_id: string;
+            /** Hypothesis */
+            hypothesis: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Measure By */
+            measure_by: string;
+            /** Outcome Id */
+            outcome_id: string;
+            /** Target */
+            target: number;
+        };
+        /**
+         * RecordDecisionRequest
+         * @description Record a decision, optionally naming the one it supersedes.
+         */
+        RecordDecisionRequest: {
+            /** Chosen Outcome Ids */
+            chosen_outcome_ids: string[];
+            claim_check?: components["schemas"]["ClaimCheck"] | null;
+            /** @default medium */
+            confidence: components["schemas"]["DecisionConfidence"];
+            /** Decided At */
+            decided_at?: string | null;
+            /** Decided By */
+            decided_by: string;
+            /** Importance */
+            importance?: number | null;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Rationale */
+            rationale: string;
+            /** Rejected */
+            rejected?: components["schemas"]["RejectedOptionRequest"][];
+            /** Satisfaction */
+            satisfaction?: number | null;
+            /** Supersedes */
+            supersedes?: string | null;
+        };
+        /**
          * RejectProposalRequest
          * @description Reject a proposal.
          */
@@ -2057,8 +3439,86 @@ export interface components {
              */
             mcp_url: string;
         };
+        /**
+         * RejectedOptionRequest
+         * @description One option a decision considered and turned down, with its reason.
+         */
+        RejectedOptionRequest: {
+            /** Outcome Id */
+            outcome_id: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /**
+         * RenderMemoRequest
+         * @description Assemble the decision memo from what is already recorded.
+         */
+        RenderMemoRequest: {
+            /** Decision Id */
+            decision_id: string;
+            /**
+             * Format
+             * @default md
+             * @enum {string}
+             */
+            format: "md" | "html";
+            /** Generated At */
+            generated_at?: string | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+        };
+        /**
+         * ReviewDecisionRequest
+         * @description Re-examine a past decision against today's numbers.
+         */
+        ReviewDecisionRequest: {
+            /** Decision Id */
+            decision_id: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Today */
+            today?: string | null;
+        };
+        /**
+         * SaveConfigRequest
+         * @description Persist LLM connection settings so the sidecar reads them on restart.
+         *
+         *     The same fields the GET /config endpoint returns as ``defaults``.
+         */
+        SaveConfigRequest: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /** Base Url */
+            base_url: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Model Name */
+            model_name: string;
+        };
         /** ScheduleWorkRequest */
         ScheduleWorkRequest: {
+            /**
+             * Agent Id
+             * @default default-agent
+             */
+            agent_id: string;
+            /** Job Id */
+            job_id?: string | null;
             /**
              * Mcp Url
              * @default
@@ -2066,50 +3526,188 @@ export interface components {
             mcp_url: string;
             /** Name */
             name: string;
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            };
             /** Schedule Expression */
             schedule_expression: string;
-            /**
-             * Agent Id
-             * @default default-agent
-             */
-            agent_id: string;
             /**
              * Trigger Type
              * @default oneshot
              */
             trigger_type: string;
-            /** Payload */
-            payload?: {
+        };
+        /**
+         * ScoreItem
+         * @description One outcome's scores in a batch pass.
+         *
+         *     ``importance`` and ``satisfaction`` are optional so a truly unscored
+         *     outcome — one whose pair is absent, not zero — can be restored to that
+         *     state. ``None`` means "no score", never a hidden default. ``why`` is the
+         *     optional note the scorer leaves with the number; it is not stored on the
+         *     outcome, but the endpoint echoes it back on the item result so a caller can
+         *     correlate a decision with the row that produced it.
+         */
+        ScoreItem: {
+            /** Importance */
+            importance?: number | null;
+            /** Outcome Id */
+            outcome_id: string;
+            /** Satisfaction */
+            satisfaction?: number | null;
+            /** Why */
+            why?: string | null;
+        };
+        /** SearchGroupOut */
+        SearchGroupOut: {
+            /** Hits */
+            hits?: components["schemas"]["SearchHitOut"][];
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+        };
+        /** SearchHitOut */
+        SearchHitOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Score */
+            score: number;
+            /** Snippet */
+            snippet: string;
+        };
+        /** SearchResponseOut */
+        SearchResponseOut: {
+            /** Groups */
+            groups?: components["schemas"]["SearchGroupOut"][];
+            /** Query */
+            query: string;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /**
+         * SegmentOrigin
+         * @description Where a segment came from: typed by hand, or accepted from a suggestion.
+         * @enum {string}
+         */
+        SegmentOrigin: "manual" | "candidate";
+        /**
+         * SetOutcomeValueRequest
+         * @description Record what an opportunity is worth, with its unit and its basis.
+         *
+         *     ``estimate=None`` clears the value and its companions. A ``market`` or
+         *     ``pilot`` basis requires a ``source`` — enforced by the model, mirrored here.
+         */
+        SetOutcomeValueRequest: {
+            /**
+             * Basis
+             * @default estimate
+             * @enum {string}
+             */
+            basis: "estimate" | "market" | "pilot";
+            /** Estimate */
+            estimate?: number | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** N */
+            n?: number | null;
+            /** Source */
+            source?: string | null;
+            /** Unit */
+            unit?: ("currency" | "users" | "accounts" | "hours") | null;
+        };
+        /**
+         * SettingsResponse
+         * @description The sidecar's non-secret settings, plus whether a key is set.
+         */
+        SettingsResponse: {
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /**
+             * Has Api Key
+             * @default false
+             */
+            has_api_key: boolean;
+            /**
+             * Masked
+             * @default
+             */
+            masked: string;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /** Model Key */
+            model_key?: {
                 [key: string]: unknown;
             };
-            /** Job Id */
-            job_id?: string | null;
+        };
+        /**
+         * SettingsUpdateRequest
+         * @description A partial edit of the sidecar's own settings; an omitted key is kept.
+         */
+        SettingsUpdateRequest: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Mcp Url */
+            mcp_url?: string | null;
+            /** Model */
+            model?: string | null;
         };
         /**
          * ShareMintResponse
          * @description The one time the raw token is shown. Only its hash is stored.
          */
         ShareMintResponse: {
+            /** Expires At */
+            expires_at: string;
             /** Id */
             id: string;
+            /** Shareable */
+            shareable: boolean;
             /** Token */
             token: string;
             /** Url */
             url: string;
-            /** Expires At */
-            expires_at: string;
         };
         /**
          * SharedArtifactResponse
          * @description Exactly the named artifact and its own evidence. Nothing else.
          */
         SharedArtifactResponse: {
-            /** Artifact Kind */
-            artifact_kind: string;
             /** Artifact */
             artifact: {
                 [key: string]: unknown;
             };
+            /** Artifact Kind */
+            artifact_kind: string;
             /** Evidence */
             evidence?: {
                 [key: string]: unknown;
@@ -2127,10 +3725,85 @@ export interface components {
             mcp_url: string;
         };
         /**
+         * StoreObservationCreateRequest
+         * @description A fact the studio proposes about the person, in the store's vocabulary.
+         */
+        StoreObservationCreateRequest: {
+            /**
+             * Category
+             * @default other
+             * @enum {string}
+             */
+            category: "career" | "opportunity" | "business" | "customer" | "constraint" | "decision" | "stakeholder" | "evidence" | "preference" | "other";
+            /**
+             * Confidence
+             * @default 0.5
+             */
+            confidence: number;
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed: boolean;
+            /** Conversation Id */
+            conversation_id?: string | null;
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            } | null;
+            /** Source Message Id */
+            source_message_id?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** StoreObservationListResponse */
+        StoreObservationListResponse: {
+            /** Observations */
+            observations: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** StoreObservationResponse */
+        StoreObservationResponse: {
+            /** Observation */
+            observation: {
+                [key: string]: unknown;
+            };
+        };
+        /** StoreObservationUpdateRequest */
+        StoreObservationUpdateRequest: {
+            /** Confidence */
+            confidence?: number | null;
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            } | null;
+            /** Status */
+            status?: ("proposed" | "confirmed" | "dismissed") | null;
+            /** Text */
+            text?: string | null;
+        };
+        /**
+         * StrategyKind
+         * @description Stage 6's three strategic paths.
+         * @enum {string}
+         */
+        StrategyKind: "differentiated" | "disruptive" | "new_market";
+        /**
          * StudioBrief
          * @description The user's context, captured during first-run onboarding.
          */
         StudioBrief: {
+            /**
+             * Core Problem
+             * @default
+             */
+            core_problem: string;
+            /**
+             * Job Statement
+             * @default
+             */
+            job_statement: string;
             /**
              * Product Name
              * @default
@@ -2146,69 +3819,194 @@ export interface components {
              * @default
              */
             target_user: string;
-            /**
-             * Job Statement
-             * @default
-             */
-            job_statement: string;
-            /**
-             * Core Problem
-             * @default
-             */
-            core_problem: string;
             v2mom?: components["schemas"]["V2MOM"] | null;
+        };
+        /**
+         * Theme
+         * @description A named branch of the outcome library — one level of a shallow tree.
+         *
+         *     A theme groups outcomes by what they are about, so a library of 150 stays
+         *     navigable. The tree is two levels at most: a theme either stands alone or
+         *     hangs under one parent, and a child of a child is refused. The parent
+         *     itself lives in the store, so "same scope, one level deep" is the service's
+         *     check; the model owns the one cycle it can see from inside a single row — a
+         *     theme cannot be its own parent.
+         */
+        Theme: {
+            /**
+             * Description
+             * @description What belongs under this theme, in the researcher's words
+             */
+            description?: string | null;
+            /** Id */
+            id?: string;
+            /**
+             * Job Id
+             * @description The Job this theme organizes, or None for a workspace-wide theme that outcomes of any job may join
+             */
+            job_id?: string | null;
+            /**
+             * Name
+             * @description Short human label for the theme
+             */
+            name: string;
+            /**
+             * Ordinal
+             * @description Display order among its siblings
+             * @default 0
+             */
+            ordinal: number;
+            /**
+             * Parent Id
+             * @description The theme one level above this one, if any
+             */
+            parent_id?: string | null;
+        };
+        /**
+         * ThesisEnvelope
+         * @description One saved bet; ``None`` when the backend has no sidecar to write to.
+         */
+        ThesisEnvelope: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            result?: components["schemas"]["ThesisResponse"] | null;
+        };
+        /**
+         * ThesisListEnvelope
+         * @description The bets saved against outcomes, newest first.
+         */
+        ThesisListEnvelope: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            /** Result */
+            result?: components["schemas"]["ThesisResponse"][];
+        };
+        /**
+         * ThesisRequest
+         * @description A bet on one outcome.
+         *
+         *     The job and the scores come from the outcome the server looks up, so a
+         *     number in this body is ignored: a browser cannot claim a score the store does
+         *     not hold. ``created_at`` is the idempotency key used when a thesis that lived
+         *     in a browser is posted again.
+         */
+        ThesisRequest: {
+            /** Created At */
+            created_at?: string | null;
+            /** Outcome Id */
+            outcome_id: string;
+            /**
+             * Rationale
+             * @default
+             */
+            rationale: string;
+            /** Statement */
+            statement: string;
+        };
+        /** ThesisResponse */
+        ThesisResponse: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Importance */
+            importance: number;
+            /** Job Id */
+            job_id: string;
+            /** Opportunity Score */
+            opportunity_score: number;
+            /** Outcome Id */
+            outcome_id: string;
+            /** Rationale */
+            rationale: string;
+            /** Satisfaction */
+            satisfaction: number;
+            /** Statement */
+            statement: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /**
+         * TraceabilityReportResponse
+         * @description The three failures: orphans, unfunded objectives, and drift.
+         */
+        TraceabilityReportResponse: {
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            };
+            /** Drift */
+            drift?: {
+                [key: string]: string;
+            }[];
+            /** Message */
+            message?: string | null;
+            /** Objectives Defined */
+            objectives_defined: boolean;
+            /** Orphans */
+            orphans?: string[];
+            /** Unfunded */
+            unfunded?: {
+                [key: string]: string;
+            }[];
         };
         /** TurnModel */
         TurnModel: {
-            /** Id */
-            id: number;
-            /** Conversation Id */
-            conversation_id: string;
-            /** Role */
-            role: string;
+            /** Claims */
+            claims?: components["schemas"]["ClaimOut"][];
             /** Content */
             content: string;
+            /** Conversation Id */
+            conversation_id: string;
             /** Created At */
             created_at: string;
+            /** Id */
+            id: number;
             /** Message Id */
             message_id?: string | null;
             /** Parent Id */
             parent_id?: string | null;
-            /** Claims */
-            claims?: components["schemas"]["ClaimOut"][];
+            /** Role */
+            role: string;
         };
         /**
          * TurnNode
          * @description One turn in the branch tree, as the thread runtime needs it.
          */
         TurnNode: {
+            /** Claims */
+            claims?: components["schemas"]["ClaimOut"][];
+            /** Content */
+            content: string;
+            /** Created At */
+            created_at: string;
             /** Id */
             id: string;
             /** Parent Id */
             parent_id?: string | null;
             /** Role */
             role: string;
-            /** Content */
-            content: string;
-            /** Created At */
-            created_at: string;
-            /** Claims */
-            claims?: components["schemas"]["ClaimOut"][];
         };
         /**
          * UiCatalogRequest
          * @description What the calling client can render. Omitted by non-visual clients.
          */
         UiCatalogRequest: {
+            /** Components */
+            components?: {
+                [key: string]: unknown;
+            }[];
             /**
              * Version
              * @default 1
              */
             version: number;
-            /** Components */
-            components?: {
-                [key: string]: unknown;
-            }[];
         };
         /** UpdateConversationRequest */
         UpdateConversationRequest: {
@@ -2222,20 +4020,18 @@ export interface components {
          * @description Both values are replaced wholesale — a partial score would be ambiguous.
          */
         UpdateCustomerOutcomeRequest: {
+            business_value?: components["schemas"]["BusinessValue"] | null;
+            customer_value?: components["schemas"]["CustomerValue"] | null;
             /**
              * Mcp Url
              * @default
              */
             mcp_url: string;
-            customer_value?: components["schemas"]["CustomerValue"] | null;
-            business_value?: components["schemas"]["BusinessValue"] | null;
             /** Step Id */
             step_id?: string | null;
         };
         /** UpdateJobRequest */
         UpdateJobRequest: {
-            /** Name */
-            name?: string | null;
             /** Description */
             description?: string | null;
             /**
@@ -2243,40 +4039,44 @@ export interface components {
              * @default
              */
             mcp_url: string;
+            /** Name */
+            name?: string | null;
         };
         /** UpdateOutcomeRequest */
         UpdateOutcomeRequest: {
-            /** Statement */
-            statement?: string | null;
+            /** At */
+            at?: string | null;
             /** Importance */
             importance?: number | null;
-            /** Satisfaction */
-            satisfaction?: number | null;
             /** Importance N */
             importance_n?: number | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Note */
+            note?: string | null;
+            /** Satisfaction */
+            satisfaction?: number | null;
             /** Satisfaction N */
             satisfaction_n?: number | null;
             /** Score Method */
             score_method?: ("estimate" | "survey" | "import") | null;
-            /** Note */
-            note?: string | null;
+            /** Statement */
+            statement?: string | null;
+        };
+        /** UpdateStepRequest */
+        UpdateStepRequest: {
             /**
              * Mcp Url
              * @default
              */
             mcp_url: string;
-        };
-        /** UpdateStepRequest */
-        UpdateStepRequest: {
             /** Name */
             name?: string | null;
             /** Order */
             order?: number | null;
-            /**
-             * Mcp Url
-             * @default
-             */
-            mcp_url: string;
         };
         /**
          * V2MOM
@@ -2286,44 +4086,91 @@ export interface components {
          *     four fields have no input path yet and arrive empty.
          */
         V2MOM: {
+            /** Measures */
+            measures?: string[];
+            /** Methods */
+            methods?: string[];
+            /** Obstacles */
+            obstacles?: string[];
+            /** Values */
+            values?: string[];
             /**
              * Vision
              * @default
              */
             vision: string;
-            /** Values */
-            values?: string[];
+        };
+        /**
+         * V2MOMRequest
+         * @description The four lists and the statement, bounded like every other stored text.
+         *
+         *     ``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to
+         *     free text; an unbounded body is a body-size bug, so the contract names it.
+         */
+        V2MOMRequest: {
+            /** Measures */
+            measures?: string[];
             /** Methods */
             methods?: string[];
             /** Obstacles */
             obstacles?: string[];
+            /** Values */
+            values?: string[];
+            /**
+             * Vision
+             * @default
+             */
+            vision: string;
+        };
+        /** V2MOMResponse */
+        V2MOMResponse: {
             /** Measures */
-            measures?: string[];
+            measures: string[];
+            /** Methods */
+            methods: string[];
+            /** Obstacles */
+            obstacles: string[];
+            /** Values */
+            values: string[];
+            /** Vision */
+            vision: string;
         };
         /** ValidationError */
         ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
             /** Location */
             loc: (string | number)[];
             /** Message */
             msg: string;
             /** Error Type */
             type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
         };
         /** ValueMetric */
         ValueMetric: {
-            /** Name */
-            name: string;
             direction: components["schemas"]["Direction"];
-            /** Unit Of Measure */
-            unit_of_measure: string;
             /** Importance */
             importance: number;
+            /** Name */
+            name: string;
             /** Satisfaction */
             satisfaction: number;
+            /** Unit Of Measure */
+            unit_of_measure: string;
+        };
+        /**
+         * VisionEnvelope
+         * @description One vision, or ``None`` before anyone has named it.
+         */
+        VisionEnvelope: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            result?: components["schemas"]["V2MOMResponse"] | null;
         };
     };
     responses: never;
@@ -2334,9 +4181,46 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_health_get: {
+    get_alignments_api_alignments_get: {
         parameters: {
-            query?: never;
+            query?: {
+                outcome_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_alternative_links_api_alternative_links_get: {
+        parameters: {
+            query: {
+                job_id: string;
+                mcp_url?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2354,11 +4238,23 @@ export interface operations {
                     };
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    capabilities_capabilities_get: {
+    get_alternatives_api_alternatives_get: {
         parameters: {
-            query?: never;
+            query?: {
+                job_id?: string | null;
+                mcp_url?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2376,11 +4272,324 @@ export interface operations {
                     };
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    get_config_api_config_get: {
+    post_alternative_api_alternatives_post: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddAlternativeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_alternative_api_alternatives__alternative_id__get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                alternative_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_alternative_api_alternatives__alternative_id__delete: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                alternative_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_approval_api_approvals__approval_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalDecisionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_bets_api_bets_get: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                decision_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_bet_api_bets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordBetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_bet_advance_api_bets__bet_id__advance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bet_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvanceBetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_brief_api_brief_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefResponse"];
+                };
+            };
+        };
+    };
+    put_brief_api_brief_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudioBrief"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_candidates_api_candidates_get: {
+        parameters: {
+            query?: {
+                interview_id?: string | null;
+                status?: string | null;
+                mcp_url?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2398,11 +4607,24 @@ export interface operations {
                     };
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    get_diagnostics_api_diagnostics_get: {
+    get_duplicate_candidates_api_candidates_duplicates_get: {
         parameters: {
-            query?: never;
+            query?: {
+                interview_id?: string | null;
+                threshold?: number | null;
+                mcp_url?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2420,11 +4642,59 @@ export interface operations {
                     };
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    get_stats_api_stats_get: {
+    patch_candidate_api_candidates__candidate_id__patch: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideCandidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_canvas_api_canvas_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2442,9 +4712,18 @@ export interface operations {
                     };
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    reset_stats_api_stats_reset_post: {
+    get_capabilities_api_capabilities_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -2459,9 +4738,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CapabilitiesResponse"];
                 };
             };
         };
@@ -2488,7 +4765,7 @@ export interface operations {
             };
         };
     };
-    post_mcp_health_api_health_mcp_post: {
+    post_chat_api_chat_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -2497,7 +4774,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["McpHealthRequest"];
+                "application/json": components["schemas"]["ChatRequest"];
             };
         };
         responses: {
@@ -2507,9 +4784,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2523,106 +4798,11 @@ export interface operations {
             };
         };
     };
-    post_llm_health_api_health_llm_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LlmHealthRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_models_api_models_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ModelListRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_connectors_catalog_api_connectors_catalog_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
-                };
-            };
-        };
-    };
-    search_marketplace_api_marketplace_servers_get: {
+    get_compare_api_compare_get: {
         parameters: {
             query?: {
-                /** @description Substring to match against name, title, or summary. */
-                q?: string;
-                /** @description Capability area filter. */
-                area?: string | null;
-                limit?: number;
+                outcome_ids?: string;
+                mcp_url?: string | null;
             };
             header?: never;
             path?: never;
@@ -2636,7 +4816,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MarketplaceSearchResponse"];
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -2650,11 +4832,9 @@ export interface operations {
             };
         };
     };
-    featured_marketplace_api_marketplace_featured_get: {
+    get_config_api_config_get: {
         parameters: {
-            query?: {
-                limit?: number;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -2667,7 +4847,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MarketplaceSearchResponse"];
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    save_config_api_config_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -2734,6 +4942,28 @@ export interface operations {
             };
         };
     };
+    get_connectors_catalog_api_connectors_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
     delete_connector_api_connectors__name__delete: {
         parameters: {
             query?: never;
@@ -2796,118 +5026,13 @@ export interface operations {
             };
         };
     };
-    get_canvas_api_canvas_get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_jobs_api_jobs_get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_job_api_jobs_post: {
+    list_conversations_api_conversations_get: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateJobRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_job_api_jobs__job_id__get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
@@ -2916,174 +5041,18 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ConversationListResponse"];
                 };
             };
         };
     };
-    delete_job_api_jobs__job_id__delete: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    patch_job_api_jobs__job_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateJobRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_steps_api_steps_get: {
-        parameters: {
-            query?: {
-                job_id?: string | null;
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_step_api_steps_post: {
+    create_conversation_api_conversations_post: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AddStepRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_outcomes_api_outcomes_get: {
-        parameters: {
-            query?: {
-                job_id?: string | null;
-                step_id?: string | null;
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
@@ -3092,68 +5061,18 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ConversationResponse"];
                 };
             };
         };
     };
-    post_outcome_api_outcomes_post: {
+    latest_conversation_api_conversations_latest_get: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AddOutcomeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_step_api_steps__step_id__delete: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                step_id: string;
-            };
-            cookie?: never;
-        };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
@@ -3162,67 +5081,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["LatestConversationResponse"];
                 };
             };
         };
     };
-    patch_step_api_steps__step_id__patch: {
+    delete_conversation_api_conversations__conversation_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                step_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateStepRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_outcome_api_outcomes__outcome_id__delete: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                outcome_id: string;
+                conversation_id: string;
             };
             cookie?: never;
         };
@@ -3250,18 +5119,18 @@ export interface operations {
             };
         };
     };
-    patch_outcome_api_outcomes__outcome_id__patch: {
+    patch_conversation_api_conversations__conversation_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                outcome_id: string;
+                conversation_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateOutcomeRequest"];
+                "application/json": components["schemas"]["UpdateConversationRequest"];
             };
         };
         responses: {
@@ -3271,9 +5140,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ConversationResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3287,297 +5154,13 @@ export interface operations {
             };
         };
     };
-    get_outcome_history_api_outcomes__outcome_id__history_get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                outcome_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_outcome_delta_api_outcomes__outcome_id__delta_get: {
-        parameters: {
-            query?: {
-                since?: string | null;
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                outcome_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_outcome_interval_api_outcomes__outcome_id__interval_get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                outcome_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_outcome_inputs_api_outcomes__outcome_id__inputs_get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                outcome_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_signals_api_signals_get: {
-        parameters: {
-            query?: {
-                unread_only?: boolean;
-                limit?: number;
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_signal_unread_count_api_signals_unread_count_get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: number;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_signal_read_api_signals__signal_id__read_post: {
+    conversation_tree_api_conversations__conversation_id__tree_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                signal_id: string;
+                conversation_id: string;
             };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SignalActionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_signal_dismiss_api_signals__signal_id__dismiss_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                signal_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SignalActionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_segments_api_segments_get: {
-        parameters: {
-            query?: {
-                job_id?: string | null;
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -3588,111 +5171,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_studies_api_studies_get: {
-        parameters: {
-            query?: {
-                job_id?: string | null;
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_strategy_api_strategy_get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    } | null;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_strategy_propose_api_strategy_propose_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProposeStrategyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ConversationTreeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3882,11 +5361,11 @@ export interface operations {
             };
         };
     };
-    get_alternatives_api_alternatives_get: {
+    export_data_api_data_export_get: {
         parameters: {
-            query?: {
-                job_id?: string | null;
-                mcp_url?: string | null;
+            query: {
+                /** @description Which sidecar store to snapshot: odi or studio. */
+                store: string;
             };
             header?: never;
             path?: never;
@@ -3894,15 +5373,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Consistent SQLite snapshot download. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/vnd.sqlite3": string;
                 };
             };
             /** @description Validation Error */
@@ -3916,52 +5393,13 @@ export interface operations {
             };
         };
     };
-    post_alternative_api_alternatives_post: {
+    get_data_status_api_data_status_get: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AddAlternativeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_alternative_api_alternatives__alternative_id__get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                alternative_id: string;
-            };
-            cookie?: never;
-        };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
@@ -3975,196 +5413,9 @@ export interface operations {
                     };
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
-    delete_alternative_api_alternatives__alternative_id__delete: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                alternative_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_outcome_alternatives_api_outcomes__outcome_id__alternatives_get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                outcome_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    link_alternative_api_outcomes__outcome_id__alternatives_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                outcome_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LinkAlternativeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    unlink_alternative_api_outcomes__outcome_id__alternatives__alternative_id__delete: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                outcome_id: string;
-                alternative_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_has_existing_solution_api_outcomes__outcome_id__existing_solution_get: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                outcome_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_alternative_links_api_alternative_links_get: {
+    get_decisions_api_decisions_get: {
         parameters: {
             query: {
                 job_id: string;
@@ -4184,6 +5435,41 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_decision_api_decisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
                     };
                 };
             };
@@ -4194,6 +5480,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_decision_memo_api_decisions_memo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenderMemoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_decision_review_api_decisions_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_decision_message_api_decisions__decision_id__message_get: {
+        parameters: {
+            query?: {
+                channel?: string;
+                link?: string | null;
+                mcp_url?: string;
+            };
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_diagnostics_api_diagnostics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -4339,7 +5754,454 @@ export interface operations {
             };
         };
     };
-    list_observations_api_memory_observations_get: {
+    promote_evidence_api_evidence__evidence_id__promote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                evidence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromoteEvidenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_llm_health_api_health_llm_post: {
+        parameters: {
+            query?: {
+                fresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LlmHealthRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmHealthResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_mcp_health_api_health_mcp_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpHealthRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_interview_api_interviews_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportInterviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportInterviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_jobs_api_jobs_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_job_api_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_api_jobs__job_id__get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_job_api_jobs__job_id__delete: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_job_api_jobs__job_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_segment_candidates_api_jobs__job_id__segment_candidates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    proxy_llm_chat_api_llm_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LlmProxyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    featured_marketplace_api_marketplace_featured_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_marketplace_api_marketplace_servers_get: {
+        parameters: {
+            query?: {
+                /** @description Substring to match against name, title, or summary. */
+                q?: string;
+                /** @description Capability area filter. */
+                area?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_memory_api_memory_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -4354,7 +6216,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    list_observations_api_memory_observations_get: {
+        parameters: {
+            query?: {
+                subject_type?: string | null;
+                subject_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["ObservationListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4460,14 +6356,18 @@ export interface operations {
             };
         };
     };
-    clear_memory_api_memory_delete: {
+    post_models_api_models_post: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelListRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4480,9 +6380,18 @@ export interface operations {
                     };
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    latest_conversation_api_conversations_latest_get: {
+    list_store_observations_api_observations_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -4497,19 +6406,23 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LatestConversationResponse"];
+                    "application/json": components["schemas"]["StoreObservationListResponse"];
                 };
             };
         };
     };
-    list_conversations_api_conversations_get: {
+    create_store_observation_api_observations_post: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreObservationCreateRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4517,37 +6430,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationListResponse"];
+                    "application/json": components["schemas"]["StoreObservationResponse"];
                 };
             };
-        };
-    };
-    create_conversation_api_conversations_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
+            /** @description Validation Error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationResponse"];
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
-    conversation_tree_api_conversations__conversation_id__tree_get: {
+    delete_store_observation_api_observations__observation_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                conversation_id: string;
+                observation_id: string;
             };
             cookie?: never;
         };
@@ -4559,7 +6461,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationTreeResponse"];
+                    "application/json": components["schemas"]["OkResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4573,18 +6475,18 @@ export interface operations {
             };
         };
     };
-    patch_conversation_api_conversations__conversation_id__patch: {
+    update_store_observation_api_observations__observation_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                conversation_id: string;
+                observation_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateConversationRequest"];
+                "application/json": components["schemas"]["StoreObservationUpdateRequest"];
             };
         };
         responses: {
@@ -4594,7 +6496,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationResponse"];
+                    "application/json": components["schemas"]["StoreObservationResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4608,132 +6510,11 @@ export interface operations {
             };
         };
     };
-    resolve_approval_api_approvals__approval_id__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                approval_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApprovalDecisionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApprovalDecisionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_chat_api_chat_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_capabilities_api_capabilities_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CapabilitiesResponse"];
-                };
-            };
-        };
-    };
-    proxy_llm_chat_api_llm_chat_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LlmProxyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_scheduled_work_api_schedule_get: {
+    get_outcomes_api_outcomes_get: {
         parameters: {
             query?: {
                 job_id?: string | null;
-                status?: string | null;
+                step_id?: string | null;
                 mcp_url?: string | null;
             };
             header?: never;
@@ -4764,7 +6545,7 @@ export interface operations {
             };
         };
     };
-    post_scheduled_work_api_schedule_post: {
+    post_outcome_api_outcomes_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -4773,7 +6554,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ScheduleWorkRequest"];
+                "application/json": components["schemas"]["AddOutcomeRequest"];
             };
         };
         responses: {
@@ -4799,14 +6580,131 @@ export interface operations {
             };
         };
     };
-    post_trigger_scheduled_work_api_schedule__work_id__trigger_post: {
+    import_outcomes_api_api_outcomes_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_outcomes_api_api_outcomes_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    score_batch_api_outcomes_score_batch_post: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScoreItem"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_outcomes_api_api_outcomes_search_get: {
+        parameters: {
+            query?: {
+                text?: string | null;
+                stage?: string | null;
+                theme_ids?: string[] | null;
+                confidence?: string | null;
+                tags?: string[] | null;
+                min_score?: number | null;
+                max_score?: number | null;
+                job_id?: string | null;
+                include_children?: boolean;
+                sort?: string;
+                limit?: number | null;
+                offset?: number;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_outcome_api_outcomes__outcome_id__delete: {
         parameters: {
             query?: {
                 mcp_url?: string | null;
             };
             header?: never;
             path: {
-                work_id: string;
+                outcome_id: string;
             };
             cookie?: never;
         };
@@ -4834,53 +6732,446 @@ export interface operations {
             };
         };
     };
-    post_cancel_scheduled_work_api_schedule__work_id__cancel_post: {
-        parameters: {
-            query?: {
-                mcp_url?: string | null;
-            };
-            header?: never;
-            path: {
-                work_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    promote_evidence_api_evidence__evidence_id__promote_post: {
+    patch_outcome_api_outcomes__outcome_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                evidence_id: string;
+                outcome_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PromoteEvidenceRequest"];
+                "application/json": components["schemas"]["UpdateOutcomeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_outcome_alignment_api_outcomes__outcome_id__alignments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkOutcomeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_outcome_alignment_api_outcomes__outcome_id__alignments__field___key__delete: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                outcome_id: string;
+                field: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outcome_alternatives_api_outcomes__outcome_id__alternatives_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_alternative_api_outcomes__outcome_id__alternatives_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkAlternativeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlink_alternative_api_outcomes__outcome_id__alternatives__alternative_id__delete: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                outcome_id: string;
+                alternative_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outcome_delta_api_outcomes__outcome_id__delta_get: {
+        parameters: {
+            query?: {
+                since?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    } | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outcome_evidence_api_outcomes__outcome_id__evidence_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutcomeEvidenceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_has_existing_solution_api_outcomes__outcome_id__existing_solution_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outcome_history_api_outcomes__outcome_id__history_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outcome_inputs_api_outcomes__outcome_id__inputs_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outcome_interval_api_outcomes__outcome_id__interval_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_outcome_value_api_outcomes__outcome_id__value_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                outcome_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetOutcomeValueRequest"];
             };
         };
         responses: {
@@ -5044,6 +7335,1449 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_roadmap_api_roadmap_get: {
+        parameters: {
+            query: {
+                job_id: string;
+                horizon?: number;
+                today?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scheduled_work_api_schedule_get: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                status?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_scheduled_work_api_schedule_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleWorkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_cancel_scheduled_work_api_schedule__work_id__cancel_post: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_trigger_scheduled_work_api_schedule__work_id__trigger_post: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_artifacts_api_search_get: {
+        parameters: {
+            query: {
+                /** @description Case-insensitive substring to match against every stored artifact. */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_accept_segment_candidate_api_segment_candidates_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptSegmentCandidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_segments_api_segments_get: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_segment_api_segments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddSegmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_segment_api_segments__segment_id__get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                segment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_segment_api_segments__segment_id__delete: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                segment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_segment_profile_api_segments__segment_id__profile_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                segment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_strategy_api_segments__segment_id__strategy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                segment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseStrategyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_active_conversation_api_session_conversation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPreferenceResponse"];
+                };
+            };
+        };
+    };
+    put_active_conversation_api_session_conversation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationPreferenceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPreferenceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_api_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
+                };
+            };
+        };
+    };
+    post_settings_api_settings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_key_api_settings_model_key_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    put_model_key_api_settings_model_key_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_shares_api_share_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
+    mint_share_api_share_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MintShareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareMintResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_share_api_share__share_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_shared_api_share__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedArtifactResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_signals_api_signals_get: {
+        parameters: {
+            query?: {
+                unread_only?: boolean;
+                limit?: number;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_signal_unread_count_api_signals_unread_count_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_signal_dismiss_api_signals__signal_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                signal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignalActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_signal_read_api_signals__signal_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                signal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignalActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_stats_api_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    reset_stats_api_stats_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    get_steps_api_steps_get: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_step_api_steps_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddStepRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_step_api_steps__step_id__delete: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_step_api_steps__step_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStepRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_strategies_api_strategies_get: {
+        parameters: {
+            query?: {
+                segment_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_strategy_api_strategy_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    } | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_strategy_propose_api_strategy_propose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeStrategyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_studies_api_studies_get: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_themes_api_themes_get: {
+        parameters: {
+            query?: {
+                job_id?: string | null;
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Theme"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_theses_api_theses_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThesisListEnvelope"];
+                };
+            };
+        };
+    };
+    create_thesis_api_theses_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThesisRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThesisEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_thesis_api_theses__thesis_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_traceability_api_traceability_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceabilityReportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vision_api_vision_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisionEnvelope"];
+                };
+            };
+        };
+    };
+    put_vision_api_vision_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["V2MOMRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisionEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capabilities_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    health_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

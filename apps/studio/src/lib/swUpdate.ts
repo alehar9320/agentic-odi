@@ -27,12 +27,20 @@ export interface RegistrationLike {
   installing: WorkerLike | null;
   addEventListener(type: "updatefound", listener: () => void): void;
   removeEventListener(type: "updatefound", listener: () => void): void;
+  update?: () => Promise<unknown>;
 }
+
+/** Minimum interval between visibility-triggered service worker update checks. */
+export const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1_000;
 
 /** The subset of `ServiceWorkerContainer` the handshake uses. */
 export interface ContainerLike {
   controller: unknown;
-  addEventListener(type: "controllerchange", listener: () => void): void;
+  addEventListener(
+    type: "controllerchange",
+    listener: () => void,
+    options?: { once?: boolean },
+  ): void;
   register(scriptURL: string): Promise<RegistrationLike>;
 }
 
@@ -57,6 +65,8 @@ export interface UpdateWatch {
    * watch is attached can be stale by the time a build is staged.
    */
   isControlled: () => boolean;
+  /** Whether the browser is online; offline boots must not evict cached assets. */
+  isOnline?: () => boolean;
   /** Called once when a new build is waiting. */
   onUpdateReady: () => void;
 }
@@ -64,13 +74,14 @@ export interface UpdateWatch {
 /**
  * Watch a registration for a new build.
  *
- * Fires `onUpdateReady` at most once: either a worker is already waiting when the
- * app starts (a reload that did not take), or one appears after `updatefound`.
- * Returns a disposer for tests and unmount.
+ * If a worker is already waiting at boot while online, it is silently asked to
+ * skipWaiting (no reload) so fresh loads/refreshes land on the latest build.
+ * Mid-session installs (`updatefound`) fire `onUpdateReady` at most once.
  */
 export function watchForUpdates({
   registration,
   isControlled,
+  isOnline = () => typeof navigator === "undefined" || navigator.onLine !== false,
   onUpdateReady,
 }: UpdateWatch): () => void {
   let fired = false;
@@ -103,9 +114,11 @@ export function watchForUpdates({
   // An install already under way when the watch attached: its `updatefound` may
   // have fired before the listener existed, so follow it directly.
   track(registration.installing);
-  // A worker already waiting when this page loaded: the reload did not take, so
-  // the offer is still live.
-  report();
+  // A worker already waiting when this page loaded: silently activate it when
+  // online so fresh loads and manual refreshes land on the latest build.
+  if (isUpdateWaiting(registration, isControlled()) && isOnline()) {
+    registration.waiting?.postMessage({ type: "SKIP_WAITING" });
+  }
 
   return () => registration.removeEventListener("updatefound", onUpdateFound);
 }
@@ -117,10 +130,21 @@ export function watchForUpdates({
  * waits for `controllerchange` so the new worker — and its new cache — serves the
  * next document, rather than reloading into the old one. It reloads at most once,
  * so the update can never loop.
+ *
+ * The listener is registered `once`, so it cannot outlive the reload it was
+ * attached for: a later `controllerchange` from a second update that day must not
+ * fire a stale reload. The `reloaded` flag covers a duplicate dispatch that
+ * arrives before the browser deregisters the listener.
  */
 export function activateWaiting(
   registration: RegistrationLike,
-  container: { addEventListener(type: "controllerchange", listener: () => void): void },
+  container: {
+    addEventListener(
+      type: "controllerchange",
+      listener: () => void,
+      options?: { once?: boolean },
+    ): void;
+  },
   reload: () => void,
 ): boolean {
   const waiting = registration.waiting;
@@ -128,13 +152,14 @@ export function activateWaiting(
     return false;
   }
   let reloaded = false;
-  container.addEventListener("controllerchange", () => {
+  const onControllerChange = () => {
     if (reloaded) {
       return;
     }
     reloaded = true;
     reload();
-  });
+  };
+  container.addEventListener("controllerchange", onControllerChange, { once: true });
   waiting.postMessage({ type: "SKIP_WAITING" });
   return true;
 }
@@ -211,6 +236,25 @@ export function resetAppUpdateForTests(): void {
 }
 
 /**
+ * Ask a waiting worker to skipWaiting when the page is hidden/unloading, without
+ * attaching a reload listener, so the next navigation loads the new build.
+ */
+export function activateWaitingOnPageHide(
+  registration: RegistrationLike,
+  target: Pick<Window, "addEventListener" | "removeEventListener"> | undefined =
+    typeof window === "undefined" ? undefined : window,
+): () => void {
+  if (!target) {
+    return () => {};
+  }
+  const onPageHide = () => {
+    registration.waiting?.postMessage({ type: "SKIP_WAITING" });
+  };
+  target.addEventListener("pagehide", onPageHide);
+  return () => target.removeEventListener("pagehide", onPageHide);
+}
+
+/**
  * Register the worker and watch for the next build.
  *
  * Production only: in dev the worker would cache Vite's module responses and
@@ -227,19 +271,48 @@ export function initServiceWorker(
     return () => {};
   }
   container = serviceWorker;
-  let dispose: () => void = () => {};
+  let disposed = false;
+  let disposeWatch: () => void = () => {};
+  let disposePageHide: () => void = () => {};
+  let disposeVisibility: () => void = () => {};
+
   void serviceWorker
     .register(SERVICE_WORKER_URL)
     .then((registered) => {
+      if (disposed) {
+        return;
+      }
       registration = registered;
-      dispose = watchForUpdates({
+      disposeWatch = watchForUpdates({
         registration: registered,
         isControlled: () => Boolean(serviceWorker.controller),
         onUpdateReady: onReady,
       });
+      disposePageHide = activateWaitingOnPageHide(registered);
+
+      if (typeof document !== "undefined") {
+        let lastCheckAt = Date.now();
+        const onVisibilityChange = () => {
+          if (document.visibilityState !== "visible") {
+            return;
+          }
+          const now = Date.now();
+          if (now - lastCheckAt >= UPDATE_CHECK_INTERVAL_MS) {
+            lastCheckAt = now;
+            void registered.update?.().catch(() => undefined);
+          }
+        };
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        disposeVisibility = () => document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     })
     .catch(() => {
       // An unregistered worker costs the offline shell, not the app.
     });
-  return () => dispose();
+  return () => {
+    disposed = true;
+    disposeWatch();
+    disposePageHide();
+    disposeVisibility();
+  };
 }
