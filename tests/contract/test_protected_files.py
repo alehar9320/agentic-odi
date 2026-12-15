@@ -93,6 +93,7 @@ def _deleted_files(base: str) -> set[str]:
     return deleted
 
 
+@pytest.mark.timeout(180)  # `git fetch --unshallow` is network-bound and can exceed the 30s ceiling
 def test_no_protected_file_is_deleted() -> None:
     base = _base_ref()
     if base is None:

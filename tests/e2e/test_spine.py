@@ -206,7 +206,7 @@ async def test_one_quote_travels_the_whole_spine_and_survives_a_reopen(server) -
     assert stored.status.value == "accepted"
     assert stored.outcome_id == outcome_id
     assert reopened.get_outcome(outcome_id) is not None
-    assert reopened.get_decision(decision["id"]) is not None
-    assert reopened.get_bet(bet["id"]) is not None
+    assert reopened.get_decision_record(decision["id"]) is not None
+    assert reopened.get_bet_record(bet["id"]) is not None
     assert reopened.get_measurement(measurement["bet_id"]) is None  # nothing measured yet
     reopened.close()

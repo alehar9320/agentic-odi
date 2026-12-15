@@ -5,7 +5,7 @@ importance and a satisfaction value, and optionally names the respondent. This
 module is pure: it takes rows, not a path, so the same functions serve a CSV, a
 JSON payload and a test fixture.
 
-Provisional import policy (pending the B2 gate; see ``docs/superpowers/plans``):
+Provisional import policy (pending the B2 gate / ALH-25):
 
 * A row must carry both dimensions and both must be finite and in 1-10.
 * A respondent is identified by ``respondent_id`` when present, otherwise by the

@@ -36,8 +36,15 @@ export function OutcomeCard({
    * the reader straight to the one control that fixes a missing score. */
   startEditing?: boolean;
 }) {
-  const { ask, canvasState, deleteOutcome, fetchOutcomeEvidence, pushToast, saveThesis, settings } =
-    useStudio();
+  const {
+    ask,
+    canvasState,
+    deleteOutcome,
+    fetchOutcomeEvidence,
+    pushToast,
+    saveThesis,
+    settings,
+  } = useStudio();
   // Records captured against this outcome, with their way back to the source.
   const linkedEvidence = (canvasState.data?.evidence ?? []).filter(
     (item) => item.outcome_id === outcome.id,
@@ -211,6 +218,15 @@ export function OutcomeCard({
         <p className="card__statement">{statement}</p>
       </DetailBlock>
 
+      <p className="card__meta">
+        Importance <b>{outcome.importance ?? "—"}</b>
+        <span aria-hidden="true"> · </span>
+        Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
+        <span aria-hidden="true"> · </span>
+        Opportunity <b>{formatOpportunityScore(opp)}</b>
+      </p>
+
+      <p className="card__advances">{formatAdvances(outcome)}</p>
       <DetailBlock eyebrow="Impact">
         <p className="card__meta">
           Importance <b>{outcome.importance ?? "—"}</b>
@@ -220,7 +236,6 @@ export function OutcomeCard({
           Opportunity <b>{formatOpportunityScore(opp)}</b>
         </p>
 
-        <p className="card__advances">{formatAdvances(outcome)}</p>
       </DetailBlock>
 
       {latestNote ? (
