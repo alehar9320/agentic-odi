@@ -523,16 +523,13 @@ def test_page_weights_are_within_budget(page: str):
     # The page budget is a soft ceiling: individual pages are coverage records
     # (ledgers, entity docs, schema references), not decoration, so the ceiling
     # moves with legitimate content growth rather than trimming reference
-    # material. The Development page is now the long pole at ~200 KB: it carries
-    # the generated coverage map -- every test file and the source it exercises
-    # -- on top of its ledger. The MCP reference follows at ~142 KB, listing
-    # every tool's schema. Both are coverage records, not decoration, so the
-    # ceiling moves with legitimate growth rather than trimming either. Main had
-    # 112 bytes of headroom, less than the 114-byte map row a single new test
-    # file needs, so the ceiling is 201 KB. The next growth should extract the
-    # coverage map into its own page, as the tool list should be, rather than
-    # raise this number again.
-    assert size <= 201 * 1024, f"{page}: {size} bytes"
+    # material. The generated coverage map now has its own page, extracted when
+    # the Development page reached the ceiling; it is the long pole, and the MCP
+    # reference follows at ~142 KB, listing every tool's schema. Both are
+    # coverage records, not decoration, so the ceiling moves with legitimate
+    # growth rather than trimming either. The MCP tool list should still be
+    # extracted into its own page rather than raising this number again.
+    assert size <= 200 * 1024, f"{page}: {size} bytes"
 
 
 def test_assistant_ui_ledger_and_projection_render_at_build_time():

@@ -77,11 +77,20 @@ def triage(
     ai = is_ai_author(author_label)
 
     # Human-authored PRs are vetted by their author; the AI rule does not apply.
-    if not ai:
+    if author_label == HUMAN_LABEL:
         return {
             "gate": True,
             "review_label": None,
             "reason": "human-authored; the author is the vetter",
+        }
+
+    # Unknown provenance fails closed, like an unknown risk tier: only a
+    # proven agent (handled below) may be fast-tracked by scoring.
+    if not ai:
+        return {
+            "gate": False,
+            "review_label": REVIEWER_LABEL,
+            "reason": "author provenance not yet known; awaiting provenance labelling",
         }
 
     # High risk: blocking deep-dive review. Never auto-merged, never gated.
@@ -160,9 +169,11 @@ def triage_label_decision(
 
 def extract_facts(labels: set[str]) -> dict[str, str]:
     """Pull triage-relevant facts out of an existing label set."""
-    author_label = HUMAN_LABEL
+    author_label = ""
     if AI_LABEL in labels:
         author_label = AI_LABEL
+    elif HUMAN_LABEL in labels:
+        author_label = HUMAN_LABEL
 
     risk_tier = ""
     # Fail-safe: highest risk present wins, so a stale permissive label

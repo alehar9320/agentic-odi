@@ -38,4 +38,5 @@ decisions.
 | [0010](0010-pre-pr-gate-covers-required-ci-jobs.md) | The pre-PR gate accounts for every required CI job | accepted |
 | [0011](0011-identity-seam.md) | Every local record carries a workspace and an author now | proposed |
 | [0012](0012-require-current-branches-and-queue-merges.md) | Require current branches and queue merges | accepted |
-| [0013](0013-merge-readiness-is-computed.md) | Merge readiness is computed from the check suite, not waited for as a label | proposed |
+| [0013](0013-ephemeral-specs-stay-out-of-git.md) | Keep ephemeral specs and plans out of git | accepted |
+| [0014](0014-merge-readiness-is-computed.md) | Merge readiness is computed from the check suite, not waited for as a label | proposed |
