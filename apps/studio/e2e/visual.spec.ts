@@ -116,7 +116,6 @@ test.describe("the visual harness", () => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
         await openStudio(page);
-        const vp = page.viewportSize();
         await openCapture(page);
 
         await expect(
