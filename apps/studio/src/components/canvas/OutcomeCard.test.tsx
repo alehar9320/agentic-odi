@@ -8,7 +8,10 @@ const harness = vi.hoisted(() => ({
     ask: vi.fn(),
     deleteOutcome: vi.fn(),
     updateOutcome: vi.fn(),
+    fetchOutcomeEvidence: vi.fn(),
     pushToast: vi.fn(),
+    saveThesis: vi.fn(),
+    settings: { mcp_url: "http://localhost:8000/mcp" },
     // The card lists the records captured against its outcome, so the canvas
     // has to be there even when this test only cares about the copy action.
     canvasState: { kind: "ready", data: { jobs: [], steps: [], outcomes: [], source: "seed" } },
@@ -28,19 +31,20 @@ const outcome = {
 };
 
 describe("OutcomeCard score preview", () => {
-  // The read-only card shows one decimal; the preview under "Adjust scores"
-  // showed two, so 16 read as "16.0" above and "16.00" below on the same card.
-  it("shows the adjusted opportunity score to one decimal", () => {
-    const { container } = render(<OutcomeCard outcome={outcome} />);
+  // The card's read-only number and the editor's live arithmetic must agree:
+  // both print one decimal, so 16 never reads as "16.0" above and "16.00" below.
+  it("opens the score panel on the same one-decimal value the card shows", () => {
+    render(<OutcomeCard outcome={outcome} />);
     fireEvent.click(screen.getByRole("button", { name: "Adjust scores" }));
 
-    expect(container.querySelector(".score-preview b")?.textContent).toBe("16.0");
+    expect(screen.getByTestId("score-formula")).toHaveTextContent("9.0 + 7.0 = 16.0");
   });
 });
 
 describe("OutcomeCard copy", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    harness.state.fetchOutcomeEvidence.mockReset();
   });
 
   it("shows Not scored instead of a fabricated verdict for an unscored outcome", () => {
@@ -63,6 +67,31 @@ describe("OutcomeCard copy", () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(outcome.statement));
     expect(harness.state.pushToast).toHaveBeenCalledWith("success", "Copied");
+  });
+
+  it("shows the evidence count read from the store, not a stored counter", async () => {
+    harness.state.fetchOutcomeEvidence.mockResolvedValue([
+      { id: "ev-1", source_name: "Ana onboarding", content: "Setup takes forever." },
+      { id: "ev-2", source_name: "Bo onboarding", content: "It is slow to start." },
+    ]);
+
+    render(<OutcomeCard outcome={outcome} />);
+    fireEvent.click(screen.getByRole("button", { name: "Evidence" }));
+
+    await waitFor(() => expect(harness.state.fetchOutcomeEvidence).toHaveBeenCalledWith("O-101"));
+    expect(await screen.findByText("2 sources behind this number")).toBeInTheDocument();
+    expect(screen.getByText("Setup takes forever.")).toBeInTheDocument();
+  });
+
+  it("says the outcome has no linked transcript when the store is empty", async () => {
+    harness.state.fetchOutcomeEvidence.mockResolvedValue([]);
+
+    render(<OutcomeCard outcome={outcome} />);
+    fireEvent.click(screen.getByRole("button", { name: "Evidence" }));
+
+    expect(
+      await screen.findByText("No transcript is linked to this outcome yet."),
+    ).toBeInTheDocument();
   });
 });
 
@@ -91,34 +120,72 @@ describe("OutcomeCard claim check", () => {
     expect(screen.getByText("never measured")).toBeInTheDocument();
   });
 
-  it("counts the answers against the questions it asked", () => {
+  it("shows a partly verified indicator with the answered and skipped basis", () => {
     const { container } = render(<OutcomeCard outcome={checked} />);
 
     expect(container.querySelector(".claim-check__head")?.textContent).toContain("1 of 3 answered");
+    expect(container.querySelector(".claim-check__head")?.textContent).toContain("1 skipped");
+    expect(container.querySelector(".claim-check--partial")).not.toBeNull();
+    expect(screen.getByText("Partly verified")).toBeInTheDocument();
   });
 
-  it("marks a score with no answers recorded as unverified", () => {
+  it("marks a score with no answers recorded as a hypothesis", () => {
     const guessed = {
       ...checked,
       claim_check: { ...checked.claim_check, answers: [], skips: [], verified: false },
     };
     const { container } = render(<OutcomeCard outcome={guessed} />);
 
-    expect(container.querySelector(".claim-check")).toHaveClass("claim-check--unverified");
-    expect(screen.getByText("Unverified")).toBeInTheDocument();
+    expect(container.querySelector(".claim-check")).toHaveClass("claim-check--hypothesis");
+    expect(screen.getByText("Hypothesis")).toBeInTheDocument();
   });
 
-  it("leaves a verified score unmarked", () => {
-    const { container } = render(<OutcomeCard outcome={checked} />);
+  it("reads a fully answered, verified score as verified", () => {
+    const fullyAnswered = {
+      ...outcome,
+      claim_check: {
+        asked: asked.slice(0, 2),
+        answers: ["Every week.", "A script."],
+        skips: [],
+        verified: true,
+      },
+    };
+    const { container } = render(<OutcomeCard outcome={fullyAnswered} />);
 
-    expect(container.querySelector(".claim-check")).not.toHaveClass("claim-check--unverified");
+    expect(container.querySelector(".claim-check")).toHaveClass("claim-check--verified");
     expect(screen.getByText("Verified")).toBeInTheDocument();
   });
 
-  it("names a bare number when no check arrived with it", () => {
+  it("names a bare number as a hypothesis when no check arrived with it", () => {
     render(<OutcomeCard outcome={outcome} />);
 
-    expect(screen.getByText("No questions recorded behind this score")).toBeInTheDocument();
+    expect(screen.getByText("nothing backs this yet")).toBeInTheDocument();
+    expect(screen.getByText("Hypothesis")).toBeInTheDocument();
+  });
+
+  it("reveals the linked quotes from the indicator itself, not a second control", async () => {
+    // A quote captured against this outcome, read live on open.
+    harness.state.fetchOutcomeEvidence.mockResolvedValue([
+      {
+        id: "E-1",
+        outcome_id: "O-101",
+        content: "We sync secrets by hand every deploy.",
+        source_name: "Linear",
+      },
+    ] as unknown as Awaited<ReturnType<typeof harness.state.fetchOutcomeEvidence>>);
+
+    const { container } = render(<OutcomeCard outcome={checked} />);
+
+    expect(container.querySelector(".card__evidence")).toBeNull();
+
+    const indicator = screen.getByRole("button", { name: /Partly verified/i });
+    expect(indicator).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(indicator);
+    expect(indicator).toHaveAttribute("aria-expanded", "true");
+
+    // One reveal path: the same evidence panel the "Evidence" button drives.
+    expect(await screen.findByText(/We sync secrets by hand every deploy./)).toBeInTheDocument();
+    expect(screen.getByText("Linear")).toBeInTheDocument();
   });
 
   it("stays quiet when there is no number to stand behind", () => {
@@ -128,10 +195,69 @@ describe("OutcomeCard claim check", () => {
   });
 
   it("does not lecture the bundled sample rows", () => {
-    // A by-hand notice is about the person's own numbers. The demo board is not
+    // A backing notice is about the person's own numbers. The demo board is not
     // theirs, it is already badged Sample, and sample rows are excluded elsewhere.
     const { container } = render(<OutcomeCard outcome={outcome} sample />);
 
     expect(container.querySelector(".claim-check")).toBeNull();
+    expect(container.querySelector(".badge--button")).toBeNull();
+  });
+});
+
+describe("OutcomeCard advances link", () => {
+  it("names the objective an outcome advances, with the field", () => {
+    const linked = {
+      ...outcome,
+      trace: [{ field: "method", key: "abc123", text: "Cut release time in half" }],
+    };
+    render(<OutcomeCard outcome={linked} />);
+    expect(screen.getByText(/Advances Cut release time in half \(method\)/i)).toBeInTheDocument();
+  });
+
+  it("joins several links with a separator", () => {
+    const linked = {
+      ...outcome,
+      trace: [
+        { field: "method", key: "abc123", text: "Cut release time in half" },
+        { field: "measure", key: "def456", text: "Release time" },
+      ],
+    };
+    render(<OutcomeCard outcome={linked} />);
+    expect(screen.getByText(/Cut release time in half \(method\) · Release time \(measure\)/i)).toBeInTheDocument();
+  });
+
+  it("says plainly that an unlinked outcome advances nothing yet", () => {
+    render(<OutcomeCard outcome={outcome} />);
+    expect(screen.getByText("Advances nothing yet")).toBeInTheDocument();
+  });
+
+  it("never invents an objective from a guessed id", () => {
+    // The link text is recorded at filing time. A reworded vision leaves the
+    // frozen text behind as drift evidence rather than updating the card.
+    const drifted = {
+      ...outcome,
+      trace: [{ field: "method", key: "old-key", text: "Old objective wording" }],
+    };
+    render(<OutcomeCard outcome={drifted} />);
+    expect(screen.getByText(/Old objective wording \(method\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/new objective/i)).toBeNull();
+  });
+});
+
+describe("OutcomeCard id visibility", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("hides the id and exposes it via title when not in detail mode", () => {
+    render(<OutcomeCard outcome={outcome} />);
+    expect(screen.queryByText("O-101")).toBeNull();
+    const article = screen.getByRole("article");
+    expect(article).toHaveAttribute("title", "O-101");
+  });
+
+  it("shows the id when in detail mode", () => {
+    render(<OutcomeCard outcome={outcome} detail={true} />);
+    expect(screen.getByText("O-101")).toBeInTheDocument();
   });
 });

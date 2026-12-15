@@ -534,10 +534,29 @@ async def _run_chat(config: ChatConfig) -> int:
             session.tools = _to_openai_tools(tools)
             session.tool_names = [t["function"]["name"] for t in session.tools]
 
+        # --- Autocomplete ---
+        from agentic_odi_cli import context as cli_context  # noqa: PLC0415
+        from agentic_odi_cli.backend import BackendConfig, resolve_backend  # noqa: PLC0415
+        from agentic_odi_cli.chat_autocomplete import (  # noqa: PLC0415
+            build_prompt_reader,
+            load_journey_state,
+        )
+
+        cli_cfg = cli_context.config()
+        backend = resolve_backend(
+            BackendConfig(
+                backend=cli_cfg.backend,
+                db_path=cli_cfg.db_path,
+                mcp_url=cli_cfg.mcp_url or config.mcp_url,
+            )
+        )
+        journey_state = await load_journey_state(backend)
+        read_prompt = build_prompt_reader(lambda: journey_state)
+
         # --- REPL ---
         while True:
             try:
-                line = input("you › ").strip()
+                line = (await read_prompt()).strip()
             except EOFError:
                 typer.echo()
                 break
@@ -643,6 +662,7 @@ async def _run_chat(config: ChatConfig) -> int:
             typer.echo()
             if not printed:
                 typer.echo(reply if reply else "(no response)")
+            journey_state = await load_journey_state(backend)
 
     finally:
         if llm is not None:
