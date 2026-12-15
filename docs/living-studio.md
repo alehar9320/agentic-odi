@@ -47,7 +47,7 @@ Functional type never goes below `--text-sm` (0.78rem). Anything a person must r
 
 | Surface | What it does |
 |---|---|
-| **First paint** | The window opens already the right colour. `apps/studio/index.html` carries an inline `<style>` with the background and the shell grid (bar, rail, stage) and a short inline script that resolves the theme — the stored `studio.settings` choice, or `prefers-color-scheme` when nothing is stored — and sets the class on `<html>` before the module bundle parses. React replaces the shell on its first commit, so there is no white flash and no dark-then-light flip. The inline colours are copies of `--bg` and `--line` in `src/styles/theme.css`, and `src/styles/bootShell.test.ts` fails if the two drift apart. |
+| **First paint** | The window opens already the right colour. `apps/studio/index.html` loads same-origin `public/boot.css`, which carries the background and the shell grid (bar, rail, stage), and `public/boot-theme.js`, which resolves the theme — the stored `studio.settings` choice, or `prefers-color-scheme` when nothing is stored — and sets the class on `<html>` before the module bundle parses. React replaces the shell on its first commit, so there is no white flash and no dark-then-light flip. The stored value is read as one of three: `light` and `dark` set the class, and anything else — `system`, a value from an older build, a store that will not parse — falls through to the media query, which is the only reason the bootstrap and `resolveTheme` in `src/lib/theme.ts` cannot disagree about what to paint. The colours in `public/boot.css` are copies of `--bg` and `--line` in `src/styles/theme.css`, and `src/styles/bootShell.test.ts` fails if the two drift apart. |
 | **First minute** | The studio opens on one question — what do you want to win — with three starters and the composer already focused. Nothing covers the stage: no tour, no form, no required step, and no warning about a server nothing you have done needs yet. After the first exchange, at most one quiet line suggests the next thing (add context, or capture the evidence a score is missing). It sits above the composer, never over the thread, and can be dismissed forever. |
 | **Product tour** | An optional four-step tour: what the studio is, which ambition brought you here, the live state of your sidecar/MCP/model (with inline repair when the model is down), and where the outcome lands. The four doors are **I have one in mind**, **My boss handed me a priority**, **Help me find the next one**, and **Pressure-test a bet**; each starts the matching conversation. The last scene plots the scored sample outcome on the landscape beside two comparisons and names the evidence the sample is missing. It ends on one honest choice: **Start your own job** removes every record the tour made (and never a job you made), or **Keep the sample to poke at** leaves the sample marked. It never opens by itself: **Show me around** on the home stage opens it, and **Settings → About → Take the tour** opens it. |
 | **Context conversation** | Opened when you ask for it — the **Start with you and your team** starter, the context hint, `/start`, or Settings. A five-turn introduction in the chat, led by the agent: who you are and your team, who feels the problem first, what they are trying to win, where it breaks, and what you already have. One question at a time, examples shown as muted text, with **Skip this question** and **Explore on my own** always available. The five answers come back as an editable card, in your words; skipping stores nothing, and progress is kept as a draft. |
@@ -97,6 +97,7 @@ handled in the SPA and never call the model, so they work when it is offline.
 | `/landscape`, `/jobmap`, `/segments`, `/evidence`, `/records`, `/dashboard`, `/settings` | Open that lens beside the conversation |
 | `/brief` | Open the decision brief — the document a review reads, ready to download or print |
 | `/impact`, `/capture` | Start the conversation that produces the card. `/capture` falls back to the offline form when no model answers. |
+| `/interview` | Import the attached transcript as an interview and its quotes |
 | `/status` | Model, MCP, context, and canvas status |
 
 Unknown commands produce a transcript notice pointing at `/help`.
@@ -218,6 +219,12 @@ Studio says so in one place and keeps going:
   in the browser: the conversation, the canvas, and memory are read and written
   in IndexedDB, and the deterministic assistant answers ODI questions, creates
   jobs, records and re-scores outcomes, and renders the board with no server at
+  all. While that board is the browser's — `canvas.source === "browser"`, the
+  one value `isBrowserCanvas` accepts, since the sidecar's own repository says
+  `local` and `provenance.kind` says *live* for both — the receipt for a job, a
+  step, an outcome, and the first-run context ends with **Saved in this
+  browser.** "Saved" alone would promise a server that is not there, and the
+  next machine would look like it lost their work.
   all.
 - A write falls back the same way a read does. Every canvas write the UI offers —
   job, step, outcome, score correction, and the evidence capture — goes through
@@ -336,7 +343,13 @@ nothing on screen can claim otherwise before the person has asked for something.
 - The **sidecar isn't running** strip is for the loss of a sidecar this session
   was talking to: the assistant paused and live data froze is only said when both
   are true. It offers **Recheck** and **Start the sidecar**, is dismissible for
-  the session, and clears itself the moment the sidecar answers.
+  the session, and clears itself the moment the sidecar answers. A studio that
+  never had one raises nothing.
+- **No model is not an error.** Without a model the studio still opens, still
+  reads and writes your canvas, and still answers — the turn is carried by the
+  browser and labelled for what it is. So no strip announces it: the capability
+  control is where you read what works here, and a blocked action explains itself
+  on the control you tried.
 - The canvas keeps showing the last thing it drew instead of going blank; a failed
   canvas is a failure panel with Retry, not an empty board. **Settings → About →
   Diagnostics** creates an opt-in, in-memory-only local bundle. It previews the
@@ -479,6 +492,25 @@ number with nothing behind it says so rather than borrowing a measured claim's
 look. On the card the indicator is itself the control that reveals the linked
 quotes, through the same reveal path the **Evidence** button drives.
 
+#### A transcript becomes an interview
+
+The command line already turns a transcript file into an interview and its
+quotes. The thread reaches the same importer: attach a transcript, type
+`/interview`, and the composer's attachment goes to
+`POST /api/interviews/import` — never to a chat turn. The route calls the same
+shared importer `odi interviews import` calls, so the browser never re-sniffs
+the format; a `.vtt`, an `.srt`, and an extensionless paste land as the same
+interview the CLI would produce. The same WebVTT yields the same ordered quote
+text, speakers, and times whichever surface asked for it.
+
+The command reads the attachment's **full** text rather than the model's
+excerpt, because an interview must not be truncated. It refuses, with the reason
+in the thread, when nothing is attached, when more than one file is attached,
+when the file is an image, or when its text cannot be read. A malformed
+transcript is refused by the importer before anything is written, so a failure
+names the file and the parser's line and leaves no partial interview behind. A
+second `/interview` while the first is still importing cannot import twice.
+
 #### Provenance travels with the number
 
 An opportunity score nobody can trace is an opinion with a decimal point. Every
@@ -541,6 +573,7 @@ without giving up the message model the sidecar already understands.
 | **Attachments** | Attach from the paperclip, by dropping files on the composer, or by pasting a screenshot. The composer describes accepted text-like files (`.md`, `.mdx`, `.json`, `.csv`, `.yaml`, `.yml`, `.log`, `text/*`), Word documents (`.docx`, at most 25 MB), PDFs (`.pdf`, at most 25 MB), and images (PNG/JPEG/WebP/GIF, at most 5 MB); a drop or paste of anything else is refused with the reason, and a legacy `.doc` is refused with the sentence that says to save it as `.docx` or `.txt`. A turn carries at most five attachments, counting text and images together; a sixth is refused, naming the file and the limit, before the turn is sent. Chips show a name, size, an image preview, and a remove control. A file that is accepted by name but whose bytes never become content — an interrupted read, a `.docx` that will not unpack, a `.pdf` whose text layer is missing or locked — is reported before the turn is sent: the chip keeps its name, says why (a scanned PDF names the missing text layer, an encrypted one names the password), and send stays disabled until that chip is removed, leaving the draft and every other attachment in place. Text is extracted in the browser — `.docx` through mammoth's raw-text reader, never its HTML converter, and `.pdf` through `pdfjs-dist`'s text layer, with each page marked `[page N]` — and the per-file limit is 20,000 characters: a text-like file longer than that is refused, not silently shortened, with the chip naming the file and the limit (a `.docx` or `.pdf` over the cap has its cut announced in the extracted text instead, a PDF dropping whole pages so no sentence stops mid-thought). Nothing is stored server-side. |
 | **Model** | The hint row's picker asks the sidecar (`POST /api/models`) which ids the configured backend serves, keeps the configured model selectable even when the backend omits it, and saves the choice through `saveSettings`, so Settings and the composer never disagree. An unreachable or empty backend is explained in the menu rather than shown as an empty list. |
 | **Branching** | **Edit** a user turn or **Regenerate** a reply and both versions are kept as siblings. **Alternative 2 of 3** with `‹`/`›` steps between them, and the visible branch is saved as the conversation's `head_id`, so a reload reopens the branch you were reading. |
+| **Resume** | The active conversation id is remembered in browser storage, the local IndexedDB fallback, and the sidecar's local SQLite preferences. Browser and Tauri clients using the same sidecar reopen that thread and its visible branch; if it was deleted, the Studio silently opens the latest conversation. |
 | **Suggestions** | The empty-stage pills are chosen from the canvas and handed to the runtime as suggestion prompts. |
 | **Focus** | Select a job, step, desired outcome, or evidence record and the turn carries *which* one — kind and id, never the words. The sidecar re-reads that record from its own store before the model hears a sentence about it, and adds nothing for an id it does not hold. The composer admits this with a quiet **Looking at: …** chip that opens the record when pressed and can be dismissed; it renders only when the canvas can name the selection, so it cannot claim a record that is not there. |
 | **Generative UI** | A validated `UiNode` travels as an assistant-ui **data part** (`data-odi-surface`) and renders through the same `UiRenderer`. The catalog stays ours and server-validated. |
@@ -835,8 +868,19 @@ link it did not make, and the sheet says when a link cannot be revoked.
 
 The copilot does not only talk. When a surface carries the evidence better than a
 paragraph, the agent renders one **inline in the conversation**: a scored
+outcome, a ranked opportunity board, the factual review case for a job, a
+two-outcome comparison, the outcome roadmap derived from recorded decisions, a
+before/after simulation of a bet, a customer quote with its lineage, the
+eight-stage job map, the theme tree with
+what each branch holds and its top score, an opportunity thesis, a decision record, the review of a past decision, a tracked bet, or a segment profile, a scoring pass, or the candidate review queue with each
+proposal beside the sentence it came from.
+Three properties keep this safe and cheap to extend:
+
+- **The catalog is closed and owned by the SPA.**
+  `apps/studio/src/ui/catalog.ts` declares nine primitives and fourteen cards, their
 outcome, a ranked opportunity board, a before/after simulation of a bet, a
-customer quote with its lineage, the eight-stage job map, an opportunity thesis,
+customer quote with its lineage, the eight-stage job map, the theme tree with
+what each branch holds and its top score, an opportunity thesis,
 a decision record, an outcome-based segment, the strategy it implies, or the
 candidate review queue with each proposal beside the sentence it came from.
 a decision record, an outcome-based segment, the strategy it implies, or a
@@ -873,10 +917,69 @@ A surface is one node tree, streamed as one event:
 }
 ```
 
+The decision-review card closes the loop: a recorded decision re-examined against
+today's numbers, one row per chosen outcome, each reading improved, degraded, no
+change, no evidence, or orphaned. A missing measurement is `no evidence`, never
+`no change`; an outcome that no longer exists is `orphaned`, never a crash. It is
+the same projection `odi review show` renders.
+
+The decision memo is the one-page case assembled on read from what is already
+recorded: the decision, why now, the evidence with its citations, the options
+rejected and why, what the chosen outcome is worth, how we will know it worked,
+and what we still do not know. It writes nothing and invokes no model; a section
+with nothing to say is omitted with a one-line reason, never placeholder prose
+and never a zero. It is the same projection `odi decide memo` renders and the
+MCP `render_memo` tool returns.
+
+The memo can leave the app: `odi decide memo --format html --out memo.html`
+writes a standalone, printable document that inlines its own paper CSS, escapes
+hostile text and carries the export time and the store's schema version.
+`--narrate` adds one labelled framing paragraph through the same narrator the
+brief uses, with the same numeral guarantee; the default export stays
+byte-identical to the factual memo. The `decision_memo` card shows the same
+markdown and offers one keyboard-reachable download action, so a memo that was
+read can also be signed.
+
+The stakeholder message is that memo cut to a pasteable length: what we found,
+what we are doing, what it is worth, the largest unknown, and a link, within a
+channel's word budget. The largest unknown is never dropped for length, and
+nothing is sent — it is the same projection `odi decide message` renders and the
+MCP `render_stakeholder_message` tool returns.
+
+The bet card is a recorded expectation: the hypothesis, the outcome it targets,
+the baseline captured at creation, the target, and the date to look. The baseline
+is stored at creation and never recomputed from the live score, so the starting
+point cannot drift.
+
+The segment-profile card is the strategy view: a segment's members, how many are
+measured, and the underserved and overserved halves kept separate. An empty
+segment reports zeroed counts; a segment with no scored outcome reports its ratio
+as `not measured`, never `0`, and says why. It is the same projection
+`odi segments profile` renders.
+
+The roadmap card is the decision artifact, drawn: one row per outcome a
+recorded decision chose, grouped by the quarter of its decision date, each row
+naming its statement, baseline, target, and decision id. It is the same
+derivation `odi roadmap show` renders, so the doc and the card cannot disagree
+about a period. It always shows how many outcomes it left out and why — a
+baseline nobody measured reads `not measured`, never `0`.
+
 The opportunity thesis is the intent-first card: one opportunity with its
 importance, satisfaction, the gap in plain words, the thesis itself, and the
 smallest next move. It is the shape the agent reaches for when the PM is deciding
 what to chase, rather than when they are inspecting a single score.
+
+The scoring pass is the one card that writes. `odi score` walks twenty outcomes
+at the keyboard; the `batch-scoring` card walks the same working set, in the same
+ranked order, with the customer's sentence beside the number. It calls the same
+`POST /outcomes/score-batch` endpoint, one item per write, so a click and a
+keypress reach the same store and the same 1–10 bounds. Progress advances only
+after the server reports a result: a refused write leaves the person on the same
+outcome with the reason beside it, and `Undo` replays the previous pair through
+the same endpoint — a prior `null`/`null` restores a truly unscored outcome
+rather than writing a zero. This is the deliberate exception to "cards are views,
+never actors": scoring is direct manipulation, and it is the same act the CLI
+already performs.
 
 An outcome score carries its sample and method: `score_method` is `estimate`,
 `survey`, or `import`, and `importance_n` / `satisfaction_n` hold how many people

@@ -46,4 +46,4 @@ When two requirements, design options, or shortcuts clash, resolve the conflict 
 
 ### 5. Governance & Permanence
 - `VISION.md` and `CONSTITUTION.md` are stable project-level documents; agents MUST NOT rewrite them during routine feature work.
-- Feature-level intent belongs in per-change specs or plans (`docs/superpowers/`), never as ad-hoc edits to the project constitution.
+- Feature-level intent belongs in GitHub issues, pull request descriptions, and ADRs (`docs/architecture/adr/`), never as committed working specs/plans or ad-hoc edits to the project constitution. Ephemeral working specs and plans stay local and untracked under `.superpowers/`.

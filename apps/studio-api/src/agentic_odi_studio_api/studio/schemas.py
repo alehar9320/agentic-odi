@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
+from enum import Enum
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from agentic_odi_core import BusinessValue, ClaimCheck, CustomerValue
-from agentic_odi_core.models import JobStage
+from agentic_odi_core.models import (
+    MAX_VALUE_SOURCE,
+    BetStatus,
+    DecisionConfidence,
+    Interview,
+    JobStage,
+    ScoreMethod,
+    StrategyKind,
+    ValueBasis,
+    ValueUnit,
+)
 from agentic_odi_core.models import ObservationCategory as CoreObservationCategory
 from agentic_odi_core.models import ObservationStatus as CoreObservationStatus
 from pydantic import BaseModel, ConfigDict, Field
@@ -85,19 +96,42 @@ class AddOutcomeRequest(BaseModel):
     mcp_url: str
     job_id: str
     statement: str
-    importance: float | None = Field(default=None, ge=1.0, le=10.0)
-    satisfaction: float | None = Field(default=None, ge=1.0, le=10.0)
+    importance: float | None = Field(None, ge=1.0, le=10.0)
+    satisfaction: float | None = Field(None, ge=1.0, le=10.0)
+    importance_n: int | None = Field(None, ge=1)
+    satisfaction_n: int | None = Field(None, ge=1)
+    score_method: ScoreMethod = "estimate"
+    note: str | None = Field(None, max_length=500)
     #: The step the capture names, so a queued capture keeps that association
     #: when it is replayed after the sidecar returns.
     step_id: str | None = None
-    #: The questions behind the score. Required when either score is set; a
-    #: score without it is refused by the MCP tool, and the by-hand HTTP path
-    #: records it as an unverified check rather than an interrogated one.
     claim_check: ClaimCheck | None = None
-    importance_n: int | None = Field(default=None, ge=1)
-    satisfaction_n: int | None = Field(default=None, ge=1)
-    score_method: Literal["estimate", "survey", "import"] = "estimate"
-    note: str | None = Field(default=None, max_length=500)
+
+
+class RejectedOptionRequest(BaseModel):
+    """One option a decision considered and turned down, with its reason."""
+
+    outcome_id: str = Field(min_length=1)
+    reason: str = ""
+
+
+class RecordDecisionRequest(BaseModel):
+    """Record a decision, optionally naming the one it supersedes."""
+
+    mcp_url: str = ""
+    job_id: str = Field(min_length=1)
+    chosen_outcome_ids: list[str] = Field(min_length=1)
+    rationale: str = Field(min_length=1)
+    decided_by: str = Field(min_length=1)
+    decided_at: str | None = None
+    rejected: list[RejectedOptionRequest] = Field(default_factory=list)
+    confidence: DecisionConfidence = DecisionConfidence.MEDIUM
+    supersedes: str | None = None
+    importance: float | None = Field(default=None, ge=1.0, le=10.0)
+    satisfaction: float | None = Field(default=None, ge=1.0, le=10.0)
+    #: The questions behind the score. Required when either score is set; a
+    #: score without it is refused by the MCP tool.
+    claim_check: ClaimCheck | None = None
 
 
 class CreateJobRequest(BaseModel):
@@ -124,11 +158,107 @@ class UpdateOutcomeRequest(BaseModel):
     statement: str | None = None
     importance: float | None = None
     satisfaction: float | None = None
-    importance_n: int | None = Field(default=None, ge=1)
-    satisfaction_n: int | None = Field(default=None, ge=1)
-    score_method: Literal["estimate", "survey", "import"] | None = None
-    note: str | None = Field(default=None, max_length=500)
+    importance_n: int | None = Field(None, ge=1)
+    satisfaction_n: int | None = Field(None, ge=1)
+    score_method: ScoreMethod | None = None
+    at: str | None = None
+    note: str | None = None
     mcp_url: str = ""
+
+
+class SetOutcomeValueRequest(BaseModel):
+    """Record what an opportunity is worth, with its unit and its basis.
+
+    ``estimate=None`` clears the value and its companions. A ``market`` or
+    ``pilot`` basis requires a ``source`` — enforced by the model, mirrored here.
+    """
+
+    estimate: float | None = Field(None, ge=0.0)
+    unit: ValueUnit | None = None
+    basis: ValueBasis = "estimate"
+    n: int | None = Field(None, ge=1)
+    source: str | None = Field(None, max_length=MAX_VALUE_SOURCE)
+    mcp_url: str = ""
+
+
+class ReviewDecisionRequest(BaseModel):
+    """Re-examine a past decision against today's numbers."""
+
+    decision_id: str = Field(min_length=1)
+    today: str | None = None
+    mcp_url: str = ""
+
+
+class RenderMemoRequest(BaseModel):
+    """Assemble the decision memo from what is already recorded."""
+
+    decision_id: str = Field(min_length=1)
+    format: Literal["md", "html"] = "md"
+    generated_at: str | None = None
+    mcp_url: str = ""
+
+
+class RecordBetRequest(BaseModel):
+    """Record a bet: a hypothesis with its baseline captured at creation."""
+
+    mcp_url: str = ""
+    decision_id: str = Field(min_length=1)
+    outcome_id: str = Field(min_length=1)
+    hypothesis: str = Field(min_length=1)
+    target: float
+    measure_by: str = Field(min_length=1)
+    baseline: float | None = None
+
+
+class AdvanceBetRequest(BaseModel):
+    """Advance a bet. The bet is named by the path, so it is not in the body."""
+
+    status: BetStatus
+    at: str | None = None
+    mcp_url: str = ""
+
+
+class SegmentOrigin(str, Enum):
+    """Where a segment came from: typed by hand, or accepted from a suggestion."""
+
+    MANUAL = "manual"
+    CANDIDATE = "candidate"
+
+
+class AddSegmentRequest(BaseModel):
+    """Create a segment from its member outcomes."""
+
+    mcp_url: str = ""
+    job_id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    criterion: str = Field(min_length=1)
+    outcome_ids: list[str] = Field(min_length=1)
+    notes: str | None = None
+    origin: SegmentOrigin = SegmentOrigin.MANUAL
+
+
+class AcceptSegmentCandidateRequest(BaseModel):
+    """Accept a suggested candidate, matched by its stable fingerprint."""
+
+    mcp_url: str = ""
+    job_id: str = Field(min_length=1)
+    fingerprint: str = Field(min_length=1)
+    name: str | None = None
+    criterion: str | None = None
+
+
+class ChooseStrategyRequest(BaseModel):
+    """Record a strategy for a segment."""
+
+    mcp_url: str = ""
+    kind: StrategyKind
+    rationale: str = Field(min_length=1)
+    expected_effect: str = Field(min_length=1)
+    chosen_at: str | None = None
+    rejected: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description='The paths this one beat: [{"kind": "disruptive", "why": "..."}]',
+    )
 
 
 class SignalActionRequest(BaseModel):
@@ -200,6 +330,53 @@ class UpdateCustomerOutcomeRequest(BaseModel):
     customer_value: CustomerValue | None = None
     business_value: BusinessValue | None = None
     step_id: str | None = None
+
+
+class ScoreItem(BaseModel):
+    """One outcome's scores in a batch pass.
+
+    ``importance`` and ``satisfaction`` are optional so a truly unscored
+    outcome — one whose pair is absent, not zero — can be restored to that
+    state. ``None`` means "no score", never a hidden default. ``why`` is the
+    optional note the scorer leaves with the number; it is not stored on the
+    outcome, but the endpoint echoes it back on the item result so a caller can
+    correlate a decision with the row that produced it.
+    """
+
+    outcome_id: str
+    importance: float | None = None
+    satisfaction: float | None = None
+    why: str | None = None
+
+
+class ImportInterviewRequest(BaseModel):
+    """One transcript handed to the shared importer from the thread.
+
+    The composer already holds the attachment's text, so the route takes text
+    plus metadata rather than a multipart upload — a second upload path would
+    double the refusal surface. ``filename`` and ``format`` are the metadata the
+    shared importer already accepts: the filename drives extension detection and
+    names the refusal, and ``format`` overrides detection for an extensionless
+    file. ``participant`` and ``role`` map onto the importer's
+    ``participant_label`` and ``participant_role``.
+    """
+
+    text: str
+    title: str = Field(min_length=1)
+    participant: str = Field(default="Participant", min_length=1)
+    role: str | None = None
+    job_id: str | None = None
+    filename: str | None = None
+    format: str | None = None
+    conducted_at: str | None = None
+    mcp_url: str = ""
+
+
+class ImportInterviewResponse(BaseModel):
+    """The interview the shared importer created, and its quote count."""
+
+    interview: Interview
+    quote_count: int
 
 
 class DecideCandidateRequest(BaseModel):
@@ -375,6 +552,27 @@ class MarketplaceSearchResponse(BaseModel):
     types: list[dict[str, object]] = Field(default_factory=list)
 
 
+class SearchHitOut(BaseModel):
+    kind: str
+    id: str
+    label: str
+    snippet: str
+    score: int
+
+
+class SearchGroupOut(BaseModel):
+    kind: str
+    label: str
+    hits: list[SearchHitOut] = Field(default_factory=list)
+
+
+class SearchResponseOut(BaseModel):
+    query: str
+    groups: list[SearchGroupOut] = Field(default_factory=list)
+    total: int = 0
+    truncated: bool = False
+
+
 class ConnectorOperationResponse(BaseModel):
     ok: bool
     name: str
@@ -453,6 +651,14 @@ class ConversationListResponse(BaseModel):
 
 class ConversationResponse(BaseModel):
     conversation: ConversationModel
+
+
+class ConversationPreferenceUpdate(BaseModel):
+    conversation_id: str | None = None
+
+
+class ConversationPreferenceResponse(BaseModel):
+    conversation_id: str | None = None
 
 
 class ClaimCitationOut(BaseModel):

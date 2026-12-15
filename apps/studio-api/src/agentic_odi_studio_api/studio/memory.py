@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 import threading
 import uuid
@@ -64,6 +65,8 @@ MAX_SUGGESTED_IN_CONTEXT = 10
 #: How many threads the history list carries. The switcher's full UI (#408)
 #: owns paging; this slice shows the recent ones and stops.
 MAX_CONVERSATIONS = 20
+
+_SYNTHESIZED_TURN_ID_RE = re.compile(r"^turn-(0|[1-9][0-9]*)$")
 
 
 class MemoryError(ValueError):
@@ -317,6 +320,11 @@ CREATE TABLE IF NOT EXISTS conversations (
     updated_at TEXT NOT NULL,
     head_id TEXT,
     archived INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS studio_preferences (
+    key TEXT PRIMARY KEY,
+    value TEXT
 );
 
 CREATE TABLE IF NOT EXISTS turns (
@@ -586,6 +594,24 @@ class StudioMemory:
                 self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             self._connection.close()
 
+    def get_preference(self, key: str) -> str | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT value FROM studio_preferences WHERE key = ?", (key,)
+            ).fetchone()
+            return None if row is None else row["value"]
+
+    def set_preference(self, key: str, value: str | None) -> None:
+        with self._lock, self._connection:
+            if value is None:
+                self._connection.execute("DELETE FROM studio_preferences WHERE key = ?", (key,))
+            else:
+                self._connection.execute(
+                    "INSERT INTO studio_preferences (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, value),
+                )
+
     def checkpoint(self, mode: str = "TRUNCATE") -> None:
         """Fold the write-ahead log back into the database file."""
         with self._lock:
@@ -695,6 +721,9 @@ class StudioMemory:
                 if existing_turn is not None:
                     return int(existing_turn[0])
 
+            if parent_id is not None and not self._turn_exists(conversation_id, parent_id):
+                raise MemoryError(f"unknown parent turn: {parent_id}")
+
             cursor = self._connection.execute(
                 "INSERT INTO turns "
                 "(conversation_id, role, content, created_at, message_id, parent_id, parts) "
@@ -739,8 +768,22 @@ class StudioMemory:
         The turn itself is accepted as well as its row id, because a caller
         that just stored one holds the object and not the number.
         """
-        turn_id = turn if isinstance(turn, int) else turn.id
+        if isinstance(turn, bool):
+            raise MemoryError("turn must be a row id or Turn, not a boolean")
+        if isinstance(turn, int):
+            turn_id = turn
+        elif isinstance(turn, Turn):
+            turn_id = turn.id
+        else:
+            raise MemoryError("turn must be a row id or Turn")
+        if isinstance(turn_id, bool) or not isinstance(turn_id, int):
+            raise MemoryError("turn id must be an integer")
         with self._lock, self._connection:
+            exists = self._connection.execute(
+                "SELECT 1 FROM turns WHERE id = ?", (turn_id,)
+            ).fetchone()
+            if exists is None:
+                raise MemoryError(f"unknown turn: {turn_id}")
             self._connection.execute("DELETE FROM turn_citations WHERE turn_id = ?", (turn_id,))
             for claim in claims:
                 ids = [snapshot.id for snapshot in claim.evidence]
@@ -820,11 +863,35 @@ class StudioMemory:
             ).fetchone()
             if exists is None:
                 raise ConversationNotFoundError(conversation_id)
+            if head_id is not None and not self._turn_exists(conversation_id, head_id):
+                raise MemoryError(f"unknown head turn: {head_id}")
             self._connection.execute(
                 "UPDATE conversations SET head_id = ?, updated_at = ? WHERE id = ?",
                 (head_id, now, conversation_id),
             )
         return self._updated_conversation(conversation_id)
+
+    def _turn_exists(self, conversation_id: str, turn_ref: str) -> bool:
+        """Return whether ``turn_ref`` resolves to a turn in ``conversation_id``.
+
+        Matches a stored ``message_id`` or the synthesized ``turn-<row id>``
+        that :meth:`conversation_tree` exposes for legacy rows without one.
+        """
+        row = self._connection.execute(
+            "SELECT 1 FROM turns WHERE conversation_id = ? AND message_id = ? LIMIT 1",
+            (conversation_id, turn_ref),
+        ).fetchone()
+        if row is not None:
+            return True
+        match = _SYNTHESIZED_TURN_ID_RE.fullmatch(turn_ref)
+        if match is None:
+            return False
+        legacy = self._connection.execute(
+            "SELECT 1 FROM turns WHERE conversation_id = ? AND id = ? AND message_id IS NULL "
+            "LIMIT 1",
+            (conversation_id, int(match.group(1))),
+        ).fetchone()
+        return legacy is not None
 
     def update_title(self, conversation_id: str, title: str) -> Conversation:
         now = _now()
