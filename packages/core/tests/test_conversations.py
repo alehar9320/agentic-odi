@@ -179,6 +179,29 @@ def test_the_tail_of_a_long_thread_is_what_a_reload_needs(tmp_path) -> None:
     assert [message.content for message in before] == ["turn 1", "turn 2"]
 
 
+def test_thread_zero_limit_is_empty(service: ODIService) -> None:
+    conversation = service.start_conversation()
+    service.append_message(conversation.id, "user", "hello")
+
+    assert service.conversation_thread(conversation.id, limit=0) == []
+
+
+def test_thread_rejects_a_negative_limit(service: ODIService) -> None:
+    conversation = service.start_conversation()
+    service.append_message(conversation.id, "user", "hello")
+
+    with pytest.raises(ValueError, match="limit must be >= 0"):
+        service.conversation_thread(conversation.id, limit=-2)
+
+
+def test_thread_rejects_an_unknown_before_cursor(service: ODIService) -> None:
+    conversation = service.start_conversation()
+    service.append_message(conversation.id, "user", "hello")
+
+    with pytest.raises(ValueError, match="unknown message"):
+        service.conversation_thread(conversation.id, limit=2, before="nope")
+
+
 def test_writes_carried_the_local_workspace_and_device(tmp_path) -> None:
     repo = SQLiteRepository(str(tmp_path / "odi.db"), workspace_id="acme", device_id="device-a")
     service = ODIService(repo)

@@ -13,6 +13,9 @@ from agentic_odi_cli.doctor import (
     Check,
     Report,
     _redact,
+    _redact_userinfo,
+    _url_host,
+    _url_port,
     check_db_integrity,
     check_db_path,
     find_repo_root,
@@ -97,6 +100,152 @@ def test_api_key_never_appears_and_url_userinfo_is_redacted(monkeypatch):
     assert secret not in result.stderr
     assert "user" not in _redact("https://user:pass@example.com/mcp")
     assert "pass" not in _redact("https://user:pass@example.com/mcp")
+
+
+def test_redact_scrubs_secret_query_params_in_bare_urls(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    cleaned = _redact("https://mcp.example.com/mcp?exaApiKey=SUPERSECRET&x=1")
+
+    assert "SUPERSECRET" not in cleaned
+    assert "exaApiKey=***" in cleaned
+    assert "x=1" in cleaned
+
+
+def test_redact_scrubs_secret_query_params_inside_sentences(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    cleaned = _redact("failed at https://mcp.example.com/mcp?api_key=SUPERSECRET&x=1 end")
+
+    assert "SUPERSECRET" not in cleaned
+    assert "api_key=***" in cleaned
+    assert "x=1" in cleaned
+
+
+def test_redact_scrubs_userinfo_and_query_token_together(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    cleaned = _redact("https://user:pass@example.com/mcp?token=SUPERSECRET")
+
+    assert "pass" not in cleaned
+    assert "SUPERSECRET" not in cleaned
+    assert "***@" in cleaned
+
+
+def test_redact_scrubs_secret_fragment_params(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    cleaned = _redact("https://example.com/mcp#access_token=SUPERSECRET")
+
+    assert "SUPERSECRET" not in cleaned
+    assert "access_token=***" in cleaned
+
+
+def test_redact_preserves_non_secret_query_params(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+    text = "https://example.com/mcp?monkey=banana&author=someone&x=1"
+
+    assert _redact(text) == text
+
+
+def test_redact_still_replaces_the_env_secret_value(monkeypatch):
+    monkeypatch.setenv("AGENTIC_ODI_API_KEY", "env-secret-value")
+
+    assert _redact("key is env-secret-value ok") == "key is *** ok"
+
+
+def test_redact_survives_a_bare_malformed_ipv6_url() -> None:
+    assert _redact_userinfo("http://user:pass@[::1") == "http://***@[::1"
+    redacted = _redact("http://user:pass@[::1")
+    assert redacted == "http://***@[::1"
+    assert "pass" not in redacted
+
+
+def test_check_dict_survives_a_bare_malformed_ipv6_detail() -> None:
+    check = Check(id="x", status="fail", summary="probe", detail="http://user:pass@[::1")
+
+    assert check.as_dict()["detail"] == "http://***@[::1"
+
+
+def test_redact_still_handles_valid_and_embedded_ipv6_urls() -> None:
+    assert _redact("http://user:pass@[::1]/v1") == "http://***@[::1]/v1"
+    assert _redact("failed at http://user:pass@[::1 refused") == "failed at http://***@[::1 refused"
+
+
+def test_redact_scrubs_secrets_on_malformed_ipv6_urls_with_params() -> None:
+    assert (
+        _redact("http://user:pass@[::1?token=SUPERSECRET&x=1#access_token=FRAG")
+        == "http://***@[::1?token=***&x=1#access_token=***"
+    )
+    assert _redact("http://[::1#access_token=FRAG") == "http://[::1#access_token=***"
+
+
+def test_get_reports_http_error_status_as_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None: doctor.httpx.Response(500, json={"error": {"message": "boom"}}),
+    )
+
+    ok, payload = doctor._get("http://x/health", 0.1)
+
+    assert ok is False
+    assert payload == {"error": {"message": "boom"}}
+
+
+def test_get_reports_success_status(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None: doctor.httpx.Response(200, json={"status": "ok"}),
+    )
+
+    assert doctor._get("http://x/health", 0.1) == (True, {"status": "ok"})
+
+
+def test_get_reports_text_error_body_as_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None: doctor.httpx.Response(404, text="nope"),
+    )
+
+    assert doctor._get("http://x/health", 0.1) == (False, "nope")
+
+
+def test_post_reports_http_error_status_as_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None: doctor.httpx.Response(503, json={"healthy": False}),
+    )
+
+    ok, payload = doctor._post("http://x/api/health/llm", {}, 0.1)
+
+    assert ok is False
+    assert payload == {"healthy": False}
+
+
+def test_post_reports_success_status(monkeypatch) -> None:
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None: doctor.httpx.Response(200, json={"healthy": True}),
+    )
+
+    assert doctor._post("http://x/api/health/llm", {}, 0.1) == (True, {"healthy": True})
+
+
+def test_url_helpers_tolerate_malformed_bracketed_hosts() -> None:
+    assert _url_port("http://[::1/mcp") is None
+    assert _url_host("http://[::1/mcp") is None
+
+
+def test_url_helpers_parse_valid_urls() -> None:
+    assert _url_port("http://localhost:8000/mcp") == 8000
+    assert _url_host("http://localhost:8000/mcp") == "localhost"
+    assert _url_port("https://example.com/mcp") == 443
+    assert _url_port("http://[::1]:99999/mcp") is None
 
 
 def test_unknown_flag_is_a_usage_error():
@@ -414,9 +563,10 @@ def test_paths_writable_names_the_directory_that_fails(monkeypatch, tmp_path):
 
 
 class _Response:
-    def __init__(self, payload, *, text="plain"):
+    def __init__(self, payload, *, text="plain", status_code=200):
         self._payload = payload
         self.text = text
+        self.status_code = status_code
 
     def json(self):
         if self._payload is None:
