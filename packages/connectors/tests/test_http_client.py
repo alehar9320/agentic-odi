@@ -170,3 +170,18 @@ async def test_request_bytes_does_not_follow_redirects() -> None:
 
     assert status == 302
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_env_proxy_is_preserved_for_default_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:8443")
+
+    async with new_http_client() as default_client:
+        assert any("https://" in str(pattern.pattern) for pattern in default_client.client._mounts)
+
+    async with ConnectorHTTPClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200))
+    ) as mocked:
+        assert mocked.client._mounts == {}

@@ -106,7 +106,7 @@ beforeEach(() => {
 });
 
 describe("SettingsPanel sections", () => {
-  it("offers six named sections in order and opens Model first", () => {
+  it("offers seven named sections in order and opens Model first", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext());
 
     renderPanel();
@@ -116,7 +116,15 @@ describe("SettingsPanel sections", () => {
       within(index)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["Profile", "Model", "Connections", "Data", "Updates", "About"]);
+    ).toEqual([
+      "Profile",
+      "Model",
+      "Appearance",
+      "Connections",
+      "Data",
+      "Updates",
+      "About",
+    ]);
     expect(within(index).getByRole("button", { name: "Model" })).toHaveAttribute(
       "aria-current",
       "true",
@@ -151,7 +159,7 @@ describe("SettingsPanel sections", () => {
 
   it("falls back to Model when the stored section is no longer one", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext());
-    window.localStorage.setItem("studio.settings.section", "settings-appearance");
+    window.localStorage.setItem("studio.settings.section", "settings-retired");
 
     renderPanel();
 
