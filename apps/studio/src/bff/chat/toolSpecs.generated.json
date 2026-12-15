@@ -1,0 +1,662 @@
+[
+  {
+    "name": "accept_candidate",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "accept_segment_candidate",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_alternative",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_customer_outcome",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_evidence",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_interview",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_job",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_outcome",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_quote",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_segment",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_solution",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_step",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "add_theme",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "advance_bet",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "approve_proposal",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "assign_theme",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "cancel_scheduled_work",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "choose_strategy",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "commit_survey_import",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "compare_outcomes",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "compute_opportunity",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "delete_alternative",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "delete_candidate",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "delete_customer_outcome",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "delete_evidence",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "delete_interview",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "delete_job",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "delete_outcome",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "delete_segment",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "delete_step",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "delete_theme",
+    "effect": "destructive",
+    "needs_consent": true
+  },
+  {
+    "name": "dismiss_signal",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "evaluate_outcome",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "explain_opportunity",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "extract_candidates",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "get_alternative",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_bet",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_brief",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_candidate",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_capabilities",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_capabilities_manifest",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_customer_outcome",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_decision",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_evidence",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_has_existing_solution",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_health",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_interview",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_job",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_job_map",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_jobs",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_measurement",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_odi_framework_guidelines",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_odi_schema",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_outcome",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_outcome_alignments",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_outcome_alternatives",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_outcome_delta",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_outcome_history",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_outcome_inputs",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_outcome_interval",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_outcome_score",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_outcomes",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_roadmap",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_scheduled_work",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_segment",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_segment_profile",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_segments",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_step",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_strategy",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_survey_import_plan",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_theme_rollup",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "get_traceability_report",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "import_survey",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "import_transcript",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "link_alternative",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "link_outcome",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "links_add",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "links_list",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "links_remove",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "links_suggest",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "links_traverse",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_alternative_links",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_alternatives",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_bets",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_candidates",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_customer_outcomes",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_decisions",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_evidence",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_interviews",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_proposals",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_quotes",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_scheduled_work",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_segments",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_signals",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_solutions",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_strategies",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_studies",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_theme_rollups",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "list_themes",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "mark_signal_read",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "merge_candidate",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "merge_candidates",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "open_study",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "promote_evidence",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "propose_outcome",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "propose_strategy",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "rank_outcomes",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "record_bet",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "record_decision",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "reject_candidate",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "reject_proposal",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "rename_theme",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "render_memo",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "render_stakeholder_message",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "review_decision",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "schedule_work",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "search_outcomes",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "segment_market",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "set_outcome_value",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "suggest_duplicate_candidates",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "suggest_segments",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
+    "name": "track_bet",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "trigger_scheduled_work",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "unassign_theme",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "unlink_alternative",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "unlink_outcome",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "update_candidate",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "update_customer_outcome",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "update_job",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "update_outcome",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "update_solution",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "update_step",
+    "effect": "write",
+    "needs_consent": true
+  }
+]
