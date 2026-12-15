@@ -24,6 +24,12 @@ def _openai_reporting(ids: list[str], monkeypatch) -> None:
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
 
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc: Any) -> None:
+            return None
+
     monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
 
@@ -54,6 +60,12 @@ def test_list_models_reports_a_failed_probe_as_a_message(monkeypatch) -> None:
     class _FakeOpenAI:
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc: Any) -> None:
+            return None
 
     monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
