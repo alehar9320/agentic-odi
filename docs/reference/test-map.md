@@ -214,7 +214,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/BannerStack.test.tsx` | Scope to the banner itself: Radix also renders its own `role="status"` |
 | `apps/studio/src/banners/BannerStack.visual.test.tsx` | The build table would otherwise name this `BannerStack.visual` after the test |
 | `apps/studio/src/banners/BannerToasts.test.tsx` | — |
-| `apps/studio/src/banners/catalog.test.ts` | A persistent banner with no key would dedupe by kind only; the copy has to |
+| `apps/studio/src/banners/catalog.test.ts` | A studio with no model chosen is the product working: the turn is carried |
 | `apps/studio/src/banners/store.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
