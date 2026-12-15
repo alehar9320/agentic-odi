@@ -19,6 +19,7 @@ import { LeftDrawer } from "./components/layout/LeftDrawer";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
+import { SearchBox } from "./components/search/SearchBox";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
 import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
@@ -69,6 +70,7 @@ function StudioShell() {
     stopStreaming,
     bootError,
     recheckBoot,
+    navigateTo,
     conversationId,
     conversations,
     messages,
@@ -193,6 +195,7 @@ function StudioShell() {
     closeRightDrawer();
     closeSetup();
     closeCustomize();
+    navigateTo({ name: "home" }, true);
   }
 
   function newThread(options?: { stop?: boolean }) {
@@ -200,6 +203,7 @@ function StudioShell() {
     closeRightDrawer();
     closeSetup();
     closeCustomize();
+    navigateTo({ name: "home" }, true);
   }
 
   // One listener for the keys the whole room shares. The composer registers
@@ -389,6 +393,7 @@ function StudioShell() {
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <ConnectorSuggestionModal />
+      <SearchBox />
     </div>
   );
 }

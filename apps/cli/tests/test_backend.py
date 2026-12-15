@@ -43,6 +43,73 @@ def _add_args(job_id: str = "job-1") -> dict:
     }
 
 
+def _seed_sort_job(tmp_path) -> LocalBackend:
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    _seed_job(backend)
+    rows = [
+        ("Minimize the time it takes to alpha task when onboarding", 5.0),
+        ("Minimize the time it takes to zebra task when onboarding", 9.0),
+        ("Minimize the time it takes to mango task when onboarding", 7.0),
+    ]
+    for statement, importance in rows:
+        backend.call(
+            "add_outcome",
+            {
+                "job_id": "job-1",
+                "statement": statement,
+                "importance": importance,
+                "satisfaction": 1.0,
+            },
+        )
+    return backend
+
+
+def test_local_backend_get_outcomes_insertion_sort_keeps_insertion_order(tmp_path):
+    backend = _seed_sort_job(tmp_path)
+
+    listed = backend.call("get_outcomes", {"job_id": "job-1", "sort": "insertion"})
+
+    assert [item["statement"].split()[6] for item in listed] == ["alpha", "zebra", "mango"]
+
+
+def test_local_backend_get_outcomes_insertion_sort_limit_keeps_first_inserted(tmp_path):
+    backend = _seed_sort_job(tmp_path)
+
+    listed = backend.call("get_outcomes", {"job_id": "job-1", "sort": "insertion", "limit": 1})
+
+    assert [item["statement"].split()[6] for item in listed] == ["alpha"]
+
+
+def test_local_backend_get_outcomes_unknown_sort_raises_backend_error(tmp_path):
+    backend = _seed_sort_job(tmp_path)
+
+    with pytest.raises(BackendError, match="Unknown outcome sort: bogus"):
+        backend.call("get_outcomes", {"job_id": "job-1", "sort": "bogus"})
+
+
+def test_list_candidates_honours_interview_filter_in_extracted_branch(tmp_path):
+    from agentic_odi_core.models import ExtractedCandidate
+
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    _seed_job(backend)
+    for interview_id, quote_id in (("IV-A", "q-a"), ("IV-B", "q-b")):
+        backend.service.repo.add_extracted_candidate(
+            ExtractedCandidate(
+                quote_id=quote_id,
+                quote_text="text " + quote_id,
+                interview_id=interview_id,
+                job_id="job-1",
+                statement="Minimize the time to do x",
+            )
+        )
+
+    scoped = backend.call("list_candidates", {"interview_id": "IV-A", "job_id": "job-1"})
+    assert [item["quote_id"] for item in scoped] == ["q-a"]
+
+    contradictory = backend.call("list_candidates", {"quote_id": "q-a", "interview_id": "IV-B"})
+    assert contradictory == []
+
+
 def test_local_backend_round_trips_customer_outcomes(tmp_path):
     backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
     _seed_job(backend)
@@ -410,6 +477,44 @@ def test_local_backend_reports_an_over_long_note_as_a_note_error(tmp_path):
     assert len(history) == 1
 
 
+def test_local_backend_adds_an_outcome_that_carries_no_scores(tmp_path):
+    # A row captured before anyone scored it is legal through the service and the MCP tool;
+    # the local backend had been reading both scores as required keys.
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    job_id = backend.call("add_job", {"name": "Job"})["id"]
+
+    created = backend.call(
+        "add_outcome",
+        {
+            "job_id": job_id,
+            "statement": "Minimize the time to ship a release when the build is green",
+        },
+    )
+
+    assert created["importance"] is None
+    assert created["satisfaction"] is None
+    assert created["opportunity_score"] is None
+    assert created["claim_check"] is None
+
+
+def test_local_backend_adds_an_outcome_with_one_score(tmp_path):
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+    job_id = backend.call("add_job", {"name": "Job"})["id"]
+
+    created = backend.call(
+        "add_outcome",
+        {
+            "job_id": job_id,
+            "statement": "Minimize the time to ship a release when the build is green",
+            "importance": 7.0,
+        },
+    )
+
+    assert created["importance"] == 7.0
+    assert created["satisfaction"] is None
+    assert created["opportunity_score"] is None
+
+
 def test_local_backend_update_customer_outcome_folds_value_metrics(tmp_path):
     backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
     job_id = backend.call("add_job", {"name": "Job"})["id"]
@@ -503,6 +608,19 @@ def test_evaluate_outcome_job_error_surfaces_as_a_backend_error():
 
     with pytest.raises(BackendError, match="Job not found: missing"):
         _parse_remote("evaluate_outcome", "Job not found: missing")
+
+
+def test_local_backend_evaluate_outcome_missing_job_raises_backend_error(tmp_path):
+    backend = LocalBackend(db_path=str(tmp_path / "odi.db"))
+
+    with pytest.raises(BackendError, match="Job not found: missing"):
+        backend.call(
+            "evaluate_outcome",
+            {
+                "statement": "Minimize the time to publish when a plugin is ready.",
+                "job_id": "missing",
+            },
+        )
 
 
 def test_local_backend_get_outcome_interval_reports_a_no_band(tmp_path):

@@ -28,7 +28,8 @@ def _parse_field(field: str, lo: int, hi: int) -> set[int]:
         if not part:
             raise ValueError("empty cron field")
         step = 1
-        if "/" in part:
+        has_step = "/" in part
+        if has_step:
             base, step_s = part.split("/", 1)
             step = int(step_s)
             if step <= 0:
@@ -41,10 +42,9 @@ def _parse_field(field: str, lo: int, hi: int) -> set[int]:
             a, b = base.split("-", 1)
             start, end = int(a), int(b)
         else:
-            if base == "*":
-                start, end = lo, hi
-            else:
-                start = end = int(base)
+            # Standard cron: N/step strides from N to the field maximum.
+            start = int(base)
+            end = hi if has_step else start
         if start < lo or end > hi or start > end:
             raise ValueError("cron field out of range")
         for v in range(start, end + 1, step):
@@ -114,6 +114,20 @@ def _parse_relative(expr: str) -> timedelta:
     return total
 
 
+def _looks_like_iso(expr: str) -> bool:
+    """True for strings shaped like a date/timestamp attempt, never cron."""
+    if "T" in expr:
+        return True
+    return (
+        len(expr) >= 10
+        and expr[:4].isdigit()
+        and expr[4:5] == "-"
+        and expr[5:7].isdigit()
+        and expr[7:8] == "-"
+        and expr[8:10].isdigit()
+    )
+
+
 def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
     if now is None:
         now = datetime.now(timezone.utc)
@@ -123,17 +137,25 @@ def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
     if expr in _CRON_ALIASES:
         expr = _CRON_ALIASES[expr]
     if expr.startswith("+"):
-        return now + _parse_relative(expr)
-    # ISO timestamp
+        try:
+            return now + _parse_relative(expr)
+        except OverflowError as exc:
+            raise ValueError(f"relative schedule expression out of range: {expression!r}") from exc
+    # ISO timestamp: probe first, verdict second. Only a parse failure may
+    # fall through to cron; a parsed timestamp decides here, so a past time
+    # raises its own error instead of being swallowed into a cron complaint.
     try:
         dt = datetime.fromisoformat(expr.replace("Z", "+00:00"))
+    except ValueError:
+        dt = None
+    if dt is not None:
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         if dt <= now:
             raise ValueError("schedule time is in the past")
         return dt.astimezone(timezone.utc)
-    except ValueError:
-        pass
+    if _looks_like_iso(expr):
+        raise ValueError(f"invalid ISO-8601 timestamp: {expr!r}")
     # cron
     parsed = _parse_cron(expr)
     candidate = now.replace(second=0, microsecond=0, tzinfo=timezone.utc) + timedelta(minutes=1)
