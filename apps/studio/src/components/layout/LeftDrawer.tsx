@@ -17,11 +17,11 @@ import {
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { PRODUCT_NAME, versionLabel } from "../../lib/brand";
+import { LOCAL_MODE_LABEL, PRODUCT_NAME, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
 import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } from "../../lib/modelEndpoint";
 import { formatRelativeTime, groupByDay } from "../../lib/relativeTime";
-import { resolveTheme } from "../../lib/theme";
+import { useSettings } from "../../state/settings/SettingsContext";
 import { formatRetryCountdown } from "../../state/probeBreaker";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
@@ -107,7 +107,7 @@ export function LeftDrawer({
   const openTour = onboarding?.openTour ?? (() => {});
   const { enabled: guidedTourEnabled, startGuidedTour } = useGuidedTour();
   const update = useUpdateSnapshot();
-  const theme = resolveTheme(settings.theme);
+  const { theme } = useSettings();
   const nextTheme = theme === "dark" ? "light" : "dark";
   // The row that has been asked to confirm its own deletion, and the row whose
   // delete is in flight. Both are ids, not indexes: the list re-reads after a
@@ -377,19 +377,26 @@ export function LeftDrawer({
   // lie: say when the next try is, not that one is happening (#536).
   const retryCountdown =
     probeRetry.state === "open" ? formatRetryCountdown(probeRetry.retryInMs) : null;
+  // One phrase for "no model connected, answering from this device" (#698 D35).
+  // Both the measured and the not-yet-measured case read LOCAL_MODE_LABEL, so
+  // the bar never invents a synonym for what the banner and hint already say.
   const status =
     retryCountdown !== null
       ? retryCountdown
       : llmHealth.healthy === true
         ? "Live"
         : llmHealth.healthy === false
-          ? "Local mode"
+          ? LOCAL_MODE_LABEL
           : endpointConfigured || sidecarReachable === true
             ? "Connecting"
-            : "Local";
+            : LOCAL_MODE_LABEL;
   const statusDetail = deviceOnly
     ? "local endpoint, not reachable from this page"
-    : status === "Local" ? "Answering from your device. No model connected." : llmHealth.message;
+    : llmHealth.healthy === false
+      ? llmHealth.message
+      : status === LOCAL_MODE_LABEL
+        ? "Answering from your device. No model connected."
+        : llmHealth.message;
   const updateReady = update.phase === "ready";
   const versionText = updateReady
     ? "Update ready"
@@ -688,7 +695,7 @@ export function LeftDrawer({
         >
           <StatusDot
             tone={
-              retryCountdown !== null || status === "Local mode"
+              retryCountdown !== null || status === LOCAL_MODE_LABEL
                 ? "warn"
                 : status === "Connecting"
                   ? "unknown"
