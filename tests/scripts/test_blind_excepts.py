@@ -180,7 +180,7 @@ def _modules() -> list[Path]:
     found: list[Path] = []
     for root in SCAN_ROOTS:
         for path in (REPO_ROOT / root).rglob("*.py"):
-            if SKIP_DIRS.isdisjoint(path.parts):
+            if SKIP_DIRS.isdisjoint(path.relative_to(REPO_ROOT).parts):
                 found.append(path)
     return sorted(found)
 

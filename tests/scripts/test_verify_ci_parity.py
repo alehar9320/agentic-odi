@@ -123,10 +123,21 @@ def test_a_python_diff_runs_the_format_check_it_used_to_skip() -> None:
 
 def test_a_scripts_only_diff_runs_the_security_scan() -> None:
     """``scripts/`` is the highest-privilege automation and used to be skipped."""
-    names = _names(verify.plan_changed(["scripts/pr_guards.py"]))
+    steps = verify.plan_changed(["scripts/pr_guards.py"])
+    bandit = next(step for step in steps if step.name == "bandit (apps + packages + scripts)")
 
-    assert "bandit (apps + packages + scripts)" in names
-    assert "ruff check (touched paths)" in names
+    assert bandit.argv == (
+        "uv",
+        "run",
+        "bandit",
+        "-c",
+        "pyproject.toml",
+        "-r",
+        "apps",
+        "packages",
+        "scripts",
+    )
+    assert "ruff check (touched paths)" in _names(steps)
 
 
 def test_a_docs_only_diff_runs_the_invariant_checks() -> None:

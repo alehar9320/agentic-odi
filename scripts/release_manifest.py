@@ -279,17 +279,35 @@ def _cmd_write(args: argparse.Namespace) -> int:
     return 0
 
 
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects to any scheme other than https before following them."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: object,
+        code: int,
+        msg: str,
+        headers: object,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise ValueError(f"refusing a non-https release redirect: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)  # type: ignore[arg-type]
+
+
 def _open_url(url: str, *, method: str | None = None, timeout: float = 20):
-    """Open a release URL, refusing every scheme but https.
+    """Open a release URL, refusing every scheme but https (including redirects).
 
     The URL is data read from a manifest, so a tampered one could otherwise ask
-    for ``file:`` and read the runner's filesystem.
+    for ``file:`` and read the runner's filesystem, or downgrade via a 302.
     """
     if urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError(f"refusing a non-https release URL: {url}")
     target = urllib.request.Request(url, method=method) if method else url
-    # https is enforced immediately above; urlopen is the only reader here.
-    return urllib.request.urlopen(target, timeout=timeout)  # noqa: S310  # nosec B310
+    opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler)
+    # https is enforced immediately above and on every redirect hop.
+    return opener.open(target, timeout=timeout)  # noqa: S310  # nosec B310
 
 
 def _fetch_manifest(url: str) -> dict:
