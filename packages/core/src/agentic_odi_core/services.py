@@ -10,7 +10,8 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Literal, TypeVar
+from functools import wraps
+from typing import Any, Literal, TypeVar, cast
 
 from pydantic import ValidationError as PydanticValidationError
 
@@ -110,12 +111,14 @@ from agentic_odi_core.models import (
     StrategyKind,
     Study,
     StudyStatus,
+    Theme,
     ValueBasis,
     ValueUnit,
     compute_opportunity_score,
     confidence_weighted_inputs,
     utc_now_iso,
 )
+from agentic_odi_core.query import OutcomeQuery, search_outcomes
 from agentic_odi_core.repository import (
     Repository,
     compute_promotion_fingerprint,
@@ -137,6 +140,7 @@ from agentic_odi_core.similarity import DUPLICATE_THRESHOLD, find_duplicate_grou
 from agentic_odi_core.stats import DEFAULT_SEED, opportunity_interval
 from agentic_odi_core.strategy import propose_strategy as build_strategy
 from agentic_odi_core.survey import SurveyPlan, aggregate_survey, parse_survey, plan_survey
+from agentic_odi_core.theme_tree import ThemeRollup, build_rollup, tree_order
 from agentic_odi_core.traceability import (
     Objective,
     TraceabilityReport,
@@ -158,8 +162,26 @@ from agentic_odi_core.trust import (
 #: The two artifacts that carry a derivation stamp and a read-time ``stale`` flag.
 _Artifact = TypeVar("_Artifact", Segment, Strategy)
 
+_Method = TypeVar("_Method", bound=Callable[..., Any])
+
 
 log = logging.getLogger(__name__)
+
+
+def _transactional(method: _Method) -> _Method:
+    """Run a multi-event write as one atomic unit on the repository.
+
+    A workflow that writes several records through the repository would
+    otherwise leave the first ones behind when a later one fails. The
+    repository's ``transaction()`` makes the whole block all-or-nothing.
+    """
+
+    @wraps(method)
+    def wrapper(self: ODIService, *args: Any, **kwargs: Any) -> Any:
+        with self.repo.transaction():
+            return method(self, *args, **kwargs)
+
+    return cast(_Method, wrapper)
 
 
 class JobNotFoundError(NotFoundError):
@@ -276,6 +298,14 @@ class StrategyNotFoundError(NotFoundError, ValueError):
     def __init__(self, strategy_id: str, hint: str | None = None) -> None:
         self.strategy_id = strategy_id
         super().__init__(strategy_id, "strategy", hint)
+
+
+class ThemeNotFoundError(NotFoundError, ValueError):
+    """Raised when a theme id does not resolve."""
+
+    def __init__(self, theme_id: str, hint: str | None = None) -> None:
+        self.theme_id = theme_id
+        super().__init__(theme_id, "theme", hint)
 
 
 class NoStrategyEvidenceError(ValidationError):
@@ -894,6 +924,7 @@ class ODIService:
         if not ok:
             raise StepNotFoundError(step_id)
 
+    @_transactional
     def update_outcome(
         self,
         outcome_id: str,
@@ -924,6 +955,13 @@ class ODIService:
         _validate_snapshot_note(note)
         require_outcome_statement(statement)
         updates = dict(updates)
+        # Validate a claim check exactly as add_outcome does: an update is a
+        # second write path to the same provenance field, and skipping this
+        # let blank answers persist as verified (round 57). Only the incoming
+        # value is judged: a row stored before this guard (blank answer and
+        # all) must stay editable so it can be corrected or rescored.
+        if "claim_check" in updates:
+            updates["claim_check"] = require_claim_check(updates["claim_check"])
         trace = self._resolve_objective_links(updates.pop("objectives", None))
         if trace is not None:
             updates["trace"] = trace
@@ -972,6 +1010,26 @@ class ODIService:
                 # band for a score that no longer exists, so they go with it.
                 if existing.opportunity_low is not None:
                     self.repo.delete_survey_input_set(outcome_id)
+        theme_ids = updates.get("theme_ids")
+        if theme_ids is None and updates.get("job_id", existing.job_id) != existing.job_id:
+            #: A move carries the memberships along, so re-check the ones it
+            #: already holds: a theme of the old job would outlive the move.
+            theme_ids = existing.theme_ids
+        if theme_ids is not None:
+            #: Judge the scope against the job the outcome has after this write,
+            #: not the one it has stored: the same call may move it to another
+            #: job, and only the job it ends up in decides which themes it may
+            #: join.
+            resulting_job_id = updates.get("job_id", existing.job_id)
+            for theme_id in theme_ids:
+                theme = self.repo.get_theme(theme_id)
+                if theme is None:
+                    raise ThemeNotFoundError(theme_id)
+                if theme.job_id is not None and theme.job_id != resulting_job_id:
+                    raise ValidationError(
+                        f"Theme {theme_id} organizes job {theme.job_id}, not the outcome's job "
+                        f"{resulting_job_id}; an outcome may only join a theme in its scope."
+                    )
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
             raise OutcomeNotFoundError(outcome_id)
@@ -1185,6 +1243,7 @@ class ODIService:
         plan = self.get_survey_import_plan(rows, confirmed_matches=confirmed_matches)
         return self.commit_survey_plan(plan)
 
+    @_transactional
     def commit_survey_plan(self, plan: SurveyPlan) -> dict[str, Outcome]:
         """Write an already-reviewed, fully-accepted plan (B2.2).
 
@@ -1225,6 +1284,7 @@ class ODIService:
             )
         return updated
 
+    @_transactional
     def import_survey(
         self,
         rows: list[dict[str, Any]],
@@ -1602,6 +1662,57 @@ class ODIService:
                 f"Study {study_id} belongs to job {study.job_id}, not the outcome's job "
                 f"{outcome.job_id}; an outcome may only join a study of its own job."
             )
+
+    def search_outcomes(
+        self,
+        text: str | None = None,
+        stage: str | None = None,
+        theme_ids: list[str] | None = None,
+        confidence: str | None = None,
+        tags: list[str] | None = None,
+        min_score: float | None = None,
+        max_score: float | None = None,
+        job_id: str | None = None,
+        sort: str = "opportunity_score",
+        include_children: bool = False,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Narrow the library through the shared query, writing nothing.
+
+        This is the composition point for the CLI, the API, and later bulk
+        edit and saved views: same parameters in, same ids, total, and facet
+        counts out on every surface.
+        """
+        if job_id is not None and self.repo.get_job(job_id) is None:
+            raise JobNotFoundError(job_id)
+        #: A dataclass is not a validator, so bounds arriving as prose are
+        #: caught where they first have to behave like a number.
+        for name, bound in (("min_score", min_score), ("max_score", max_score)):
+            if bound is not None:
+                try:
+                    float(bound)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(f"{name} must be a number: {exc}") from exc
+        #: ``page()`` guards the slice with a bare ValueError, which every caller
+        #: facing a surface would report as an internal failure. A nonsensical
+        #: number is a bad request, so it arrives as the established error here.
+        for name, number in (("limit", limit), ("offset", offset)):
+            if number is not None and number < 0:
+                raise ValueOutOfRangeError(f"{name} must be >= 0")
+        query = OutcomeQuery(
+            text=text,
+            stage=str(stage) if stage is not None else None,
+            theme_ids=list(theme_ids or []),
+            confidence=confidence,
+            tags=list(tags or []),
+            min_score=min_score,
+            max_score=max_score,
+            job_id=job_id,
+            sort=sort,
+            include_children=include_children,
+        )
+        return search_outcomes(self.repo, query, limit, offset)
 
     def add_customer_outcome(
         self,
@@ -2289,6 +2400,7 @@ class ODIService:
         )
         return find_duplicate_groups(candidates, threshold)
 
+    @_transactional
     def merge_candidates(
         self,
         target_id: str,
@@ -2354,56 +2466,44 @@ class ODIService:
 
         written_evidence: list[Evidence] = []
         merged: list[OutcomeCandidate] = []
-        try:
-            for candidate in sources:
-                quote = self.repo.get_quote(candidate.quote_id)
-                if quote is None:
-                    raise QuoteNotFoundError(candidate.quote_id)
-                interview = interviews.get(candidate.id)
-                source_name = interview.title if interview is not None else "Interview quote"
-                raw: dict[str, Any] = {
-                    "candidate_id": candidate.id,
-                    "quote_id": quote.id,
-                    "merged_from_candidate_id": candidate.id,
-                }
-                if interview is not None:
-                    raw["interview_id"] = interview.id
-                # ``add_evidence`` de-duplicates by fingerprint and returns an
-                # existing row instead of writing a second one. Track only the
-                # rows this call actually created, so a rollback cannot delete
-                # evidence that was already in the store.
-                existing = self.repo.get_evidence_by_fingerprint(
-                    "interview", source_name, "quote", quote.text, None, raw
-                )
-                if existing is None:
-                    written_evidence.append(
-                        self.add_evidence(
-                            source_name=source_name,
-                            source_kind="interview",
-                            name="quote",
-                            content=quote.text,
-                            item_type="manual",
-                            raw=raw,
-                            outcome_id=target_id,
-                        )
+        for candidate in sources:
+            quote = self.repo.get_quote(candidate.quote_id)
+            if quote is None:
+                raise QuoteNotFoundError(candidate.quote_id)
+            interview = interviews.get(candidate.id)
+            source_name = interview.title if interview is not None else "Interview quote"
+            raw: dict[str, Any] = {
+                "candidate_id": candidate.id,
+                "quote_id": quote.id,
+                "merged_from_candidate_id": candidate.id,
+            }
+            if interview is not None:
+                raw["interview_id"] = interview.id
+            # ``add_evidence`` de-duplicates by fingerprint and returns an
+            # existing row instead of writing a second one, so a failed merge
+            # cannot remove evidence that was already in the store.
+            existing = self.repo.get_evidence_by_fingerprint(
+                "interview", source_name, "quote", quote.text, None, raw
+            )
+            if existing is None:
+                written_evidence.append(
+                    self.add_evidence(
+                        source_name=source_name,
+                        source_kind="interview",
+                        name="quote",
+                        content=quote.text,
+                        item_type="manual",
+                        raw=raw,
+                        outcome_id=target_id,
                     )
-                updated = self.repo.update_outcome_candidate(
-                    candidate.id,
-                    {"status": CandidateStatus.MERGED, "merged_into": target_id},
                 )
-                if updated is None:  # the candidate existed a moment ago
-                    raise CandidateNotFoundError(candidate.id)
-                merged.append(updated)
-        except Exception as exc:  # noqa: BLE001 - roll back on every failure, then re-raise
-            log.warning("candidate merge rolled back after %s", type(exc).__name__)
-            for evidence in written_evidence:
-                self.repo.delete_evidence(evidence.id)
-            for candidate in merged:
-                self.repo.update_outcome_candidate(
-                    candidate.id,
-                    {"status": CandidateStatus.PROPOSED, "merged_into": None},
-                )
-            raise
+            updated = self.repo.update_outcome_candidate(
+                candidate.id,
+                {"status": CandidateStatus.MERGED, "merged_into": target_id},
+            )
+            if updated is None:  # the candidate existed a moment ago
+                raise CandidateNotFoundError(candidate.id)
+            merged.append(updated)
         return target, written_evidence, merged
 
     # -- Candidate solutions: the proposed bets that serve underserved outcomes.
@@ -2452,6 +2552,7 @@ class ODIService:
             )
         return updated
 
+    @_transactional
     def promote_evidence(
         self,
         evidence_id: str,
@@ -3523,6 +3624,183 @@ class ODIService:
             raise SegmentNotFoundError(segment.id)
         self._emit_segment_signal(saved, is_new=existing is None)
         return self._label_freshness(saved)
+
+    # -- Themes: a shallow named tree over the outcome library ----------------
+
+    def add_theme(
+        self,
+        name: str,
+        job_id: str | None = None,
+        parent_id: str | None = None,
+        description: str | None = None,
+        ordinal: int = 0,
+    ) -> Theme:
+        """Add one theme, refusing a placement the two-level tree cannot hold.
+
+        Scope has exactly one meaning: a theme with a ``job_id`` organizes that
+        job's outcomes only, and a theme without one is workspace-wide — its
+        children must match its scope, so a job theme never hangs off a
+        workspace theme or the other way round.
+        """
+        if job_id is not None and self.repo.get_job(job_id) is None:
+            raise JobNotFoundError(job_id)
+        if parent_id is not None:
+            self._validate_theme_placement(parent_id, job_id)
+        theme = Theme(
+            job_id=job_id, parent_id=parent_id, name=name, description=description, ordinal=ordinal
+        )
+        return self.repo.add_theme(theme)
+
+    def _validate_theme_placement(self, parent_id: str, job_id: str | None) -> Theme:
+        parent = self.repo.get_theme(parent_id)
+        if parent is None:
+            raise ValidationError(f"Theme parent {parent_id} does not exist; add it first.")
+        # The refusal below and the rollup's walk are the same fact: `THEME_DEPTH` levels, so a
+        # branch never counts what the write refuses to store.
+        if parent.parent_id is not None:
+            raise ValidationError(
+                f"Theme {parent_id} is already a child of {parent.parent_id}; themes go two "
+                "levels deep at most, so nothing can go under it."
+            )
+        if parent.job_id != job_id:
+            raise ValidationError(
+                f"Theme parent has scope job_id={parent.job_id!r}, the child asks for "
+                f"job_id={job_id!r}; a theme and its parent must share a scope — "
+                "a workspace theme (job_id=None) organizes any job's outcomes, "
+                "a job theme only its own."
+            )
+        return parent
+
+    def get_theme(self, theme_id: str) -> Theme:
+        theme = self.repo.get_theme(theme_id)
+        if theme is None:
+            raise ThemeNotFoundError(theme_id, "add a theme first")
+        return theme
+
+    def list_themes(self, job_id: str | None = None) -> list[Theme]:
+        return self.repo.list_themes(job_id=job_id)
+
+    def theme_rollup(self, theme_id: str) -> ThemeRollup:
+        """What one branch of the tree holds, counted once per outcome, writing nothing.
+
+        The parent's number is the union of its own memberships and its children's, so an outcome
+        filed in three places is one outcome. A theme with nothing under it answers with zeroes and
+        no top; a theme whose outcomes are all unscored answers with its count, no measured and no
+        top — never a ``0.0`` nobody scored.
+        """
+        return build_rollup(self.get_theme(theme_id), self.repo.themes, self.repo.outcomes.values())
+
+    def list_theme_rollups(self, job_id: str | None = None) -> list[ThemeRollup]:
+        """Every theme in scope with its rollup, ordered as the tree is read: parents first.
+
+        One walk of the memberships for the whole tree, because a screen that asked theme by theme
+        would read the store once per row and leave each client to add up its own numbers.
+        """
+        themes = self.repo.list_themes(job_id=job_id)
+        return [
+            build_rollup(theme, self.repo.themes, self.repo.outcomes.values())
+            for theme in tree_order(themes)
+        ]
+
+    def rename_theme(
+        self,
+        theme_id: str,
+        name: str | None = None,
+        description: str | None = None,
+        ordinal: int | None = None,
+        parent_id: str | None = None,
+    ) -> Theme:
+        """Rename a theme, or move it under a parent; omitted fields stay as they are."""
+        theme = self.get_theme(theme_id)
+        updates: dict[str, Any] = {}
+        if name is not None:
+            updates["name"] = name
+        if description is not None:
+            updates["description"] = description
+        if ordinal is not None:
+            updates["ordinal"] = ordinal
+        if parent_id is not None:
+            self._validate_theme_placement(parent_id, theme.job_id)
+            has_children = any(t.parent_id == theme_id for t in self.repo.themes.values())
+            if has_children:
+                raise ValidationError(
+                    f"Theme {theme_id} still has children; moving it down would make them a "
+                    "third level, and themes go two levels deep. Move the children first."
+                )
+            updates["parent_id"] = parent_id
+        if not updates:
+            return theme
+        renamed = self.repo.update_theme(theme_id, updates)
+        if renamed is None:
+            raise ThemeNotFoundError(theme_id)
+        return renamed
+
+    def delete_theme(self, theme_id: str) -> dict[str, Any]:
+        """Delete a theme; its children rise to its parent and no outcome is deleted.
+
+        Deleting an outcome through a theme would destroy research to tidy a
+        label, so the cascade stops at membership: outcomes lose this one
+        theme id and keep every other. The reparented ids ride the event, so a
+        reload reproduces the same tree.
+        """
+        theme = self.get_theme(theme_id)
+        reparented = [t.id for t in self.repo.themes.values() if t.parent_id == theme_id]
+        self.repo.delete_theme(theme_id)
+        return {
+            "theme_id": theme_id,
+            "name": theme.name,
+            "reparented_to": theme.parent_id,
+            "reparented": reparented,
+        }
+
+    def assign_theme(self, outcome_ids: list[str], theme_id: str) -> list[Outcome]:
+        """File outcomes under a theme; every one must exist and match its scope."""
+        theme = self.get_theme(theme_id)
+        self._check_membership_targets(outcome_ids, theme)
+        results = []
+        for outcome_id in outcome_ids:
+            updated = self.repo.change_theme_membership(outcome_id, added=[theme_id], removed=[])
+            if updated is None:
+                raise OutcomeNotFoundError(outcome_id)
+            results.append(updated)
+        return results
+
+    def unassign_theme(self, outcome_ids: list[str], theme_id: str) -> list[Outcome]:
+        """Take outcomes out of one theme; their other memberships stay."""
+        self.get_theme(theme_id)
+        missing = [oid for oid in outcome_ids if self.repo.get_outcome(oid) is None]
+        if missing:
+            raise OutcomeNotFoundError(missing[0])
+        results = []
+        for outcome_id in outcome_ids:
+            updated = self.repo.change_theme_membership(outcome_id, added=[], removed=[theme_id])
+            if updated is None:
+                raise OutcomeNotFoundError(outcome_id)
+            results.append(updated)
+        return results
+
+    def _check_membership_targets(self, outcome_ids: list[str], theme: Theme) -> None:
+        missing = [oid for oid in outcome_ids if self.repo.get_outcome(oid) is None]
+        if missing:
+            raise OutcomeNotFoundError(missing[0])
+        if theme.job_id is not None:
+            foreign = []
+            for oid in outcome_ids:
+                existing = self.repo.get_outcome(oid)
+                if existing is not None and existing.job_id != theme.job_id:
+                    foreign.append(oid)
+            if foreign:
+                raise ValidationError(
+                    f"Theme {theme.id} organizes job {theme.job_id}; outcomes "
+                    f"{', '.join(foreign)} belong to other jobs. A workspace theme "
+                    "(job_id=None) is the one that spans jobs."
+                )
+
+    def _validate_theme_membership(self, theme_ids: list[str]) -> None:
+        for theme_id in theme_ids:
+            theme = self.repo.get_theme(theme_id)
+            if theme is None:
+                raise ThemeNotFoundError(theme_id)
 
     def _emit_segment_signal(self, segment: Segment, *, is_new: bool) -> None:
         severity = "notice" if segment.verdict is SegmentVerdict.UNDERSERVED else "info"

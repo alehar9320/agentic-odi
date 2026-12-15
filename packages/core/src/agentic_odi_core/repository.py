@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+import logging
 import unicodedata
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime, timezone
 from typing import Any, Protocol, TypeVar
 
@@ -43,6 +47,7 @@ from agentic_odi_core.models import (
     Strategy,
     Study,
     SurveyInputSet,
+    Theme,
     parse_iso_timestamp,
 )
 
@@ -51,6 +56,8 @@ _Item = TypeVar("_Item")
 #: Characters a connector may wrap a quote in; stripped before fingerprinting so
 #: ``"Lost hours"`` and ``Lost hours`` identify the same customer sentence.
 _WRAPPING_QUOTES = "\"'“”‘’«»"
+
+log = logging.getLogger(__name__)
 
 #: A workspace has exactly one V2MOM, and the model carries no id, so the store
 #: keys it by this constant rather than a generated one.
@@ -250,6 +257,7 @@ class Repository(Protocol):
     quotes: dict[str, InterviewQuote]
     outcome_candidates: dict[str, OutcomeCandidate]
     links: dict[str, Link]
+    themes: dict[str, Theme]
 
     def add_job(self, job: Job) -> Job: ...
     def list_jobs(self, limit: int | None = None, offset: int = 0) -> list[Job]: ...
@@ -412,6 +420,14 @@ class Repository(Protocol):
         offset: int = 0,
     ) -> list[Link]: ...
     def remove_link(self, link_id: str) -> bool: ...
+    def add_theme(self, theme: Theme) -> Theme: ...
+    def get_theme(self, theme_id: str) -> Theme | None: ...
+    def list_themes(self, job_id: str | None = None) -> list[Theme]: ...
+    def update_theme(self, theme_id: str, updates: dict) -> Theme | None: ...
+    def delete_theme(self, theme_id: str) -> bool: ...
+    def change_theme_membership(
+        self, outcome_id: str, added: list[str], removed: list[str]
+    ) -> Outcome | None: ...
     def add_strategy(self, strategy: Strategy) -> Strategy: ...
     def get_strategy(self, strategy_id: str) -> Strategy | None: ...
     def list_strategies(self, segment_id: str | None = None) -> list[Strategy]: ...
@@ -489,6 +505,10 @@ class Repository(Protocol):
     def close(self) -> None: ...
     def health(self) -> bool: ...
 
+    def transaction(self) -> AbstractContextManager[None]:
+        """Run a multi-event write as one atomic unit (roll back on failure)."""
+        ...
+
     def add_v2mom(self, v2mom: V2MOM) -> V2MOM: ...
 
     def get_v2mom(self) -> V2MOM | None: ...
@@ -516,7 +536,6 @@ class InMemoryRepository:
         self.survey_input_sets: dict[str, SurveyInputSet] = {}
         self.segments: dict[str, Segment] = {}
         self.strategies: dict[str, Strategy] = {}
-        #: The store holds one vision, keyed by a fixed name rather than a
         #: Stage 6's candidates: proposed solutions linked to the outcomes they serve.
         self.candidates: dict[str, CandidateSolution] = {}
         #: Quote-extracted candidates awaiting review, distinct from stage-6 solutions.
@@ -533,6 +552,7 @@ class InMemoryRepository:
         self.interviews: dict[str, Interview] = {}
         self.quotes: dict[str, InterviewQuote] = {}
         self.links: dict[str, Link] = {}
+        self.themes: dict[str, Theme] = {}
         self._last_event_id = 0
         self._last_input_event_id = 0
 
@@ -604,6 +624,9 @@ class InMemoryRepository:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.job_id == job_id]:
             del self.customer_outcomes[key]
+        for key in [k for k, v in self.extracted_candidates.items() if v.job_id == job_id]:
+            del self.extracted_candidates[key]
+        self._cascade_decisions()
         for key in [k for k, v in self.alternatives.items() if v.job_id == job_id]:
             del self.alternatives[key]
         self._drop_orphan_alternative_links()
@@ -632,6 +655,7 @@ class InMemoryRepository:
         ]:
             del self.bets[key]
         self.score_snapshots = [s for s in self.score_snapshots if s.outcome_id in self.outcomes]
+        self._drop_orphan_survey_input_sets()
         for key in [k for k, v in self.interviews.items() if v.job_id == job_id]:
             del self.interviews[key]
             for quote_key in [q for q, v in self.quotes.items() if v.interview_id == key]:
@@ -679,6 +703,9 @@ class InMemoryRepository:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
             del self.customer_outcomes[key]
+        for key in [k for k, v in self.extracted_candidates.items() if v.step_id == step_id]:
+            del self.extracted_candidates[key]
+        self._cascade_decisions()
         for key in [
             k
             for k, v in self.bets.items()
@@ -693,6 +720,7 @@ class InMemoryRepository:
                 current = ev.model_dump(exclude_unset=True)
                 current["step_id"] = None
                 self.evidence[key] = Evidence.model_validate(current)
+        self._drop_orphan_survey_input_sets()
         return True
 
     def list_steps(self, limit: int | None = None, offset: int = 0) -> list[Step]:
@@ -772,6 +800,11 @@ class InMemoryRepository:
                     current = ev.model_dump(exclude_unset=True)
                     current["outcome_id"] = None
                     self.evidence[key] = Evidence.model_validate(current)
+            for key in [
+                k for k, v in self.extracted_candidates.items() if v.outcome_id == outcome_id
+            ]:
+                del self.extracted_candidates[key]
+            self._cascade_decisions()
             return True
         return False
 
@@ -872,6 +905,30 @@ class InMemoryRepository:
 
     def unlink_alternative(self, outcome_id: str, alternative_id: str) -> bool:
         return self.alternative_links.pop((outcome_id, alternative_id), None) is not None
+
+    def _cascade_decisions(self) -> None:
+        """Drop decisions whose subject is gone, and their bets and measurements.
+
+        Mirrors SQLite replay: a decision names an outcome as its subject;
+        when that outcome is deleted the decision (and everything measured
+        against it) is removed with it rather than left dangling.
+        """
+        orphaned = [
+            k for k, d in self.decision_records.items() if d.subject_id not in self.outcomes
+        ]
+        for decision_id in orphaned:
+            del self.decision_records[decision_id]
+        for key in [
+            k for k, b in self.bet_records.items() if b.decision_id not in self.decision_records
+        ]:
+            del self.bet_records[key]
+        for key in [k for k, m in self.measurements.items() if m.bet_id not in self.bet_records]:
+            del self.measurements[key]
+
+    def _drop_orphan_survey_input_sets(self) -> None:
+        """Drop retained inputs whose outcome no longer exists (mirrors replay)."""
+        for outcome_id in [k for k in self.survey_input_sets if k not in self.outcomes]:
+            del self.survey_input_sets[outcome_id]
 
     def _drop_orphan_alternative_links(self) -> None:
         """Drop links whose outcome or alternative no longer exists.
@@ -1421,6 +1478,57 @@ class InMemoryRepository:
         del self.links[link_id]
         return True
 
+    def add_theme(self, theme: Theme) -> Theme:
+        self.themes[theme.id] = theme
+        return theme
+
+    def get_theme(self, theme_id: str) -> Theme | None:
+        return self.themes.get(theme_id)
+
+    def list_themes(self, job_id: str | None = None) -> list[Theme]:
+        items = list(self.themes.values())
+        if job_id is not None:
+            items = [theme for theme in items if theme.job_id in (job_id, None)]
+        return items
+
+    def update_theme(self, theme_id: str, updates: dict) -> Theme | None:
+        theme = self.themes.get(theme_id)
+        if theme is None:
+            return None
+        current = theme.model_dump(exclude_unset=True)
+        current.update(updates)
+        #: exclude_unset drops a default-factory id, so revalidation would mint a
+        #: new uuid and orphan the themes/outcomes that reference this one.
+        current["id"] = theme_id
+        new_theme = theme.model_validate(current)
+        self.themes[theme_id] = new_theme
+        return new_theme
+
+    def delete_theme(self, theme_id: str) -> bool:
+        theme = self.themes.pop(theme_id, None)
+        if theme is None:
+            return False
+        for child in self.themes.values():
+            if child.parent_id == theme_id:
+                self.update_theme(child.id, {"parent_id": theme.parent_id})
+        for outcome in self.outcomes.values():
+            if theme_id in outcome.theme_ids:
+                remaining = [t for t in outcome.theme_ids if t != theme_id]
+                self.update_outcome(outcome.id, {"theme_ids": remaining})
+        return True
+
+    def change_theme_membership(
+        self, outcome_id: str, added: list[str], removed: list[str]
+    ) -> Outcome | None:
+        outcome = self.outcomes.get(outcome_id)
+        if outcome is None:
+            return None
+        current = [t for t in outcome.theme_ids if t not in removed]
+        for theme_id in added:
+            if theme_id not in current:
+                current.append(theme_id)
+        return self.update_outcome(outcome_id, {"theme_ids": current})
+
     def add_strategy(self, strategy: Strategy) -> Strategy:
         self._append_derived_event()
         self.strategies[strategy.id] = strategy
@@ -1584,13 +1692,15 @@ class InMemoryRepository:
 
     def clear(self) -> None:
         #: The event-sourced store empties its log and restarts numbering, so the
-        #: counter starts over with it.
+        #: counter starts over with it. Every state dict declared in __init__
+        #: is emptied here, in declaration order -- a field added there
+        #: without a clear here resurrects on reload (parity-pinned).
         self._last_event_id = 0
         self._last_input_event_id = 0
         self.jobs.clear()
-        self.scheduled_work.clear()
         self.steps.clear()
         self.outcomes.clear()
+        self.proposals.clear()
         self.customer_outcomes.clear()
         self.alternatives.clear()
         self.alternative_links.clear()
@@ -1598,25 +1708,27 @@ class InMemoryRepository:
         self.decisions.clear()
         self.bets.clear()
         self.score_snapshots.clear()
-        self.candidates.clear()
         self.extracted_candidates.clear()
         self.decision_records.clear()
         self.bet_records.clear()
         self.measurements.clear()
         self.signals.clear()
-        self.score_snapshots.clear()
+        self.scheduled_work.clear()
         self.survey_input_sets.clear()
         self.segments.clear()
         self.strategies.clear()
+        self.candidates.clear()
+        self.outcome_candidates.clear()
+        self.v2mom.clear()
+        self.studies.clear()
+        self.conversations.clear()
+        self.messages.clear()
+        self.observations.clear()
+        self.brief.clear()
         self.interviews.clear()
         self.quotes.clear()
-        self.outcome_candidates.clear()
-        self.candidates.clear()
-
-        self.candidates.clear()
-        self.extracted_candidates.clear()
-        self.v2mom.clear()
         self.links.clear()
+        self.themes.clear()
 
     def reload(self) -> None:
         """Reset in-memory state; there is no external store to re-read."""
@@ -1639,3 +1751,25 @@ class InMemoryRepository:
     def health(self) -> bool:
         """An in-memory store is always reachable while the process is alive."""
         return True
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Snapshot the in-memory tables and restore them if the block fails.
+
+        Uses a deep snapshot so in-place mutations to stored records (such as
+        ``Signal.read_at`` or ``Evidence.raw``) are also rolled back.
+        """
+        snapshot = {
+            name: copy.deepcopy(value) if isinstance(value, (dict, list, set)) else value
+            for name, value in vars(self).items()
+        }
+        try:
+            yield
+        except BaseException as exc:
+            log.warning(
+                "in-memory transaction rolled back (%s)",
+                type(exc).__name__,
+            )
+            vars(self).clear()
+            vars(self).update(snapshot)
+            raise
