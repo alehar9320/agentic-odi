@@ -77,6 +77,7 @@ class _Facts:
         cls, segments: Sequence[Segment], jobs: Sequence[Job], outcomes: Sequence[Outcome]
     ) -> _Facts:
         known = {job.id for job in jobs}
+        known_outcomes = {outcome.id for outcome in outcomes}
         return cls(
             segments=segments,
             jobs=jobs,
@@ -87,7 +88,13 @@ class _Facts:
                 for segment in segments
                 if segment.verdict is SegmentVerdict.UNDERSERVED and segment.outcome_ids
             ],
-            overserved=[s for s in segments if s.verdict is SegmentVerdict.OVERSERVED],
+            overserved=[
+                segment
+                for segment in segments
+                if segment.verdict is SegmentVerdict.OVERSERVED
+                and segment.outcome_ids
+                and any(outcome_id in known_outcomes for outcome_id in segment.outcome_ids)
+            ],
             orphans=[outcome for outcome in outcomes if outcome.job_id not in known],
         )
 
@@ -120,35 +127,36 @@ def _differentiated(facts: _Facts) -> tuple[StrategyKind, str, list[str], str | 
 
 def _disruptive(facts: _Facts) -> tuple[StrategyKind, str, list[str], str | None] | None:
     """An overserved segment: they have the outcome and are not asking for more."""
-    if not facts.overserved:
-        return None
-    segment = facts.overserved[0]
-    owned = [outcome for outcome in facts.outcomes if outcome.id in segment.outcome_ids]
-    top = owned[0] if owned else None
-    heavy = [
-        outcome for outcome in owned if (outcome.importance or 0.0) >= _FULL_SERVICE_IMPORTANCE
-    ]
-    if heavy:
-        caveat = (
-            f"{len(heavy)} of these outcomes is rated at or above "
-            f"{_FULL_SERVICE_IMPORTANCE:g} importance, which weakens the case: this reads as a "
-            "full-service purchase, and a cheaper offer would take something they rely on."
+    for segment in facts.overserved:
+        owned = [outcome for outcome in facts.outcomes if outcome.id in segment.outcome_ids]
+        if not owned:
+            continue
+        top = owned[0]
+        heavy = [
+            outcome for outcome in owned if (outcome.importance or 0.0) >= _FULL_SERVICE_IMPORTANCE
+        ]
+        if heavy:
+            caveat = (
+                f"{len(heavy)} of these outcomes is rated at or above "
+                f"{_FULL_SERVICE_IMPORTANCE:g} importance, which weakens the case: this reads as a "
+                "full-service purchase, and a cheaper offer would take something they rely on."
+            )
+        else:
+            caveat = (
+                "Nothing here is a full-service purchase, so a simpler offer does not have to "
+                "promise less of what they already rely on."
+            )
+        thesis = (
+            f"{segment.people} already get {_statement(top)} and are not asking for more. The way to "
+            f"win this segment is a lower-cost, simpler offer that does the same job with fewer "
+            f"moving parts. {caveat}"
         )
-    else:
-        caveat = (
-            "Nothing here is a full-service purchase, so a simpler offer does not have to "
-            "promise less of what they already rely on."
-        )
-    thesis = (
-        f"{segment.people} already get {_statement(top)} and are not asking for more. The way to "
-        f"win this segment is a lower-cost, simpler offer that does the same job with fewer "
-        f"moving parts. {caveat}"
-    )
-    bets = [
-        f"Price a stripped-down version that still delivers {_statement(outcome)}"
-        for outcome in owned[:3]
-    ]
-    return StrategyKind.DISRUPTIVE, thesis, bets, segment.id
+        bets = [
+            f"Price a stripped-down version that still delivers {_statement(outcome)}"
+            for outcome in owned[:3]
+        ]
+        return StrategyKind.DISRUPTIVE, thesis, bets, segment.id
+    return None
 
 
 def _new_market(facts: _Facts) -> tuple[StrategyKind, str, list[str], str | None] | None:
