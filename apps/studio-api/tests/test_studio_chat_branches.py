@@ -164,7 +164,7 @@ def test_retrying_a_persisted_question_does_not_duplicate_its_turn() -> None:
     ]
 
 
-def test_stream_chat_falls_back_to_empty_arguments_for_invalid_json(monkeypatch) -> None:
+def test_stream_chat_reports_malformed_arguments_without_executing(monkeypatch) -> None:
     _install(
         monkeypatch,
         [
@@ -175,8 +175,10 @@ def test_stream_chat_falls_back_to_empty_arguments_for_invalid_json(monkeypatch)
 
     events = _events(_collect(_request()))
 
-    assert _Mcp.calls == [("get_jobs", {})]
-    assert json.loads(events["tool"][1])["status"] == "ok"
+    assert _Mcp.calls == []
+    failure = json.loads(events["tool"][0])
+    assert failure["status"] == "error"
+    assert "malformed" in failure["preview"]
 
 
 def test_stream_chat_reports_tool_call_failures(monkeypatch) -> None:

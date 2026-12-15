@@ -7,7 +7,14 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError, computed_field, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationError,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from agentic_odi_core.errors import ValidationError as DomainValidationError
 from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE
@@ -15,6 +22,39 @@ from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _require_iso_timestamp(value: str) -> str:
+    """Reject a timestamp later reads cannot parse; keep the supplied text."""
+    text = value.strip()
+    candidate = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        datetime.fromisoformat(candidate)
+    except ValueError as exc:
+        raise ValueError(f"timestamp must be ISO-8601: {value!r}") from exc
+    return value
+
+
+def parse_iso_timestamp(value: str) -> datetime:
+    """Parse an ISO-8601 timestamp, treating a missing offset as UTC."""
+    text = value.strip()
+    candidate = text[:-1] + "+00:00" if text.endswith("Z") else text
+    parsed = datetime.fromisoformat(candidate)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _utcnow_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def utc_now_iso() -> str:
+    """Return the current UTC time as an ISO-8601 string.
+
+    One helper so every snapshot timestamp shares a format and timezone.
+    """
+    return datetime.now(timezone.utc).isoformat()
 
 
 class Direction(str, Enum):
@@ -133,21 +173,52 @@ def confidence_weighted_inputs(
     )
 
 
+def explain_opportunity_score(
+    importance: float | None, satisfaction: float | None
+) -> dict[str, Any]:
+    """Explain how an opportunity score is computed.
+
+    Returns the algebra behind the number: the two inputs, the gap between
+    them, the score, and the threshold it is measured against. ``None`` for
+    either input is reported as an absent input, never as a zero.
+    """
+    inputs_present = importance is not None and satisfaction is not None
+    gap: float | None = None
+    score: float | None = None
+    if importance is not None and satisfaction is not None:
+        gap = round(max(importance - satisfaction, 0.0), 4)
+        if importance > satisfaction:
+            score = round(2.0 * importance - satisfaction, 4)
+        else:
+            score = float(importance)
+    return {
+        "importance": importance,
+        "satisfaction": satisfaction,
+        "gap": gap,
+        "score": score,
+        "threshold": 10.0,
+        "underserved": bool(score is not None and score > 10.0),
+        "min_score": 1.0,
+        "max_score": 19.0,
+        "inputs_present": inputs_present,
+        "method": "importance + max(importance - satisfaction, 0)",
+    }
+
+
+def is_scored(outcome: Outcome) -> bool:
+    """Whether an outcome has a score at all: both importance and satisfaction recorded.
+
+    One definition for the whole library — the search's confidence facet, the score band, the
+    landscape and a theme's rollup all count *measured* with this, so two numbers that happen to
+    agree today cannot stop agreeing tomorrow.
+    """
+    return outcome.importance is not None and outcome.satisfaction is not None
+
+
 JOB_NAME_PATTERN = r"^[A-Za-z0-9 _-]+$"
 JOB_NAME_MIN_LENGTH = 3
 JOB_NAME_MAX_LENGTH = 64
 JOB_DESCRIPTION_MAX_LENGTH = 500
-ScoreMethod = Literal["estimate", "survey", "import"]
-
-SCORE_SNAPSHOT_NOTE_MAX = 500
-
-
-def utc_now_iso() -> str:
-    """Return the current UTC time as an ISO-8601 string.
-
-    One helper so every snapshot timestamp shares a format and timezone.
-    """
-    return datetime.now(timezone.utc).isoformat()
 
 
 class Job(BaseModel):
@@ -186,6 +257,19 @@ class Step(BaseModel):
     origin: Origin = Field("user", description="Where this row came from")
 
 
+ScoreMethod = Literal["estimate", "survey", "import"]
+
+#: What a value estimate counts. The unit is not decoration: ``250000`` currency
+#: and ``250000`` hours are different claims, and a reader who cannot see the
+#: unit cannot tell which was made.
+ValueUnit = Literal["currency", "users", "accounts", "hours"]
+
+#: Where a value estimate came from. ``estimate`` is a judgement; ``market`` and
+#: ``pilot`` are the two bases that require a named source (W1/ALH-64), because a
+#: number attributed to a market or a pilot has to say which one.
+ValueBasis = Literal["estimate", "market", "pilot"]
+
+MAX_VALUE_SOURCE = 200
 #: The V2MOM lists an outcome may advance. The vision is a statement, values
 #: are principles, and obstacles are risks, so none of them is a target.
 ObjectiveField = Literal["method", "measure"]
@@ -241,7 +325,7 @@ class ClaimCheck(BaseModel):
     @computed_field
     @property
     def verified(self) -> bool:
-        return bool(self.answers)
+        return any(answer.strip() for answer in self.answers)
 
 
 class Outcome(BaseModel):
@@ -268,22 +352,15 @@ class Outcome(BaseModel):
             "the outcome is unlinked, which the traceability report calls an orphan."
         ),
     )
-    claim_check: ClaimCheck | None = Field(
-        None, description="The questions that produced the score, and what came back"
-    )
-    study_id: str | None = Field(
-        None,
-        description="The Study wave this outcome was measured in, or None for a row that predates studies",
-    )
-    importance_n: int | None = Field(
-        default=None, ge=1, description="People behind the importance score, when known"
-    )
+    # Sample size and method (B1/ALH-24). ``None`` is honest: nobody recorded a
+    # count. An estimate may not claim a sample, so a count above one requires a
+    # non-estimate method — asserted below rather than defaulted to 1.
+    importance_n: int | None = Field(None, ge=1, description="People behind the importance score")
     satisfaction_n: int | None = Field(
-        default=None, ge=1, description="People behind the satisfaction score, when known"
+        None, ge=1, description="People behind the satisfaction score"
     )
     score_method: ScoreMethod = Field(
-        default="estimate",
-        description="How the score was obtained: a one-person estimate, a survey, or an import",
+        "estimate", description="How the scores were obtained: estimate, survey, or import"
     )
     opportunity_low: float | None = Field(
         None, description="Low end of the score band, when a band was computed (B3)"
@@ -301,16 +378,31 @@ class Outcome(BaseModel):
     interval_computed_at: str | None = Field(
         None, description="When the band was computed, for staleness (B3.2)"
     )
+    # A recorded judgement with its basis (W1/ALH-64). ``None`` means nobody
+    # estimated a value — rendered as ``unsized``, never as a zero. The estimate
+    # never derives from the opportunity score and is never summed across
+    # outcomes: overlapping estimates would double-count and nobody would notice.
+    value_estimate: float | None = Field(
+        None, ge=0.0, description="A defensible value estimate, never derived from the score"
+    )
+    value_unit: ValueUnit | None = Field(
+        None, description="What the estimate counts: currency, users, accounts, or hours"
+    )
+    value_basis: ValueBasis = Field(
+        "estimate", description="Where the estimate came from: estimate, market, or pilot"
+    )
+    value_n: int | None = Field(None, ge=1, description="People behind the value estimate")
+    value_source: str | None = Field(
+        None, max_length=MAX_VALUE_SOURCE, description="Where a market/pilot estimate came from"
+    )
 
     @model_validator(mode="after")
-    def _count_requires_a_sample(self) -> Outcome:
-        # A count above one means people were asked; an estimate cannot have asked them.
-        if self.score_method == "estimate" and (
-            (self.importance_n or 0) > 1 or (self.satisfaction_n or 0) > 1
-        ):
+    def _sample_requires_a_method(self) -> Outcome:
+        counts = [n for n in (self.importance_n, self.satisfaction_n) if n is not None]
+        if any(n > 1 for n in counts) and self.score_method == "estimate":
             raise ValueError(
-                "score_method 'estimate' cannot carry a sample count above 1; "
-                "use 'survey' or 'import' when people were asked"
+                "A sample size above one requires a non-estimate score_method "
+                "(survey or import); an estimate cannot have asked anyone."
             )
         if (self.opportunity_low is None) != (self.opportunity_high is None):
             raise ValueError("a band needs both opportunity_low and opportunity_high")
@@ -329,41 +421,33 @@ class Outcome(BaseModel):
             self.interval_computed_at = None
         return self
 
+    @model_validator(mode="after")
+    def _sourced_basis_requires_a_source(self) -> Outcome:
+        """A market or pilot estimate must name its source.
 
-class ScoreSnapshot(BaseModel):
-    """One accepted score state, kept so "did it move?" is a subtraction.
+        An estimate with no basis is the most common way an ODI readout gets
+        discredited in a room; a *sourced* basis with no source is worse, because
+        the number looks attributable when it is not.
+        """
+        if self.value_basis in ("market", "pilot"):
+            source = (self.value_source or "").strip()
+            if not source:
+                raise ValueError(
+                    f"A value_basis of {self.value_basis!r} requires a value_source "
+                    "naming where the estimate came from."
+                )
+        return self
 
-    A snapshot records the score *and* its sample/method companions, because a
-    history of bare numbers cannot answer "did the evidence change or the
-    estimate?". It is written by one helper on every score-mutating path and
-    lives in the append-only event log, so replay reproduces it.
-
-    A snapshot is only written for an *accepted* mutation; a validation failure
-    creates neither a score change nor a snapshot.
-
-    The writer appends on every accepted ``update_outcome``, so a metadata-only
-    edit (method/count) and an equal-value re-submission each add a snapshot.
-    That is deliberate: the trail records that the decision was re-affirmed or
-    re-evidenced, and it keeps the count/method-only evidence state visible
-    rather than collapsing two unlike states into one identical number.
-    """
-
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    outcome_id: str = Field(..., description="The outcome this snapshot belongs to")
-    at: str = Field(
-        default_factory=utc_now_iso,
-        description="ISO-8601 UTC timestamp of the accepted mutation",
+    claim_check: ClaimCheck | None = Field(
+        None, description="The questions that produced the score, and what came back"
     )
-    importance: float | None = Field(None, ge=1.0, le=10.0)
-    satisfaction: float | None = Field(None, ge=1.0, le=10.0)
-    opportunity_score: float | None = None
-    importance_n: int | None = Field(None, ge=1)
-    satisfaction_n: int | None = Field(None, ge=1)
-    method: ScoreMethod = "estimate"
-    note: str | None = Field(
+    study_id: str | None = Field(
         None,
-        max_length=SCORE_SNAPSHOT_NOTE_MAX,
-        description="Why the number was given, when the caller recorded one",
+        description="The Study wave this outcome was measured in, or None for a row that predates studies",
+    )
+    theme_ids: list[str] = Field(
+        default_factory=list,
+        description="The themes this outcome is filed under; empty until one is assigned",
     )
 
 
@@ -623,6 +707,12 @@ class CustomerOutcome(BaseModel):
         return self.customer_value.opportunity_score
 
 
+class DecisionConfidence(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 MessageRole = Literal["user", "assistant", "tool", "system"]
 ObservationCategory = Literal[
     "career",
@@ -723,6 +813,160 @@ ALTERNATIVE_SOURCE_KINDS = ("manual", "interview", "import", "customer")
 #: today. ``nothing`` is a real, informative row: it is the evidence for a
 #: new-market bet, not an absent one.
 AlternativeKind = Literal["product", "service", "workaround", "manual", "nothing"]
+
+
+class Rejection(BaseModel):
+    """An option a decision considered and rejected, with its reason.
+
+    The reason is required and non-empty: a rejection without a reason cannot be
+    steelmanned later, and keeping the rejected options is the point.
+    """
+
+    outcome_id: str = Field(..., description="The rejected Outcome's ID")
+    reason: str = Field(..., min_length=1, description="Why this option was not chosen")
+
+
+class Decision(BaseModel):
+    """A recorded choice: what was chosen, what was rejected, and why.
+
+    A newer decision supersedes an older one rather than overwriting it, so the
+    argument that was lost stays readable. ``superseded_at``/``superseded_by``
+    are set on the predecessor when a successor is recorded.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    job_id: str = Field(..., description="The Job this decision belongs to")
+    chosen_outcome_ids: list[str] = Field(
+        ..., min_length=1, description="Outcome IDs the decision chose"
+    )
+    rejected: list[Rejection] = Field(default_factory=list)
+    rationale: str = Field(..., min_length=1, description="Why this choice was made")
+    decided_by: str = Field(
+        ..., min_length=1, description="Who recorded the decision (attribution, not authentication)"
+    )
+    decided_at: str = Field(..., description="ISO-8601 timestamp, supplied at write time")
+    confidence: DecisionConfidence = Field(DecisionConfidence.MEDIUM)
+    superseded_at: str | None = Field(None, description="When a later decision replaced this one")
+    superseded_by: str | None = Field(
+        None, description="The ID of the decision that replaced this one"
+    )
+
+    @field_validator("decided_at", "superseded_at")
+    @classmethod
+    def _check_decided_at(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _require_iso_timestamp(value)
+
+
+MAX_SNAPSHOT_NOTE = 500
+#: Main renamed this constant; both names must resolve while both callers live.
+SCORE_SNAPSHOT_NOTE_MAX = MAX_SNAPSHOT_NOTE
+
+
+class ScoreSnapshot(BaseModel):
+    """An append-only record of an outcome's accepted score state (B6/ALH-29).
+
+    Written by one helper on every score-mutating path, so "did it move?" is a
+    subtraction rather than a memory test. The snapshot stores the score *and*
+    its sample/method companions: a history of bare numbers cannot answer
+    whether the evidence changed or the estimate did.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    outcome_id: str = Field(..., description="The Outcome this snapshot records")
+    at: str = Field(
+        default_factory=_utcnow_iso, description="ISO-8601 timestamp, supplied at write time"
+    )
+    importance: float | None = Field(None, description="Importance score at this moment")
+    satisfaction: float | None = Field(None, description="Satisfaction score at this moment")
+    opportunity_score: float | None = Field(None, description="Derived opportunity score")
+    importance_n: int | None = Field(None, description="Sample size behind importance")
+    satisfaction_n: int | None = Field(None, description="Sample size behind satisfaction")
+    score_method: ScoreMethod = Field("estimate", description="How the scores were obtained")
+    note: str | None = Field(
+        None,
+        max_length=MAX_SNAPSHOT_NOTE,
+        description="Optional reason for the change, at most 500 characters",
+    )
+
+    @field_validator("at")
+    @classmethod
+    def _check_at(cls, value: str) -> str:
+        return _require_iso_timestamp(value)
+
+    @field_validator("importance_n", "satisfaction_n")
+    @classmethod
+    def _positive_counts(cls, value: int | None) -> int | None:
+        if value is not None and value <= 0:
+            raise ValueError("sample counts must be positive when recorded")
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_method_alias(cls, data):
+        if isinstance(data, dict) and "method" in data and "score_method" not in data:
+            data = {**data, "score_method": data.pop("method")}
+        return data
+
+    @property
+    def method(self) -> ScoreMethod:
+        return self.score_method
+
+    @method.setter
+    def method(self, value: ScoreMethod) -> None:
+        self.score_method = value
+
+
+class BetStatus(str, Enum):
+    """A bet's lifecycle. ``measured`` and ``abandoned`` are terminal."""
+
+    PLANNED = "planned"
+    RUNNING = "running"
+    MEASURED = "measured"
+    ABANDONED = "abandoned"
+
+
+#: Legal transitions. ``planned`` starts a bet; ``running`` is it underway;
+#: ``measured`` is it answered; ``abandoned`` is it dropped. A terminal state
+#: has no successors, so an illegal transition can name the legal ones.
+BET_TRANSITIONS: dict[BetStatus, tuple[BetStatus, ...]] = {
+    BetStatus.PLANNED: (BetStatus.RUNNING, BetStatus.ABANDONED),
+    BetStatus.RUNNING: (BetStatus.MEASURED,),
+    BetStatus.MEASURED: (),
+    BetStatus.ABANDONED: (),
+}
+
+#: Terminal states, derived so they cannot drift from ``BET_TRANSITIONS``.
+TERMINAL_BET_STATUSES: frozenset[BetStatus] = frozenset(
+    status for status, successors in BET_TRANSITIONS.items() if not successors
+)
+
+
+class Bet(BaseModel):
+    """A recorded expectation: a hypothesis with a baseline that cannot drift.
+
+    ``baseline`` is captured at creation and stored, never recomputed, because
+    the whole point of a bet is that its starting point does not move with the
+    score. ``measure_by`` is a date, not a datetime: a bet is looked at on a day.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    decision_id: str = Field(..., description="The Decision this bet follows from")
+    outcome_id: str = Field(..., description="The Outcome this bet targets")
+    hypothesis: str = Field(..., min_length=1, description="What we expect to happen")
+    baseline: float = Field(..., description="The score captured at creation, never recomputed")
+    target: float = Field(..., description="The score we expect to reach")
+    measure_by: str = Field(..., description="ISO-8601 date we will look at the number")
+    status: BetStatus = Field(BetStatus.PLANNED)
+    measured_at: str | None = Field(None, description="ISO-8601 timestamp when measured")
+
+    def next_statuses(self) -> tuple[BetStatus, ...]:
+        """The legal successors of the current status, or ``()`` when terminal."""
+        return BET_TRANSITIONS[self.status]
+
+    def is_terminal(self) -> bool:
+        return self.status in TERMINAL_BET_STATUSES
 
 
 class Alternative(BaseModel):
@@ -975,6 +1219,47 @@ class CandidateSolution(BaseModel):
         default_factory=list, description="Evidence that supports the hypothesis"
     )
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+THEME_DEPTH = 2
+"""How many levels a theme tree may hold: a parent and the themes filed under it.
+
+One number for both directions through the tree. The service refuses a third level with it, and
+the rollup stops its walk at it, so the write that forbids deep nesting and the read that counts
+a branch cannot drift apart."""
+
+
+class Theme(BaseModel):
+    """A named branch of the outcome library — one level of a shallow tree.
+
+    A theme groups outcomes by what they are about, so a library of 150 stays
+    navigable. The tree is two levels at most: a theme either stands alone or
+    hangs under one parent, and a child of a child is refused. The parent
+    itself lives in the store, so "same scope, one level deep" is the service's
+    check; the model owns the one cycle it can see from inside a single row — a
+    theme cannot be its own parent.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    job_id: str | None = Field(
+        None,
+        description=(
+            "The Job this theme organizes, or None for a workspace-wide theme that outcomes "
+            "of any job may join"
+        ),
+    )
+    parent_id: str | None = Field(None, description="The theme one level above this one, if any")
+    name: str = Field(..., min_length=1, description="Short human label for the theme")
+    description: str | None = Field(
+        None, description="What belongs under this theme, in the researcher's words"
+    )
+    ordinal: int = Field(0, ge=0, description="Display order among its siblings")
+
+    @model_validator(mode="after")
+    def _is_not_its_own_parent(self) -> Theme:
+        if self.parent_id is not None and self.parent_id == self.id:
+            raise ValueError("A theme cannot be its own parent")
+        return self
 
 
 class SignalKind(str, Enum):

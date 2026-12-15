@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 from agentic_odi_core import InMemoryRepository, ODIService
 from agentic_odi_studio_api.app import create_app
+from agentic_odi_studio_api.studio import changelog as changelog_module
+from agentic_odi_studio_api.studio.changelog import get_changelog, parse_changelog_markdown
 from agentic_odi_studio_api.studio.router import _with_stored_key
 from fastapi.testclient import TestClient
 
@@ -636,6 +638,46 @@ def test_get_changelog_returns_parsed_or_fallback_data() -> None:
     assert "categories" in release
 
 
+def test_parse_changelog_accepts_standard_keepachangelog_format() -> None:
+    content = "## [1.2.3] - 2024-01-01\n\n### Features\n\n- dash item\n* star item\n"
+
+    assert parse_changelog_markdown(content) == [
+        {
+            "version": "1.2.3",
+            "date": "2024-01-01",
+            "categories": [{"name": "Features", "items": ["dash item", "star item"]}],
+        }
+    ]
+
+
+def test_parse_changelog_preserves_date_with_compare_links_and_url_parentheses() -> None:
+    content = (
+        "## [1.2.3](https://example.test/a_(b)) (2024-01-01)\n\n"
+        "- item one\n\n"
+        "## [1.2.2](https://example.test/compare/v1.2.1...v1.2.2) (2023-12-31)\n\n"
+        "- item two\n"
+    )
+
+    assert parse_changelog_markdown(content) == [
+        {
+            "version": "1.2.3",
+            "date": "2024-01-01",
+            "categories": [{"name": "General", "items": ["item one"]}],
+        },
+        {
+            "version": "1.2.2",
+            "date": "2023-12-31",
+            "categories": [{"name": "General", "items": ["item two"]}],
+        },
+    ]
+
+
+def test_get_changelog_returns_empty_when_no_file_found(monkeypatch) -> None:
+    monkeypatch.setattr(changelog_module, "find_changelog_path", lambda: None)
+
+    assert get_changelog() == {"releases": []}
+
+
 # ---------------------------------------------------------------------------
 # /api/memory and /api/conversations
 # ---------------------------------------------------------------------------
@@ -790,6 +832,20 @@ def test_conversation_endpoints_and_chat_persistence() -> None:
     latest = client.get("/api/conversations/latest").json()
     assert latest["conversation"]["id"] == conversation["id"]
     assert [turn["role"] for turn in latest["turns"]] == ["user", "assistant"]
+
+
+def test_active_conversation_preference_round_trips_in_sidecar() -> None:
+    client = _client()
+    assert client.get("/api/session/conversation").json() == {"conversation_id": None}
+
+    assert client.put("/api/session/conversation", json={"conversation_id": "c-1"}).json() == {
+        "conversation_id": "c-1"
+    }
+    assert client.get("/api/session/conversation").json() == {"conversation_id": "c-1"}
+
+    assert client.put("/api/session/conversation", json={"conversation_id": None}).json() == {
+        "conversation_id": None
+    }
 
 
 def test_chat_resumes_an_existing_conversation() -> None:

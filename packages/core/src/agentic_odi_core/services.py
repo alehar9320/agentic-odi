@@ -4,16 +4,39 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import os
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Any, Literal, TypeVar
+from datetime import date, datetime, timedelta, timezone
+from functools import wraps
+from typing import Any, Literal, TypeVar, cast
 
 from pydantic import ValidationError as PydanticValidationError
 
-from agentic_odi_core.errors import AlreadyPromotedError, NotFoundError, ValidationError
+from agentic_odi_core.brief import (
+    BriefInput,
+    BriefOutcome,
+    BriefSegment,
+    BriefStrategy,
+    BriefStrategyRecord,
+    select_brief_strategy,
+)
+from agentic_odi_core.compare import (
+    MAX_COMPARE_OUTCOMES,
+    MIN_COMPARE_OUTCOMES,
+    CompareCandidate,
+    OutcomeComparison,
+    align_outcomes,
+)
+from agentic_odi_core.decision_review import DecisionReview, review_decision
+from agentic_odi_core.errors import (
+    AlreadyPromotedError,
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
 from agentic_odi_core.evaluation import (
     OutcomeStatementError,
     classify_opportunity,
@@ -29,14 +52,24 @@ from agentic_odi_core.mapping import (
     ProposalStatus,
     ProposalStrategy,
 )
+from agentic_odi_core.memo import (
+    Memo,
+    MemoDecisionNotFoundError,
+    StakeholderMessage,
+    build_memo,
+    render_stakeholder_message,
+)
 from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
     JOB_STAGE_INDEX,
     JOB_STAGE_ORDER,
+    MAX_VALUE_SOURCE,
     SCORE_SNAPSHOT_NOTE_MAX,
     V2MOM,
     Alternative,
     AlternativeLink,
+    Bet,
+    BetStatus,
     Brief,
     BusinessValue,
     CandidateSolution,
@@ -46,6 +79,8 @@ from agentic_odi_core.models import (
     Conversation,
     CustomerOutcome,
     CustomerValue,
+    Decision,
+    DecisionConfidence,
     Evidence,
     EvidenceItemType,
     Interview,
@@ -61,6 +96,7 @@ from agentic_odi_core.models import (
     Outcome,
     OutcomeAlignment,
     OutcomeCandidate,
+    Rejection,
     ScheduledWork,
     ScheduledWorkStatus,
     ScheduledWorkTriggerType,
@@ -75,25 +111,36 @@ from agentic_odi_core.models import (
     StrategyKind,
     Study,
     StudyStatus,
+    Theme,
+    ValueBasis,
+    ValueUnit,
     compute_opportunity_score,
     confidence_weighted_inputs,
     utc_now_iso,
 )
+from agentic_odi_core.query import OutcomeQuery, search_outcomes
 from agentic_odi_core.repository import (
     Repository,
     compute_promotion_fingerprint,
     page,
 )
+from agentic_odi_core.roadmap import Roadmap, build_roadmap
+from agentic_odi_core.segment_profile import SegmentProfile, build_segment_profile
 from agentic_odi_core.segmentation import (
+    _FULL_EVIDENCE_COUNT,
     MIN_OUTCOMES_PER_SEGMENT,
     OutcomeClusterStrategy,
     SegmentationStrategy,
+    SegmentCandidateSet,
+    segment_verdict,
+    suggest_segment_candidates,
     unclustered_outcomes,
 )
 from agentic_odi_core.similarity import DUPLICATE_THRESHOLD, find_duplicate_groups, normalize
 from agentic_odi_core.stats import DEFAULT_SEED, opportunity_interval
 from agentic_odi_core.strategy import propose_strategy as build_strategy
 from agentic_odi_core.survey import SurveyPlan, aggregate_survey, parse_survey, plan_survey
+from agentic_odi_core.theme_tree import ThemeRollup, build_rollup, tree_order
 from agentic_odi_core.traceability import (
     Objective,
     TraceabilityReport,
@@ -115,8 +162,26 @@ from agentic_odi_core.trust import (
 #: The two artifacts that carry a derivation stamp and a read-time ``stale`` flag.
 _Artifact = TypeVar("_Artifact", Segment, Strategy)
 
+_Method = TypeVar("_Method", bound=Callable[..., Any])
+
 
 log = logging.getLogger(__name__)
+
+
+def _transactional(method: _Method) -> _Method:
+    """Run a multi-event write as one atomic unit on the repository.
+
+    A workflow that writes several records through the repository would
+    otherwise leave the first ones behind when a later one fails. The
+    repository's ``transaction()`` makes the whole block all-or-nothing.
+    """
+
+    @wraps(method)
+    def wrapper(self: ODIService, *args: Any, **kwargs: Any) -> Any:
+        with self.repo.transaction():
+            return method(self, *args, **kwargs)
+
+    return cast(_Method, wrapper)
 
 
 class JobNotFoundError(NotFoundError):
@@ -141,6 +206,18 @@ class CustomerOutcomeNotFoundError(NotFoundError):
     def __init__(self, outcome_id: str) -> None:
         self.outcome_id = outcome_id
         super().__init__(outcome_id, "customer_outcome")
+
+
+class DecisionNotFoundError(NotFoundError):
+    def __init__(self, decision_id: str) -> None:
+        self.decision_id = decision_id
+        super().__init__(decision_id, "decision")
+
+
+class BetNotFoundError(NotFoundError):
+    def __init__(self, bet_id: str) -> None:
+        self.bet_id = bet_id
+        super().__init__(bet_id, "bet")
 
 
 class AlternativeNotFoundError(NotFoundError):
@@ -223,6 +300,14 @@ class StrategyNotFoundError(NotFoundError, ValueError):
         super().__init__(strategy_id, "strategy", hint)
 
 
+class ThemeNotFoundError(NotFoundError, ValueError):
+    """Raised when a theme id does not resolve."""
+
+    def __init__(self, theme_id: str, hint: str | None = None) -> None:
+        self.theme_id = theme_id
+        super().__init__(theme_id, "theme", hint)
+
+
 class NoStrategyEvidenceError(ValidationError):
     """No strategic path has evidence behind it.
 
@@ -234,6 +319,69 @@ class NoStrategyEvidenceError(ValidationError):
 DEFAULT_SIGNAL_DAILY_CAP = 20
 
 _SEVERITY_RANK: dict[str, int] = {"info": 0, "notice": 1, "urgent": 2}
+
+#: Cross-artifact search bounds (#538). A group never returns more than
+#: ``SEARCH_PER_GROUP_LIMIT`` hits, the scan examines at most
+#: ``SEARCH_SCAN_LIMIT`` records (both reported honestly via ``truncated``),
+#: and a snippet is at most ``SEARCH_SNIPPET_LIMIT`` characters of context
+#: around the match — never a whole transcript.
+SEARCH_PER_GROUP_LIMIT = 20
+SEARCH_SCAN_LIMIT = 1000
+SEARCH_SNIPPET_LIMIT = 160
+
+_SEARCH_KIND_ORDER = (
+    "outcome",
+    "evidence",
+    "observation",
+    "job",
+    "step",
+    "segment",
+    "strategy",
+)
+
+_SEARCH_GROUP_LABELS = {
+    "outcome": "Desired outcomes",
+    "evidence": "Evidence",
+    "observation": "What I've learned",
+    "job": "Jobs",
+    "step": "Steps",
+    "segment": "Segments",
+    "strategy": "Strategies",
+}
+
+
+def _search_score(
+    record_id: str, label: str, body: str, extras: Iterable[str], needle: str
+) -> int | None:
+    """Match class for one record, or ``None`` when the query does not land.
+
+    ``needle`` is the stripped, lowercased query. Matching is substring only:
+    an exact id or label scores 100, a label match 50, a body (or extra
+    searchable text) match 25, and an id-only match 10.
+    """
+    if record_id.lower() == needle or label.lower() == needle:
+        return 100
+    if needle in label.lower():
+        return 50
+    if needle in body.lower() or any(needle in extra.lower() for extra in extras):
+        return 25
+    if needle in record_id.lower():
+        return 10
+    return None
+
+
+def _search_snippet(label: str, body: str, needle: str) -> str:
+    """Bounded context around the first match in ``label — body``."""
+    text = f"{label} — {body}" if body else label
+    if len(text) <= SEARCH_SNIPPET_LIMIT:
+        return text
+    index = text.lower().find(needle)
+    if index == -1:
+        return text[:SEARCH_SNIPPET_LIMIT] + "…"
+    start = max(0, index - 60)
+    end = min(len(text), start + SEARCH_SNIPPET_LIMIT)
+    snippet = text[start:end].strip()
+    return ("…" if start > 0 else "") + snippet + ("…" if end < len(text) else "")
 
 
 @dataclass
@@ -299,7 +447,9 @@ def _validate_snapshot_note(note: str | None) -> str | None:
     return note
 
 
-def _snapshot_from_outcome(outcome: Outcome, note: str | None = None) -> ScoreSnapshot:
+def _snapshot_from_outcome(
+    outcome: Outcome, note: str | None = None, at: str | None = None
+) -> ScoreSnapshot:
     """Capture an accepted outcome's score, sample and method as one snapshot.
 
     The single place a snapshot is built, so every score-mutating path records
@@ -314,7 +464,8 @@ def _snapshot_from_outcome(outcome: Outcome, note: str | None = None) -> ScoreSn
         opportunity_score=outcome.opportunity_score,
         importance_n=outcome.importance_n,
         satisfaction_n=outcome.satisfaction_n,
-        method=outcome.score_method,
+        at=at or _now_iso(),
+        score_method=outcome.score_method,
         note=note,
     )
 
@@ -419,12 +570,56 @@ def _first_line(text: str) -> str:
     return ""
 
 
-_TITLE_LENGTH = 80
-
-
 def _now_iso() -> str:
-    """A JSON-safe timestamp, since updates travel to the event log as payloads."""
+    """The current UTC timestamp, ISO-8601, JSON-safe for event payloads."""
     return datetime.now(timezone.utc).isoformat()
+
+
+def _pydantic_message(exc: PydanticValidationError) -> str:
+    """The validator's own sentence, not pydantic's ``N validation errors`` header.
+
+    ``str(exc)`` begins with a count line, so taking its first line drops the
+    reason a user needs. The first error's ``msg`` keeps the sentence the model
+    wrote (``A value_basis of 'market' requires a value_source ...``).
+    """
+    errors = exc.errors()
+    if not errors:
+        return _first_line(str(exc))
+    message = str(errors[0].get("msg", "")).strip()
+    return message.removeprefix("Value error, ") or _first_line(str(exc))
+
+
+def _normalise_member_ids(outcome_ids: list[str]) -> list[str]:
+    """Deduplicate member ids, keeping first-seen order.
+
+    A repeated id is the same member twice, not two members; storing it twice
+    would inflate every count built on the segment.
+    """
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for outcome_id in outcome_ids:
+        if outcome_id in seen:
+            continue
+        seen.add(outcome_id)
+        ordered.append(outcome_id)
+    return ordered
+
+
+def _require_finite(value: float, field: str) -> None:
+    """Refuse NaN/inf: a nonfinite number is not a measurement."""
+    if not math.isfinite(value):
+        raise ValidationError(f"{field} must be a finite number.")
+
+
+def _require_iso_date(value: str, field: str) -> None:
+    """Refuse a value that is not a plain ISO-8601 calendar date."""
+    try:
+        date.fromisoformat(value.strip())
+    except ValueError as exc:
+        raise ValidationError(f"{field} must be an ISO-8601 date, got {value!r}.") from exc
+
+
+_TITLE_LENGTH = 80
 
 
 def _describe_run_error(exc: BaseException, limit: int = 500) -> str:
@@ -591,6 +786,109 @@ class ODIService:
     def get_outcome(self, outcome_id: str) -> Outcome | None:
         return self.repo.get_outcome(outcome_id)
 
+    def search(
+        self,
+        query: str,
+        *,
+        per_group_limit: int = SEARCH_PER_GROUP_LIMIT,
+        scan_limit: int = SEARCH_SCAN_LIMIT,
+    ) -> dict[str, Any]:
+        """Search every stored artifact by text, grouped and bounded (#538).
+
+        One remembered phrase finds the record wherever it was stored. The
+        answer mirrors the Studio search contract: ``query`` (stripped),
+        ``groups`` in a fixed kind order with only non-empty groups present,
+        ``total`` (matches among the records examined, before the per-group
+        cap), and ``truncated`` — true when a cap cut results short, so the
+        caller can say a group was cut rather than pretend it showed
+        everything. Records are examined in group order, at most
+        ``scan_limit`` of them; matching is case-insensitive substring over
+        each record's own words and id. Evidence ``raw`` payloads are never
+        searched and never returned. An empty query is refused rather than
+        returning everything.
+        """
+        needle = query.strip().lower()
+        if not needle:
+            raise ValidationError("search query must not be empty")
+        if per_group_limit < 1 or scan_limit < 1:
+            raise ValidationError("search limits must be positive integers >= 1")
+
+        jobs = self.repo.list_jobs()
+
+        def candidates() -> Iterator[tuple[str, str, str, str, tuple[str, ...]]]:
+            for job in jobs:
+                for outcome in self.repo.get_outcomes(job.id):
+                    yield "outcome", outcome.id, outcome.statement, "", ()
+            for evidence in self.repo.list_evidence():
+                yield (
+                    "evidence",
+                    evidence.id,
+                    evidence.name,
+                    evidence.content,
+                    (evidence.source_name,),
+                )
+            for observation in self.repo.list_observations():
+                yield "observation", observation.id, observation.text, "", ()
+            for job in jobs:
+                yield "job", job.id, job.name, job.description or "", ()
+            for step in self.repo.list_steps():
+                yield (
+                    "step",
+                    step.id,
+                    step.name,
+                    step.stage.value if step.stage is not None else "",
+                    (),
+                )
+            for segment in self.repo.list_segments():
+                body = " ".join(
+                    part
+                    for part in (segment.people, segment.job_statement, segment.rationale)
+                    if part
+                )
+                yield "segment", segment.id, segment.name, body, ()
+            for strategy in self.repo.list_strategies():
+                yield "strategy", strategy.id, strategy.kind.value, strategy.thesis, ()
+
+        hits_by_kind: dict[str, list[dict[str, Any]]] = {kind: [] for kind in _SEARCH_KIND_ORDER}
+        totals: dict[str, int] = {kind: 0 for kind in _SEARCH_KIND_ORDER}
+        scanned = 0
+        truncated = False
+        for kind, record_id, label, body, extras in candidates():
+            if scanned >= scan_limit:
+                truncated = True
+                break
+            scanned += 1
+            score = _search_score(record_id, label, body, extras, needle)
+            if score is None:
+                continue
+            totals[kind] += 1
+            hits_by_kind[kind].append(
+                {
+                    "kind": kind,
+                    "id": record_id,
+                    "label": label or record_id,
+                    "snippet": _search_snippet(label or record_id, body, needle),
+                    "score": score,
+                }
+            )
+
+        groups: list[dict[str, Any]] = []
+        for kind in _SEARCH_KIND_ORDER:
+            hits = sorted(hits_by_kind[kind], key=lambda hit: (-hit["score"], hit["id"]))[
+                :per_group_limit
+            ]
+            if totals[kind] > len(hits):
+                truncated = True
+            if hits:
+                groups.append({"kind": kind, "label": _SEARCH_GROUP_LABELS[kind], "hits": hits})
+
+        return {
+            "query": query.strip(),
+            "groups": groups,
+            "total": sum(totals.values()),
+            "truncated": truncated,
+        }
+
     def update_job(self, job_id: str, updates: dict[str, Any]) -> Job:
         res = self.repo.update_job(job_id, updates)
         if not res:
@@ -615,10 +913,12 @@ class ODIService:
         if not ok:
             raise StepNotFoundError(step_id)
 
+    @_transactional
     def update_outcome(
         self,
         outcome_id: str,
         updates: dict[str, Any],
+        at: str | None = None,
         note: str | None = None,
     ) -> Outcome:
         existing = self.repo.get_outcome(outcome_id)
@@ -644,6 +944,13 @@ class ODIService:
         _validate_snapshot_note(note)
         require_outcome_statement(statement)
         updates = dict(updates)
+        # Validate a claim check exactly as add_outcome does: an update is a
+        # second write path to the same provenance field, and skipping this
+        # let blank answers persist as verified (round 57). Only the incoming
+        # value is judged: a row stored before this guard (blank answer and
+        # all) must stay editable so it can be corrected or rescored.
+        if "claim_check" in updates:
+            updates["claim_check"] = require_claim_check(updates["claim_check"])
         trace = self._resolve_objective_links(updates.pop("objectives", None))
         if trace is not None:
             updates["trace"] = trace
@@ -692,11 +999,102 @@ class ODIService:
                 # band for a score that no longer exists, so they go with it.
                 if existing.opportunity_low is not None:
                     self.repo.delete_survey_input_set(outcome_id)
+        theme_ids = updates.get("theme_ids")
+        if theme_ids is None and updates.get("job_id", existing.job_id) != existing.job_id:
+            #: A move carries the memberships along, so re-check the ones it
+            #: already holds: a theme of the old job would outlive the move.
+            theme_ids = existing.theme_ids
+        if theme_ids is not None:
+            #: Judge the scope against the job the outcome has after this write,
+            #: not the one it has stored: the same call may move it to another
+            #: job, and only the job it ends up in decides which themes it may
+            #: join.
+            resulting_job_id = updates.get("job_id", existing.job_id)
+            for theme_id in theme_ids:
+                theme = self.repo.get_theme(theme_id)
+                if theme is None:
+                    raise ThemeNotFoundError(theme_id)
+                if theme.job_id is not None and theme.job_id != resulting_job_id:
+                    raise ValidationError(
+                        f"Theme {theme_id} organizes job {theme.job_id}, not the outcome's job "
+                        f"{resulting_job_id}; an outcome may only join a theme in its scope."
+                    )
+        res = self.repo.update_outcome(outcome_id, updates)
+        if not res:
+            raise OutcomeNotFoundError(outcome_id)
+        self._record_score_snapshot(res, note=note, at=at or _now_iso())
+        self._emit_outcome_updates(existing, res)
+        self._count_outcome_milestones(res)
+        return res
+
+    def set_outcome_value(
+        self,
+        outcome_id: str,
+        estimate: float | None,
+        *,
+        unit: ValueUnit | None = None,
+        basis: ValueBasis = "estimate",
+        n: int | None = None,
+        source: str | None = None,
+    ) -> Outcome:
+        """Record what an opportunity is worth, with its basis (W1/ALH-64).
+
+        The estimate is a judgement the caller supplies — it is never derived
+        from the opportunity score, and never summed across outcomes. A
+        ``market`` or ``pilot`` basis requires a named source; the model enforces
+        that, and this raises the same refusal as a validation error so the CLI
+        and the API fail identically.
+        """
+        existing = self.repo.get_outcome(outcome_id)
+        if existing is None:
+            raise OutcomeNotFoundError(outcome_id)
+        if estimate is not None:
+            _require_finite(estimate, "value_estimate")
+            if estimate < 0:
+                raise ValueOutOfRangeError("value_estimate must not be negative")
+        if n is not None and n < 1:
+            raise ValueOutOfRangeError("value_n must be at least 1")
+        if source is not None:
+            source = source.strip()
+            if not source:
+                raise ValidationError("value_source must not be blank.")
+            if len(source) > MAX_VALUE_SOURCE:
+                raise ValidationError(
+                    f"value_source must be at most {MAX_VALUE_SOURCE} characters."
+                )
+        if estimate is None:
+            # Clearing the estimate clears its companions: a unit, basis or
+            # source with no number describes nothing and would render as a
+            # sized value with nothing to show.
+            updates: dict[str, Any] = {
+                "value_estimate": None,
+                "value_unit": None,
+                "value_basis": "estimate",
+                "value_n": None,
+                "value_source": None,
+            }
+        else:
+            if unit is None:
+                raise ValidationError(
+                    "A value estimate needs a unit (currency, users, accounts, hours)."
+                )
+            updates = {
+                "value_estimate": estimate,
+                "value_unit": unit,
+                "value_basis": basis,
+                "value_n": n,
+                "value_source": source,
+            }
+        current = existing.model_dump(exclude_unset=True)
+        current.update(updates)
+        try:
+            Outcome.model_validate(current)
+        except PydanticValidationError as exc:
+            raise ValidationError(_pydantic_message(exc)) from exc
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
             raise OutcomeNotFoundError(outcome_id)
         self._emit_outcome_updates(existing, res)
-        self._record_score_snapshot(res, note)
         self._count_outcome_milestones(res)
         return res
 
@@ -834,6 +1232,7 @@ class ODIService:
         plan = self.get_survey_import_plan(rows, confirmed_matches=confirmed_matches)
         return self.commit_survey_plan(plan)
 
+    @_transactional
     def commit_survey_plan(self, plan: SurveyPlan) -> dict[str, Outcome]:
         """Write an already-reviewed, fully-accepted plan (B2.2).
 
@@ -874,6 +1273,7 @@ class ODIService:
             )
         return updated
 
+    @_transactional
     def import_survey(
         self,
         rows: list[dict[str, Any]],
@@ -1043,14 +1443,16 @@ class ODIService:
             discriminator="all-stages",
         )
 
-    def _record_score_snapshot(self, outcome: Outcome, note: str | None = None) -> ScoreSnapshot:
+    def _record_score_snapshot(
+        self, outcome: Outcome, note: str | None = None, at: str | None = None
+    ) -> ScoreSnapshot:
         """Write one snapshot for an accepted score state.
 
         Called from every score-mutating path, so a future path cannot skip the
         history. The snapshot records the *accepted* state, so it is written
         after the mutation succeeds and never for a rejected one.
         """
-        return self.repo.add_score_snapshot(_snapshot_from_outcome(outcome, note))
+        return self.repo.add_score_snapshot(_snapshot_from_outcome(outcome, note, at=at))
 
     def get_score_history(self, outcome_id: str) -> list[ScoreSnapshot]:
         """Return an outcome's snapshots in the order they were accepted."""
@@ -1129,6 +1531,7 @@ class ODIService:
         importance_n: int | None = None,
         satisfaction_n: int | None = None,
         score_method: ScoreMethod = "estimate",
+        at: str | None = None,
         note: str | None = None,
         claim_check: ClaimCheck | dict[str, Any] | None = None,
         objectives: Sequence[Mapping[str, str]] | None = None,
@@ -1169,7 +1572,7 @@ class ODIService:
             claim_check=check,
         )
         created = self.repo.add_outcome(outcome)
-        self._record_score_snapshot(created, note)
+        self._record_score_snapshot(created, note=note, at=at or _now_iso())
         self._count_outcome_milestones(created)
         return created
 
@@ -1248,6 +1651,57 @@ class ODIService:
                 f"Study {study_id} belongs to job {study.job_id}, not the outcome's job "
                 f"{outcome.job_id}; an outcome may only join a study of its own job."
             )
+
+    def search_outcomes(
+        self,
+        text: str | None = None,
+        stage: str | None = None,
+        theme_ids: list[str] | None = None,
+        confidence: str | None = None,
+        tags: list[str] | None = None,
+        min_score: float | None = None,
+        max_score: float | None = None,
+        job_id: str | None = None,
+        sort: str = "opportunity_score",
+        include_children: bool = False,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Narrow the library through the shared query, writing nothing.
+
+        This is the composition point for the CLI, the API, and later bulk
+        edit and saved views: same parameters in, same ids, total, and facet
+        counts out on every surface.
+        """
+        if job_id is not None and self.repo.get_job(job_id) is None:
+            raise JobNotFoundError(job_id)
+        #: A dataclass is not a validator, so bounds arriving as prose are
+        #: caught where they first have to behave like a number.
+        for name, bound in (("min_score", min_score), ("max_score", max_score)):
+            if bound is not None:
+                try:
+                    float(bound)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(f"{name} must be a number: {exc}") from exc
+        #: ``page()`` guards the slice with a bare ValueError, which every caller
+        #: facing a surface would report as an internal failure. A nonsensical
+        #: number is a bad request, so it arrives as the established error here.
+        for name, number in (("limit", limit), ("offset", offset)):
+            if number is not None and number < 0:
+                raise ValueOutOfRangeError(f"{name} must be >= 0")
+        query = OutcomeQuery(
+            text=text,
+            stage=str(stage) if stage is not None else None,
+            theme_ids=list(theme_ids or []),
+            confidence=confidence,
+            tags=list(tags or []),
+            min_score=min_score,
+            max_score=max_score,
+            job_id=job_id,
+            sort=sort,
+            include_children=include_children,
+        )
+        return search_outcomes(self.repo, query, limit, offset)
 
     def add_customer_outcome(
         self,
@@ -1935,6 +2389,7 @@ class ODIService:
         )
         return find_duplicate_groups(candidates, threshold)
 
+    @_transactional
     def merge_candidates(
         self,
         target_id: str,
@@ -2000,56 +2455,44 @@ class ODIService:
 
         written_evidence: list[Evidence] = []
         merged: list[OutcomeCandidate] = []
-        try:
-            for candidate in sources:
-                quote = self.repo.get_quote(candidate.quote_id)
-                if quote is None:
-                    raise QuoteNotFoundError(candidate.quote_id)
-                interview = interviews.get(candidate.id)
-                source_name = interview.title if interview is not None else "Interview quote"
-                raw: dict[str, Any] = {
-                    "candidate_id": candidate.id,
-                    "quote_id": quote.id,
-                    "merged_from_candidate_id": candidate.id,
-                }
-                if interview is not None:
-                    raw["interview_id"] = interview.id
-                # ``add_evidence`` de-duplicates by fingerprint and returns an
-                # existing row instead of writing a second one. Track only the
-                # rows this call actually created, so a rollback cannot delete
-                # evidence that was already in the store.
-                existing = self.repo.get_evidence_by_fingerprint(
-                    "interview", source_name, "quote", quote.text, None, raw
-                )
-                if existing is None:
-                    written_evidence.append(
-                        self.add_evidence(
-                            source_name=source_name,
-                            source_kind="interview",
-                            name="quote",
-                            content=quote.text,
-                            item_type="manual",
-                            raw=raw,
-                            outcome_id=target_id,
-                        )
+        for candidate in sources:
+            quote = self.repo.get_quote(candidate.quote_id)
+            if quote is None:
+                raise QuoteNotFoundError(candidate.quote_id)
+            interview = interviews.get(candidate.id)
+            source_name = interview.title if interview is not None else "Interview quote"
+            raw: dict[str, Any] = {
+                "candidate_id": candidate.id,
+                "quote_id": quote.id,
+                "merged_from_candidate_id": candidate.id,
+            }
+            if interview is not None:
+                raw["interview_id"] = interview.id
+            # ``add_evidence`` de-duplicates by fingerprint and returns an
+            # existing row instead of writing a second one, so a failed merge
+            # cannot remove evidence that was already in the store.
+            existing = self.repo.get_evidence_by_fingerprint(
+                "interview", source_name, "quote", quote.text, None, raw
+            )
+            if existing is None:
+                written_evidence.append(
+                    self.add_evidence(
+                        source_name=source_name,
+                        source_kind="interview",
+                        name="quote",
+                        content=quote.text,
+                        item_type="manual",
+                        raw=raw,
+                        outcome_id=target_id,
                     )
-                updated = self.repo.update_outcome_candidate(
-                    candidate.id,
-                    {"status": CandidateStatus.MERGED, "merged_into": target_id},
                 )
-                if updated is None:  # the candidate existed a moment ago
-                    raise CandidateNotFoundError(candidate.id)
-                merged.append(updated)
-        except Exception as exc:  # noqa: BLE001 - roll back on every failure, then re-raise
-            log.warning("candidate merge rolled back after %s", type(exc).__name__)
-            for evidence in written_evidence:
-                self.repo.delete_evidence(evidence.id)
-            for candidate in merged:
-                self.repo.update_outcome_candidate(
-                    candidate.id,
-                    {"status": CandidateStatus.PROPOSED, "merged_into": None},
-                )
-            raise
+            updated = self.repo.update_outcome_candidate(
+                candidate.id,
+                {"status": CandidateStatus.MERGED, "merged_into": target_id},
+            )
+            if updated is None:  # the candidate existed a moment ago
+                raise CandidateNotFoundError(candidate.id)
+            merged.append(updated)
         return target, written_evidence, merged
 
     # -- Candidate solutions: the proposed bets that serve underserved outcomes.
@@ -2098,6 +2541,7 @@ class ODIService:
             )
         return updated
 
+    @_transactional
     def promote_evidence(
         self,
         evidence_id: str,
@@ -2342,6 +2786,448 @@ class ODIService:
 
     def compute_opportunity(self, importance: float, satisfaction: float) -> float:
         return compute_opportunity_score(importance, satisfaction)
+
+    # ------------------------------------------------------------- decisions
+
+    def compare_outcomes(self, outcome_ids: list[str]) -> OutcomeComparison:
+        """Align two or three outcomes on shared axes for a side-by-side read.
+
+        The ids are taken explicitly and in order: the comparison never widens
+        the request or deduplicates it silently. Each outcome is read once —
+        no per-outcome fetch beyond its own record and its evidence — and the
+        whole call leaves repository and event state unchanged.
+        """
+        if len(outcome_ids) < MIN_COMPARE_OUTCOMES:
+            raise ValidationError(
+                f"compare needs at least {MIN_COMPARE_OUTCOMES} outcomes; got {len(outcome_ids)}"
+            )
+        if len(outcome_ids) > MAX_COMPARE_OUTCOMES:
+            raise ValidationError(
+                f"compare accepts at most {MAX_COMPARE_OUTCOMES} outcomes; got {len(outcome_ids)}"
+            )
+        if len(set(outcome_ids)) != len(outcome_ids):
+            raise ValidationError("compare ids must be distinct")
+
+        candidates: list[CompareCandidate] = []
+        for outcome_id in outcome_ids:
+            outcome = self.repo.get_outcome(outcome_id)
+            if outcome is None:
+                raise OutcomeNotFoundError(outcome_id)
+            step = self.repo.get_step(outcome.step_id) if outcome.step_id else None
+            evidence = self.repo.list_evidence(outcome_id=outcome_id)
+            candidates.append(
+                CompareCandidate(
+                    outcome_id=outcome.id,
+                    statement=outcome.statement,
+                    score=outcome.opportunity_score,
+                    importance=outcome.importance,
+                    satisfaction=outcome.satisfaction,
+                    stage=step.name if step else None,
+                    evidence_count=len(evidence),
+                    sample_size=(
+                        outcome.satisfaction_n
+                        if outcome.satisfaction_n is not None
+                        else outcome.importance_n
+                    ),
+                    effort=None,
+                )
+            )
+        return align_outcomes(candidates)
+
+    def build_roadmap(
+        self,
+        job_id: str,
+        *,
+        horizon: int = 4,
+        today: date | None = None,
+        order_by: str = "quarter",
+    ) -> Roadmap:
+        """Derive a job's outcome roadmap from its recorded decisions.
+
+        This is the only place the fetch happens: the pure ``build_roadmap`` in
+        ``roadmap.py`` receives the records and owns the grouping. The live
+        outcome score is never read as a baseline — no measurement source
+        exists yet (``ALH-46``/``ALH-29``), so baselines and targets stay
+        ``None`` and render as ``not measured`` rather than a zero.
+
+        ``order_by="value"`` is opt-in (W1/ALH-64): the recorded value estimates
+        are supplied to the derivation, and the default ordering is untouched.
+        """
+        if self.repo.get_job(job_id) is None:
+            raise JobNotFoundError(job_id)
+        decisions = self.repo.list_decisions(job_id, limit=None)
+        outcomes = self.repo.get_outcomes(job_id, limit=None)
+        values = {outcome.id: outcome.value_estimate for outcome in outcomes}
+        return build_roadmap(
+            job_id,
+            decisions,
+            outcomes,
+            horizon=horizon,
+            today=today,
+            values=values,
+            order_by=order_by,
+        )
+
+    def record_decision(
+        self,
+        job_id: str,
+        chosen_outcome_ids: list[str],
+        rationale: str,
+        decided_by: str,
+        decided_at: str,
+        rejected: list[Rejection] | None = None,
+        confidence: DecisionConfidence | str = DecisionConfidence.MEDIUM,
+        supersedes: str | None = None,
+    ) -> Decision:
+        """Record a decision, superseding a predecessor instead of overwriting it.
+
+        Every referenced outcome must belong to ``job_id``; a decision that
+        points at another job's outcome is refused before an event is appended.
+        """
+        job = self.repo.get_job(job_id)
+        if job is None:
+            raise JobNotFoundError(job_id)
+        if not chosen_outcome_ids:
+            raise ValidationError("A decision must choose at least one outcome.")
+        if len(set(chosen_outcome_ids)) != len(chosen_outcome_ids):
+            raise ValidationError("Chosen outcomes must be distinct.")
+        _rejected_ids = [r.outcome_id for r in rejected or []]
+        if len(_rejected_ids) != len(set(_rejected_ids)):
+            raise ValidationError("Rejected outcomes must be distinct.")
+        if set(chosen_outcome_ids) & set(_rejected_ids):
+            raise ValidationError("An outcome cannot be both chosen and rejected.")
+        rationale = rationale.strip()
+        if not rationale:
+            raise ValidationError("A decision needs a rationale.")
+        decided_by = decided_by.strip()
+        if not decided_by:
+            raise ValidationError("A decision needs a decided_by attribution.")
+
+        try:
+            resolved_confidence = DecisionConfidence(confidence)
+        except ValueError as exc:
+            raise ValidationError(
+                f"Unknown confidence: {confidence!r}. "
+                f"Use one of {[c.value for c in DecisionConfidence]}."
+            ) from exc
+
+        job_outcome_ids = {o.id for o in self.repo.get_outcomes(job_id=job_id, limit=None)}
+        for outcome_id in chosen_outcome_ids:
+            if outcome_id not in job_outcome_ids:
+                raise OutcomeNotFoundError(outcome_id)
+
+        rejections: list[Rejection] = []
+        for rejection in rejected or []:
+            reason = rejection.reason.strip()
+            if not reason:
+                raise ValidationError("A rejected option needs a reason.")
+            if rejection.outcome_id not in job_outcome_ids:
+                raise OutcomeNotFoundError(rejection.outcome_id)
+            rejections.append(Rejection(outcome_id=rejection.outcome_id, reason=reason))
+
+        predecessor = None
+        if supersedes is not None:
+            predecessor = self.repo.get_decision(supersedes)
+            if predecessor is None:
+                raise DecisionNotFoundError(supersedes)
+            if predecessor.job_id != job_id:
+                raise ValidationError("A decision can only supersede one from the same job.")
+            if predecessor.superseded_by is not None:
+                raise ValidationError("That decision has already been superseded.")
+
+        decision = Decision(
+            job_id=job_id,
+            chosen_outcome_ids=list(chosen_outcome_ids),
+            rejected=rejections,
+            rationale=rationale,
+            decided_by=decided_by,
+            decided_at=decided_at,
+            confidence=resolved_confidence,
+        )
+        self.repo.add_decision(decision)
+
+        if predecessor is not None:
+            self.repo.update_decision(
+                predecessor.id,
+                {"superseded_at": decided_at, "superseded_by": decision.id},
+            )
+        return decision
+
+    def get_decision(self, decision_id: str) -> Decision | None:
+        return self.repo.get_decision(decision_id)
+
+    def list_decisions(
+        self, job_id: str, limit: int | None = None, offset: int = 0
+    ) -> list[Decision]:
+        return self.repo.list_decisions(job_id, limit=limit, offset=offset)
+
+    def latest_decision(self, job_id: str) -> Decision | None:
+        history = self.repo.list_decisions(job_id, limit=None)
+        return history[-1] if history else None
+
+    # -------------------------------------------------------------------- bets
+
+    def record_bet(
+        self,
+        decision_id: str,
+        outcome_id: str,
+        hypothesis: str,
+        target: float,
+        measure_by: str,
+        *,
+        baseline: float | None = None,
+        at: str | None = None,
+    ) -> Bet:
+        """Create a bet, capturing its baseline at creation (E1/ALH-46).
+
+        ``baseline`` is copied from the outcome's current score when the caller
+        does not supply one, and stored — never recomputed. The whole value of a
+        bet is that its starting point cannot move with the score. A bet without
+        a decision is refused, and the outcome must belong to that decision.
+        """
+        decision = self.repo.get_decision(decision_id)
+        if decision is None:
+            raise DecisionNotFoundError(decision_id)
+        hypothesis = hypothesis.strip()
+        if not hypothesis:
+            raise ValidationError("A bet needs a hypothesis.")
+        outcome = self.repo.get_outcome(outcome_id)
+        if outcome is None:
+            raise OutcomeNotFoundError(outcome_id)
+        # A linked decision's existence alone does not prove the outcome belongs
+        # to it; the outcome must be one the decision chose.
+        if outcome_id not in decision.chosen_outcome_ids:
+            raise ValidationError(
+                f"Outcome {outcome_id} is not one the decision {decision_id} chose."
+            )
+        if baseline is None:
+            if outcome.opportunity_score is None:
+                raise ValidationError(
+                    "This outcome has no score to capture as a baseline; "
+                    "supply one explicitly or score the outcome first."
+                )
+            baseline = outcome.opportunity_score
+        _require_finite(baseline, "baseline")
+        _require_finite(target, "target")
+        _require_iso_date(measure_by, "measure_by")
+
+        bet = Bet(
+            decision_id=decision_id,
+            outcome_id=outcome_id,
+            hypothesis=hypothesis,
+            baseline=baseline,
+            target=target,
+            measure_by=measure_by,
+            status=BetStatus.PLANNED,
+            measured_at=at if at is not None else None,
+        )
+        return self.repo.add_bet(bet)
+
+    def get_bet(self, bet_id: str) -> Bet | None:
+        return self.repo.get_bet(bet_id)
+
+    def list_bets(
+        self,
+        job_id: str | None = None,
+        decision_id: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Bet]:
+        return self.repo.list_bets(job_id, decision_id, limit=limit, offset=offset)
+
+    def advance_bet(self, bet_id: str, status: BetStatus | str, *, at: str | None = None) -> Bet:
+        """Move a bet to a new status, refusing an illegal transition.
+
+        The refusal names the legal successors, and no event is appended when the
+        transition is refused.
+        """
+        bet = self.repo.get_bet(bet_id)
+        if bet is None:
+            raise BetNotFoundError(bet_id)
+        try:
+            resolved = BetStatus(status)
+        except ValueError as exc:
+            raise ValidationError(
+                f"Unknown bet status: {status!r}. Use one of {[s.value for s in BetStatus]}."
+            ) from exc
+        if resolved not in bet.next_statuses():
+            legal = [s.value for s in bet.next_statuses()] or ["(terminal)"]
+            raise ConflictError(
+                f"A bet cannot move from {bet.status.value} to {resolved.value}. "
+                f"Legal next: {', '.join(legal)}."
+            )
+        updates: dict[str, Any] = {"status": resolved.value}
+        if resolved is BetStatus.MEASURED:
+            updates["measured_at"] = at or _now_iso()
+        return self.repo.update_bet(bet_id, updates) or bet
+
+    # ---------------------------------------------------------------- segments
+
+    def suggest_segments(self, job_id: str) -> SegmentCandidateSet:
+        """Propose segment candidates from the scores. Persists nothing (D2).
+
+        The repository is untouched: a suggestion is a read, and the same
+        landscape yields the same candidates every time.
+        """
+        if self.repo.get_job(job_id) is None:
+            raise JobNotFoundError(job_id)
+        outcomes = self.repo.get_outcomes(job_id, limit=None)
+        return suggest_segment_candidates(outcomes)
+
+    def segment_profile(self, segment_id: str) -> SegmentProfile:
+        """Read a segment's servability, split into underserved and overserved.
+
+        A read-only projection: nothing is written. A member that no longer
+        resolves is reported as a gap, never silently dropped.
+        """
+        segment = self.repo.get_segment(segment_id)
+        if segment is None:
+            raise SegmentNotFoundError(segment_id)
+        resolved: list[Outcome] = []
+        missing: list[str] = []
+        for outcome_id in segment.outcome_ids:
+            outcome = self.repo.get_outcome(outcome_id)
+            if outcome is None:
+                missing.append(outcome_id)
+            else:
+                resolved.append(outcome)
+        return build_segment_profile(segment, resolved, missing_ids=missing)
+
+    # -------------------------------------------------------------- strategies
+
+    def latest_strategy(self, segment_id: str) -> Strategy | None:
+        """The most recently chosen strategy for a segment, or ``None``."""
+        history = self.repo.list_strategies(segment_id)
+        history.sort(key=lambda s: (s.created_at, s.id))
+        return history[-1] if history else None
+
+    # ------------------------------------------------------------------ review
+
+    def review_decision(self, decision_id: str, *, today: date) -> DecisionReview:
+        """Re-examine a past decision against today's numbers (C8/ALH-39).
+
+        ``today`` is supplied so the review is reproducible. Every chosen
+        outcome is one of improved, degraded, no evidence, no change, or
+        orphaned; a missing measurement is never reported as no change.
+        """
+        decision = self.repo.get_decision(decision_id)
+        if decision is None:
+            raise DecisionNotFoundError(decision_id)
+        outcomes = self.repo.get_outcomes(decision.job_id, limit=None)
+        snapshots = self.repo.list_score_snapshots()
+        return review_decision(decision, outcomes, snapshots, today=today)
+
+    def list_score_snapshots(self, outcome_id: str | None = None) -> list[ScoreSnapshot]:
+        return self.repo.list_score_snapshots(outcome_id)
+
+    # ------------------------------------------------------------------ brief
+
+    def build_brief(self, job_id: str, *, generated_at: str) -> BriefInput:
+        """Assemble the brief inputs for a job from what is actually recorded.
+
+        The clock is supplied, never read here, so a rendered brief is
+        reproducible. Every measurement comes from the stored records; a field
+        nobody supplied stays ``None`` and the renderer shows it as
+        ``not measured`` rather than a zero.
+        """
+        job = self.repo.get_job(job_id)
+        if job is None:
+            raise JobNotFoundError(job_id)
+        outcomes = self.repo.get_outcomes(job_id)
+        brief_outcomes: list[BriefOutcome] = []
+        for outcome in outcomes:
+            evidence = self.repo.list_evidence(outcome_id=outcome.id)
+            brief_outcomes.append(
+                BriefOutcome(
+                    outcome_id=outcome.id,
+                    statement=outcome.statement,
+                    score=outcome.opportunity_score,
+                    n=None,
+                    method=None,
+                    quote=None,
+                    sources=tuple(record.name for record in evidence),
+                    value_estimate=outcome.value_estimate,
+                    value_unit=outcome.value_unit,
+                    value_basis=outcome.value_basis,
+                    value_n=outcome.value_n,
+                    value_source=outcome.value_source,
+                )
+            )
+        decision = self.latest_decision(job_id)
+        consideration = None
+        if decision is not None:
+            chosen = ", ".join(decision.chosen_outcome_ids)
+            consideration = f"Recorded decision {decision.id} chose {chosen}."
+        return BriefInput(
+            job_id=job.id,
+            job_name=job.name,
+            generated_at=generated_at,
+            outcomes=tuple(brief_outcomes),
+            decision_consideration=consideration,
+            evidence_count=len(self.repo.list_evidence(job_id=job_id)),
+            strategy=self._brief_strategy(job_id, decision),
+        )
+
+    def build_memo(self, decision_id: str) -> Memo:
+        """Assemble the decision memo from what is actually recorded (M3-11/ALH-97).
+
+        Deterministic and read-only: it reads the decision, its job's outcomes,
+        evidence and bets, and never writes a row or invokes a provider. The memo
+        is generated on read and never stored — a stale stored memo would be
+        worse than none. An unknown decision raises, so "no such decision" is
+        never confused with an empty memo.
+        """
+        decision = self.repo.get_decision(decision_id)
+        if decision is None:
+            raise MemoDecisionNotFoundError(decision_id)
+        outcomes = self.repo.get_outcomes(decision.job_id, limit=None)
+        evidence = self.repo.list_evidence(job_id=decision.job_id, limit=None)
+        bets = self.repo.list_bets(decision_id=decision.id, limit=None)
+        return build_memo(decision, outcomes=outcomes, evidence=evidence, bets=bets)
+
+    def build_stakeholder_message(
+        self,
+        decision_id: str,
+        *,
+        channel: str = "slack",
+        link: str | None = None,
+    ) -> StakeholderMessage:
+        """Cut the decision's memo to a pasteable stakeholder message (M3-12/ALH-98).
+
+        Reads only: the memo is assembled from the records, then reduced to the
+        channel's word budget. Nothing is written and nothing is sent — this
+        produces the text; delivery is a later connector increment.
+        """
+        memo = self.build_memo(decision_id)
+        return render_stakeholder_message(memo, channel=channel, link=link)
+
+    def _brief_strategy(self, job_id: str, decision: Decision | None) -> BriefStrategy | None:
+        """The recorded strategy to show in the brief, or ``None``.
+
+        Sourced from a segment whose membership overlaps the latest decision's
+        chosen outcomes — the segment the decision was actually about. With no
+        such segment, or no strategy on it, the brief omits the section rather
+        than showing a slogan. The selection rule is the shared pure
+        :func:`select_brief_strategy`, so the CLI's export path cannot drift.
+        """
+        if decision is None:
+            return None
+        segments = [
+            BriefSegment(segment_id=s.id, name=s.name, outcome_ids=tuple(s.outcome_ids))
+            for s in self.repo.list_segments(job_id)
+        ]
+        strategies = [
+            BriefStrategyRecord(
+                strategy_id=s.id,
+                segment_id=s.segment_id or "",
+                chosen_at=s.created_at.isoformat(),
+                kind=s.kind.value,
+                rationale=s.thesis,
+                expected_effect="",
+            )
+            for s in self.repo.list_strategies()
+        ]
+        return select_brief_strategy(decision.chosen_outcome_ids, segments, strategies)
 
     def start_conversation(self, title: str | None = None) -> Conversation:
         return self.repo.add_conversation(Conversation(title=title))
@@ -2661,10 +3547,16 @@ class ODIService:
             for item in strategy.segment(jobs, outcomes)
         ]
 
-    def list_segments(self, job_id: str | None = None) -> list[Segment]:
-        return [
+    def list_segments(
+        self,
+        job_id: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Segment]:
+        segments = [
             self._label_freshness(segment) for segment in self.repo.list_segments(job_id=job_id)
         ]
+        return segments[offset : offset + limit] if limit is not None else segments[offset:]
 
     def get_segment(self, segment_id: str) -> Segment:
         segment = self.repo.get_segment(segment_id)
@@ -2689,6 +3581,19 @@ class ODIService:
         missing = [oid for oid in segment.outcome_ids if self.repo.get_outcome(oid) is None]
         if missing:
             raise ValidationError(f"Segment cites outcomes that do not exist: {', '.join(missing)}")
+        if len(set(segment.outcome_ids)) != len(segment.outcome_ids):
+            raise ValidationError("Segment outcomes must be distinct.")
+        if segment.job_id is not None:
+            foreign = [
+                oid
+                for oid in segment.outcome_ids
+                if (member := self.repo.get_outcome(oid)) is not None
+                and member.job_id != segment.job_id
+            ]
+            if foreign:
+                raise ValidationError(
+                    "Segment outcomes must belong to the segment's job: " + ", ".join(foreign)
+                )
         if len(segment.outcome_ids) < MIN_OUTCOMES_PER_SEGMENT:
             raise ValidationError(
                 f"A segment needs at least {MIN_OUTCOMES_PER_SEGMENT} outcomes; "
@@ -2708,6 +3613,183 @@ class ODIService:
             raise SegmentNotFoundError(segment.id)
         self._emit_segment_signal(saved, is_new=existing is None)
         return self._label_freshness(saved)
+
+    # -- Themes: a shallow named tree over the outcome library ----------------
+
+    def add_theme(
+        self,
+        name: str,
+        job_id: str | None = None,
+        parent_id: str | None = None,
+        description: str | None = None,
+        ordinal: int = 0,
+    ) -> Theme:
+        """Add one theme, refusing a placement the two-level tree cannot hold.
+
+        Scope has exactly one meaning: a theme with a ``job_id`` organizes that
+        job's outcomes only, and a theme without one is workspace-wide — its
+        children must match its scope, so a job theme never hangs off a
+        workspace theme or the other way round.
+        """
+        if job_id is not None and self.repo.get_job(job_id) is None:
+            raise JobNotFoundError(job_id)
+        if parent_id is not None:
+            self._validate_theme_placement(parent_id, job_id)
+        theme = Theme(
+            job_id=job_id, parent_id=parent_id, name=name, description=description, ordinal=ordinal
+        )
+        return self.repo.add_theme(theme)
+
+    def _validate_theme_placement(self, parent_id: str, job_id: str | None) -> Theme:
+        parent = self.repo.get_theme(parent_id)
+        if parent is None:
+            raise ValidationError(f"Theme parent {parent_id} does not exist; add it first.")
+        # The refusal below and the rollup's walk are the same fact: `THEME_DEPTH` levels, so a
+        # branch never counts what the write refuses to store.
+        if parent.parent_id is not None:
+            raise ValidationError(
+                f"Theme {parent_id} is already a child of {parent.parent_id}; themes go two "
+                "levels deep at most, so nothing can go under it."
+            )
+        if parent.job_id != job_id:
+            raise ValidationError(
+                f"Theme parent has scope job_id={parent.job_id!r}, the child asks for "
+                f"job_id={job_id!r}; a theme and its parent must share a scope — "
+                "a workspace theme (job_id=None) organizes any job's outcomes, "
+                "a job theme only its own."
+            )
+        return parent
+
+    def get_theme(self, theme_id: str) -> Theme:
+        theme = self.repo.get_theme(theme_id)
+        if theme is None:
+            raise ThemeNotFoundError(theme_id, "add a theme first")
+        return theme
+
+    def list_themes(self, job_id: str | None = None) -> list[Theme]:
+        return self.repo.list_themes(job_id=job_id)
+
+    def theme_rollup(self, theme_id: str) -> ThemeRollup:
+        """What one branch of the tree holds, counted once per outcome, writing nothing.
+
+        The parent's number is the union of its own memberships and its children's, so an outcome
+        filed in three places is one outcome. A theme with nothing under it answers with zeroes and
+        no top; a theme whose outcomes are all unscored answers with its count, no measured and no
+        top — never a ``0.0`` nobody scored.
+        """
+        return build_rollup(self.get_theme(theme_id), self.repo.themes, self.repo.outcomes.values())
+
+    def list_theme_rollups(self, job_id: str | None = None) -> list[ThemeRollup]:
+        """Every theme in scope with its rollup, ordered as the tree is read: parents first.
+
+        One walk of the memberships for the whole tree, because a screen that asked theme by theme
+        would read the store once per row and leave each client to add up its own numbers.
+        """
+        themes = self.repo.list_themes(job_id=job_id)
+        return [
+            build_rollup(theme, self.repo.themes, self.repo.outcomes.values())
+            for theme in tree_order(themes)
+        ]
+
+    def rename_theme(
+        self,
+        theme_id: str,
+        name: str | None = None,
+        description: str | None = None,
+        ordinal: int | None = None,
+        parent_id: str | None = None,
+    ) -> Theme:
+        """Rename a theme, or move it under a parent; omitted fields stay as they are."""
+        theme = self.get_theme(theme_id)
+        updates: dict[str, Any] = {}
+        if name is not None:
+            updates["name"] = name
+        if description is not None:
+            updates["description"] = description
+        if ordinal is not None:
+            updates["ordinal"] = ordinal
+        if parent_id is not None:
+            self._validate_theme_placement(parent_id, theme.job_id)
+            has_children = any(t.parent_id == theme_id for t in self.repo.themes.values())
+            if has_children:
+                raise ValidationError(
+                    f"Theme {theme_id} still has children; moving it down would make them a "
+                    "third level, and themes go two levels deep. Move the children first."
+                )
+            updates["parent_id"] = parent_id
+        if not updates:
+            return theme
+        renamed = self.repo.update_theme(theme_id, updates)
+        if renamed is None:
+            raise ThemeNotFoundError(theme_id)
+        return renamed
+
+    def delete_theme(self, theme_id: str) -> dict[str, Any]:
+        """Delete a theme; its children rise to its parent and no outcome is deleted.
+
+        Deleting an outcome through a theme would destroy research to tidy a
+        label, so the cascade stops at membership: outcomes lose this one
+        theme id and keep every other. The reparented ids ride the event, so a
+        reload reproduces the same tree.
+        """
+        theme = self.get_theme(theme_id)
+        reparented = [t.id for t in self.repo.themes.values() if t.parent_id == theme_id]
+        self.repo.delete_theme(theme_id)
+        return {
+            "theme_id": theme_id,
+            "name": theme.name,
+            "reparented_to": theme.parent_id,
+            "reparented": reparented,
+        }
+
+    def assign_theme(self, outcome_ids: list[str], theme_id: str) -> list[Outcome]:
+        """File outcomes under a theme; every one must exist and match its scope."""
+        theme = self.get_theme(theme_id)
+        self._check_membership_targets(outcome_ids, theme)
+        results = []
+        for outcome_id in outcome_ids:
+            updated = self.repo.change_theme_membership(outcome_id, added=[theme_id], removed=[])
+            if updated is None:
+                raise OutcomeNotFoundError(outcome_id)
+            results.append(updated)
+        return results
+
+    def unassign_theme(self, outcome_ids: list[str], theme_id: str) -> list[Outcome]:
+        """Take outcomes out of one theme; their other memberships stay."""
+        self.get_theme(theme_id)
+        missing = [oid for oid in outcome_ids if self.repo.get_outcome(oid) is None]
+        if missing:
+            raise OutcomeNotFoundError(missing[0])
+        results = []
+        for outcome_id in outcome_ids:
+            updated = self.repo.change_theme_membership(outcome_id, added=[], removed=[theme_id])
+            if updated is None:
+                raise OutcomeNotFoundError(outcome_id)
+            results.append(updated)
+        return results
+
+    def _check_membership_targets(self, outcome_ids: list[str], theme: Theme) -> None:
+        missing = [oid for oid in outcome_ids if self.repo.get_outcome(oid) is None]
+        if missing:
+            raise OutcomeNotFoundError(missing[0])
+        if theme.job_id is not None:
+            foreign = []
+            for oid in outcome_ids:
+                existing = self.repo.get_outcome(oid)
+                if existing is not None and existing.job_id != theme.job_id:
+                    foreign.append(oid)
+            if foreign:
+                raise ValidationError(
+                    f"Theme {theme.id} organizes job {theme.job_id}; outcomes "
+                    f"{', '.join(foreign)} belong to other jobs. A workspace theme "
+                    "(job_id=None) is the one that spans jobs."
+                )
+
+    def _validate_theme_membership(self, theme_ids: list[str]) -> None:
+        for theme_id in theme_ids:
+            theme = self.repo.get_theme(theme_id)
+            if theme is None:
+                raise ThemeNotFoundError(theme_id)
 
     def _emit_segment_signal(self, segment: Segment, *, is_new: bool) -> None:
         severity = "notice" if segment.verdict is SegmentVerdict.UNDERSERVED else "info"
@@ -2770,16 +3852,67 @@ class ODIService:
             return self.repo.list_segments(job_id=job_id)
         return [self.get_segment(segment_id) for segment_id in segment_ids]
 
-    def list_strategies(self, segment_id: str | None = None) -> list[Strategy]:
-        return [
+    def list_strategies(
+        self,
+        segment_id: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Strategy]:
+        strategies = [
             self._label_freshness(strategy)
             for strategy in self.repo.list_strategies(segment_id=segment_id)
         ]
+        return strategies[offset : offset + limit] if limit is not None else strategies[offset:]
 
-    def get_strategy(self) -> Strategy | None:
-        """The most recently recorded strategy, or ``None``."""
+    def get_strategy(self, strategy_id: str | None = None) -> Strategy | None:
+        """One recorded strategy by id, or the most recently recorded one."""
+        if strategy_id is not None:
+            found = self.repo.get_strategy(strategy_id)
+            return None if found is None else self._label_freshness(found)
         strategies = self.repo.list_strategies()
         return self._label_freshness(strategies[-1]) if strategies else None
+
+    def delete_segment(self, segment_id: str) -> None:
+        """Delete a segment. Its outcomes are untouched."""
+        if not self.repo.delete_segment(segment_id):
+            raise SegmentNotFoundError(segment_id)
+
+    def accept_segment_candidate(
+        self,
+        job_id: str,
+        fingerprint: str,
+        name: str | None = None,
+        criterion: str | None = None,
+    ) -> Segment:
+        """Accept exactly the candidate the person saw (D2.2/ALH-161).
+
+        The candidate is recomputed from the current landscape and matched by its
+        stable fingerprint, so acceptance targets the proposal that was shown. A
+        fingerprint that no longer matches is stale and refused by name rather
+        than accepting a different group. Repeat acceptance is idempotent: a
+        segment already built from this name and membership is returned instead
+        of creating a second one, so a retry cannot duplicate a segment.
+        """
+        candidates = self.suggest_segments(job_id)
+        match = next((c for c in candidates.candidates if c.fingerprint == fingerprint), None)
+        if match is None:
+            raise ValidationError(
+                "No candidate matches that fingerprint for this job; it is stale "
+                "(the scores changed since it was proposed). Suggest again and accept "
+                "the candidate you are shown."
+            )
+        label = name if name is not None else match.name
+        members = [str(member) for member in match.members]
+        for existing in self.repo.list_segments(job_id):
+            if existing.name == label and list(existing.outcome_ids) == members:
+                return self._label_freshness(existing)
+        return self.add_segment(
+            job_id=job_id,
+            name=label,
+            criterion=criterion if criterion is not None else match.rationale,
+            outcome_ids=members,
+            origin="candidate",
+        )
 
     def save_strategy(self, strategy: Strategy) -> Strategy:
         """Persist a strategy, requiring the alternatives it beat."""
@@ -2811,6 +3944,85 @@ class ODIService:
             discriminator=f"kind={saved.kind.value},segment={saved.segment_id or ''}",
         )
         return self._label_freshness(saved)
+
+    def add_segment(
+        self,
+        job_id: str,
+        name: str,
+        job_statement: str | None = None,
+        outcome_ids: list[str] | None = None,
+        origin: str = "manual",
+        criterion: str | None = None,
+        notes: str | None = None,
+    ) -> Segment:
+        """Create a segment through main's ``save_segment`` writer.
+
+        Main owns the Segment model, so the fields it declares are filled here
+        and nothing else is: the PR's ``origin`` becomes main's
+        ``people_inferred`` when the group was proposed rather than typed.
+        """
+        cited = list(outcome_ids or [])
+        group = [o for o in (self.repo.get_outcome(oid) for oid in cited) if o is not None]
+        fields = Segment.model_fields
+        label = job_statement or criterion or name
+        kwargs: dict[str, Any] = {"job_id": job_id, "name": name, "outcome_ids": cited}
+        if "people" in fields:
+            kwargs["people"] = name
+            kwargs["people_inferred"] = str(origin) != "manual"
+        if "job_statement" in fields:
+            kwargs["job_statement"] = label
+        if "verdict" in fields:
+            kwargs["verdict"] = segment_verdict(group) if group else None
+        if "rationale" in fields:
+            kwargs["rationale"] = label
+        if "confidence" in fields:
+            size = min(len(cited) / _FULL_EVIDENCE_COUNT, 1.0)
+            kwargs["confidence"] = round(0.5 + 0.5 * size, 2)
+        return self.save_segment(Segment(**kwargs))
+
+    def choose_strategy(
+        self,
+        segment_id: str,
+        kind: str,
+        rationale: str = "",
+        expected_effect: str | None = None,
+        chosen_at: str | None = None,
+        rejected: list[dict[str, Any]] | None = None,
+    ) -> Strategy:
+        """Record a path through main's ``save_strategy`` writer.
+
+        ``rationale`` is main's ``thesis``; the PR's ``expected_effect`` has no
+        home on main's Strategy and is not invented into one.
+        """
+        kind_value = StrategyKind(kind)
+        segment = self.repo.get_segment(segment_id)
+        if kind_value is StrategyKind.NEW_MARKET and not rejected:
+            raise ValidationError(
+                "A new-market strategy needs its alternatives evidence: "
+                "name the rejected paths it was chosen over."
+            )
+        if segment is not None and kind_value is StrategyKind.DIFFERENTIATED:
+            bands = {
+                classify_opportunity(member.opportunity_score)
+                for oid in segment.outcome_ids
+                if (member := self.repo.get_outcome(oid)) is not None
+            } - {"unscored"}
+            if bands and "underserved" not in bands:
+                raise ValidationError(
+                    "A differentiated strategy needs an underserved member; "
+                    "this segment's measured outcomes are not underserved."
+                )
+        fields = Strategy.model_fields
+        kwargs: dict[str, Any] = {"segment_id": segment_id, "kind": kind_value}
+        if "thesis" in fields:
+            kwargs["thesis"] = rationale or (expected_effect or "")
+        if "rejected" in fields and rejected is not None:
+            kwargs["rejected"] = rejected
+        if "created_at" in fields and chosen_at:
+            kwargs["created_at"] = chosen_at
+        return self.save_strategy(Strategy(**kwargs))
+
+    # -- Traceability: what an outcome advances ------------------------------
 
     def save_v2mom(self, v2mom: V2MOM) -> V2MOM:
         """Persist the vision, values, methods, obstacles, and measures."""

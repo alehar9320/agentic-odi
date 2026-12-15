@@ -12,5 +12,7 @@ reviews:
     - "!docs/tour/tour.cast"
     - "!docs/tour/README.md"
     - "!docs/reference/test-map.md"
+    - "!docs/superpowers/specs/**"
+    - "!docs/superpowers/plans/**"
 chat:
   auto_reply: true
