@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { openDB } from "idb";
 
+import { StorageFullError } from "../errors";
 import { IndexedDbLocalStore } from "./indexedDbStore";
 import {
   BACKFILL_IDENTITY,
@@ -66,6 +67,18 @@ describe("IndexedDbLocalStore", () => {
     const jobs = await next.listJobs();
     expect(jobs).toHaveLength(1);
     expect(jobs[0].name).toBe("Job");
+    next.close();
+  });
+
+  it("persists session preferences across store instances", async () => {
+    const first = await makeStore();
+    await first.setPreference("active_conversation_id", "c-1");
+    first.close();
+
+    const next = await makeStore();
+    expect(await next.getPreference("active_conversation_id")).toBe("c-1");
+    await next.setPreference("active_conversation_id", null);
+    expect(await next.getPreference("active_conversation_id")).toBeNull();
     next.close();
   });
 
@@ -192,6 +205,7 @@ describe("IndexedDbLocalStore", () => {
 
   it("snapshots and restores the whole workspace across store instances", async () => {
     const first = await makeStore();
+    await first.setPreference("active_conversation_id", "c-1");
     await first.putJob({
       id: "j-1",
       name: "Job A",
@@ -244,6 +258,7 @@ describe("IndexedDbLocalStore", () => {
 
     const second = await makeStore();
     await second.restore(snapshot);
+    expect(await second.getPreference("active_conversation_id")).toBe("c-1");
     const jobs = await second.listJobs();
     expect(jobs.map((j) => j.name)).toEqual(["Job A"]);
     const outcomes = await second.listOutcomes();
@@ -256,6 +271,55 @@ describe("IndexedDbLocalStore", () => {
     const history = await second.listScoreSnapshots("o-1");
     expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
     second.close();
+  });
+
+  it("keeps the stored work when a restore is refused partway through the refill", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "j-keep",
+      name: "Job A",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+
+    //: The clears and the refill share one transaction, so a refused write
+    //: aborts both: the clears roll back instead of leaving an empty workspace.
+    const put = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(function (this: IDBObjectStore) {
+        this.transaction.abort();
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      });
+    const incoming = {
+      version: 1,
+      jobs: [
+        {
+          id: "j-new",
+          name: "Job B",
+          description: "",
+          seq: 1,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [],
+      turns: [],
+    };
+
+    await expect(store.restore(incoming)).rejects.toBeInstanceOf(StorageFullError);
+    put.mockRestore();
+    //: The abort is settled on the task queue, after the rejection is seen.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const jobs = await store.listJobs();
+    expect(jobs.map((job) => job.id)).toEqual(["j-keep"]);
+    store.close();
   });
 
   it("migrates a seeded v1 database to the current version with every row and the schema intact", async () => {

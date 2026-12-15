@@ -59,7 +59,7 @@ describe("OpportunityLandscape at study scale", () => {
     // The summary still describes the whole study, not just the plotted head.
     const desc = container.querySelector("#opportunity-map-desc");
     expect(desc?.textContent).toMatch(
-      new RegExp(`^${REFERENCE_OUTCOMES} outcomes,`),
+      new RegExp(`^${REFERENCE_OUTCOMES} outcomes plotted,`),
     );
   });
 

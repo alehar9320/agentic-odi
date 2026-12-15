@@ -308,3 +308,164 @@ async def test_connection_retries_have_a_single_owner() -> None:
     async with ConnectorHTTPClient(retries=3) as client:
         pool = cast(Any, client.client._transport)._pool
         assert pool._retries == 0
+
+
+@pytest.mark.asyncio
+async def test_read_bytes_retries_get_on_streaming_read_timeout() -> None:
+    import httpx as _httpx
+
+    attempts = 0
+    sleep = SleepRecorder()
+
+    class _FailingStream(_httpx.AsyncByteStream):
+        def __init__(self, request: _httpx.Request) -> None:
+            self._request = request
+
+        async def __aiter__(self):
+            yield b'{"partial":'
+            raise _httpx.ReadTimeout("stream stalled", request=self._request)
+
+    def handler(request: _httpx.Request) -> _httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return _httpx.Response(200, stream=_FailingStream(request))
+        return _httpx.Response(200, content=b'{"ok": true}')
+
+    async with client_with(handler, retries=2, sleep=sleep) as client:
+        status, body = await client.read_bytes(
+            "GET", "https://api.example.test/records", max_bytes=1024
+        )
+
+    assert status == 200
+    assert body == b'{"ok": true}'
+    assert attempts == 2
+    assert len(sleep.delays) == 1
+
+
+@pytest.mark.asyncio
+async def test_read_bytes_does_not_retry_post_on_streaming_read_timeout() -> None:
+    import httpx as _httpx
+
+    attempts = 0
+    sleep = SleepRecorder()
+
+    class _FailingStream(_httpx.AsyncByteStream):
+        def __init__(self, request: _httpx.Request) -> None:
+            self._request = request
+
+        async def __aiter__(self):
+            raise _httpx.ReadTimeout("stream stalled", request=self._request)
+            yield b""  # pragma: no cover
+
+    def handler(request: _httpx.Request) -> _httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return _httpx.Response(200, stream=_FailingStream(request))
+
+    async with client_with(handler, retries=2, sleep=sleep) as client:
+        with pytest.raises(_httpx.ReadTimeout):
+            await client.read_bytes("POST", "https://api.example.test/records", max_bytes=1024)
+
+    assert attempts == 1
+    assert sleep.delays == []
+
+
+@pytest.mark.asyncio
+async def test_read_bytes_bounds_gzip_decompression() -> None:
+    import gzip
+
+    import httpx as _httpx
+
+    compressed_bomb = gzip.compress(b"x" * 200_000)
+
+    class _CompressedStream(_httpx.AsyncByteStream):
+        def __init__(self, data: bytes) -> None:
+            self._data = data
+
+        async def __aiter__(self):
+            yield self._data
+
+    def handler(_request: _httpx.Request) -> _httpx.Response:
+        return _httpx.Response(
+            200,
+            headers={"Content-Encoding": "gzip"},
+            stream=_CompressedStream(compressed_bomb),
+        )
+
+    async with client_with(handler, retries=0) as client:
+        with pytest.raises(ValueError, match="exceeds"):
+            await client.read_bytes("GET", "https://api.example.test/bomb", max_bytes=64)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
+async def test_read_bytes_decompresses_valid_streams_within_limit(encoding: str) -> None:
+    import gzip
+    import zlib
+
+    import httpx as _httpx
+
+    raw = b'{"ok": true}'
+    compressed = gzip.compress(raw) if encoding == "gzip" else zlib.compress(raw)
+
+    class _CompressedStream(_httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield compressed[:6]
+            yield compressed[6:]
+
+    def handler(_request: _httpx.Request) -> _httpx.Response:
+        return _httpx.Response(
+            200,
+            headers={"Content-Encoding": encoding},
+            stream=_CompressedStream(),
+        )
+
+    async with client_with(handler, retries=0) as client:
+        status, body = await client.read_bytes("GET", "https://api.example.test/ok", max_bytes=1024)
+
+    assert status == 200
+    assert body == raw
+
+
+@pytest.mark.asyncio
+async def test_read_bytes_strips_credentials_on_cross_origin_redirect_and_blocks_file_redirect() -> (
+    None
+):
+    import httpx as _httpx
+
+    seen_headers: list[dict[str, str]] = []
+
+    def cross_origin_handler(request: _httpx.Request) -> _httpx.Response:
+        seen_headers.append(dict(request.headers))
+        if request.url.host == "api.example.test":
+            return _httpx.Response(302, headers={"Location": "https://cdn.example.test/data"})
+        return _httpx.Response(200, content=b'{"ok": true}')
+
+    async with client_with(cross_origin_handler, retries=0) as client:
+        status, body = await client.read_bytes(
+            "GET",
+            "https://api.example.test/records",
+            max_bytes=1024,
+            headers={
+                "Authorization": "Bearer secret",
+                "Cookie": "sid=abc",
+                "Proxy-Authorization": "Basic xyz",
+                "X-API-Key": "k-123",
+                "Accept": "application/json",
+            },
+        )
+
+    assert status == 200
+    assert body == b'{"ok": true}'
+    assert "authorization" in seen_headers[0]
+    for sensitive in ("authorization", "cookie", "proxy-authorization", "x-api-key"):
+        assert sensitive not in seen_headers[1]
+    assert seen_headers[1]["accept"] == "application/json"
+
+    def file_redirect_handler(_request: _httpx.Request) -> _httpx.Response:
+        return _httpx.Response(302, headers={"Location": "file:///etc/passwd"})
+
+    async with client_with(file_redirect_handler, retries=0) as client:
+        with pytest.raises(ValueError, match="unsupported URL scheme"):
+            await client.read_bytes("GET", "https://api.example.test/records", max_bytes=1024)

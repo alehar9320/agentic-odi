@@ -412,6 +412,152 @@ def test_job_delete_cascades_interviews_and_quotes(tmp_path) -> None:
         assert repo.list_outcome_candidates() == []
 
 
+def test_clear_empties_every_entity_surface(repo: Repository) -> None:
+    from agentic_odi_core.mapping import OutcomeProposal
+    from agentic_odi_core.models import Brief, Conversation, Message, Observation, Study
+
+    _seed_entities(repo)
+    repo.add_proposal(
+        OutcomeProposal(
+            id="p1",
+            evidence_id="ev-1",
+            statement="Minimize the time it takes to onboard",
+            direction=Direction.MINIMIZE,
+            confidence=0.8,
+            rationale="Repeated across interviews",
+            source_name="Interview 1",
+        )
+    )
+    repo.add_study(Study(id="s1", job_id="job-1", name="Onboarding wave", wave=1))
+    repo.add_conversation(Conversation(id="c1", title="Onboarding chat"))
+    repo.add_message(Message(id="m1", conversation_id="c1", role="user", content="hello"))
+    repo.add_observation(Observation(id="o1", text="Prefers concise briefs"))
+    repo.save_brief(Brief(product_name="Agentic ODI"))
+
+    repo.clear()
+
+    assert repo.list_proposals() == []
+    assert repo.list_studies() == []
+    assert repo.list_conversations() == []
+    assert repo.list_messages("c1") == []
+    assert repo.list_observations() == []
+    assert repo.get_brief() is None
+    assert repo.list_jobs() == []
+    assert repo.last_event_id() == 0
+    assert repo.last_input_event_id() == 0
+
+
+def test_clear_resets_every_in_memory_state_attribute() -> None:
+    repo = InMemoryRepository()
+    empty = InMemoryRepository()
+    for name, value in vars(repo).items():
+        if isinstance(value, dict):
+            value[object()] = object()
+        elif isinstance(value, list):
+            value.append(object())
+        elif isinstance(value, int):
+            setattr(repo, name, 42)
+        else:
+            raise AssertionError(f"Unexpected state attribute type on InMemoryRepository: {name}")
+
+    repo.clear()
+
+    assert vars(repo) == vars(empty)
+
+
+def _seed_cascade_entities(repo: Repository) -> None:
+    from agentic_odi_core.models import (
+        BetRecord,
+        DecisionRecord,
+        ExtractedCandidate,
+        MeasurementRecord,
+        SurveyInputSet,
+    )
+
+    repo.add_extracted_candidate(
+        ExtractedCandidate(
+            id="ec-1",
+            quote_id="quote-1",
+            statement="Minimize setup time",
+            job_id="job-1",
+            step_id="step-1",
+            outcome_id="outcome-1",
+        )
+    )
+    repo.add_decision_record(
+        DecisionRecord(
+            id="dec-1",
+            subject_id="outcome-1",
+            choice="ship",
+            rationale="evidence",
+            decided_at="2026-01-01T00:00:00+00:00",
+        )
+    )
+    repo.add_bet_record(
+        BetRecord(
+            id="bet-1",
+            decision_id="dec-1",
+            statement="Activation rises",
+            metric="activation_rate",
+        )
+    )
+    repo.add_measurement(
+        MeasurementRecord(
+            id="meas-1",
+            bet_id="bet-1",
+            metric="activation_rate",
+            observed_at="2026-01-02T00:00:00+00:00",
+        )
+    )
+    repo.add_survey_input_set(
+        SurveyInputSet(
+            outcome_id="outcome-1",
+            job_id="job-1",
+            input_ref="survey-inputs-v1:test",
+            pairs=[(8.0, 6.0)],
+            respondent_refs=["r-1"],
+        )
+    )
+
+
+def test_delete_job_cascades_extracted_decisions_and_survey_sets(repo: Repository) -> None:
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+
+    assert repo.delete_job("job-1") is True
+
+    assert repo.list_extracted_candidates() == []
+    assert repo.get_decision_record("dec-1") is None
+    assert repo.get_bet_record("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+    assert repo.get_survey_input_set("outcome-1") is None
+
+
+def test_delete_step_cascades_extracted_decisions_and_survey_sets(repo: Repository) -> None:
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+
+    assert repo.delete_step("step-1") is True
+
+    assert repo.list_extracted_candidates() == []
+    assert repo.get_decision_record("dec-1") is None
+    assert repo.get_bet_record("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+    assert repo.get_survey_input_set("outcome-1") is None
+
+
+def test_delete_outcome_cascades_extracted_and_decisions(repo: Repository) -> None:
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+
+    assert repo.delete_outcome("outcome-1") is True
+
+    assert repo.list_extracted_candidates() == []
+    assert repo.get_decision_record("dec-1") is None
+    assert repo.get_bet_record("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+
+
 @pytest.mark.parametrize(
     "entity",
     [
