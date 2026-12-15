@@ -141,7 +141,7 @@ function LensChrome({
                 </span>
                 <span>{item.label}</span>
                 {typeof count === "number" ? (
-                  <span className="lens__view-count" aria-hidden="true">
+                  <span className="lens__view-count">
                     {count}
                   </span>
                 ) : null}
