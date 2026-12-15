@@ -145,6 +145,8 @@ describe("onboarding copy reads the capability model (#517)", () => {
     const { STEPS } = await import("./content");
     const { blockedReason } = await import("../lib/blockedReason");
     const readiness = STEPS.find((step) => step.id === "readiness");
-    expect(readiness?.lead).toContain(blockedReason("endpoint-model").sentence);
+    expect(readiness?.blockedLead).toContain(blockedReason("endpoint-model").sentence);
+    // The lead a connected model reads must not claim the model is unreachable.
+    expect(readiness?.lead).not.toMatch(/No model endpoint is reachable/i);
   });
 });

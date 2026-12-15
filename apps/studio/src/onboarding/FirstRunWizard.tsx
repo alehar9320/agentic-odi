@@ -260,6 +260,13 @@ export function FirstRunWizard() {
     return null;
   }
 
+  // The readiness lead says whether a model answers, so it follows the probe
+  // (#517): a connected model must never read as unreachable.
+  const lead =
+    stepId === "readiness" && llmHealth.healthy === false && step.blockedLead
+      ? step.blockedLead
+      : step.lead;
+
   return (
     <div className="wizard-backdrop">
       <div
@@ -303,7 +310,7 @@ export function FirstRunWizard() {
             {step.title}
           </h2>
           <p className="wizard-lead" id={leadId}>
-            {step.lead}
+            {lead}
           </p>
 
           {stepId === "welcome" ? <WelcomeStep /> : null}
