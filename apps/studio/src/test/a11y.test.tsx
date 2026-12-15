@@ -13,6 +13,7 @@ import { beforeEach, describe, it, vi } from "vitest";
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { StudioRuntimeProvider } from "../assistant/StudioRuntime";
+import { SettingsProvider } from "../state/settings/SettingsContext";
 import { BriefLens } from "../components/brief/BriefLens";
 import { CatchUpFeed } from "../components/notifications/CatchUpFeed";
 import { JobMap } from "../components/canvas/JobMap";
@@ -205,7 +206,9 @@ function Surface({ children }: { children: React.ReactNode }) {
 function renderWithUpdates(ui: React.ReactNode) {
   return render(
     <UpdateProvider service={updateService}>
-      <OnboardingProvider enabled={false}>{ui}</OnboardingProvider>
+      <OnboardingProvider enabled={false}>
+        <SettingsProvider>{ui}</SettingsProvider>
+      </OnboardingProvider>
     </UpdateProvider>,
   );
 }
@@ -431,7 +434,8 @@ describe("axe sweep", () => {
     rerender(
       <UpdateProvider service={updateService}>
         <OnboardingProvider enabled={false}>
-          <StudioRuntimeProvider>
+          <SettingsProvider>
+            <StudioRuntimeProvider>
             <div className="shell">
               <LeftDrawer
                 open
@@ -453,7 +457,8 @@ describe("axe sweep", () => {
                 </Surface>
               </div>
             </div>
-          </StudioRuntimeProvider>
+            </StudioRuntimeProvider>
+          </SettingsProvider>
         </OnboardingProvider>
       </UpdateProvider>,
     );
