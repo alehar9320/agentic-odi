@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from agentic_odi_core.errors import ConflictError, StoreCorrupt
+from agentic_odi_core.errors import ConflictError, StoreCorrupt, ValidationError
 from agentic_odi_core.events import Event
 from agentic_odi_core.intent_store import IntentStore
 
@@ -458,3 +458,8 @@ def test_a_non_object_payload_raises_store_corrupt(store: IntentStore) -> None:
     assert raised.value.problems
     assert f"event {appended['id']}" in raised.value.problems[0]
     assert "JSON object" in raised.value.problems[0]
+
+
+def test_blank_db_path_is_refused() -> None:
+    with pytest.raises(ValidationError, match="blank"):
+        IntentStore("")
