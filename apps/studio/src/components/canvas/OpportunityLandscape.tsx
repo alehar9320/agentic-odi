@@ -768,9 +768,9 @@ export function OpportunityPlot({
     ? rendered.find((plot) => plot.outcome.id === inspectedOutcome.id) ?? null
     : null;
   const labelSide = activePlot
-    ? activePlot.cx < 150
+    ? activePlot.cx <= 190
       ? "start"
-      : activePlot.cx > 350
+      : activePlot.cx >= 310
         ? "end"
         : "center"
     : "center";
