@@ -637,7 +637,7 @@ class SQLiteRepository(Repository):
                 return None
             current = job.model_dump(exclude_unset=True)
             current.update(updates)
-            new_job = job.model_validate(current)
+            new_job = _validate_update(current, Job, "job")
             self.store.append(
                 "JOB_UPDATED",
                 {"id": job_id, "updates": updates},
@@ -693,7 +693,7 @@ class SQLiteRepository(Repository):
                 return None
             current = step.model_dump(exclude_unset=True)
             current.update(updates)
-            new_step = step.model_validate(current)
+            new_step = _validate_update(current, Step, "step")
             self.store.append(
                 "STEP_UPDATED",
                 {"id": step_id, "updates": updates},
@@ -754,7 +754,7 @@ class SQLiteRepository(Repository):
                 return None
             current = proposal.model_dump(mode="json", exclude_unset=True)
             current.update(updates)
-            new_proposal = OutcomeProposal.model_validate(current)
+            new_proposal = _validate_update(current, OutcomeProposal, "proposal")
             self.store.append(
                 "PROPOSAL_UPDATED",
                 {"id": proposal_id, "updates": updates},
@@ -803,7 +803,7 @@ class SQLiteRepository(Repository):
                 return None
             current = outcome.model_dump(exclude_unset=True)
             current.update(updates)
-            new_outcome = outcome.model_validate(current)
+            new_outcome = _validate_update(current, Outcome, "outcome")
             self.store.append(
                 "OUTCOME_UPDATED",
                 {"id": outcome_id, "updates": updates},
@@ -1207,7 +1207,7 @@ class SQLiteRepository(Repository):
             # Full dump so the generated id is preserved, never regenerated.
             current = candidate.model_dump()
             current.update(updates)
-            new_candidate = candidate.model_validate(current)
+            new_candidate = _validate_update(current, ExtractedCandidate, "extracted candidate")
             self.store.append(
                 "EXTRACTED_CANDIDATE_UPDATED",
                 {"id": candidate_id, "updates": updates},
@@ -1974,7 +1974,7 @@ class SQLiteRepository(Repository):
                 return None
             current = interview.model_dump(exclude_unset=True)
             current.update(updates)
-            new_interview = interview.model_validate(current)
+            new_interview = _validate_update(current, Interview, "interview")
             self.store.append(
                 "INTERVIEW_UPDATED",
                 {"id": interview_id, "updates": updates},
@@ -2129,9 +2129,11 @@ class SQLiteRepository(Repository):
             candidate = self.outcome_candidates.get(candidate_id)
             if not candidate:
                 return None
-            current = candidate.model_dump(exclude_unset=True)
+            # Full dump so a generated id is preserved, never regenerated
+            # (see update_extracted_candidate).
+            current = candidate.model_dump()
             current.update(updates)
-            new_candidate = candidate.model_validate(current)
+            new_candidate = _validate_update(current, OutcomeCandidate, "outcome candidate")
             serialised = {
                 key: value.value if isinstance(value, CandidateStatus) else value
                 for key, value in updates.items()
