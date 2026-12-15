@@ -20,6 +20,7 @@ import {
   SegmentCard,
   StrategyCard,
   DecisionMemo,
+  ThemeTree,
 } from "./cards";
 import {
   Callout,
@@ -60,6 +61,7 @@ export const NODE_COMPONENTS: Record<string, ComponentType<NodeProps>> = {
   "evidence-quote": EvidenceQuote,
   "finding-card": FindingCard,
   "job-map": JobMap,
+  "theme-tree": ThemeTree,
   "decision-record": DecisionRecord,
   "decision-memo": DecisionMemo,
   "decision-review": DecisionReview,
