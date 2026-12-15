@@ -91,6 +91,8 @@ vi.mock("./api/studioApi", () => ({
   },
   fetchChangelog: vi.fn(async () => ({ releases: [] })),
   fetchLatestConversation: vi.fn(async () => ({ conversation: null, turns: [] })),
+  fetchActiveConversationId: vi.fn(async () => null),
+  setActiveConversationId: vi.fn(async () => undefined),
   fetchConversationTree: vi.fn(async () => ({ conversation: null, messages: [], head_id: null })),
   listConversations: vi.fn(async () => []),
   createConversation: vi.fn(async () => ({
@@ -952,10 +954,50 @@ describe("global command palette (#1181)", () => {
     // browser sends while an input method is choosing a candidate. Enter then
     // accepts the candidate instead of running the highlighted row.
     fireEvent(input, new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
-
     expect(
       screen.getByRole("combobox", { name: /search commands and views/i }),
     ).toBeInTheDocument();
+
+    // WebKit can commit a candidate with `isComposing` unset and keyCode 229.
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(
+      screen.getByRole("combobox", { name: /search commands and views/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the current thread where it is when chosen (#736)", async () => {
+    vi.mocked(listConversations).mockResolvedValue([
+      {
+        id: "c-1",
+        title: "Propagate secrets",
+        turn_count: 2,
+        created_at: "2026-10-22T10:00:00+00:00",
+        updated_at: "2026-10-22T10:00:00+00:00",
+      },
+    ]);
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: /message the studio/i });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const first = await screen.findByRole("option", { name: /propagate secrets/i });
+    await act(async () => {
+      fireEvent.click(first);
+    });
+    await waitFor(() => expect(fetchConversationTree).toHaveBeenCalledWith("c-1"));
+
+    vi.mocked(fetchConversationTree).mockClear();
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const again = await screen.findByRole("option", { name: /propagate secrets/i });
+    await act(async () => {
+      fireEvent.click(again);
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("combobox", { name: /search commands and views/i }),
+      ).toBeNull(),
+    );
+    expect(fetchConversationTree).not.toHaveBeenCalled();
   });
 });
 

@@ -38,8 +38,15 @@ from agentic_odi_core.models import (
     Strategy,
     Study,
     SurveyInputSet,
+    Theme,
     ValueMetric,
 )
+
+#: The version of the canonical entity schema. It is stamped on exported
+#: artifacts (M3-11.2/ALH-171) so a file says which shape it was read from. It
+#: is a code-owned constant, not a measurement: bump it when a persisted field's
+#: meaning changes.
+SCHEMA_VERSION = 1
 
 _SCHEMA_MODELS: dict[str, type[BaseModel]] = {
     "Job": Job,
@@ -63,6 +70,7 @@ _SCHEMA_MODELS: dict[str, type[BaseModel]] = {
     "Strategy": Strategy,
     "CandidateSolution": CandidateSolution,
     "Study": Study,
+    "Theme": Theme,
     "V2MOM": V2MOM,
     "ScheduledWork": ScheduledWork,
     "SurveyInputSet": SurveyInputSet,

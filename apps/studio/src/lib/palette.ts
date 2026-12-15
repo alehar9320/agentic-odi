@@ -43,6 +43,8 @@ export interface PaletteItem {
   title: string;
   /** Searchable words besides the title and id. */
   keywords: string[];
+  /** Optional plain-language hint shown under the title. */
+  description?: string;
   /** False when this destination cannot be opened right now. */
   enabled: boolean;
   /** Human-readable reason when `enabled` is false. */
@@ -75,12 +77,12 @@ export function threadPaletteItems(
     if (term && !title.toLowerCase().includes(term)) {
       continue;
     }
-    const current = thread.id === currentId;
     items.push({
       id: `thread-${thread.id}`,
       group: "Threads" as PaletteGroup,
       title,
-      keywords: current ? ["current", "this thread"] : [],
+      keywords: [],
+      description: thread.id === currentId ? "Current thread" : "Recent thread",
       enabled: true,
       destination: { kind: "thread", conversationId: thread.id } as const,
     });

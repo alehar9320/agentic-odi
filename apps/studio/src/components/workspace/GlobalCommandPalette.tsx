@@ -144,7 +144,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   function onInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     // An input method owns the keys while it composes: Enter accepts a
     // candidate and Escape cancels it, instead of running a row or closing.
-    if (event.nativeEvent.isComposing) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {

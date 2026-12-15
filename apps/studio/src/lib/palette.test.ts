@@ -184,10 +184,10 @@ describe("threadPaletteItems (#736)", () => {
     expect(threadPaletteItems("c-1", threads)).toEqual([]);
   });
 
-  it("marks the thread already on the mainstage", () => {
+  it("labels the thread already on the mainstage", () => {
     const [current, other] = threadPaletteItems("", threads, "c-1");
-    expect(current.keywords).toContain("current");
-    expect(other.keywords).toEqual([]);
+    expect(current.description).toBe("Current thread");
+    expect(other.description).toBe("Recent thread");
   });
 
   it("caps the rows so the commands stay reachable", () => {

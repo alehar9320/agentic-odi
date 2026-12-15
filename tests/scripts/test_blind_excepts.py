@@ -36,7 +36,7 @@ SKIP_DIRS = frozenset({".venv", "node_modules", "__pycache__", ".worktrees"})
 SCAN_ROOTS = ("apps", "packages")
 
 #: Above this the baseline is a dumping ground rather than a record.
-ALLOWED_CAP = 77
+ALLOWED_CAP = 83
 
 #: Handlers that swallow without a log, each with the reason it may.
 #:
@@ -46,6 +46,10 @@ ALLOWED_CAP = 77
 ALLOWED: dict[str, str] = {
     "packages/core/tests/test_roadmap.py::test_roadmap_entry_is_frozen_and_carries_the_decision_id#1": "asserts the frozen assignment raises; the handler is the check",
     "apps/cli/src/agentic_odi_cli/backend.py::_call_mcp#1": "reviewed 2026-11-16; optional context",
+    "apps/cli/src/agentic_odi_cli/brief.py::_narrate#1": "no provider is surfaced as a dropped sentence with its reason",
+    "apps/cli/src/agentic_odi_cli/decide.py::memo#1": "an unreadable decision record is reported to the user verbatim",
+    "apps/cli/src/agentic_odi_cli/decide.py::_narrate_memo#1": "no provider is surfaced as a dropped sentence with its reason",
+    "apps/cli/src/agentic_odi_cli/narrator.py::OpenAINarrator.draft#1": "transport failure is re-raised as NarratorError with its reason",
     "apps/cli/src/agentic_odi_cli/chat.py::ChatConfig.from_env#1": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py::handle_command#1": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py::_try_connect_mcp#1": "reviewed 2026-11-16; optional context",
@@ -101,6 +105,8 @@ ALLOWED: dict[str, str] = {
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_trigger_scheduled_work#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_cancel_scheduled_work#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_evidence#1": "reviewed 2026-11-16; optional context",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::post_decision_memo#1": "re-raised as the typed HTTP error for the caller",
+    "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::get_decision_message#1": "re-raised as the typed HTTP error for the caller",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::delete_evidence#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::promote_evidence#1": "reviewed 2026-11-16; optional context",
     "apps/studio-api/src/agentic_odi_studio_api/studio/router.py::propose_outcome_api#1": "reviewed 2026-11-16; optional context",
