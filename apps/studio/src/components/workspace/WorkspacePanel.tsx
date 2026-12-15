@@ -124,6 +124,7 @@ function LensChrome({
         <nav className="lens__siblings" aria-label="Other views">
           {WORKSPACE_PANELS.filter((item) => item.id !== panel.id).map((item) => {
             const count = siblingCounts[item.id];
+            const current = item.id === panel.id;
             return (
               <button
                 key={item.id}

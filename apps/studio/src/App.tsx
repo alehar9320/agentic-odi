@@ -84,6 +84,9 @@ function StudioShell() {
     unreadSignalCount,
     migrationError,
     retryLegacyMigration,
+    activePanel,
+    openPanel,
+    closePanel,
   } = useStudio();
   const { view, raise, resolve } = useBanner();
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
