@@ -329,3 +329,17 @@ async def test_add_interview_reports_a_missing_job_as_a_typed_failure() -> None:
     text = _text(result)
     assert failure(text).code.value == "not_found"
     assert sentence(text) == "Job not found: missing"
+
+
+@pytest.mark.asyncio
+async def test_update_job_reports_validation_errors() -> None:
+    async with Client(mcp) as client:
+        await client.call_tool("add_job", {"name": "Onboard"})
+        jobs = json.loads(_text(await client.call_tool("get_jobs", {})))
+        result = await client.call_tool(
+            "update_job", {"job_id": jobs[0]["id"], "name": ""}
+        )
+
+    text = _text(result)
+    assert failure(text).code.value == "validation"
+    assert sentence(text).startswith("Error: ")

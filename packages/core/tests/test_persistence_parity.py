@@ -1,9 +1,10 @@
-"""A field added on one persistence link must exist on all of them.
+"""In-memory and SQLite repositories must behave the same on every persistence path.
 
 The persistence checklist requires models, the in-memory repository and the
-SQLite repository to round-trip the same fields. This module fails loudly when a
-field is added to one and forgotten on another, instead of letting the two
-backends diverge silently after a reload.
+SQLite repository to round-trip the same fields, reject the same invalid
+updates, and apply the same delete cascades. This module fails loudly when a
+field, validation rule, or cascade is added to one backend and forgotten on
+another, instead of letting the two diverge silently after a reload.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.models import (
     BetStatus,
     BusinessImpactCategory,
@@ -21,12 +23,15 @@ from agentic_odi_core.models import (
     CustomerOutcome,
     CustomerValue,
     Direction,
+    EntityType,
     Evidence,
     Interview,
     InterviewQuote,
     Job,
+    Link,
     Outcome,
     OutcomeCandidate,
+    RelationshipType,
     ScoreSnapshot,
     Step,
 )
@@ -766,3 +771,370 @@ def _normalise(record: dict) -> dict:
     if members is not None:
         normalised["member_count"] = len(members)
     return normalised
+
+
+def _relation_link(
+    link_id: str,
+    source_type: EntityType,
+    source_id: str,
+    target_type: EntityType,
+    target_id: str,
+) -> Link:
+    return Link(
+        id=link_id,
+        source_type=source_type,
+        source_id=source_id,
+        target_type=target_type,
+        target_id=target_id,
+        relationship_type=RelationshipType.RELATES_TO,
+    )
+
+
+def _seed_update_entities(repo: Repository) -> None:
+    from agentic_odi_core.mapping import OutcomeProposal
+    from agentic_odi_core.models import (
+        Bet,
+        CandidateSolution,
+        Conversation,
+        Decision,
+        Observation,
+        ScheduledWork,
+        Segment,
+        SegmentVerdict,
+        Strategy,
+        StrategyKind,
+        Study,
+        Theme,
+    )
+
+    _seed_entities(repo)
+    _seed_cascade_entities(repo)
+    repo.add_decision(
+        Decision(
+            id="decision-1",
+            job_id="job-1",
+            chosen_outcome_ids=["outcome-1"],
+            rationale="Ship the onboarding fix",
+            decided_by="team",
+            decided_at="2026-01-01T00:00:00+00:00",
+        )
+    )
+    repo.add_bet(
+        Bet(
+            id="bet-model-1",
+            decision_id="decision-1",
+            outcome_id="outcome-1",
+            hypothesis="Activation rises",
+            baseline=1.0,
+            target=2.0,
+            measure_by="2026-04-01",
+        )
+    )
+    repo.add_score_snapshot(
+        ScoreSnapshot(
+            id="snap-1",
+            outcome_id="outcome-1",
+            importance=8.0,
+            satisfaction=4.0,
+        )
+    )
+    repo.add_proposal(
+        OutcomeProposal(
+            id="proposal-1",
+            evidence_id="ev-1",
+            job_id="job-1",
+            step_id="step-1",
+            statement="Minimize the time it takes to onboard",
+            direction=Direction.MINIMIZE,
+            confidence=0.8,
+            rationale="Repeated across interviews",
+            source_name="Interview 1",
+        )
+    )
+    repo.add_scheduled_work(
+        ScheduledWork(
+            id="work-1",
+            name="Weekly sweep",
+            schedule_expression="0 9 * * 1",
+            job_id="job-1",
+        )
+    )
+    repo.add_segment(
+        Segment(
+            id="segment-1",
+            job_id="job-1",
+            name="Onboarding pain",
+            people="Admins",
+            job_statement="Onboard customers",
+            outcome_ids=["outcome-1"],
+            verdict=SegmentVerdict.UNDERSERVED,
+            rationale="One outcome on the prepare step.",
+            confidence=0.7,
+        )
+    )
+    repo.add_study(Study(id="study-1", job_id="job-1", name="Onboarding wave", wave=1))
+    repo.add_theme(Theme(id="theme-1", job_id="job-1", name="Onboarding friction"))
+    repo.add_strategy(
+        Strategy(
+            id="strategy-1",
+            kind=StrategyKind.DIFFERENTIATED,
+            segment_id="segment-1",
+            thesis="Improve onboarding outcomes",
+            bets=["bet-model-1"],
+            rejected=[],
+        )
+    )
+    repo.add_candidate(
+        CandidateSolution(
+            id="cand-1",
+            title="Guided setup",
+            hypothesis="A checklist reduces time to first value.",
+            outcome_ids=["outcome-1"],
+            strategy_path=StrategyKind.DIFFERENTIATED,
+            evidence_ids=["ev-1"],
+        )
+    )
+    repo.add_conversation(Conversation(id="conv-1", title="Discovery chat"))
+    repo.add_observation(Observation(id="obs-1", text="Prefers concise briefs"))
+
+
+def test_every_invalid_update_raises_domain_error_without_advancing_revision(
+    repo: Repository,
+) -> None:
+    _seed_update_entities(repo)
+    cases = [
+        (
+            "update_job",
+            lambda: repo.update_job("job-1", {"name": ""}),
+            lambda: repo.get_job("job-1"),
+            "name",
+        ),
+        (
+            "update_step",
+            lambda: repo.update_step("step-1", {"stage_index": 999}),
+            lambda: repo.get_step("step-1"),
+            "stage_index",
+        ),
+        (
+            "update_outcome",
+            lambda: repo.update_outcome("outcome-1", {"importance": 99.0}),
+            lambda: repo.get_outcome("outcome-1"),
+            "importance",
+        ),
+        (
+            "update_customer_outcome",
+            lambda: repo.update_customer_outcome(
+                "co-1", {"customer_value": {"importance": 99.0}}
+            ),
+            lambda: repo.get_customer_outcome("co-1"),
+            "customer_value",
+        ),
+        (
+            "update_evidence",
+            lambda: repo.update_evidence("ev-1", {"confidence": "not-a-confidence"}),
+            lambda: repo.get_evidence("ev-1"),
+            "confidence",
+        ),
+        (
+            "update_decision",
+            lambda: repo.update_decision("decision-1", {"chosen_outcome_ids": []}),
+            lambda: repo.get_decision("decision-1"),
+            "chosen_outcome_ids",
+        ),
+        (
+            "update_bet",
+            lambda: repo.update_bet("bet-model-1", {"hypothesis": ""}),
+            lambda: repo.get_bet("bet-model-1"),
+            "hypothesis",
+        ),
+        (
+            "update_extracted_candidate",
+            lambda: repo.update_extracted_candidate("ec-1", {"confidence": 999.0}),
+            lambda: repo.get_extracted_candidate("ec-1"),
+            "confidence",
+        ),
+        (
+            "update_scheduled_work",
+            lambda: repo.update_scheduled_work("work-1", {"status": "not-a-status"}),
+            lambda: repo.get_scheduled_work("work-1"),
+            "status",
+        ),
+        (
+            "update_segment",
+            lambda: repo.update_segment("segment-1", {"confidence": 999.0}),
+            lambda: repo.get_segment("segment-1"),
+            "confidence",
+        ),
+        (
+            "update_study",
+            lambda: repo.update_study("study-1", {"wave": 0}),
+            lambda: repo.get_study("study-1"),
+            "wave",
+        ),
+        (
+            "update_theme",
+            lambda: repo.update_theme("theme-1", {"name": ""}),
+            lambda: repo.get_theme("theme-1"),
+            "name",
+        ),
+        (
+            "update_strategy",
+            lambda: repo.update_strategy("strategy-1", {"kind": "not-a-kind"}),
+            lambda: repo.get_strategy("strategy-1"),
+            "kind",
+        ),
+        (
+            "update_interview",
+            lambda: repo.update_interview("interview-1", {"title": ["SENTINEL-TITLE"]}),
+            lambda: repo.get_interview("interview-1"),
+            "title",
+        ),
+        (
+            "update_candidate",
+            lambda: repo.update_candidate("cand-1", {"status": "not-a-status"}),
+            lambda: repo.get_candidate("cand-1"),
+            "status",
+        ),
+        (
+            "update_proposal",
+            lambda: repo.update_proposal("proposal-1", {"confidence": 999.0}),
+            lambda: repo.get_proposal("proposal-1"),
+            "confidence",
+        ),
+        (
+            "update_outcome_candidate",
+            lambda: repo.update_outcome_candidate("candidate-1", {"confidence": 999.0}),
+            lambda: repo.get_outcome_candidate("candidate-1"),
+            "confidence",
+        ),
+        (
+            "update_conversation",
+            lambda: repo.update_conversation("conv-1", {"title": ["SENTINEL-TITLE"]}),
+            lambda: repo.get_conversation("conv-1"),
+            "title",
+        ),
+        (
+            "update_observation",
+            lambda: repo.update_observation("obs-1", {"text": ["SENTINEL-TEXT"]}),
+            lambda: repo.get_observation("obs-1"),
+            "text",
+        ),
+    ]
+
+    for label, call, read, field_name in cases:
+        before_record = read()
+        assert before_record is not None, label
+        before_event = repo.last_event_id()
+        before_input_event = repo.last_input_event_id()
+
+        with pytest.raises(OdiValidationError) as exc_info:
+            call()
+
+        message = str(exc_info.value)
+        assert field_name in message, (label, message)
+        assert "SENTINEL" not in message, (label, message)
+        assert repo.last_event_id() == before_event, label
+        assert repo.last_input_event_id() == before_input_event, label
+        assert read() == before_record, label
+
+
+def _seed_delete_graph(repo: Repository) -> None:
+    _seed_update_entities(repo)
+    repo.add_job(Job(id="job-2", name="Second job"))
+    repo.add_outcome(
+        Outcome(
+            id="outcome-2",
+            job_id="job-2",
+            statement="Minimize the time it takes to publish a release",
+        )
+    )
+    repo.add_step(Step(id="step-2", job_id="job-1", name="Keep", order=2))
+    repo.add_outcome(
+        Outcome(
+            id="outcome-3",
+            job_id="job-1",
+            step_id="step-2",
+            statement="Minimize the time it takes to keep this outcome",
+        )
+    )
+    repo.add_link(
+        _relation_link("link-job", EntityType.JOB, "job-1", EntityType.OUTCOME, "outcome-1")
+    )
+    repo.add_link(
+        _relation_link("link-step", EntityType.STEP, "step-1", EntityType.OUTCOME, "outcome-1")
+    )
+    repo.add_link(
+        _relation_link("link-outcome", EntityType.OUTCOME, "outcome-1", EntityType.STEP, "step-1")
+    )
+    repo.add_link(
+        _relation_link("link-keep", EntityType.JOB, "job-2", EntityType.OUTCOME, "outcome-2")
+    )
+
+
+def _assert_deleted_job_state(repo: Repository) -> None:
+    assert repo.get_link("link-job") is None
+    assert repo.get_link("link-step") is None
+    assert repo.get_link("link-outcome") is None
+    assert repo.get_link("link-keep") is not None
+    assert repo.get_job("job-1") is None
+    assert repo.get_step("step-1") is None
+    assert repo.get_step("step-2") is None
+    assert repo.get_outcome("outcome-1") is None
+    assert repo.get_outcome("outcome-3") is None
+    assert repo.get_customer_outcome("co-1") is None
+    assert repo.get_extracted_candidate("ec-1") is None
+    assert repo.get_decision_record("dec-1") is None
+    assert repo.get_bet_record("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+    assert repo.get_decision("decision-1") is None
+    assert repo.get_bet("bet-model-1") is None
+    assert repo.list_score_snapshots("outcome-1") == []
+    assert repo.get_survey_input_set("outcome-1") is None
+    assert repo.get_interview("interview-1") is None
+    assert repo.get_outcome_candidate("candidate-1") is None
+    evidence = repo.get_evidence("ev-1")
+    assert evidence is not None
+    assert evidence.job_id is None
+    assert evidence.step_id is None
+    assert evidence.outcome_id is None
+    assert repo.get_job("job-2") is not None
+    assert repo.get_outcome("outcome-2") is not None
+
+
+def test_delete_job_drops_links_and_cascades_across_replay(repo: Repository) -> None:
+    _seed_delete_graph(repo)
+
+    assert repo.delete_job("job-1") is True
+
+    _assert_deleted_job_state(repo)
+    _assert_deleted_job_state(_reopen(repo))
+
+
+def _assert_deleted_step_state(repo: Repository) -> None:
+    assert repo.get_link("link-job") is None
+    assert repo.get_link("link-step") is None
+    assert repo.get_link("link-outcome") is None
+    assert repo.get_link("link-keep") is not None
+    assert repo.get_job("job-1") is not None
+    assert repo.get_step("step-1") is None
+    assert repo.get_outcome("outcome-1") is None
+    assert repo.get_extracted_candidate("ec-1") is None
+    assert repo.get_decision_record("dec-1") is None
+    assert repo.get_bet_record("bet-1") is None
+    assert repo.get_measurement("meas-1") is None
+    assert repo.get_bet("bet-model-1") is None
+    assert repo.list_score_snapshots("outcome-1") == []
+    assert repo.get_survey_input_set("outcome-1") is None
+    assert repo.get_step("step-2") is not None
+    assert repo.get_outcome("outcome-3") is not None
+    assert repo.get_job("job-2") is not None
+    assert repo.get_outcome("outcome-2") is not None
+
+
+def test_delete_step_drops_links_and_dependent_rows_across_replay(repo: Repository) -> None:
+    _seed_delete_graph(repo)
+
+    assert repo.delete_step("step-1") is True
+
+    _assert_deleted_step_state(repo)
+    _assert_deleted_step_state(_reopen(repo))
