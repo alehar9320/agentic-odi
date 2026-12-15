@@ -705,7 +705,7 @@ def _release_lookup(base_ref: str) -> ReleaseLookup:
                 tags = _git("tag", "--contains", sha, "--sort=v:refname").splitlines()
                 release = tags[0] if tags else None
         except Exception as exc:  # noqa: BLE001 - an unknown release is "unreleased"
-            log.warning("release lookup failed for %s: %s", path, exc)
+            log.warning("release lookup failed for %s: %s", path, type(exc).__name__)
             release = None
         cache[path] = release
         return release

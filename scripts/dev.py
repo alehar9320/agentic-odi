@@ -135,7 +135,7 @@ def main() -> None:
             time.sleep(1)
 
     except Exception as e:  # noqa: BLE001 - reported to the developer below
-        log.warning("dev launcher stopped: %s", e)
+        log.warning("dev launcher stopped: %s", type(e).__name__)
         print(f"\nError: {e}")
     finally:
         shutdown()
