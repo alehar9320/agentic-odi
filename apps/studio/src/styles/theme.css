@@ -10956,11 +10956,11 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 }
 
 .landscape-point-label[data-side="start"] {
-  transform: translate(-10px, calc(-100% - 13px));
+  transform: translate(0, calc(-100% - 13px));
 }
 
 .landscape-point-label[data-side="end"] {
-  transform: translate(calc(-100% + 10px), calc(-100% - 13px));
+  transform: translate(-100%, calc(-100% - 13px));
 }
 
 .landscape-point-label[data-vertical="below"] {
@@ -10968,11 +10968,11 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 }
 
 .landscape-point-label[data-vertical="below"][data-side="start"] {
-  transform: translate(-10px, 15px);
+  transform: translate(0, 15px);
 }
 
 .landscape-point-label[data-vertical="below"][data-side="end"] {
-  transform: translate(calc(-100% + 10px), 15px);
+  transform: translate(-100%, 15px);
 }
 
 .matrix-node {
