@@ -259,6 +259,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/settings/SettingsPanel.perFieldSave.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/SettingsPanel.tsx`<br>`apps/studio/src/onboarding/OnboardingProvider.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/updater/types.ts` |
 | `apps/studio/src/components/settings/UpdatesSection.test.tsx` | `apps/studio/src/components/settings/sections/UpdatesSection.tsx`<br>`apps/studio/src/updater/types.ts` |
 | `apps/studio/src/components/settings/saves.test.ts` | `apps/studio/src/components/settings/saves.ts`<br>`apps/studio/src/components/settings/validation.ts` |
+| `apps/studio/src/components/settings/sections/AppearanceSection.test.tsx` | `apps/studio/src/components/settings/sections/AppearanceSection.tsx`<br>`apps/studio/src/state/settings/SettingsContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/setup/IntroConversation.test.tsx` | `apps/studio/src/components/setup/IntroConversation.tsx`<br>`apps/studio/src/lib/canvasProvenance.ts`<br>`apps/studio/src/lib/intro.ts` |
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | `apps/studio/src/components/setup/IntroConversation.tsx` |
 | `apps/studio/src/components/status/StatusDot.test.tsx` | `apps/studio/src/components/status/StatusDot.tsx` |
@@ -328,6 +329,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/state/regions.test.ts` | `apps/studio/src/state/regions.ts` |
 | `apps/studio/src/state/scheduleProbe.test.ts` | `apps/studio/src/state/scheduleProbe.ts` |
 | `apps/studio/src/state/settings/SettingsContext.test.ts` | `apps/studio/src/state/settings/SettingsContext.tsx` |
+| `apps/studio/src/state/settings/SettingsTheme.test.tsx` | `apps/studio/src/state/settings/SettingsContext.tsx` |
 | `apps/studio/src/styles/bootShell.test.ts` | — no direct source pair |
 | `apps/studio/src/styles/brief.test.ts` | — no direct source pair |
 | `apps/studio/src/styles/colors.test.ts` | — no direct source pair |
