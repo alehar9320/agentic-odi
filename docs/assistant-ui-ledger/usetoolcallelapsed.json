@@ -1,0 +1,8 @@
+{
+  "capability": "`useToolCallElapsed`",
+  "group": "reasoning-and-work",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "It reads `part.timing`, and none of our parts carry one — the sidecar's frames report a call started and settled, never how long it took. `WorkBlock` times only a run the browser watched, and a restored turn says *Worked · N calls* rather than inventing a duration. The pending strip (#390) counts from a start the store stamps when the call arrives, so it also shows nothing on a restored turn."
+}

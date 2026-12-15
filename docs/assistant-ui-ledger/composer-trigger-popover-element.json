@@ -1,0 +1,8 @@
+{
+  "capability": "`composer-trigger-popover` Element (and `elements-directive-text`)",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Trigger popover and inline directive chip Elements paired with `TriggerPopover`; vendor only after mapping styles to Studio tokens without unrequested radix/shadcn popover wrappers."
+}

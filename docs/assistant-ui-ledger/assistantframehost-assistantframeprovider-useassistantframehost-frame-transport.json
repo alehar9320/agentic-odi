@@ -1,0 +1,8 @@
+{
+  "capability": "`AssistantFrameHost` / `AssistantFrameProvider` / `useAssistantFrameHost` / `frame` transport",
+  "group": "model-context",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Embeds the assistant in someone else's page. The Studio is the product surface, not an embedded widget."
+}

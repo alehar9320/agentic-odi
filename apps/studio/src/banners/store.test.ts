@@ -67,9 +67,9 @@ describe("selectBanners", () => {
     let state = EMPTY_BANNER_STATE;
     for (const kind of [
       "sidecar-down",
-      "model-offline",
-      "update-available",
-      "update-ready",
+      "model-key-unsaved",
+      "offline",
+      "storage-full",
       "write-rejected",
     ] as const) {
       state = raiseBanner(state, { kind });
@@ -83,9 +83,9 @@ describe("selectBanners", () => {
     let state = EMPTY_BANNER_STATE;
     for (const kind of [
       "sidecar-down",
-      "model-offline",
-      "update-available",
-      "update-ready",
+      "model-key-unsaved",
+      "offline",
+      "storage-full",
       "write-rejected",
     ] as const) {
       state = raiseBanner(state, { kind });
@@ -99,9 +99,9 @@ describe("selectBanners", () => {
   it("keeps the critical banners visible when a success banner would displace them", () => {
     let state = EMPTY_BANNER_STATE;
     for (const kind of [
-      "update-ready",
-      "update-available",
-      "model-offline",
+      "offline",
+      "model-key-unsaved",
+      "storage-full",
       "sidecar-down",
       "write-rejected",
     ] as const) {
@@ -111,7 +111,7 @@ describe("selectBanners", () => {
     const kinds = visible.map((banner) => banner.kind);
     expect(kinds).toContain("sidecar-down");
     expect(kinds).toContain("write-rejected");
-    expect(kinds).not.toContain("update-ready");
+    expect(kinds).not.toContain("offline");
     expect(overflow).toBe(2);
   });
 });

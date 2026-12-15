@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadPrimitive.LoadEarlier` / `thread.hasEarlier`",
+  "group": "thread",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Needs sidecar paging over a branch tree. Worth it only for very long threads; measure first."
+}
