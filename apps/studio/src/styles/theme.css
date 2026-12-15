@@ -10412,3 +10412,776 @@ textarea,
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+
+/* ------------------------------------------------------------------ */
+/* Where to focus · the opportunity landscape lens                    */
+/* ------------------------------------------------------------------ */
+
+.landscape {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.landscape > .canvas-provenance,
+.landscape > .canvas-saved {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.landscape__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.landscape__views {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+.landscape__view {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 550;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.landscape__view:hover {
+  color: var(--text);
+}
+
+.landscape__view[aria-pressed="true"] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 11%, transparent);
+}
+
+html.theme-light .landscape__view[aria-pressed="true"] {
+  background: var(--bg-raised);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1), inset 0 0 0 1px var(--line);
+}
+
+.landscape__view:focus-visible,
+.landscape__action:focus-visible,
+.landscape-clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.landscape__view-icon {
+  display: inline-flex;
+  color: currentColor;
+  opacity: 0.82;
+}
+
+.landscape__actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.landscape__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.landscape__action:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.landscape__action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.landscape__actions .share-action {
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.landscape__actions .share-action__reason {
+  max-width: 190px;
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.landscape-insight {
+  padding: 2px 2px 0;
+}
+
+.landscape-insight__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.landscape-insight__copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.landscape-insight__line {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+
+.landscape-insight__line strong {
+  margin-right: 2px;
+  color: var(--text);
+  font-size: 1.35rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.landscape-insight__bar {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  overflow: hidden;
+}
+
+.landscape-insight__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--amber);
+  transition: width var(--motion-base) var(--ease-out);
+}
+
+.landscape-insight__avg {
+  flex: none;
+  min-width: 54px;
+  text-align: right;
+}
+
+.landscape-insight__value {
+  display: block;
+  color: var(--text);
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.landscape-insight__label {
+  display: block;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 0.72rem;
+}
+
+.landscape-insight__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  color: var(--faint);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.landscape-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.landscape-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  color: var(--faint);
+  transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+}
+
+.landscape-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.landscape-search:has(.landscape-search__input:disabled) {
+  opacity: 0.55;
+}
+
+.landscape-search__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.landscape-search__input::placeholder {
+  color: var(--faint);
+  opacity: 0.9;
+}
+
+.landscape-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.landscape-filter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 550;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.landscape-filter:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.landscape-filter__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.landscape-filter:has(.landscape-filter__input:checked) {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.landscape-filter:has(.landscape-filter__input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.landscape-filter:has(.landscape-filter__input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.landscape-filter:has(.landscape-filter__input:disabled) .landscape-filter__input {
+  cursor: not-allowed;
+}
+
+.landscape-clear {
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--faint);
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.landscape-clear:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.landscape-figure {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background:
+    radial-gradient(
+      120% 90% at 0% 0%,
+      color-mix(in srgb, var(--amber) 8%, transparent),
+      transparent 55%
+    ),
+    color-mix(in srgb, var(--text) 2%, transparent);
+}
+
+.landscape-figure__caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-bottom: 4px;
+  color: var(--faint);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.landscape-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.landscape-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.landscape-legend__dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.landscape-legend__dot--underserved {
+  background: var(--amber);
+}
+
+.landscape-legend__dot--served {
+  background: var(--accent);
+}
+
+.landscape-figure__axes {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.opportunity-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.opportunity-matrix__plot {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 500 / 360;
+  min-height: 0;
+}
+
+.landscape-chart {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.landscape-plot__field {
+  fill: color-mix(in srgb, var(--text) 2%, transparent);
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-plot__grid {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  opacity: 0.55;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-plot__zone {
+  fill: color-mix(in srgb, var(--amber) 12%, transparent);
+  stroke: color-mix(in srgb, var(--amber) 30%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-plot__boundary {
+  stroke: color-mix(in srgb, var(--amber) 62%, var(--line-strong));
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-point__ring {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 1.5;
+  opacity: 0.38;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-point__ring--served {
+  stroke: var(--accent);
+  opacity: 0.28;
+}
+
+.landscape-point__ring.is-active {
+  stroke-width: 2;
+  opacity: 0.6;
+}
+
+.landscape-point__ring.is-highlighted {
+  stroke: var(--text);
+  opacity: 0.9;
+}
+
+.landscape-point__dot {
+  stroke: var(--bg-raised);
+  stroke-width: 2;
+  transition: fill var(--motion-fast) ease;
+}
+
+.landscape-point__dot--underserved {
+  fill: var(--amber);
+}
+
+.landscape-point__dot--served {
+  fill: var(--accent);
+}
+
+.landscape-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--faint);
+  font-size: 0.72rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.landscape-ticks__x {
+  position: absolute;
+  bottom: 2%;
+  transform: translateX(-50%);
+}
+
+.landscape-ticks__y {
+  position: absolute;
+  left: 0;
+  width: 6%;
+  transform: translateY(-50%);
+  text-align: right;
+}
+
+.landscape-point-label {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 190px;
+  padding: 3px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  color: var(--text);
+  font-size: 0.72rem;
+  line-height: 1.25;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 13px));
+}
+
+.landscape-point-label__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.landscape-point-label__score {
+  flex: none;
+  color: var(--accent);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.landscape-point-label[data-underserved="true"] .landscape-point-label__score {
+  color: var(--amber);
+}
+
+.landscape-point-label[data-side="start"] {
+  transform: translate(-10px, calc(-100% - 13px));
+}
+
+.landscape-point-label[data-side="end"] {
+  transform: translate(calc(-100% + 10px), calc(-100% - 13px));
+}
+
+.landscape-point-label[data-vertical="below"] {
+  transform: translate(-50%, 15px);
+}
+
+.landscape-point-label[data-vertical="below"][data-side="start"] {
+  transform: translate(-10px, 15px);
+}
+
+.landscape-point-label[data-vertical="below"][data-side="end"] {
+  transform: translate(calc(-100% + 10px), 15px);
+}
+
+.matrix-node {
+  position: absolute;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+
+.matrix-node:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.matrix-node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.matrix-node--selected {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent);
+}
+
+.matrix-node--highlighted {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.landscape-plot-empty {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  padding: 24px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.landscape-plot-empty p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.landscape-figure__cap {
+  margin: 10px 0 0;
+  color: var(--faint);
+  font-size: 0.75rem;
+}
+
+.landscape-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.landscape-detail__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.landscape-detail__eyebrow {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.landscape-detail__hint {
+  color: var(--faint);
+  font-size: 0.72rem;
+}
+
+.landscape-detail .card {
+  background: color-mix(in srgb, var(--text) 2%, transparent);
+}
+
+.landscape-detail__empty {
+  padding: 22px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.landscape-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.landscape-no-results {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 18px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  text-align: center;
+}
+
+.landscape-no-results p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.landscape-unplotted {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.landscape-unplotted .caption {
+  margin: 0;
+}
+
+.landscape-unplotted__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landscape-unplotted__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 2%, transparent);
+}
+
+.landscape-unplotted__copy {
+  min-width: 0;
+  color: var(--text);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.landscape-unplotted__missing {
+  color: var(--faint);
+}
+
+.landscape-score-action {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.landscape-score-action:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.landscape-score-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.landscape-theses {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.landscape-theses .caption {
+  margin: 0;
+}
+
+.landscape-theses__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.studio-empty__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin: 0 auto 10px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--accent);
+}
