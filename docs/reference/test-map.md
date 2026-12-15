@@ -188,7 +188,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/api/sse.test.ts` | — |
 | `apps/studio/src/api/studioApi.local.test.ts` | A static host that answered an `/api` call with the SPA shell, not JSON. */ |
 | `apps/studio/src/api/studioApi.test.ts` | A proxy that accepts the connection and never replies. Boot cannot wait on |
-| `apps/studio/src/assistant/attachments.test.ts` | Same keys, so a caller cannot tell which extractor ran. |
+| `apps/studio/src/assistant/attachments.test.ts` | Every format the studio does read is named, including PDF (#698 D31). |
 | `apps/studio/src/assistant/claims.test.ts` | — |
 | `apps/studio/src/assistant/consequence.test.ts` | — |
 | `apps/studio/src/assistant/conversationSearch.test.ts` | — |
@@ -271,7 +271,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ChatStage.test.tsx` | The stage is rendered without the shell here, so the tour stays off; the |
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | — |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |
-| `apps/studio/src/components/chat/Composer.test.tsx` | The starter cards are list items too now (#600); count only the attachments. |
+| `apps/studio/src/components/chat/Composer.test.tsx` | Main replaced the hint row's static local-mode phrase with the |
 | `apps/studio/src/components/chat/Conversation.test.tsx` | The clamp reads real layout, which jsdom does not compute. Each test that |
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
@@ -307,6 +307,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/records/RecordDetail.test.tsx` | The detail as the lens renders it: a real row out of the real builder, so a field the |
 | `apps/studio/src/components/records/RecordsPanel.test.tsx` | The file a person opens in a spreadsheet, asserted from the bytes the button hands over. |
 | `apps/studio/src/components/records/RecordsTable.test.tsx` | — |
+| `apps/studio/src/components/search/SearchBox.test.tsx` | Type into the box and let the debounce settle. */ |
 | `apps/studio/src/components/settings/AboutSection.test.tsx` | The transport is supported, so the provider syncs currentVersion from the |
 | `apps/studio/src/components/settings/ConnectionsSection.test.tsx` | The failure-isolation contract: both sections are composed from props, |
 | `apps/studio/src/components/settings/ContextSection.test.tsx` | — |
@@ -364,6 +365,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/routes.test.ts` | — |
 | `apps/studio/src/lib/sampleLoop.test.ts` | Bundled sample data, never the person's live canvas. |
 | `apps/studio/src/lib/scoreVocabulary.test.ts` | — |
+| `apps/studio/src/lib/search.test.ts` | "secrets" matches, "quarter" only matches the observation — no single |
 | `apps/studio/src/lib/session.test.ts` | — |
 | `apps/studio/src/lib/setup.test.ts` | — |
 | `apps/studio/src/lib/share.test.ts` | A token with a broken percent escape must not crash the boot; it is simply |
