@@ -305,6 +305,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/records/RecordDetail.test.tsx` | The detail as the lens renders it: a real row out of the real builder, so a field the |
 | `apps/studio/src/components/records/RecordsPanel.test.tsx` | The file a person opens in a spreadsheet, asserted from the bytes the button hands over. |
 | `apps/studio/src/components/records/RecordsTable.test.tsx` | — |
+| `apps/studio/src/components/search/SearchBox.test.tsx` | Type into the box and let the debounce settle. */ |
 | `apps/studio/src/components/settings/AboutSection.test.tsx` | The transport is supported, so the provider syncs currentVersion from the |
 | `apps/studio/src/components/settings/ConnectionsSection.test.tsx` | The failure-isolation contract: both sections are composed from props, |
 | `apps/studio/src/components/settings/ContextSection.test.tsx` | — |
@@ -362,6 +363,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/routes.test.ts` | — |
 | `apps/studio/src/lib/sampleLoop.test.ts` | Bundled sample data, never the person's live canvas. |
 | `apps/studio/src/lib/scoreVocabulary.test.ts` | — |
+| `apps/studio/src/lib/search.test.ts` | "secrets" matches, "quarter" only matches the observation — no single |
 | `apps/studio/src/lib/session.test.ts` | — |
 | `apps/studio/src/lib/setup.test.ts` | — |
 | `apps/studio/src/lib/share.test.ts` | A token with a broken percent escape must not crash the boot; it is simply |
