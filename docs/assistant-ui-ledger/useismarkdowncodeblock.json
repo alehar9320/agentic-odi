@@ -1,0 +1,8 @@
+{
+  "capability": "`useIsMarkdownCodeBlock`",
+  "group": "markdown-rendering",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Markdown.tsx",
+  "delivered": "#1358",
+  "notes": "Splits inline (`md-code--inline`) and fenced block (`md-code--block`) code elements in `MarkdownCode`; verified in `Markdown.test.tsx`."
+}

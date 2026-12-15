@@ -1,0 +1,8 @@
+{
+  "capability": "`button` Element",
+  "group": "copy-in-elements",
+  "status": "Adopted",
+  "file": "apps/studio/src/vendor/components/ui/button.tsx",
+  "delivered": "#383",
+  "notes": "The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local."
+}

@@ -1,0 +1,8 @@
+{
+  "capability": "`MessagePrimitive.Quote`",
+  "group": "message-and-parts",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/quote.ts",
+  "delivered": "#435",
+  "notes": "Renders the quoted passage on a sent turn."
+}

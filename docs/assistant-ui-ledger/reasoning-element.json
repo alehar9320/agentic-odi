@@ -1,0 +1,8 @@
+{
+  "capability": "`reasoning` Element",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The reasoning Element. Our reasoning folds into `GroupedParts` with `workGrouping`, which ends a run at an unanswered approval. Vendor question: does the Element know an approval is still asking?"
+}

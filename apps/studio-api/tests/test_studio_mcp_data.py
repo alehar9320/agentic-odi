@@ -135,6 +135,57 @@ def test_fetch_canvas_hydrates_jobs_steps_and_outcomes(monkeypatch) -> None:
     ]
 
 
+def test_fetch_canvas_hydrates_scheduled_work(monkeypatch) -> None:
+    _FakeClient.calls = []
+    _FakeClient.error = None
+    _FakeClient.payloads = {
+        "get_jobs": json.dumps([{"id": "job-1"}]),
+        "list_scheduled_work": json.dumps([{"id": "work-1", "name": "nightly"}]),
+    }
+    monkeypatch.setattr(mcp_data, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeClient)
+
+    payload = asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+
+    assert payload["scheduled_work"] == [{"id": "work-1", "name": "nightly"}]
+    assert payload["provenance"]["reason"] == "mcp_live"
+
+
+def test_fetch_canvas_warns_when_scheduled_work_is_malformed(monkeypatch) -> None:
+    _FakeClient.calls = []
+    _FakeClient.error = None
+    _FakeClient.payloads = {
+        "get_jobs": json.dumps([{"id": "job-1"}]),
+        "list_scheduled_work": "not json",
+    }
+    monkeypatch.setattr(mcp_data, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeClient)
+
+    payload = asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+
+    assert payload["scheduled_work"] == []
+    assert any("scheduled work" in warning for warning in payload["warnings"])
+    assert payload["provenance"]["reason"] == "partial_hydration"
+
+
+def test_fetch_canvas_preserves_scheduled_work_when_no_jobs(monkeypatch) -> None:
+    _FakeClient.calls = []
+    _FakeClient.error = None
+    _FakeClient.payloads = {
+        "get_jobs": "[]",
+        "list_scheduled_work": json.dumps([{"id": "work-1", "name": "nightly"}]),
+    }
+    monkeypatch.setattr(mcp_data, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeClient)
+
+    payload = asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+
+    assert payload["jobs"] == []
+    assert payload["scheduled_work"] == [{"id": "work-1", "name": "nightly"}]
+    assert payload["provenance"]["kind"] == "live"
+    assert payload["provenance"]["reason"] == "mcp_live"
+
+
 def test_fetch_canvas_skips_invalid_json_and_jobs_without_ids(monkeypatch) -> None:
     _FakeClient.calls = []
     _FakeClient.error = None
@@ -428,7 +479,7 @@ def test_call_mcp_tool_presents_the_sidecar_token_to_the_server(
     seen = _recorded_transports(monkeypatch)
     monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
 
-    asyncio.run(mcp_data.call_mcp_tool("http://mcp", "get_jobs", {}))
+    asyncio.run(mcp_data.call_mcp_tool("http://127.0.0.1:8000/mcp", "get_jobs", {}))
 
     assert seen[0].headers == {"Authorization": "Bearer shared-token"}
 
@@ -439,7 +490,7 @@ def test_fetch_canvas_presents_the_sidecar_token_to_the_server(
     seen = _recorded_transports(monkeypatch)
     monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
 
-    asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+    asyncio.run(mcp_data.fetch_canvas("http://127.0.0.1:8000/mcp"))
 
     assert seen[0].headers == {"Authorization": "Bearer shared-token"}
 
@@ -448,6 +499,36 @@ def test_no_token_means_no_authorization_header(monkeypatch: pytest.MonkeyPatch)
     seen = _recorded_transports(monkeypatch)
     monkeypatch.setattr(mcp_data, "load_token", lambda: None)
 
-    asyncio.run(mcp_data.call_mcp_tool("http://mcp", "get_jobs", {}))
+    asyncio.run(mcp_data.call_mcp_tool("http://127.0.0.1:8000/mcp", "get_jobs", {}))
 
     assert seen[0].headers == {}
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://evil.example/mcp", "http://192.168.1.5:8000/mcp"],
+)
+def test_sidecar_token_is_not_sent_to_a_non_loopback_mcp_origin(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    seen = _recorded_transports(monkeypatch)
+    monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
+
+    asyncio.run(mcp_data.call_mcp_tool(url, "get_jobs", {}))
+
+    assert seen[0].headers == {}
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://localhost:8000/mcp", "http://[::1]:8000/mcp"],
+)
+def test_sidecar_token_is_sent_to_loopback_mcp_origins(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    seen = _recorded_transports(monkeypatch)
+    monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
+
+    asyncio.run(mcp_data.call_mcp_tool(url, "get_jobs", {}))
+
+    assert seen[0].headers == {"Authorization": "Bearer shared-token"}

@@ -1,0 +1,8 @@
+{
+  "capability": "`useSmooth`",
+  "group": "state-hooks-and-utilities",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Smoothes bursty SSE text. Might read as deliberate rather than laggy — needs a comparison, not a guess."
+}

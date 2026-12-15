@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchAlternativeLinks } from "../../api/studioApi";
-import { canvasHasRecords, canvasStatus, savedCopyCaption } from "../../lib/canvasProvenance";
+import { canvasHasRecords, canvasStatus, keptByBrowserCaption, savedCopyCaption } from "../../lib/canvasProvenance";
 import {
   confidenceClass,
+  confidencePill,
+  formatAdvances,
   formatBand,
   formatOpportunityScore,
   formatSample,
@@ -12,11 +14,14 @@ import {
   isUnderserved,
   nAdvisory,
   scoredAverage,
+  scoreConfidence,
+  underservedBoundaryImportance,
   UNDERSERVED_THRESHOLD,
+  UNSCORED_LABEL,
 } from "../../lib/odi";
-import { useMediaQuery } from "../../lib/useMediaQuery";
+import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import type { Outcome, OutcomeAlternativeLink } from "../../types";
+import type { Evidence, Outcome, OutcomeAlternativeLink } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 import { ShareAction } from "../ShareAction";
 import { GhostMetrics, GhostOpportunityCards } from "../Skeletons";
@@ -51,6 +56,9 @@ export function OpportunityLandscape() {
   const [selectedOutcomeId, setSelectedOutcomeId] = useState<string | null>(
     focusedSubject?.kind === "outcome" ? focusedSubject.id : null,
   );
+  // The outcome whose score form should open on the card, set by "Score me" so
+  // the reader lands on the one control that fixes a missing score.
+  const [scoringOutcomeId, setScoringOutcomeId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("matrix");
   const [hoveredOutcome, setHoveredOutcome] = useState<Outcome | null>(null);
   // Every alternative recorded for the job(s) on screen, read once per job so
@@ -73,6 +81,8 @@ export function OpportunityLandscape() {
   const provenance = canvasStatus(canvas);
   const hasRecords = canvasHasRecords(canvas);
   const isFailed = canvasState.kind === "error";
+  // Nothing to head, plot, filter or export: the lens collapses to its one action.
+  const showEmpty = isEmpty;
   const hasWarnings = Boolean(canvas?.warnings?.length);
   // The board is drawn whenever real data is on screen and nothing else owns the
   // space: not a failure, not the seed warning strip, not a genuinely empty
@@ -82,6 +92,9 @@ export function OpportunityLandscape() {
   // say when it was saved. A warm reload with live data draws it too but gets
   // no caption, because that data is not a saved copy.
   const savedCaption = canvasCached && hasRecords ? savedCopyCaption(canvas) : null;
+  // A write the sidecar could not take was kept here. Say so rather than let the
+  // board read as though the server already holds it.
+  const keptCaption = keptByBrowserCaption(canvas);
 
   const jobIds = useMemo(
     () =>
@@ -195,13 +208,42 @@ export function OpportunityLandscape() {
     });
   }, [filteredOutcomes]);
 
+  // The outcomes the plot deliberately leaves off: any outcome without a
+  // complete set of stored importance, satisfaction, and opportunity_score is
+  // listed below the matrix so a reader can still reach it and record the
+  // ratings that would place it.
+  const unscoredOutcomes = useMemo(
+    () => filteredOutcomes.filter((outcome) => !isPlottable(outcome)),
+    [filteredOutcomes],
+  );
+
   function toggleOutcome(id: string) {
     const next = selectedOutcomeId === id ? null : id;
     setSelectedOutcomeId(next);
     if (next) {
       focusSubject("outcome", next);
+    } else {
+      setScoringOutcomeId(null);
     }
   }
+
+  function scoreOutcome(id: string) {
+    setSelectedOutcomeId(id);
+    setScoringOutcomeId(id);
+    focusSubject("outcome", id);
+  }
+  // The count of sources behind each outcome, read from the canvas evidence
+  // list (which is `list_evidence()`), never a stored counter. The canvas
+  // refreshes, so the count moves with the records.
+  const sourceCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of canvas?.evidence ?? []) {
+      if (item.outcome_id) {
+        counts.set(item.outcome_id, (counts.get(item.outcome_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [canvas?.evidence]);
 
   const activeOutcome = useMemo(() => {
     if (selectedOutcomeId) {
@@ -209,6 +251,26 @@ export function OpportunityLandscape() {
     }
     return hoveredOutcome || sortedOutcomes[0] || null;
   }, [selectedOutcomeId, outcomes, hoveredOutcome, sortedOutcomes]);
+
+  if (showEmpty) {
+    return (
+      <section className="fade-in">
+        <div className="studio-empty" role="status">
+          <p className="studio-empty__title">Nothing captured yet</p>
+          <p className="studio-empty__body">
+            Capture an outcome and this lens will show what is underserved.
+          </p>
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={() => openPanel("capture")}
+          >
+            Capture an outcome
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="fade-in">
@@ -283,6 +345,12 @@ export function OpportunityLandscape() {
         </p>
       ) : null}
 
+      {keptCaption && showBoard ? (
+        <p className="canvas-saved" role="status">
+          {keptCaption}
+        </p>
+      ) : null}
+
       {canvasState.kind === "error" ? (
         <FailurePanel
           error={canvasState.error}
@@ -295,20 +363,6 @@ export function OpportunityLandscape() {
             <li key={warning}>{warning}</li>
           ))}
         </ul>
-      ) : isEmpty ? (
-        <div className="studio-empty" role="status">
-          <p className="studio-empty__title">No saved copy on this device</p>
-          <p className="studio-empty__body">
-            Capture an outcome and the landscape will show what is underserved.
-          </p>
-          <button
-            type="button"
-            className="button button--ghost"
-            onClick={() => openPanel("capture")}
-          >
-            Capture an outcome
-          </button>
-        </div>
       ) : isLoading && !hasRecords ? (
         <GhostMetrics />
       ) : (
@@ -330,7 +384,7 @@ export function OpportunityLandscape() {
             <div className="studio-metric__label">Avg Opportunity Score</div>
             <div className="studio-metric__value">
               {averageScore.mean == null
-                ? "Not scored"
+                ? UNSCORED_LABEL
                 : formatOpportunityScore(averageScore.mean)}
             </div>
             {averageScore.mean == null ? null : (
@@ -413,23 +467,22 @@ export function OpportunityLandscape() {
 
       {isLoading && !hasRecords ? (
         <GhostOpportunityCards />
-      ) : canvasState.kind === "error" ? null : isEmpty ? (
-        <p className="caption" style={{ padding: 24, textAlign: "center", background: "var(--studio-surface)", borderRadius: 8 }}>
-          Capture an outcome to see it here.
-        </p>
-      ) : viewMode === "matrix" ? (
+      ) : canvasState.kind === "error" ? null : viewMode === "matrix" ? (
         <OpportunityPlot
           outcomes={filteredOutcomes}
           selectedOutcomeId={selectedOutcomeId}
           onSelectOutcome={toggleOutcome}
           onHoverOutcome={setHoveredOutcome}
           activeOutcome={activeOutcome}
+          scoringOutcomeId={scoringOutcomeId}
           sample={sample}
         />
       ) : viewMode === "table" ? (
         <OpportunityTableView
           outcomes={sortedOutcomes}
+          evidence={evidence}
           selectedOutcomeId={selectedOutcomeId}
+          sourceCounts={sourceCounts}
           onSelectOutcome={toggleOutcome}
         />
       ) : sortedOutcomes.length ? (
@@ -444,6 +497,56 @@ export function OpportunityLandscape() {
         </p>
       )}
 
+      {/* The plot draws only scored outcomes, so the ones it cannot place are
+          listed here with the one action that fixes that. Nothing is invented to
+          fill the gap: the count and the statements come from the store. */}
+      {viewMode === "matrix" && canvasState.kind !== "error" && unscoredOutcomes.length > 0 ? (
+        <section className="unscored-list" aria-label="Not plotted outcomes" style={{ marginTop: 24 }}>
+          <h2 className="catchup-title">{`Not plotted — missing ratings (${unscoredOutcomes.length})`}</h2>
+          <p className="caption">
+            These outcomes are missing a rating the matrix needs to place them. Add
+            ratings to plot each one.
+          </p>
+          <ul className="stack" style={{ listStyle: "none", margin: "12px 0 0", padding: 0 }}>
+            {unscoredOutcomes.map((outcome, index) => {
+              const missing = [
+                !hasScore(outcome.importance) && "importance",
+                !hasScore(outcome.satisfaction) && "satisfaction",
+              ]
+                .filter(Boolean)
+                .join(" and ");
+              return (
+              <li
+                key={outcome.id ?? index}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "10px 14px",
+                  border: "1px solid var(--studio-border)",
+                  borderRadius: 8,
+                }}
+              >
+                <span style={{ color: "var(--studio-text)" }}>
+                  {outcome.id} — {(outcome.statement ?? "").trim() || "Outcome"} ·{" "}
+                  {missing ? `missing ${missing}` : "missing opportunity score"}
+                </span>
+                <button
+                  type="button"
+                  className="quiet-action"
+                  disabled={!outcome.id}
+                  onClick={() => outcome.id && scoreOutcome(outcome.id)}
+                >
+                  Score me
+                </button>
+              </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
       {theses.length > 0 && (
         <section aria-label="Saved opportunity theses" style={{ marginTop: 28 }}>
           <h2 className="catchup-title">Opportunity theses</h2>
@@ -452,9 +555,9 @@ export function OpportunityLandscape() {
           </p>
           <div className="stack" style={{ marginTop: 12 }}>
             {theses.map((thesis) => (
-              <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`}>
+              <article className="card" key={thesis.id} aria-label={`Thesis ${thesis.outcome_id}`} title={thesis.outcome_id}>
                 <header className="card__head">
-                  <span className="card__id">{thesis.outcome_id}</span>
+                  <span className="card__id">Thesis</span>
                   <span className="badge badge--blue">
                     Opportunity {formatOpportunityScore(thesis.opportunity_score)}
                   </span>
@@ -490,6 +593,8 @@ interface MatrixViewProps {
   onSelectOutcome: (id: string) => void;
   onHoverOutcome: (outcome: Outcome | null) => void;
   activeOutcome: Outcome | null;
+  /** The outcome whose score form should open on the detail card. */
+  scoringOutcomeId?: string | null;
   /** The one outcome the tour points at, ringed apart from the rest. */
   highlightedOutcomeId?: string | null;
   sample?: boolean;
@@ -527,15 +632,42 @@ export function plotY(importance: number): number {
   return PLOT_DATA_BOTTOM - (importance / 10) * PLOT_DATA_HEIGHT;
 }
 
-// Underserved zone polygon: top-left, boundary-left, boundary-right, top-right.
-const underservedPolygonPoints = [
-  [PLOT_LEFT, PLOT_TOP],
-  [plotX(0), plotY(5)],
-  [plotX(10), plotY(10)],
-  [PLOT_RIGHT, PLOT_TOP],
-]
-  .map(([x, y]) => `${x},${y}`)
-  .join(" ");
+// Underserved zone, sampled from the score formula rather than hard-coded:
+// the region is `importance > underservedBoundaryImportance(satisfaction)`,
+// which is `2 × importance − satisfaction > 10`. The zone is closed along the
+// top of the plot so it reads as a filled region, and the sampled path keeps it
+// agreeing with `isUnderserved(opportunityScore(...))` at every column.
+const BOUNDARY_SAMPLES = 10;
+const underservedPolygonPoints = (() => {
+  const points: Array<[number, number]> = [[PLOT_LEFT, PLOT_TOP]];
+  for (let step = 0; step <= BOUNDARY_SAMPLES; step += 1) {
+    const satisfaction = (step / BOUNDARY_SAMPLES) * 10;
+    const importance = Math.min(underservedBoundaryImportance(satisfaction), 10);
+    points.push([plotX(satisfaction), plotY(importance)]);
+  }
+  points.push([PLOT_RIGHT, PLOT_TOP]);
+  return points.map(([x, y]) => `${x},${y}`).join(" ");
+})();
+
+/**
+ * A plot label has to fit between neighbouring points: the SVG is not clipped, so a
+ * full statement would run across the matrix. The full text stays in the table, the
+ * card and the node's accessible name.
+ */
+const PLOT_LABEL_MAX = 28;
+
+function plotLabel(statement: string | undefined): string {
+  const label = (statement ?? "").trim() || "Outcome";
+  return label.length > PLOT_LABEL_MAX ? `${label.slice(0, PLOT_LABEL_MAX - 1)}…` : label;
+}
+
+function isPlottable(outcome: Outcome): boolean {
+  return (
+    hasScore(outcome.importance) &&
+    hasScore(outcome.satisfaction) &&
+    hasScore(outcome.opportunity_score)
+  );
+}
 
 export function OpportunityPlot({
   outcomes,
@@ -543,6 +675,7 @@ export function OpportunityPlot({
   onSelectOutcome,
   onHoverOutcome,
   activeOutcome,
+  scoringOutcomeId = null,
   sample = false,
   highlightedOutcomeId = null,
   compact = false,
@@ -551,23 +684,31 @@ export function OpportunityPlot({
   const [showAll, setShowAll] = useState(false);
   const nodeRefs = useRef(new Map<string, HTMLButtonElement>());
   // The pulse is decoration; with reduce-motion the ring stays still.
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useReducedMotion();
 
-  const plotted: PlottedOutcome[] = outcomes.map((outcome) => {
-    const importance = Math.min(Math.max(outcome.importance ?? 5, 0), 10);
-    const satisfaction = Math.min(Math.max(outcome.satisfaction ?? 5, 0), 10);
-    const score = outcome.opportunity_score ?? importance + Math.max(importance - satisfaction, 0);
-    return {
-      outcome,
-      importance,
-      satisfaction,
-      score,
-      underserved: isUnderserved(score),
-      // Map (satisfaction, importance) into the 500x360 viewBox.
-      cx: plotX(satisfaction),
-      cy: plotY(importance),
-    };
-  });
+  const plotted: PlottedOutcome[] = outcomes
+    .filter(isPlottable)
+    .map((outcome) => {
+      // Every plotted point carries stored numbers: a point needs a real
+      // importance, a real satisfaction, and a real score. There is no default
+      // of 5 and no fallback score, so an unscored outcome never lands
+      // mid-matrix pretending to be a measurement.
+      const importance = outcome.importance as number;
+      const satisfaction = outcome.satisfaction as number;
+      const score = outcome.opportunity_score as number;
+      return {
+        outcome,
+        importance,
+        satisfaction,
+        score,
+        underserved: isUnderserved(score),
+        // Map (satisfaction, importance) into the 500x360 viewBox. The
+        // transform clamps to the 0..10 axes; the stored ratings stay
+        // unclamped on the plot for the aria label and sr-only list.
+        cx: plotX(Math.min(Math.max(satisfaction, 0), 10)),
+        cy: plotY(Math.min(Math.max(importance, 0), 10)),
+      };
+    });
 
   // Above the fold: the highest-opportunity outcomes, which is what the
   // landscape exists to show. The tail is one click away rather than in the
@@ -578,10 +719,12 @@ export function OpportunityPlot({
     : plotted;
 
   const underservedCount = plotted.filter((plot) => plot.underserved).length;
-  const importances = plotted.map((plot) => plot.importance);
-  const minImportance = importances.length ? Math.min(...importances) : 0;
-  const maxImportance = importances.length ? Math.max(...importances) : 0;
-  const summary = `${plotted.length} outcomes, ${underservedCount} of them underserved, spanning importance ${minImportance} to ${maxImportance}.`;
+  // The remainder the summary names: every outcome not plotted because a
+  // rating (or score) is missing. Partitioning with `!isPlottable` keeps the
+  // summary count in lockstep with the not-plotted list below the matrix.
+  const unplotted = outcomes.filter((outcome) => !isPlottable(outcome));
+  const summary = `${plotted.length} outcomes plotted, ${underservedCount} of them underserved, ${unplotted.length} not plotted because a rating is missing.`;
+  const nothingPlottable = plotted.length === 0 && outcomes.length > 0;
 
   // One tab stop for the whole plot; the arrow keys carry focus from there.
   const rovingId =
@@ -672,6 +815,7 @@ export function OpportunityPlot({
           className="opportunity-matrix__plot"
           style={{ position: "relative", width: "100%", aspectRatio: "500 / 360", minHeight: 320 }}
         >
+          {!nothingPlottable ? (
           <svg
             role="img"
             aria-labelledby="opportunity-map-title"
@@ -721,6 +865,17 @@ export function OpportunityPlot({
               stroke="rgba(251, 191, 36, 0.2)"
               strokeWidth="1"
               strokeDasharray="4,4"
+            />
+            {/* The threshold line itself: the boundary the polygon is sampled
+                from, `importance = (10 + satisfaction) / 2`. */}
+            <line
+              x1={plotX(0)}
+              y1={plotY(underservedBoundaryImportance(0))}
+              x2={plotX(10)}
+              y2={plotY(underservedBoundaryImportance(10))}
+              stroke="rgba(251, 191, 36, 0.45)"
+              strokeWidth="1.5"
+              strokeDasharray="6,3"
             />
             <text x={60} y={45} fill="var(--studio-amber)" fontSize="11" fontWeight="600" opacity="0.8">
               ★ Underserved Innovation Zone (Opp Score &gt; 10)
@@ -784,7 +939,7 @@ export function OpportunityPlot({
                     <title>{`${outcome.id} · ${formatSample(outcome)}`}</title>
                   </circle>
 
-                  {/* Node ID Label */}
+                  {/* Node Label */}
                   <text
                     x={cx}
                     y={cy - 12}
@@ -793,12 +948,17 @@ export function OpportunityPlot({
                     fontWeight={isSelected || isHovered ? "700" : "500"}
                     textAnchor="middle"
                   >
-                    {outcome.id}
+                    {plotLabel(outcome.statement)}
                   </text>
                 </g>
               );
             })}
           </svg>
+          ) : (
+            <p className="caption" role="status">
+              Nothing can be plotted until an outcome has both ratings.
+            </p>
+          )}
 
           {rendered.map((plot) => {
             const { outcome } = plot;
@@ -866,7 +1026,19 @@ export function OpportunityPlot({
       <div>
         {activeOutcome ? (
           <div style={{ position: "sticky", top: 16 }}>
-            <OutcomeCard outcome={activeOutcome} sample={sample} detail />
+            <OutcomeCard
+              // Re-key on the scoring target so "Score me" reopens the form
+              // even when the card is already mounted for that outcome.
+              key={
+                scoringOutcomeId != null && scoringOutcomeId === activeOutcome.id
+                  ? `${activeOutcome.id}:scoring`
+                  : activeOutcome.id
+              }
+              outcome={activeOutcome}
+              sample={sample}
+              detail
+              startEditing={scoringOutcomeId != null && scoringOutcomeId === activeOutcome.id}
+            />
           </div>
         ) : (
           <div
@@ -889,11 +1061,15 @@ export function OpportunityPlot({
 
 function OpportunityTableView({
   outcomes,
+  evidence,
   selectedOutcomeId,
+  sourceCounts,
   onSelectOutcome,
 }: {
   outcomes: Outcome[];
+  evidence: Evidence[];
   selectedOutcomeId: string | null;
+  sourceCounts: Map<string, number>;
   onSelectOutcome: (id: string) => void;
 }) {
   return (
@@ -901,14 +1077,16 @@ function OpportunityTableView({
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem", textAlign: "left" }}>
         <thead>
           <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid var(--studio-border)", color: "var(--studio-muted)" }}>
-            <th style={{ padding: "10px 14px" }}>ID</th>
             <th style={{ padding: "10px 14px" }}>Desired Outcome Statement</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Importance</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Satisfaction</th>
             <th style={{ padding: "10px 14px", textAlign: "right" }}>Opp. Score</th>
             <th style={{ padding: "10px 14px" }}>Band</th>
             <th style={{ padding: "10px 14px" }}>Sample</th>
+            <th style={{ padding: "10px 14px", textAlign: "center" }}>Sources</th>
             <th style={{ padding: "10px 14px", textAlign: "center" }}>Status</th>
+            <th style={{ padding: "10px 14px" }}>Backed by</th>
+            <th style={{ padding: "10px 14px" }}>Advances</th>
           </tr>
         </thead>
         <tbody>
@@ -916,6 +1094,8 @@ function OpportunityTableView({
             const scored = hasScore(outcome.opportunity_score);
             const underserved = scored && isUnderserved(outcome.opportunity_score);
             const isSelected = selectedOutcomeId === outcome.id;
+            const linkedEvidence = evidence.filter((item) => item.outcome_id === outcome.id);
+            const confidence = scoreConfidence(outcome, linkedEvidence);
 
             return (
               <tr
@@ -923,6 +1103,7 @@ function OpportunityTableView({
                 role="row"
                 tabIndex={0}
                 aria-selected={isSelected}
+                title={outcome.id ?? undefined}
                 onClick={() => outcome.id && onSelectOutcome(outcome.id)}
                 onKeyDown={(event) => {
                   if ((event.key === "Enter" || event.key === " ") && outcome.id) {
@@ -941,9 +1122,6 @@ function OpportunityTableView({
                   transition: "background 0.15s ease",
                 }}
               >
-                <td style={{ padding: "10px 14px", fontWeight: 700, color: "var(--studio-indigo)" }}>
-                  {outcome.id}
-                </td>
                 <td style={{ padding: "10px 14px", color: "var(--studio-text)" }}>
                   {outcome.statement}
                 </td>
@@ -1004,15 +1182,33 @@ function OpportunityTableView({
                   })()}
                 </td>
                 <td style={{ padding: "10px 14px", textAlign: "center" }}>
-                  <span
-                    className="studio-pill"
-                    style={{
-                      background: underserved ? "rgba(251, 191, 36, 0.15)" : "rgba(255,255,255,0.05)",
-                      color: underserved ? "var(--studio-amber)" : "var(--studio-muted)",
-                    }}
-                  >
-                    {scored ? (underserved ? "UNDERSERVED" : "NORMAL") : "Not scored"}
-                  </span>
+                  {outcome.id ? (sourceCounts.get(outcome.id) ?? 0) : 0}
+                </td>
+                <td style={{ padding: "10px 14px", textAlign: "center" }}>
+<span
+                      className="studio-pill"
+                      style={{
+                        background: underserved ? "rgba(251, 191, 36, 0.15)" : "rgba(255,255,255,0.05)",
+                        color: underserved ? "var(--studio-amber)" : "var(--studio-muted)",
+                      }}
+                    >
+                      {scored ? (underserved ? "UNDERSERVED" : "NORMAL") : UNSCORED_LABEL}
+                    </span>
+                </td>
+                <td style={{ padding: "10px 14px" }}>
+                  {scored ? (
+                    <span
+                      className={`badge badge--${confidencePill(confidence).variant}`}
+                      title={confidence.basis}
+                    >
+                      {confidence.label}
+                    </span>
+                  ) : (
+                    <span style={{ color: "var(--studio-muted)" }}>—</span>
+                  )}
+                </td>
+                <td style={{ padding: "10px 14px", color: "var(--studio-muted)", fontSize: "0.82rem" }}>
+                  {formatAdvances(outcome)}
                 </td>
               </tr>
             );

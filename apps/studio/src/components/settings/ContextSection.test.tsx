@@ -16,8 +16,6 @@ function renderSection(overrides: Partial<Parameters<typeof ContextSection>[0]> 
   const props = {
     brief: null as StudioBrief | null,
     openSetup: vi.fn(),
-    displayName: "Ada",
-    setDisplayName: vi.fn(),
     closeSetup: vi.fn(),
     clearChat: vi.fn(),
     refreshCanvas: vi.fn().mockResolvedValue(undefined),
@@ -42,16 +40,6 @@ describe("ContextSection", () => {
     expect(screen.getByText(/Acme — decide what to build next/)).toBeInTheDocument();
     expect(screen.getByText(/Every bet traces to evidence/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /edit context/i })).toBeInTheDocument();
-  });
-
-  it("edits the display name through its own control", () => {
-    const { props } = renderSection();
-
-    const input = screen.getByLabelText(/your name/i) as HTMLInputElement;
-    expect(input.value).toBe("Ada");
-
-    fireEvent.change(input, { target: { value: "Grace" } });
-    expect(props.setDisplayName).toHaveBeenCalledWith("Grace");
   });
 
   it("starts a new conversation and syncs the canvas", () => {
