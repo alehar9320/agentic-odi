@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
-import { openCapture, openStudio, rail } from "./helpers";
+import { lens, openCapture, openStudio, rail } from "./helpers";
 import { MULTI_JOB, RECORD_JOB, seedCanvas, seedSegments } from "./visual/fixtures";
 
 /**
@@ -80,6 +80,7 @@ test.describe("the visual harness", () => {
 
         await openView(page, "Records");
 
+        await expect(lens(page, "Records")).toBeVisible();
         await expect(page.getByText("On-call incident report")).toBeVisible();
 
         await expect(page).toHaveScreenshot(
@@ -97,7 +98,9 @@ test.describe("the visual harness", () => {
 
         await openView(page, "Where to focus");
 
-        await expect(page.getByText("Opportunity Landscape")).toBeVisible();
+        await expect(
+          lens(page, "Where to focus"),
+        ).toBeVisible();
 
         await expect(page).toHaveScreenshot(
           `landscape-${viewport.name}-${theme}.png`,
@@ -116,12 +119,9 @@ test.describe("the visual harness", () => {
         const vp = page.viewportSize();
         await openCapture(page);
 
-        // On mobile the capture panel opens as a dialog, on desktop as complementary
-        if (vp && vp.width <= 1023) {
-          await expect(page.getByRole("dialog", { name: "Add what you heard" })).toBeVisible({ timeout: 15_000 });
-        } else {
-          await expect(page.getByRole("complementary", { name: "Add what you heard" })).toBeVisible({ timeout: 10_000 });
-        }
+        await expect(
+          lens(page, "Add what you heard"),
+        ).toBeVisible();
 
         await expect(page).toHaveScreenshot(
           `capture-${viewport.name}-${theme}.png`,
@@ -207,7 +207,7 @@ test.describe("mobile viewport overflow checks", () => {
 
       await openView(page, "Where to focus");
 
-      await expect(page.getByText("Opportunity Landscape")).toBeVisible();
+      await expect(lens(page, "Where to focus")).toBeVisible();
 
       await expect(page).toHaveScreenshot(
         `landscape-mobile-${theme}-overflow.png`,
@@ -254,7 +254,7 @@ test.describe("mobile viewport overflow checks", () => {
 
       await openView(page, "Where to focus");
 
-      await expect(page.getByText("Opportunity Landscape")).toBeVisible();
+      await expect(lens(page, "Where to focus")).toBeVisible();
 
       // This test captures the deliberate overflow behaviour; the baseline
       // documents how the layout handles a long name at 390px.
