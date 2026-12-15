@@ -326,7 +326,7 @@ def test_a_strategy_goes_stale_when_an_outcome_is_rescored(
     assert stale_strategy.stale is True
 
 
-def _seed_for_basis(service: ODIService, *, evidenced: int) -> str:
+def _seed_for_basis(service: ODIService, *, evidenced: int, source_kind: str = "rest") -> str:
     job = service.add_job("Rotate a leaked secret")
     step = service.add_step(job.id, "Gather the current values", order=1, allow_empty_job_map=True)
     outcome_ids = []
@@ -342,7 +342,7 @@ def _seed_for_basis(service: ODIService, *, evidenced: int) -> str:
     for outcome_id in outcome_ids[:evidenced]:
         service.add_evidence(
             "gong",
-            "rest",
+            source_kind,
             f"quote-{outcome_id}",
             "I rotate it by hand every time",
             outcome_id=outcome_id,
@@ -374,6 +374,15 @@ def test_segment_basis_stays_inference_when_only_some_outcomes_are_evidenced(
     from agentic_odi_core.models import SegmentBasis
 
     job_id = _seed_for_basis(service, evidenced=1)
+    (segment,) = service.segment_market(job_id=job_id, people="Platform engineers")
+    assert segment.basis is SegmentBasis.JOB_STEP_INFERENCE
+
+
+def test_fixture_evidence_never_counts_as_research(service: ODIService) -> None:
+    """A demo row is stored, but it records nothing anybody said (#78, #475)."""
+    from agentic_odi_core.models import SegmentBasis
+
+    job_id = _seed_for_basis(service, evidenced=2, source_kind="demo")
     (segment,) = service.segment_market(job_id=job_id, people="Platform engineers")
     assert segment.basis is SegmentBasis.JOB_STEP_INFERENCE
 

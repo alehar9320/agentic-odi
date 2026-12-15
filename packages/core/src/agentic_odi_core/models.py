@@ -537,6 +537,11 @@ class BusinessValue(BaseModel):
 EvidenceItemType = Literal["catalog", "resource", "tool_result", "manual", "note"]
 
 
+#: ``Evidence.source_kind`` of a fixture record (#78): stored like any other
+#: row, but it records nothing anybody said. It never counts as research.
+DEMO_EVIDENCE_SOURCE_KIND = "demo"
+
+
 class Evidence(BaseModel):
     """A captured research record linked (optionally) to ODI artifacts."""
 
