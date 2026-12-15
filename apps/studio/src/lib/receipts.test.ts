@@ -57,6 +57,12 @@ describe("receiptAnnouncement", () => {
       ),
     ).toBeNull();
   });
+
+  it("names the local store when the board is local", () => {
+    expect(receiptAnnouncement(receipt(), receipt({ state: "saved" }), true)).toBe(
+      "Outcome saved on this device.",
+    );
+  });
 });
 
 describe("onBoot", () => {

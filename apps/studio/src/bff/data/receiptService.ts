@@ -32,6 +32,11 @@ export class ReceiptService {
     return receipt;
   }
 
+  /** The raw receipt for a record, so a transition can compare real states. */
+  async get(recordId: string): Promise<StoredReceipt | undefined> {
+    return this.store.getReceipt(recordId);
+  }
+
   /**
    * Every receipt, oldest first. A `pending` receipt is one whose write never
    * settled — an interrupted save — so it reads back as failed and offers

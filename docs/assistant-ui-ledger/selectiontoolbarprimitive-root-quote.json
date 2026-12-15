@@ -1,0 +1,8 @@
+{
+  "capability": "`SelectionToolbarPrimitive.Root` / `.Quote`",
+  "group": "selection-and-quote",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/SelectionToolbar.tsx",
+  "delivered": "#435",
+  "notes": "Quote on select, inside one message."
+}

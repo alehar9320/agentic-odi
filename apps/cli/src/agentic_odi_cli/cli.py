@@ -14,23 +14,38 @@ from typing import Any
 import typer
 
 from agentic_odi_cli import context, paths, update, version
+from agentic_odi_cli.alternatives import alternatives_app
 from agentic_odi_cli.backend import run_tool
+from agentic_odi_cli.bets import bets_app
+from agentic_odi_cli.brief import brief_app
 from agentic_odi_cli.connectors import connectors_app
 from agentic_odi_cli.customer_outcomes import customer_outcomes_app, score
+from agentic_odi_cli.data import data_app
+from agentic_odi_cli.decide import decide_app
+from agentic_odi_cli.demo import demo_app
 from agentic_odi_cli.desired_outcomes import desired_outcomes_app
 from agentic_odi_cli.evidence import evidence_app
+from agentic_odi_cli.interviews import candidates_app, interviews_app
 from agentic_odi_cli.jobs import jobs_app
+from agentic_odi_cli.links import links_app
 from agentic_odi_cli.onboard import maybe_run_first_launch
 from agentic_odi_cli.profile import app as profile_app
 from agentic_odi_cli.profile import setup_wizard
 from agentic_odi_cli.render import render_funnel_summary, render_job_summary
+from agentic_odi_cli.review import review_app
+from agentic_odi_cli.roadmap import roadmap_app
 from agentic_odi_cli.schedule import schedule_app
+from agentic_odi_cli.score_pass import score_pass
 from agentic_odi_cli.segments import segments_app
 from agentic_odi_cli.settings import settings_app
 from agentic_odi_cli.signals import signals_app
+from agentic_odi_cli.solutions import solutions_app
 from agentic_odi_cli.steps import steps_app
 from agentic_odi_cli.strategy import strategy_app
 from agentic_odi_cli.studies import studies_app
+from agentic_odi_cli.survey import survey_app
+from agentic_odi_cli.themes import themes_app
+from agentic_odi_cli.top import register as register_top
 from agentic_odi_cli.version import __version__  # noqa: F401  (re-exported for tests)
 
 app = typer.Typer(
@@ -45,8 +60,31 @@ app.add_typer(
 )
 app.add_typer(steps_app, name="steps", help="Manage Job-map Steps.")
 app.add_typer(desired_outcomes_app, name="desired-outcomes", help="Manage desired Outcomes.")
+app.add_typer(survey_app, name="survey", help="Import survey responses as measured scores.")
 app.add_typer(evidence_app, name="evidence", help="Manage evidence captured from connectors.")
+app.add_typer(brief_app, name="brief", help="Render the factual case for a job.")
+app.add_typer(decide_app, name="decide", help="Record a decision with its rejected options.")
+app.add_typer(roadmap_app, name="roadmap", help="Render a job's outcome roadmap.")
+app.add_typer(review_app, name="review", help="Re-examine a past decision against today.")
+app.add_typer(bets_app, name="bets", help="Record, list and advance bets.")
 app.add_typer(customer_outcomes_app, name="customer-outcomes", help="Manage Customer Outcomes")
+app.add_typer(
+    interviews_app,
+    name="interviews",
+    help="Manage research interviews and their quotes.",
+)
+app.add_typer(
+    candidates_app,
+    name="candidates",
+    help="Review outcome candidates proposed from interview quotes.",
+)
+app.add_typer(
+    solutions_app,
+    name="solutions",
+    help="Propose and review solutions for underserved outcomes.",
+)
+app.add_typer(alternatives_app, name="alternatives", help="Record what customers use today.")
+app.add_typer(demo_app, name="demo", help="Load a labelled sample workspace on purpose.")
 app.add_typer(
     signals_app,
     name="signals",
@@ -58,6 +96,12 @@ app.add_typer(
     help="Stage 5: segments derived from scored outcomes, never from demographics.",
 )
 app.add_typer(
+    links_app,
+    name="links",
+    help="Manage typed links between ODI entities.",
+)
+app.add_typer(data_app, name="data", help="Inspect the local ODI data files.")
+app.add_typer(
     studies_app,
     name="studies",
     help="A study is one named pass over a job; opening it again is a new wave.",
@@ -68,12 +112,63 @@ app.add_typer(
     help="Stage 6: the innovation path the segments support, with the paths it beat.",
 )
 app.add_typer(
+    themes_app,
+    name="themes",
+    help="Group desired outcomes into a named theme tree (M2-01).",
+)
+app.add_typer(
     customer_outcomes_app,
     name="outcomes",
     help="Alias for customer-outcomes.",
     hidden=True,
 )
-app.command(name="score")(score)
+
+
+@app.command(name="score")
+def score_command(
+    importance: float | None = typer.Argument(
+        None, min=1.0, max=10.0, help="Importance (with satisfaction) to compute a score"
+    ),
+    satisfaction: float | None = typer.Argument(
+        None, min=1.0, max=10.0, help="Satisfaction (with importance) to compute a score"
+    ),
+    job: str | None = typer.Option(None, "--job", help="Only outcomes of this Job"),
+    unscored: bool = typer.Option(False, "--unscored", help="Only outcomes with no score yet"),
+    limit: int | None = typer.Option(None, "--limit", help="Score at most this many outcomes"),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
+) -> None:
+    """Compute an ODI Opportunity Score, or walk many outcomes at the keyboard.
+
+    With two numbers, ``score 8 2`` prints the ODI opportunity score. With no
+    numbers, ``score`` opens the scoring pass: one outcome at a time, ``1-10``
+    for importance then satisfaction, ``s`` skip, ``u`` undo, ``q`` quit.
+    """
+    if (importance is None) != (satisfaction is None):
+        typer.secho(
+            "Error: pass both importance and satisfaction, or neither to open the pass.",
+            fg="red",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    if importance is not None and satisfaction is not None:
+        score(importance, satisfaction, json_output)
+        return
+    score_pass(job=job, unscored=unscored, limit=limit, json_output=json_output)
+
+
+@app.command(name="doctor")
+def doctor_command(
+    json_output: bool = typer.Option(
+        False, "--json", help="Write one JSON object to stdout and nothing else."
+    ),
+    offline: bool = typer.Option(False, "--offline", help="Skip the network checks."),
+    timeout: float = typer.Option(2.0, "--timeout", help="Seconds per network check."),
+) -> None:
+    """Diagnose why the Studio will not start. Read-only."""
+    # Imported here so `agentic-odi --version` never pays for httpx.
+    from agentic_odi_cli.doctor import run_cli
+
+    run_cli(json_output=json_output, offline=offline, timeout=timeout)
 
 
 def _version_callback(ctx: typer.Context, value: bool) -> None:
@@ -118,6 +213,11 @@ def main(
     mcp_url: str | None = typer.Option(None, "--mcp-url", help="MCP server URL (mcp backend)."),
     no_update: bool = typer.Option(False, "--no-update", help="Disable the startup update check"),
 ) -> None:  # noqa: B008
+    # Imported here, not at module load: ``--version`` and ``--help`` must not
+    # pull the core domain layer in just to print a string (test_startup_perf).
+    from agentic_odi_core.logging import configure_logging
+
+    configure_logging()
     context.set_options(backend=backend, db_path=db, mcp_url=mcp_url)
     if not no_update:
         threading.Thread(target=_startup_auto_update, args=(no_update,), daemon=True).start()
@@ -219,9 +319,20 @@ def _export_payload(job_id: str | None) -> dict[str, Any]:
         jobs = [run_tool("get_job", {"job_id": job_id})]
     steps: list[Any] = []
     outcomes: list[Any] = []
+    decisions: list[Any] = []
+    bets: list[Any] = []
     for job in jobs:
         steps.extend(run_tool("get_job_map", {"job_id": job["id"]}))
         outcomes.extend(run_tool("get_outcomes", {"job_id": job["id"]}))
+        decisions.extend(run_tool("list_decisions", {"job_id": job["id"]}))
+        bets.extend(run_tool("list_bets", {"job_id": job["id"]}))
+    score_histories = [
+        {
+            "outcome_id": outcome["id"],
+            "history": run_tool("get_outcome_history", {"outcome_id": outcome["id"]}),
+        }
+        for outcome in outcomes
+    ]
     scope: dict[str, Any] = {"job_id": job_id} if job_id is not None else {}
     return {
         "format": "agentic-odi-export",
@@ -233,6 +344,9 @@ def _export_payload(job_id: str | None) -> dict[str, Any]:
         "outcomes": outcomes,
         "customer_outcomes": run_tool("list_customer_outcomes", scope),
         "evidence": run_tool("list_evidence", scope),
+        "decisions": decisions,
+        "bets": bets,
+        "score_histories": score_histories,
     }
 
 
@@ -312,7 +426,91 @@ def capabilities_cmd(
         typer.echo(capability_summary())
 
 
+register_top(app)
 app.add_typer(capabilities_app, name="capabilities")
+
+
+@app.command(name="spine")
+def spine_cmd(
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
+) -> None:
+    """Report which stages of the quote-to-measurement spine are implemented.
+
+    Reports the build's actual capability: every stage wired to the local store
+    shows as available, and any seam without an implementation still names the
+    issue that owns it rather than a fabricated number.
+    """
+    from agentic_odi_core import build_spine, seam_inventory, spine_summary
+    from agentic_odi_core.demo import StoreDemoLoader
+    from agentic_odi_core.sqlite_repository import SQLiteRepository
+
+    repo = SQLiteRepository(db_path=context.config().db_path)
+    try:
+        spine = build_spine(repo)
+        demo = StoreDemoLoader(repo)
+        inventory = seam_inventory(spine, demo=demo)
+        rendered = spine_summary(spine, demo=demo)
+    finally:
+        repo.close()
+
+    if json_output:
+        payload = [
+            {
+                "id": status.id,
+                "available": status.available,
+                "owner": {
+                    "issue": status.owner.issue,
+                    "title": status.owner.title,
+                    "issue_title": status.owner.issue_title,
+                    "module": status.owner.module,
+                },
+            }
+            for status in inventory
+        ]
+        typer.echo(json.dumps({"seams": payload}, indent=2))
+    else:
+        typer.echo(rendered)
+
+
+@app.command(name="store")
+def store_cmd(
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
+) -> None:
+    """Report the local store's schema version and whether it is openable.
+
+    Opens the store through the same path every command uses, so a refusal here
+    is the refusal a user would hit elsewhere — not a second, softer check.
+    """
+    from agentic_odi_core.intent_store import CURRENT_SCHEMA_VERSION
+    from agentic_odi_core.paths import default_odi_db_path
+    from agentic_odi_core.sqlite_repository import SQLiteRepository
+
+    db_path = context.config().db_path or str(default_odi_db_path())
+    try:
+        repo = SQLiteRepository(db_path=db_path)
+    except Exception as exc:  # noqa: BLE001 - surfaced verbatim, it is the point
+        typer.secho(f"Error: {exc}", fg="red", err=True)
+        raise typer.Exit(code=1) from exc
+    try:
+        version = repo.store.schema_version()
+    finally:
+        repo.close()
+    if json_output:
+        typer.echo(
+            json.dumps(
+                {
+                    "db_path": db_path,
+                    "schema_version": version,
+                    "supported_version": CURRENT_SCHEMA_VERSION,
+                },
+                indent=2,
+            )
+        )
+    else:
+        typer.echo(f"store: {db_path}")
+        typer.echo(f"schema version: {version} (this build supports {CURRENT_SCHEMA_VERSION})")
+
+
 app.add_typer(settings_app, name="settings")
 app.add_typer(profile_app, name="profile")
 app.command(name="setup", help="Configure product baseline interactively.")(setup_wizard)
@@ -321,7 +519,7 @@ app.command(name="setup", help="Configure product baseline interactively.")(setu
 @app.command(name="summary")
 def summary(
     job_id: str = typer.Argument(..., help="Job ID"),
-    top: int = typer.Option(5, "--top", help="How many underserved outcomes to show."),
+    top: int = typer.Option(5, "--top", min=0, help="How many underserved outcomes to show."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
 ) -> None:
     """Summarize a Job's map coverage and its biggest opportunities."""
@@ -612,6 +810,10 @@ def update_cmd(
         _reexec_current()
 
 
+if __name__ == "__main__":
+    app()
+
+
 @app.command("backup")
 def backup_cmd(
     db_path: str | None = typer.Option(  # noqa: B008
@@ -651,7 +853,3 @@ def restore_cmd(
 
 def _default_db_path() -> str:
     return os.path.expanduser("~/.agentic-odi/odi.db")
-
-
-if __name__ == "__main__":
-    app()

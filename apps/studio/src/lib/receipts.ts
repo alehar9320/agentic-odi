@@ -33,18 +33,20 @@ export const RECEIPT_LABEL: Record<ReceiptState, string> = {
 export function receiptAnnouncement(
   previous: WriteReceipt | undefined,
   next: WriteReceipt,
+  local = false,
 ): string | null {
   if (previous && previous.state === next.state) {
     return null;
   }
   const label = RECEIPT_LABEL[next.state];
+  const where = local ? " on this device" : "";
   switch (next.state) {
     case "pending":
       return `Saving ${next.kind}…`;
     case "saved":
-      return `${capitalise(next.kind)} saved.`;
+      return `${capitalise(next.kind)} saved${where}.`;
     case "failed":
-      return `${capitalise(next.kind)} not saved${next.error ? `: ${next.error}` : ""}.`;
+      return `${capitalise(next.kind)} not saved${where}${next.error ? `: ${next.error}` : ""}.`;
     case "changed":
       return `${capitalise(next.kind)} changed elsewhere.`;
     default:

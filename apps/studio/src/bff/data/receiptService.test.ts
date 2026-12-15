@@ -51,4 +51,22 @@ describe("ReceiptService", () => {
     await receipts.clear("o-1");
     expect(await receipts.list()).toEqual([]);
   });
+
+  it("reads the raw pending state so a transition can announce the failure", async () => {
+    const receipts = service();
+    await receipts.record("o-1", "outcome", "pending");
+    expect((await receipts.get("o-1"))?.state).toBe("pending");
+  });
+
+  it("drops receipts when the workspace is cleared or restored", async () => {
+    const store = new MemoryLocalStore();
+    const receipts = new ReceiptService(store);
+    await receipts.record("o-1", "outcome", "saved");
+    await store.clearAll();
+    expect(await receipts.list()).toEqual([]);
+
+    await receipts.record("o-1", "outcome", "saved");
+    await store.restore(await store.snapshot());
+    expect(await receipts.list()).toEqual([]);
+  });
 });

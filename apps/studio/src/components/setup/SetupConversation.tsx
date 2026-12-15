@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { LOCAL_BOARD_NOTE } from "../../lib/canvasProvenance";
 import { HELP_TEXT, type StudioCommand } from "../../lib/commands";
 import {
   QUESTION_COUNT,
@@ -19,6 +20,7 @@ import {
   type SetupDraft,
 } from "../../lib/setup";
 import { useStudio } from "../../state/StudioContext";
+import { addPaletteRecent } from "../../lib/paletteRecents";
 import type { WorkspacePanelId } from "../../types";
 import { Composer } from "../chat/Composer";
 import { Markdown } from "../chat/Markdown";
@@ -118,6 +120,7 @@ export function SetupConversation() {
   const {
     brief,
     canvas,
+    boardStoredLocally,
     saveBrief,
     createJob,
     updateJob,
@@ -370,13 +373,16 @@ export function SetupConversation() {
       "success",
       editing
         ? "Context updated — I will use it from here."
-        : "Context saved. Every reply now starts from your job.",
+        : boardStoredLocally
+          ? `Context saved. ${LOCAL_BOARD_NOTE} Every reply now starts from your job.`
+          : "Context saved. Every reply now starts from your job.",
     );
   }
 
   function handleCommand(command: StudioCommand) {
     if (PANEL_COMMANDS.has(command.id)) {
       openPanel(command.id as WorkspacePanelId);
+      addPaletteRecent(command.id as WorkspacePanelId);
       return;
     }
     if (command.id === "impact") {

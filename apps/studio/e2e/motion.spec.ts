@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
-import { offlineNotice, openStudio } from "./helpers";
+import { banners, openStudio } from "./helpers";
 
 /**
  * The motion budget, proven in a browser (issue #336).
@@ -17,8 +17,11 @@ test.describe("motion budget", () => {
     await openStudio(page);
 
     // A banner is the studio's most animated surface — it enters and, before
-    // this change, its downloading mark throbbed forever.
-    const banner = offlineNotice(page);
+    // this change, its downloading mark throbbed forever. Losing the network is
+    // the banner a browser run can raise on demand (#507 deleted the strip that
+    // used to say a studio had no model).
+    await page.context().setOffline(true);
+    const banner = banners(page).filter({ hasText: /you're offline/i });
     await expect(banner).toBeVisible();
 
     const bannerMotion = await banner.evaluate((node) => {
@@ -52,7 +55,8 @@ test.describe("motion budget", () => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await openStudio(page);
 
-    const banner = offlineNotice(page);
+    await page.context().setOffline(true);
+    const banner = banners(page).filter({ hasText: /you're offline/i });
     await expect(banner).toBeVisible();
     const animated = await banner.evaluate(
       (node) => parseFloat(getComputedStyle(node).animationDuration) > 0,
