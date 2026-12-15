@@ -3315,7 +3315,9 @@ describe("Studio render budget (#502)", () => {
   // into five renders of the banner area.
   const STREAM_BUDGET = { banners: 2, composer: 5, landscape: 2, rail: 2 };
   const TYPING_BUDGET = { banners: 0, composer: 40, landscape: 0, rail: 0 };
-  const HEALTH_BUDGET = { banners: 5, composer: 1, landscape: 1, rail: 1 };
+  // An unhealthy model raises no banner (#507), so a health poll no longer
+  // repaints the banner surface; the 5 it used to record were that strip.
+  const HEALTH_BUDGET = { banners: 1, composer: 1, landscape: 1, rail: 1 };
 
   it("streams forty deltas within its budget", async () => {
     chatStream = streamOfDeltas(40);
