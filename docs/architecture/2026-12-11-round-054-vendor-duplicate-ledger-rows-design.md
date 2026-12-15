@@ -1,17 +1,17 @@
 # Round 54 — duplicate vendor-ledger rows collapse by package name, letting a GPL row hide behind an MIT duplicate
 
-## The flaw
+## The flaw (pre-fix behaviour)
 
-`scripts/vendor_policy.py` `policy_errors` builds its licence ledger as a
+`scripts/vendor_policy.py` `policy_errors` built its licence ledger as a
 dict keyed by package:
 
 ```python
 ledger = {row["Package"]: row for row in rows}
 ```
 
-then checks each surviving row's licence against the SPDX allowlist.
-Duplicate rows for the same package silently overwrite earlier ones —
-last row wins. Verified first-hand on `origin/main` (40aa5cdd9) with a
+then checked each surviving row's licence against the SPDX allowlist.
+Duplicate rows for the same package silently overwrote earlier ones —
+last row won. Verified first-hand on `origin/main` (40aa5cdd9) with a
 ledger naming `left-pad` twice for an alley that imports it:
 
 - `GPL-3.0` row first, `MIT` duplicate second → `policy_errors == []`
@@ -19,28 +19,28 @@ ledger naming `left-pad` twice for an alley that imports it:
 - `MIT` first, `GPL-3.0` second → licence error reported;
 - single `GPL-3.0` row (control) → correctly reported.
 
-The gate's verdict depends on row order for identical table contents —
+The gate's verdict depended on row order for identical table contents —
 a licence policy that can be satisfied by appending a duplicate row
-under the offending one. The same collapse also hides duplicate
+under the offending one. The same collapse also hid duplicate
 declared-in sections and duplicate "why" text, but the licence check is
-the load-bearing consequence: the allowlist check runs only over dict
+the load-bearing consequence: the allowlist check ran only over dict
 survivors.
 
 Screened: round 45 touched this file's *import specifier detection*
 (distinct site); no round touched ledger construction or duplicate
 handling. The module's own docstring frames the ledger table as "the
-contract" — a contract that currently accepts contradictory duplicate
-terms for one package.
+contract" — a contract that, before this change, accepted contradictory
+duplicate terms for one package.
 
 ## Root cause
 
 A markdown table was converted to a mapping without a uniqueness
-invariant. Dict comprehension is the natural way to index rows by
+invariant. Dict comprehension was the natural way to index rows by
 package, and Python's last-wins overwrite made duplicates invisible by
-construction — no error, no warning, and the surviving row is whichever
-appears last in the document, an accident of editing order rather than
+construction — no error, no warning, and the surviving row was whichever
+appeared last in the document, an accident of editing order rather than
 a policy decision. The ledger's other checks (imported-vs-ledgered set
-differences, declared-section agreement) all consume the same collapsed
+differences, declared-section agreement) all consumed the same collapsed
 dict, so duplication additionally suppresses any disagreement between
 the duplicate rows' other columns.
 
