@@ -47,6 +47,7 @@ import {
   fetchConfig,
   fetchConnectorCatalog,
   fetchConnectors,
+  fetchActiveConversationId,
   fetchConversationTree,
   fetchFeatured,
   fetchLatestConversation,
@@ -62,12 +63,14 @@ import {
   healthMcp,
   isStorageFull,
   listConversations as apiListConversations,
+  importInterview as apiImportInterview,
   markSignalRead as apiMarkSignalRead,
   promoteEvidence as apiPromoteEvidence,
   resolveApproval as apiResolveApproval,
   renameConversation as apiRenameConversation,
   scoreOutcomes as apiScoreOutcomes,
   setConversationHead as apiSetConversationHead,
+  setActiveConversationId as apiSetActiveConversationId,
   saveModelKey as apiSaveModelKey,
   streamChat,
   subscribeStorageFull,
@@ -83,9 +86,11 @@ import { preparedAttachments } from "../assistant/attachments";
 import { textOf } from "../assistant/convert";
 import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
+import { getStudioBff } from "../bff";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
+import { LOCAL_BOARD_NOTE, isBrowserCanvas } from "../lib/canvasProvenance";
 import { isOnline } from "../lib/onlineStatus";
 import {
   PROBE_SETTINGS_DEBOUNCE_MS,
@@ -101,7 +106,9 @@ import {
 } from "./probeBreaker";
 import {
   clearSession,
+  loadConversationId,
   loadSession,
+  saveConversationId,
   saveSession,
   SESSION_SCHEMA_VERSION,
   type StudioSession,
@@ -129,6 +136,8 @@ import type {
   CustomizeTarget,
   FocusSubject,
   Evidence,
+  ImportInterviewPayload,
+  ImportInterviewResult,
   MarketplaceListing,
   MarketplaceSearch,
   Observation,
@@ -335,9 +344,16 @@ const PANEL_FOR_SUBJECT: Partial<Record<SignalSubjectKind, WorkspacePanelId>> = 
   strategy: "segments",
 };
 
-export function writeReceipt(record: unknown, acknowledged: string): string {
+export function writeReceipt(
+  record: unknown,
+  acknowledged: string,
+  sessionOnly = false,
+): string {
   const pending = (record as { pending?: boolean } | null | undefined)?.pending === true;
-  return pending ? "Saved on this device · will sync" : acknowledged;
+  const base = pending ? "Saved on this device · will sync" : acknowledged;
+  // A memory-backed store keeps the write for this tab only (#519); the
+  // receipt is where a person is told, every time, while acting is the habit.
+  return sessionOnly ? `${base} (This session only — export before closing.)` : base;
 }
 
 /**
@@ -401,6 +417,8 @@ export interface StudioContextValue {
   canvasState: CanvasState;
   /** The failure behind `canvasState.kind === "error"`, if any. */
   canvasError: StudioError | null;
+  /** True when the board lives in this browser and no server holds a copy. */
+  boardStoredLocally: boolean;
   refreshCanvas: () => Promise<void>;
   llmHealth: { healthy: boolean | null; message: string };
   /**
@@ -559,6 +577,13 @@ export interface StudioContextValue {
    * verbatim; it never throws a refusal away as a generic error.
    */
   scoreOutcome: (item: ScoreOutcomePayload) => Promise<ScoreBatchItemResult>;
+  /**
+   * Import an attached transcript through the shared importer, as one
+   * interview. Throws the server's refusal (naming the file and the reason) so
+   * the thread can render it verbatim; the parse runs before any write, so a
+   * refusal leaves no partial interview.
+   */
+  importInterview: (payload: ImportInterviewPayload) => Promise<ImportInterviewResult>;
   deleteOutcome: (outcomeId: string) => Promise<void>;
   deleteEvidence: (evidenceId: string) => Promise<void>;
   promoteEvidence: (
@@ -671,6 +696,13 @@ export interface StudioContextValue {
   /** The evidence record a citation chip asked the Evidence lens to show. */
   focusedEvidenceId: string | null;
   focusEvidence: (evidenceId: string) => void;
+  /** The observation the search box asked the memory lens to show. */
+  focusedObservationId: string | null;
+  focusObservation: (observationId: string) => void;
+  /** Whether the one search box is on screen. */
+  searchOpen: boolean;
+  openSearch: () => void;
+  closeSearch: () => void;
 }
 
 /**
@@ -694,6 +726,7 @@ export type CanvasContextFields =
   | "deleteStep"
   | "updateOutcome"
   | "scoreOutcome"
+  | "importInterview"
   | "deleteOutcome"
   | "deleteEvidence"
   | "promoteEvidence";
@@ -834,6 +867,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     return cached ? { kind: "loading", data: cached } : { kind: "loading", data: null };
   });
   const [canvasCached, setCanvasCached] = useState(() => loadCanvasCache() !== null);
+  // Which store is keeping this board. On the hosted studio nothing else holds
+  // a copy, so a receipt that just says "saved" promises a server that isn't
+  // there — and a person who next opens the studio somewhere else reads it as
+  // their work going missing.
+  const boardStoredLocally = isBrowserCanvas(canvasState.data);
   const [llmHealth, setLlmHealth] = useState<{ healthy: boolean | null; message: string }>({
     healthy: null,
     message: "Health not checked yet.",
@@ -875,6 +913,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       ? currentRoute.threadId
       : null,
   );
+  const persistedConversation = useRef<string | null>(null);
+  useEffect(() => {
+    if (conversationId === persistedConversation.current) return;
+    persistedConversation.current = conversationId;
+    saveConversationId(conversationId);
+    void apiSetActiveConversationId(conversationId).catch(() => undefined);
+  }, [conversationId]);
   // Starts true: boot has not yet read the store. It settles to false once the
   // latest conversation has been looked for, whether or not one was found.
   const [threadRestoring, setThreadRestoring] = useState(true);
@@ -903,6 +948,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [connectorsLoading, setConnectorsLoading] = useState(false);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [capabilitiesCheckedAt, setCapabilitiesCheckedAt] = useState<string | null>(null);
+  // True while the local store is the memory fallback (#519): writes live in
+  // this tab only, and every receipt says so. Held in a ref the write
+  // callbacks read, because they were memoised before the first probe and
+  // must see the current answer without re-subscribing to capabilities.
+  const sessionOnlyRef = useRef(false);
+  useEffect(() => {
+    sessionOnlyRef.current = capabilities.some(
+      (capability) => capability.id === "local-data" && capability.status === "unknown",
+    );
+  }, [capabilities]);
+  const receiptFor = useCallback(
+    (record: unknown, acknowledged: string) =>
+      writeReceipt(record, acknowledged, sessionOnlyRef.current),
+    [],
+  );
   const [hostPolicyOrigin, setHostPolicyOrigin] = useState<string | null>(() =>
     capabilityRegistry.hostPolicyOrigin(),
   );
@@ -950,6 +1010,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [customizeOpen, setCustomizeOpen] = useState(
     initialRoute.name === "customize" || initialRoute.name === "customizeListing",
   );
+  const [focusedObservationId, setFocusedObservationId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [customizeTarget, setCustomizeTarget] = useState<CustomizeTarget | null>(null);
   const [marketplace, setMarketplace] = useState<MarketplaceSearch | null>(null);
   const [marketplaceError, setMarketplaceError] = useState<StudioError | null>(null);
@@ -1342,6 +1404,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const refreshCapabilities = useCallback(async () => {
     try {
+      // Opening the BFF names the local engine to the registry (#519), so the
+      // probe below can tell a kept store from a session-only one. A store
+      // that never opens leaves the static answers standing.
+      await getStudioBff().catch(() => undefined);
       setCapabilities(await capabilityRegistry.statuses(settings));
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
@@ -1842,13 +1908,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     async (payload: Omit<AddStepPayload, "mcp_url">) => {
       try {
         const step = await apiAddStep({ ...payload, mcp_url: settings.mcp_url });
-        pushToast("success", writeReceipt(step, "Step added to Job Map!"));
+        pushToast(
+          "success",
+          receiptFor(
+            step,
+            boardStoredLocally
+              ? `Step added to your board. ${LOCAL_BOARD_NOTE}`
+              : "Step added to Job Map!",
+          ),
+        );
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Error adding step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, boardStoredLocally],
   );
 
   const addOutcome = useCallback(
@@ -1858,27 +1932,43 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // transport failure does not travel up: the write is queued locally and
       // the receipt says where it lives.
       const outcome = await apiAddOutcome({ ...payload, mcp_url: settings.mcp_url });
-      pushToast("success", writeReceipt(outcome, "Outcome captured successfully!"));
+      pushToast(
+        "success",
+        receiptFor(
+          outcome,
+          boardStoredLocally
+            ? `Outcome captured. ${LOCAL_BOARD_NOTE}`
+            : "Outcome captured successfully!",
+        ),
+      );
       await refreshCanvas();
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally],
   );
 
   const createJob = useCallback(
     async (payload: { name: string; description?: string }): Promise<string | null> => {
       const job = await apiCreateJob({ ...payload, mcp_url: settings.mcp_url });
-      pushToast("success", writeReceipt(job, `Job created: ${payload.name}`));
+      pushToast(
+        "success",
+        receiptFor(
+          job,
+          boardStoredLocally
+            ? `Job created: ${payload.name}. ${LOCAL_BOARD_NOTE}`
+            : `Job created: ${payload.name}`,
+        ),
+      );
       await refreshCanvas();
       return job.id ?? null;
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally],
   );
 
   const updateJob = useCallback(
     async (jobId: string, payload: { name?: string; description?: string }) => {
       try {
         const job = await apiUpdateJob(jobId, { ...payload, mcp_url: settings.mcp_url });
-        pushToast("success", writeReceipt(job, "Job updated."));
+        pushToast("success", receiptFor(job, "Job updated."));
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not update the job: ${(error as Error).message}`);
@@ -1891,7 +1981,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     async (jobId: string) => {
       try {
         const result = await apiDeleteJob(jobId, settings.mcp_url);
-        pushToast("success", writeReceipt(result, "Job removed."));
+        pushToast("success", receiptFor(result, "Job removed."));
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not remove the job: ${(error as Error).message}`);
@@ -1904,7 +1994,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     async (stepId: string, payload: { name?: string; order?: number }) => {
       try {
         const step = await apiUpdateStep(stepId, { ...payload, mcp_url: settings.mcp_url });
-        pushToast("success", writeReceipt(step, "Step updated."));
+        pushToast("success", receiptFor(step, "Step updated."));
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not update the step: ${(error as Error).message}`);
@@ -1917,7 +2007,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     async (stepId: string) => {
       try {
         const result = await apiDeleteStep(stepId, settings.mcp_url);
-        pushToast("success", writeReceipt(result, "Step removed."));
+        pushToast("success", receiptFor(result, "Step removed."));
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not remove the step: ${(error as Error).message}`);
@@ -1936,7 +2026,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           ...payload,
           mcp_url: settings.mcp_url,
         });
-        pushToast("success", writeReceipt(outcome, "Outcome updated."));
+        pushToast("success", receiptFor(outcome, "Outcome updated."));
         await refreshCanvas();
         return outcome;
       } catch (error) {
@@ -1951,7 +2041,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     async (outcomeId: string) => {
       try {
         const result = await apiDeleteOutcome(outcomeId, settings.mcp_url);
-        pushToast("success", writeReceipt(result, "Outcome removed."));
+        pushToast("success", receiptFor(result, "Outcome removed."));
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not remove the outcome: ${(error as Error).message}`);
@@ -1964,7 +2054,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     async (evidenceId: string) => {
       try {
         const result = await apiDeleteEvidence(evidenceId, settings.mcp_url);
-        pushToast("success", writeReceipt(result, "Evidence removed."));
+        pushToast("success", receiptFor(result, "Evidence removed."));
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not remove the evidence: ${(error as Error).message}`);
@@ -1990,7 +2080,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         ...payload,
         mcp_url: settings.mcp_url,
       });
-      pushToast("success", writeReceipt(result, `Promoted the evidence to a ${payload.target}.`));
+      pushToast("success", receiptFor(result, `Promoted the evidence to a ${payload.target}.`));
       await refreshCanvas();
     },
     [settings.mcp_url, pushToast, refreshCanvas],
@@ -2021,7 +2111,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [settings.mcp_url],
   );
 
-    const closePanel = useCallback(() => {
+  const importInterview = useCallback(
+    async (payload: ImportInterviewPayload): Promise<ImportInterviewResult> => {
+      const result = await apiImportInterview(payload, settings.mcp_url);
+      // A new interview changes what the canvas knows, so refresh it the same
+      // way a captured outcome does.
+      await refreshCanvas();
+      return result;
+    },
+    [settings.mcp_url, refreshCanvas],
+  );
+
+  const closePanel = useCallback(() => {
     regions.closeDetail();
     if (conversationId) {
       navigateTo({ name: "thread", threadId: conversationId }, false);
@@ -2112,6 +2213,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const clearFocus = useCallback(() => {
     setFocusedSubject(null);
     clearSession();
+    void apiSetActiveConversationId(null).catch(() => undefined);
   }, []);
 
   /**
@@ -2157,6 +2259,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [conversationId, navigateTo, openPanel],
   );
+
+  /**
+   * A search hit opens the record it names, focused in the lens that owns it.
+   * The Evidence lens scrolls to its row; memory gets the same one-shot focus so
+   * a hit is never just "opened" and left for the person to find again.
+   */
+  const focusObservation = useCallback(
+    (observationId: string) => {
+      setFocusedObservationId(observationId);
+      openPanel("memory");
+    },
+    [openPanel],
+  );
+
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   /**
    * Where the chip's promise came from: open the lens holding the record the
@@ -3060,6 +3178,19 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    */
   const deleteConversation = useCallback(
     async (targetId: string) => {
+      const wasOpen = targetId === conversationId;
+      if (wasOpen) {
+        // Stop the reply before the delete is asked for, not after it answers:
+        // a turn that arrives while the sidecar is deleting would be appended
+        // to a conversation that is about to be gone.
+        openRequestIdRef.current += 1;
+        abortRef.current?.abort();
+        abortRef.current = null;
+        turnQueueRef.current?.clear();
+        setStreaming(false);
+        setThinkingPhase(null);
+        setOfflineReplyFor(null);
+      }
       try {
         await apiDeleteConversation(targetId);
       } catch (error) {
@@ -3068,14 +3199,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("error", "I couldn't delete that conversation.");
         return false;
       }
-      if (targetId === conversationId) {
-        openRequestIdRef.current += 1;
-        abortRef.current?.abort();
-        abortRef.current = null;
-        turnQueueRef.current?.clear();
-        setStreaming(false);
-        setThinkingPhase(null);
-        setOfflineReplyFor(null);
+      if (wasOpen) {
         setToolActivity([]);
         setMessages([]);
         setConversationId(null);
@@ -3167,6 +3291,33 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       void refreshCanvas();
       void refreshMemory();
       void refreshConversations();
+      let storedId = await fetchActiveConversationId().catch(() => null);
+      storedId ??= loadConversationId();
+      if (cancelled || restoreAbandoned.current) {
+        return;
+      }
+      if (storedId) {
+        try {
+          const tree = await fetchConversationTree(storedId);
+          if (cancelled || restoreAbandoned.current) {
+            return;
+          }
+          setConversationId(tree.conversation.id);
+          setMessages(turnsToMessages(tree.messages, tree.head_id));
+          saveConversationId(tree.conversation.id);
+          void apiSetActiveConversationId(tree.conversation.id).catch(() => undefined);
+          window.clearTimeout(restoreTimer);
+          setThreadRestoring(false);
+          return;
+        } catch {
+          // The preference can outlive its conversation after a data reset.
+          saveConversationId(null);
+          void apiSetActiveConversationId(null).catch(() => undefined);
+          if (cancelled || restoreAbandoned.current) {
+            return;
+          }
+        }
+      }
       const { conversation } = await fetchLatestConversation();
       if (cancelled || restoreAbandoned.current) {
         return;
@@ -3441,6 +3592,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       deleteStep,
       updateOutcome,
       scoreOutcome,
+      importInterview,
       deleteOutcome,
       deleteEvidence,
       promoteEvidence,
@@ -3523,6 +3675,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      boardStoredLocally,
       llmHealth,
       probeRetry,
       models,
@@ -3639,9 +3792,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       drawerOpen: regions.drawerOpen,
       toggleDrawer: regions.toggleDrawer,
       collapsed: regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     }),
     [
       settings,
+      boardStoredLocally,
       saveSettings,
       displayName,
       setDisplayName,
@@ -3714,6 +3873,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       deleteStep,
       updateOutcome,
       scoreOutcome,
+      importInterview,
       deleteOutcome,
       deleteEvidence,
       fetchOutcomeEvidence,
@@ -3782,6 +3942,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       regions.drawerOpen,
       regions.toggleDrawer,
       regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     ],
   );
 

@@ -333,6 +333,33 @@ export const CATALOG: readonly UiCatalogEntry[] = [
     ["job", "steps"],
   ),
   entry(
+    "theme-tree",
+    "leaf",
+    "The theme tree with what each branch holds: outcomes counted once across its children, how many of them are measured, and the branch's top opportunity. Use to show how the library is organised and where it is still thin. Pass the rows straight from `list_theme_rollups`; leave `top_opportunity` out when nothing in the branch is scored — a zero there would claim a score nobody made.",
+    {
+      title: { type: "string" },
+      themes: {
+        type: "array",
+        minItems: 1,
+        maxItems: 24,
+        items: {
+          type: "object",
+          properties: {
+            theme_id: { type: "string" },
+            name: { type: "string" },
+            parent_id: { type: "string", description: "Present only on a theme filed under another." },
+            outcomes: { type: "integer", minimum: 0 },
+            measured: { type: "integer", minimum: 0 },
+            top_opportunity: { type: "number", minimum: 0, maximum: 20 },
+            top_statement: { type: "string" },
+          },
+          required: ["theme_id", "name", "outcomes", "measured"],
+        },
+      },
+    },
+    ["themes"],
+  ),
+  entry(
     "opportunity-thesis",
     "leaf",
     "One opportunity argued in plain language: the scores, the gap, the thesis, and the next move. Use when the PM is deciding what to chase.",
@@ -360,6 +387,45 @@ export const CATALOG: readonly UiCatalogEntry[] = [
       status: { enum: ["proposed", "approved", "rejected"] },
     },
     ["title", "bet", "rationale"],
+  ),
+  entry(
+    "decision-memo",
+    "leaf",
+    "The one-page decision memo, ready to leave the app. Shows the same markdown `odi decide memo` renders and offers one download. The file is written from the payload alone, so it carries no live view; a missing measurement is `not measured`, never a zero. Render it once, then one sentence — never restate in prose what the card shows.",
+    {
+      title: { type: "string" },
+      markdown: {
+        type: "string",
+        description: "The memo body, exactly as the projection rendered it.",
+      },
+      html: {
+        type: "string",
+        description:
+          "The standalone printable document, when the server rendered one. The download uses this; the card still shows the markdown.",
+      },
+      source: {
+        type: "string",
+        description: "What the export names as its origin, e.g. \"decision DEC-1\".",
+      },
+      generated_at: {
+        type: "string",
+        description: "Supplied export timestamp; the client never reads its own clock.",
+      },
+      schema_version: {
+        type: "integer",
+        minimum: 0,
+        description: "The store's schema version stamped on the export.",
+      },
+      filename: {
+        type: "string",
+        description: "Suggested download filename. Defaults to the decision id.",
+      },
+      drafted: {
+        type: "boolean",
+        description: "True when a labelled, model-written framing block is included.",
+      },
+    },
+    ["markdown"],
   ),
   entry(
     "outcome-compare",
