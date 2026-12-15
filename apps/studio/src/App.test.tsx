@@ -220,7 +220,7 @@ describe("studio shell", () => {
     fireEvent.click(screen.getByRole("button", { name: /open side-by-side/i }));
     expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /back to conversation/i }));
+    fireEvent.click(screen.getByRole("button", { name: /close workspace view/i }));
 
     await waitFor(() => {
       expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
@@ -1247,7 +1247,7 @@ describe("three-pane shell drawers", () => {
     // Ctrl+, opens Settings panel
     fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     expect(await screen.findByRole("heading", { name: /settings/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /close workspace view/i }));
+    fireEvent.click(screen.getByRole("button", { name: /back to conversation/i }));
 
     // Ctrl+/ opens KeyboardShortcutsModal
     fireEvent.keyDown(window, { key: "/", ctrlKey: true });
