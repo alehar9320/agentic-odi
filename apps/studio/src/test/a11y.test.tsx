@@ -480,6 +480,7 @@ describe("axe sweep", () => {
       {
         id: "obs-1",
         kind: "constraint",
+        category: "constraint",
         text: "We cannot sync secrets until the quarter closes.",
         data: {},
         status: "confirmed",

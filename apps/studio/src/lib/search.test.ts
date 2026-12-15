@@ -30,6 +30,7 @@ const canvas: CanvasData = {
 const observation: Observation = {
   id: "obs-1",
   kind: "constraint",
+  category: "constraint",
   text: "We cannot change pricing this quarter.",
   data: {},
   status: "confirmed",

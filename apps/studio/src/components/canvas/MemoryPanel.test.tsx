@@ -214,6 +214,8 @@ describe("MemoryPanel", () => {
       screen.getByText("About a outcome that is no longer on this canvas · O-99"),
     ).toBeInTheDocument();
     expect(mocks.focusSubject).not.toHaveBeenCalled();
+  });
+
   it("marks the note the search box asked for and puts the keyboard on it", () => {
     mockMemory = [
       observation({ id: "o-1", status: "confirmed", text: "Owns activation." }),
