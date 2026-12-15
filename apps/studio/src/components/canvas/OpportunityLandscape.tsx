@@ -307,63 +307,66 @@ export function OpportunityLandscape() {
     <section className="fade-in landscape">
       <h2 className="sr-only">Opportunity Landscape</h2>
 
-      <div className="landscape__toolbar">
-        <div className="landscape__views" role="group" aria-label="Landscape view">
-          {VIEW_OPTIONS.map((option) => (
+      <div className="landscape__topline">
+        <div className="landscape__toolbar">
+          <div className="landscape__views" role="group" aria-label="Landscape view">
+            {VIEW_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className="landscape__view"
+                aria-pressed={viewMode === option.id}
+                onClick={() => setViewMode(option.id)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="landscape__actions">
             <button
-              key={option.id}
               type="button"
-              className="landscape__view"
-              aria-pressed={viewMode === option.id}
-              onClick={() => setViewMode(option.id)}
+              className="landscape__action"
+              onClick={() => openPanel("brief")}
+              disabled={!hasRecords}
+              aria-label="Export brief"
+              title={hasRecords ? "The document a review reads" : "Nothing to brief yet"}
             >
-              {option.label}
+              <FileIcon size={14} aria-hidden="true" />
+              <span>Brief</span>
             </button>
-          ))}
+            <ShareAction />
+          </div>
         </div>
 
-        <div className="landscape__actions">
-          <button
-            type="button"
-            className="landscape__action"
-            onClick={() => openPanel("brief")}
-            disabled={!hasRecords}
-            aria-label="Export brief"
-            title={hasRecords ? "The document a review reads" : "Nothing to brief yet"}
-          >
-            <FileIcon size={14} aria-hidden="true" />
-            <span>Brief</span>
-          </button>
-          <ShareAction />
-        </div>
+        {provenance ? (
+          <p className="canvas-provenance" role="status">
+            <strong>Demo data.</strong> Nothing here comes from your research.{" "}
+            <button
+              type="button"
+              className="quiet-action"
+              onClick={() => openPanel("settings")}
+            >
+              Connect a data source
+            </button>
+          </p>
+        ) : null}
+
+        {savedCaption && showBoard ? (
+          <p className="canvas-saved" role="status">
+            {savedCaption}
+          </p>
+        ) : null}
+
+        {keptCaption && showBoard ? (
+          <p className="canvas-saved" role="status">
+            {keptCaption}
+          </p>
+        ) : null}
       </div>
 
-      {provenance ? (
-        <p className="canvas-provenance" role="status">
-          <strong>Demo data.</strong> Nothing here comes from your research.{" "}
-          <button
-            type="button"
-            className="quiet-action"
-            onClick={() => openPanel("settings")}
-          >
-            Connect a data source
-          </button>
-        </p>
-      ) : null}
-
-      {savedCaption && showBoard ? (
-        <p className="canvas-saved" role="status">
-          {savedCaption}
-        </p>
-      ) : null}
-
-      {keptCaption && showBoard ? (
-        <p className="canvas-saved" role="status">
-          {keptCaption}
-        </p>
-      ) : null}
-
-      {canvasState.kind === "error" ? (
+      <div className="landscape__decision">
+        {canvasState.kind === "error" ? (
         <FailurePanel
           error={canvasState.error}
           onRetry={() => void refreshCanvas()}
@@ -420,10 +423,10 @@ export function OpportunityLandscape() {
         </section>
       )}
 
-      {/* Control bar: one search field, two compact facets, and a reset that
-          only appears when a filter is actually narrowing the board. */}
-      {canvasState.kind === "error" ? null : (
-        <div className="landscape-controls">
+        {/* Control bar: one search field, two compact facets, and a reset that
+            only appears when a filter is actually narrowing the board. */}
+        {canvasState.kind === "error" ? null : (
+          <div className="landscape-controls">
           <label className="landscape-search" htmlFor="opportunity-search">
             <SearchIcon size={15} aria-hidden="true" />
             <span className="sr-only">Search outcomes</span>
@@ -482,8 +485,9 @@ export function OpportunityLandscape() {
               </button>
             ) : null}
           </div>
-        </div>
-      )}
+          </div>
+        )}
+      </div>
 
       {isLoading && !hasRecords ? (
         <GhostOpportunityCards />
