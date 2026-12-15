@@ -16,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 from agentic_odi_core.errors import ConflictError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE, Event
+from agentic_odi_core.funnel import FUNNEL_EVENT, FUNNEL_RESET
 from agentic_odi_core.intent_store import IntentStore
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
@@ -84,6 +85,14 @@ _DERIVED_EVENT_TYPES = frozenset(
     }
 )
 
+#: Non-entity events that share the log by design. Funnel analytics are
+#: replayed straight from the store by the funnel reader; repository replay
+#: intentionally does nothing with them (and must not warn -- every CLI
+#: command that syncs would otherwise print it). Both funnel types are listed:
+#: ``FUNNEL_RESET`` is written by ``stats reset``, so leaving it out warns on
+#: an ordinary command and pollutes its output.
+_IGNORED_EVENT_TYPES = frozenset({FUNNEL_EVENT, FUNNEL_RESET})
+
 
 class SQLiteRepository(Repository):
     def __init__(
@@ -92,6 +101,13 @@ class SQLiteRepository(Repository):
         workspace_id: str | None = None,
         device_id: str | None = None,
     ) -> None:
+        if db_path is not None and not str(db_path).strip():
+            # "" would open SQLite's anonymous temp DB: writes succeed and
+            # vanish on close. Refuse loudly instead (round 56).
+            raise OdiValidationError(
+                "db_path must not be blank: pass a file path, ':memory:', "
+                "or omit it for the default store"
+            )
         if db_path is None:
             db_path = str(default_odi_db_path())
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
@@ -147,6 +163,7 @@ class SQLiteRepository(Repository):
         self._last_input_event_id = 0
         self._legacy_method_ids = set()
         self._method_backfilled_ids = set()
+        self._warned_unknown_event_types: set[str] = set()
         self._warned_merge_drops: set[tuple[str, str, str]] = set()
         for ev in self.store.get_stream(workspace_id=self._workspace_id, replay_order=True):
             self._apply_event(ev)
@@ -500,6 +517,21 @@ class SQLiteRepository(Repository):
                     if theme_id not in remaining:
                         remaining.append(theme_id)
                 self.outcomes[member.id] = member.model_copy(update={"theme_ids": remaining})
+        elif et in _IGNORED_EVENT_TYPES:
+            pass
+        else:
+            # Forward compatibility: an older binary opening a newer store
+            # skips event types it does not know (pinned semantics) -- but
+            # never silently: warn once per type per instance so the skip
+            # is visible in logs instead of masquerading as a clean replay.
+            if et not in self._warned_unknown_event_types:
+                self._warned_unknown_event_types.add(et)
+                log.warning(
+                    "ignoring unknown event type %r (event id=%s); "
+                    "the store may be ahead of this version",
+                    et,
+                    ev["id"],
+                )
         self._last_event_id = max(self._last_event_id, ev["id"])
         if et not in _DERIVED_EVENT_TYPES:
             self._last_input_event_id = max(self._last_input_event_id, ev["id"])

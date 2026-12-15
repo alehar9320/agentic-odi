@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { formatOpportunityScore } from "../../lib/odi";
 import type { Outcome, Study } from "../../types";
-import { buildWaveComparison, type WaveComparison, type WaveOutcome } from "./studyComparison";
+import { buildWaveComparison, type WaveComparison, type WaveOutcome } from "./waveComparison";
 
 /**
  * A read-only comparison of two study waves (#1150).
