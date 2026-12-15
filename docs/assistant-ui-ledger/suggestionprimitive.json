@@ -1,0 +1,8 @@
+{
+  "capability": "`SuggestionPrimitive` (`.Title` / `.Description` / `.Trigger`)",
+  "group": "thread",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Scoped suggestion primitives shipped in `0.15.37`; evaluate alongside `SuggestionPills` artifact-preview cards under #996 before swapping markup."
+}

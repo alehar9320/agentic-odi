@@ -1,0 +1,10 @@
+{#
+  The ODI schema, generated from the core models.
+
+  It has its own page because the MCP reference would otherwise carry roughly
+  70 KB of JSON alongside every tool signature, and that page has a weight
+  budget (website/tests/test_site.py). The markup is emitted without the
+  indentation newlines a hand-written page would carry, for the same reason.
+#}
+<p class="doc__lede">The canonical JSON schema for every ODI entity, generated from <code>packages/core/src/agentic_odi_core/schema.py</code>. The server returns this same object from <code>get_odi_schema</code>, and <a href="{{ pages_url }}docs/mcp/">the tool reference</a> lists every tool that reads or writes these records.</p>
+<section class="tool-doc" id="odi-schema"><h2 class="tool-doc__name"><code>get_odi_schema</code> <span class="pill">{{ odi_schema | length }} entities</span></h2><p class="tool-doc__purpose">The canonical JSON schema for every ODI entity. An agent can read it to learn the shape of the data before it writes anything.</p><details class="schema"><summary class="schema__summary">Show the schema</summary><div class="codeblock"><button class="copy-btn" type="button" data-copy>Copy</button><code>{{ odi_schema_json }}</code></div></details></section>

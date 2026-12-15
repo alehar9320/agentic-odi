@@ -1,0 +1,8 @@
+{
+  "capability": "`GenerativeUIRender` / `MessagePrimitive.GenerativeUI`",
+  "group": "message-and-parts",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Would let a model emit UI we did not validate. The ODI catalog is schema-validated; revisit only if validation moves server-side."
+}
