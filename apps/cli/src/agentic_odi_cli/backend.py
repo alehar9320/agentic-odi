@@ -60,6 +60,16 @@ _BUSINESS_VALUE_FIELDS = {
 }
 
 
+def _score(args: dict[str, Any], name: str) -> float | None:
+    """One score cell: absent or null stays absent, never a zero.
+
+    An outcome captured before anyone scored it is legal, and a row of a spreadsheet
+    that names only importance must not be turned into ``0`` for the other column.
+    """
+    value = args.get(name)
+    return None if value is None else float(value)
+
+
 class BackendError(Exception):
     """A user-facing failure: not found, invalid input, or unreachable server.
 
@@ -260,8 +270,8 @@ class LocalBackend(Backend):
             outcome = self.service.add_outcome(
                 job_id=args["job_id"],
                 statement=args["statement"],
-                importance=float(args["importance"]),
-                satisfaction=float(args["satisfaction"]),
+                importance=_score(args, "importance"),
+                satisfaction=_score(args, "satisfaction"),
                 step_id=step_id,
                 importance_n=args.get("importance_n"),
                 satisfaction_n=args.get("satisfaction_n"),
@@ -1711,6 +1721,15 @@ class LocalBackend(Backend):
             "observed_at": measurement.observed_at,
         }
 
+    def _explain_opportunity(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import explain_opportunity_score
+
+        importance = args["importance"]
+        satisfaction = args["satisfaction"]
+        if not (1.0 <= importance <= 10.0) or not (1.0 <= satisfaction <= 10.0):
+            raise BackendError(_VALUE_RANGE_ERROR)
+        return explain_opportunity_score(importance, satisfaction)
+
     def _list_signals(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         signals = self.service.list_signals(
             unread_only=bool(args.get("unread_only", False)),
@@ -1805,6 +1824,13 @@ class LocalBackend(Backend):
         themes = self.service.list_themes(job_id=args.get("job_id"))
         return [theme.model_dump(mode="json") for theme in themes]
 
+    def _get_theme_rollup(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.service.theme_rollup(args["theme_id"]).as_dict()
+
+    def _list_theme_rollups(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+        rollups = self.service.list_theme_rollups(job_id=args.get("job_id"))
+        return [rollup.as_dict() for rollup in rollups]
+
     def _assign_theme(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         outcomes = self.service.assign_theme(args["outcome_ids"], args["theme_id"])
         return [outcome.model_dump(mode="json") for outcome in outcomes]
@@ -1812,6 +1838,22 @@ class LocalBackend(Backend):
     def _unassign_theme(self, args: dict[str, Any]) -> list[dict[str, Any]]:
         outcomes = self.service.unassign_theme(args["outcome_ids"], args["theme_id"])
         return [outcome.model_dump(mode="json") for outcome in outcomes]
+
+    def _search_outcomes(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.service.search_outcomes(
+            text=args.get("text"),
+            stage=args.get("stage"),
+            theme_ids=args.get("theme_ids"),
+            confidence=args.get("confidence"),
+            tags=args.get("tags"),
+            min_score=args.get("min_score"),
+            max_score=args.get("max_score"),
+            job_id=args.get("job_id"),
+            sort=args.get("sort", "opportunity_score"),
+            include_children=bool(args.get("include_children", False)),
+            limit=args.get("limit"),
+            offset=args.get("offset", 0),
+        )
 
     def _get_strategy(self, args: dict[str, Any]) -> dict[str, Any] | None:
         from agentic_odi_core import strategy_not_found
@@ -2056,6 +2098,7 @@ _LOCAL_HANDLERS = {
     "trigger_scheduled_work": LocalBackend._trigger_scheduled_work,
     "get_odi_schema": LocalBackend._get_odi_schema,
     "compute_opportunity": LocalBackend._compute_opportunity,
+    "explain_opportunity": LocalBackend._explain_opportunity,
     "evaluate_outcome": LocalBackend._evaluate_outcome,
     "compare_outcomes": LocalBackend._compare_outcomes,
     "set_outcome_value": LocalBackend._set_outcome_value,
@@ -2121,8 +2164,11 @@ _LOCAL_HANDLERS = {
     "rename_theme": LocalBackend._rename_theme,
     "delete_theme": LocalBackend._delete_theme,
     "list_themes": LocalBackend._list_themes,
+    "get_theme_rollup": LocalBackend._get_theme_rollup,
+    "list_theme_rollups": LocalBackend._list_theme_rollups,
     "assign_theme": LocalBackend._assign_theme,
     "unassign_theme": LocalBackend._unassign_theme,
+    "search_outcomes": LocalBackend._search_outcomes,
     "get_health": LocalBackend._get_health,
 }
 

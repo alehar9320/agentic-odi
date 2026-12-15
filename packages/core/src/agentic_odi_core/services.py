@@ -118,6 +118,7 @@ from agentic_odi_core.models import (
     confidence_weighted_inputs,
     utc_now_iso,
 )
+from agentic_odi_core.query import OutcomeQuery, search_outcomes
 from agentic_odi_core.repository import (
     Repository,
     compute_promotion_fingerprint,
@@ -139,6 +140,7 @@ from agentic_odi_core.similarity import DUPLICATE_THRESHOLD, find_duplicate_grou
 from agentic_odi_core.stats import DEFAULT_SEED, opportunity_interval
 from agentic_odi_core.strategy import propose_strategy as build_strategy
 from agentic_odi_core.survey import SurveyPlan, aggregate_survey, parse_survey, plan_survey
+from agentic_odi_core.theme_tree import ThemeRollup, build_rollup, tree_order
 from agentic_odi_core.traceability import (
     Objective,
     TraceabilityReport,
@@ -942,6 +944,13 @@ class ODIService:
         _validate_snapshot_note(note)
         require_outcome_statement(statement)
         updates = dict(updates)
+        # Validate a claim check exactly as add_outcome does: an update is a
+        # second write path to the same provenance field, and skipping this
+        # let blank answers persist as verified (round 57). Only the incoming
+        # value is judged: a row stored before this guard (blank answer and
+        # all) must stay editable so it can be corrected or rescored.
+        if "claim_check" in updates:
+            updates["claim_check"] = require_claim_check(updates["claim_check"])
         trace = self._resolve_objective_links(updates.pop("objectives", None))
         if trace is not None:
             updates["trace"] = trace
@@ -1642,6 +1651,57 @@ class ODIService:
                 f"Study {study_id} belongs to job {study.job_id}, not the outcome's job "
                 f"{outcome.job_id}; an outcome may only join a study of its own job."
             )
+
+    def search_outcomes(
+        self,
+        text: str | None = None,
+        stage: str | None = None,
+        theme_ids: list[str] | None = None,
+        confidence: str | None = None,
+        tags: list[str] | None = None,
+        min_score: float | None = None,
+        max_score: float | None = None,
+        job_id: str | None = None,
+        sort: str = "opportunity_score",
+        include_children: bool = False,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Narrow the library through the shared query, writing nothing.
+
+        This is the composition point for the CLI, the API, and later bulk
+        edit and saved views: same parameters in, same ids, total, and facet
+        counts out on every surface.
+        """
+        if job_id is not None and self.repo.get_job(job_id) is None:
+            raise JobNotFoundError(job_id)
+        #: A dataclass is not a validator, so bounds arriving as prose are
+        #: caught where they first have to behave like a number.
+        for name, bound in (("min_score", min_score), ("max_score", max_score)):
+            if bound is not None:
+                try:
+                    float(bound)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(f"{name} must be a number: {exc}") from exc
+        #: ``page()`` guards the slice with a bare ValueError, which every caller
+        #: facing a surface would report as an internal failure. A nonsensical
+        #: number is a bad request, so it arrives as the established error here.
+        for name, number in (("limit", limit), ("offset", offset)):
+            if number is not None and number < 0:
+                raise ValueOutOfRangeError(f"{name} must be >= 0")
+        query = OutcomeQuery(
+            text=text,
+            stage=str(stage) if stage is not None else None,
+            theme_ids=list(theme_ids or []),
+            confidence=confidence,
+            tags=list(tags or []),
+            min_score=min_score,
+            max_score=max_score,
+            job_id=job_id,
+            sort=sort,
+            include_children=include_children,
+        )
+        return search_outcomes(self.repo, query, limit, offset)
 
     def add_customer_outcome(
         self,
@@ -3584,6 +3644,8 @@ class ODIService:
         parent = self.repo.get_theme(parent_id)
         if parent is None:
             raise ValidationError(f"Theme parent {parent_id} does not exist; add it first.")
+        # The refusal below and the rollup's walk are the same fact: `THEME_DEPTH` levels, so a
+        # branch never counts what the write refuses to store.
         if parent.parent_id is not None:
             raise ValidationError(
                 f"Theme {parent_id} is already a child of {parent.parent_id}; themes go two "
@@ -3606,6 +3668,28 @@ class ODIService:
 
     def list_themes(self, job_id: str | None = None) -> list[Theme]:
         return self.repo.list_themes(job_id=job_id)
+
+    def theme_rollup(self, theme_id: str) -> ThemeRollup:
+        """What one branch of the tree holds, counted once per outcome, writing nothing.
+
+        The parent's number is the union of its own memberships and its children's, so an outcome
+        filed in three places is one outcome. A theme with nothing under it answers with zeroes and
+        no top; a theme whose outcomes are all unscored answers with its count, no measured and no
+        top — never a ``0.0`` nobody scored.
+        """
+        return build_rollup(self.get_theme(theme_id), self.repo.themes, self.repo.outcomes.values())
+
+    def list_theme_rollups(self, job_id: str | None = None) -> list[ThemeRollup]:
+        """Every theme in scope with its rollup, ordered as the tree is read: parents first.
+
+        One walk of the memberships for the whole tree, because a screen that asked theme by theme
+        would read the store once per row and leave each client to add up its own numbers.
+        """
+        themes = self.repo.list_themes(job_id=job_id)
+        return [
+            build_rollup(theme, self.repo.themes, self.repo.outcomes.values())
+            for theme in tree_order(themes)
+        ]
 
     def rename_theme(
         self,

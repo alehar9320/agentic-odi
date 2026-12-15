@@ -581,6 +581,15 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["statement"],
                 "type": "object",
             },
+            "explain_opportunity": {
+                "additionalProperties": False,
+                "properties": {
+                    "importance": {"type": "number"},
+                    "satisfaction": {"type": "number"},
+                },
+                "required": ["importance", "satisfaction"],
+                "type": "object",
+            },
             "extract_candidates": {
                 "additionalProperties": False,
                 "properties": {
@@ -872,6 +881,12 @@ async def test_live_registry_snapshot() -> None:
                     },
                 },
                 "required": ["rows"],
+                "type": "object",
+            },
+            "get_theme_rollup": {
+                "additionalProperties": False,
+                "properties": {"theme_id": {"type": "string"}},
+                "required": ["theme_id"],
                 "type": "object",
             },
             "get_traceability_report": {
@@ -1283,6 +1298,16 @@ async def test_live_registry_snapshot() -> None:
                 },
                 "type": "object",
             },
+            "list_theme_rollups": {
+                "additionalProperties": False,
+                "properties": {
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    }
+                },
+                "type": "object",
+            },
             "list_themes": {
                 "additionalProperties": False,
                 "properties": {
@@ -1544,6 +1569,57 @@ async def test_live_registry_snapshot() -> None:
                     "trigger_type": {"default": "oneshot", "type": "string"},
                 },
                 "required": ["name", "schedule_expression"],
+                "type": "object",
+            },
+            "search_outcomes": {
+                "additionalProperties": False,
+                "properties": {
+                    "confidence": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "include_children": {"default": False, "type": "boolean"},
+                    "job_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "limit": {
+                        "anyOf": [{"type": "integer"}, {"type": "null"}],
+                        "default": None,
+                    },
+                    "max_score": {
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
+                        "default": None,
+                    },
+                    "min_score": {
+                        "anyOf": [{"type": "null"}, {"type": "number"}],
+                        "default": None,
+                    },
+                    "offset": {"default": 0, "type": "integer"},
+                    "sort": {"default": "opportunity_score", "type": "string"},
+                    "stage": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "tags": {
+                        "anyOf": [
+                            {"items": {"type": "string"}, "type": "array"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                    },
+                    "text": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                    },
+                    "theme_ids": {
+                        "anyOf": [
+                            {"items": {"type": "string"}, "type": "array"},
+                            {"type": "null"},
+                        ],
+                        "default": None,
+                    },
+                },
                 "type": "object",
             },
             "segment_market": {
@@ -2194,6 +2270,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "2",
                 "summary": "Evaluate an outcome statement against ODI format rules.",
             },
+            "explain_opportunity": {
+                "arguments": ["importance", "satisfaction"],
+                "effect": "read",
+                "required": ["importance", "satisfaction"],
+                "returns": "Explanation dict.",
+                "stage": "4",
+                "summary": "Explain how an ODI opportunity score is computed.",
+            },
             "extract_candidates": {
                 "arguments": ["job_id", "job_name", "quote", "quote_id", "stage_hint"],
                 "effect": "write",
@@ -2482,6 +2566,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": "4",
                 "summary": "Plan a survey import without writing: every row's fate and line number.",
             },
+            "get_theme_rollup": {
+                "arguments": ["theme_id"],
+                "effect": "read",
+                "required": ["theme_id"],
+                "returns": "The rollup: theme_id, name, parent_id, outcomes, measured, top_opportunity and top_statement. The two top fields are null when nothing in the branch is scored, never a zero.",
+                "stage": "2",
+                "summary": "Count what a theme and the themes filed under it hold, as one set of outcomes.",
+            },
             "get_traceability_report": {
                 "arguments": [],
                 "effect": "read",
@@ -2746,6 +2838,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "List the studies opened for a Job.",
             },
+            "list_theme_rollups": {
+                "arguments": ["job_id"],
+                "effect": "read",
+                "required": [],
+                "returns": "A list of rollups in tree order, one per theme, with the same fields as one read.",
+                "stage": "2",
+                "summary": "Roll up every theme in scope, each parent before the themes under it.",
+            },
             "list_themes": {
                 "arguments": ["job_id"],
                 "effect": "read",
@@ -2935,6 +3035,27 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The created scheduled work item.",
                 "stage": None,
                 "summary": "Schedule agent work with a cron or one-shot expression.",
+            },
+            "search_outcomes": {
+                "arguments": [
+                    "confidence",
+                    "include_children",
+                    "job_id",
+                    "limit",
+                    "max_score",
+                    "min_score",
+                    "offset",
+                    "sort",
+                    "stage",
+                    "tags",
+                    "text",
+                    "theme_ids",
+                ],
+                "effect": "read",
+                "required": [],
+                "returns": "Items, the pre-pagination total, and facet counts for the current filters. The theme facet stays each theme's own counts, so a subtree search and its facet answer two different questions on purpose.",
+                "stage": "2",
+                "summary": "Narrow the outcome library by text, stage, theme, confidence, and score band; include_children widens each selected theme to the themes under it.",
             },
             "segment_market": {
                 "arguments": ["job_id", "people"],

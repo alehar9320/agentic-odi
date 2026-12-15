@@ -186,6 +186,42 @@ def test_snapshot_ignores_unknown_event_types(tmp_path) -> None:
     assert reloaded.list_jobs() == []
 
 
+def test_unknown_event_types_are_logged_once_per_type(tmp_path, caplog) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.store.append("SOMETHING_ELSE", {"id": "x"})
+    repo.store.append("SOMETHING_ELSE", {"id": "y"})
+    repo.store.append("FUTURE_THING", {"id": "z"})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    warnings = [
+        record for record in caplog.records if record.name == "agentic_odi_core.sqlite_repository"
+    ]
+    assert len(warnings) == 2
+    assert "SOMETHING_ELSE" in warnings[0].getMessage()
+    assert "FUTURE_THING" in warnings[1].getMessage()
+    assert reloaded.list_jobs() == []
+
+
+def test_funnel_events_replay_silently_without_warnings(tmp_path, caplog) -> None:
+    # FUNNEL_EVENT and FUNNEL_RESET are known non-entity types: replay ignores
+    # them by design (the funnel reader reads them from the store), so neither
+    # may warn -- `stats reset` writes FUNNEL_RESET, and a warning there would
+    # land in that command's output.
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.store.append("FUNNEL_EVENT", {"name": "job_created"})
+    repo.store.append("FUNNEL_RESET", {})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    assert not [r for r in caplog.records if "FUNNEL_" in r.getMessage()]
+    assert reloaded.list_jobs() == []
+
+
 def test_an_invalid_replayed_update_warns_once_and_keeps_the_old_row(tmp_path, caplog) -> None:
     db_path = str(tmp_path / "odi.db")
     repo = SQLiteRepository(db_path)
@@ -1095,3 +1131,10 @@ def test_sqlite_transaction_rollback_logs_only_class_without_message(
     assert "ValidationError" in caplog.records[0].getMessage()
     assert "alice@example.com" not in caplog.records[0].getMessage()
     assert caplog.records[0].exc_info is None
+
+
+def test_blank_db_path_is_refused() -> None:
+    with pytest.raises(OdiValidationError, match="blank"):
+        SQLiteRepository("")
+    with pytest.raises(OdiValidationError, match="blank"):
+        SQLiteRepository("   ")

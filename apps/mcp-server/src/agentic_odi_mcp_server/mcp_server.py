@@ -66,6 +66,7 @@ from agentic_odi_core import (
     error_envelope,
     evaluate_outcome_statement,
     evidence_not_found,
+    explain_opportunity_score,
     invalid_strategy_request,
     job_not_found,
     odi_schema,
@@ -1040,6 +1041,22 @@ def compute_opportunity(importance: float, satisfaction: float) -> str:
         )
     score = compute_opportunity_score(importance, satisfaction)
     return f"Opportunity score: {score:.2f}"
+
+
+@mcp.tool
+def explain_opportunity(importance: float, satisfaction: float) -> str:
+    """Explain the algebra behind an ODI opportunity score.
+
+    Returns the two inputs, their gap, the score, the 10 threshold, and whether
+    the result is underserved. It answers with arithmetic only: it does not
+    change the formula, and it stores nothing.
+    """
+    if not (1.0 <= importance <= 10.0) or not (1.0 <= satisfaction <= 10.0):
+        return _fail(
+            ValueOutOfRangeError("importance and satisfaction must be between 1.0 and 10.0")
+        )
+    explanation = explain_opportunity_score(importance, satisfaction)
+    return json.dumps(explanation)
 
 
 @mcp.tool
@@ -3183,6 +3200,40 @@ def list_themes(job_id: str | None = None) -> str:
 
 
 @mcp.tool
+def get_theme_rollup(theme_id: str) -> str:
+    """Count what a theme and the themes filed under it hold (M2-01.2).
+
+    A theme stands for its whole branch: ``outcomes`` is one set of outcome ids
+    across the theme and its children, never the sum of their separate counts,
+    because an outcome filed in both would be counted twice. ``measured`` is the
+    subset with both scores recorded. When nothing in the branch is scored the
+    top fields come back null rather than a zero — an unscored theme has no
+    opportunity to name, and inventing one is the failure this rule exists to
+    prevent.
+    """
+    try:
+        rollup = get_service().theme_rollup(theme_id)
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps(rollup.as_dict())
+
+
+@mcp.tool
+def list_theme_rollups(job_id: str | None = None) -> str:
+    """Roll up every theme in scope, a parent before the themes under it (M2-01.2).
+
+    One read for a whole tree: a screen that needs every theme's counts takes
+    this rather than looping ``get_theme_rollup``, and the counts are computed
+    here, not in whatever is drawing the picture.
+    """
+    try:
+        rollups = get_service().list_theme_rollups(job_id=job_id)
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps([rollup.as_dict() for rollup in rollups])
+
+
+@mcp.tool
 def assign_theme(outcome_ids: list[str], theme_id: str) -> str:
     """File outcomes under a theme; the whole call is refused if any outcome is unknown.
 
@@ -3204,6 +3255,48 @@ def unassign_theme(outcome_ids: list[str], theme_id: str) -> str:
     except OdiError as exc:
         return _fail(exc)
     return json.dumps([outcome.model_dump(mode="json") for outcome in outcomes])
+
+
+@mcp.tool
+def search_outcomes(
+    text: str | None = None,
+    stage: str | None = None,
+    theme_ids: list[str] | None = None,
+    confidence: str | None = None,
+    tags: list[str] | None = None,
+    min_score: float | None = None,
+    max_score: float | None = None,
+    job_id: str | None = None,
+    sort: str = "opportunity_score",
+    include_children: bool = False,
+    limit: int | None = None,
+    offset: int = 0,
+) -> str:
+    """Narrow the outcome library; the reply also carries the facet counts.
+
+    ``include_children`` makes each selected theme stand for its whole branch,
+    so a parent's results match the count beside it. The ``theme`` facet keeps
+    counting each theme's own memberships either way — a facet row is that
+    theme's own tally, which is why it does not widen with the list.
+    """
+    try:
+        result = get_service().search_outcomes(
+            text=text,
+            stage=stage,
+            theme_ids=theme_ids,
+            confidence=confidence,
+            tags=tags,
+            min_score=min_score,
+            max_score=max_score,
+            job_id=job_id,
+            sort=sort,
+            limit=limit,
+            offset=offset,
+            include_children=include_children,
+        )
+    except OdiError as exc:
+        return _fail(exc)
+    return json.dumps(result)
 
 
 DEFAULT_PORT = 8000

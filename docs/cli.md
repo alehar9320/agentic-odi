@@ -170,7 +170,13 @@ agentic-odi desired-outcomes history <outcome-id> --why --since 2026-01-01T00:00
 agentic-odi desired-outcomes delete <outcome-id> --yes
 agentic-odi desired-outcomes export --job-id <job-id> --format csv > outcomes.csv
 agentic-odi desired-outcomes export --job-id <job-id> --format json | jq '.[].opportunity_score'
+agentic-odi desired-outcomes import outcomes.csv --job-id <job-id> --dry-run
+agentic-odi desired-outcomes import outcomes.csv --job-id <job-id>
+agentic-odi desired-outcomes import workbook.xlsx --job-id <job-id> --sheet Backlog
 agentic-odi desired-outcomes evaluate "Minimize the time to ship when onboarding"
+agentic-odi desired-outcomes search --job-id <job-id> --text "three days"
+agentic-odi desired-outcomes search --theme <theme-id> --stage execute --confidence scored
+agentic-odi desired-outcomes search --min-score 10 --limit 20 --offset 20 --json
 agentic-odi desired-outcomes value <outcome-id> --estimate 250000 --unit currency --basis market --source "Gartner 2025 plugin market report"
 agentic-odi desired-outcomes value <outcome-id>            # omit --estimate to clear the value
 
@@ -313,6 +319,65 @@ process, which is not the per-install device id. `--reset` appends a marker that
 puts the counters back to zero and leaves the underlying events in place; it asks
 first unless you pass `--yes`. With `--backend mcp` the command exits 1: that
 backend has no local log to count.
+
+`search` narrows the library without exporting it. `--text` is a
+case-insensitive substring of the statement, a theme's name, and the evidence
+linked to the outcome; an outcome supported by three matching quotes still
+appears once. Filters in different options combine (AND), repeated `--theme`
+values are one choice among several (OR), and `--min-score`/`--max-score` bound
+the opportunity score inclusively — an unscored outcome has no score to compare,
+so a band never returns it. `--confidence` is `scored` or `unscored`, naming
+whether a score exists at all. `--sort` takes the same values as `list`:
+`opportunity_score` (unscored last) or `insertion`. The JSON body is
+`{items, total, facets}`: `total` counts matches before `--limit`/`--offset`,
+and each facet row is the query with that row's own filter removed, so the
+buckets overlap and are not expected to sum to `total`. `GET
+/api/outcomes/search` runs the identical query and returns identical ids, total,
+and facet counts; `--tag` is accepted but refused until outcomes actually carry
+tags.
+
+`--with-children` lets each `--theme` stand for the themes filed under it too, so one filter
+answers for a whole branch. The `theme` facet keeps counting each theme's own memberships while
+the list is the branch, and the rows the branch matches are exactly the count `themes rollup`
+prints beside it — one rule, read from two commands.
+
+`import` files a spreadsheet of outcomes against one job, which is `export` run
+backwards: a library exported, edited in a spreadsheet, and brought back lands on
+the same rows it left. The header names the columns; it is read case-insensitively
+and with spaces trimmed, and an unknown column is reported as ignored rather than
+dropped in silence.
+
+| Column | Reads as |
+| --- | --- |
+| `statement` | the outcome statement. `outcome` and `need` are accepted for the same column; two of them that disagree refuse that row |
+| `importance`, `satisfaction` | the 1–10 scores. A row may carry neither; a value outside the band refuses the row |
+| `theme` | a theme's exact name, matched against this job's themes and the workspace-wide ones |
+| `stage` | a job-map stage — a row is filed on the job's one step in that stage |
+| `step_id` | the step to file the row on, which wins over `stage` |
+| `job_id` | compared, never obeyed: the target is `--job-id`. A row naming another job is refused and both ids are named, so a file exported from one job cannot quietly relocate another job's research |
+| `id`, `opportunity_score`, `importance_n`, `satisfaction_n` | read and ignored, and said so: a new outcome gets its own id, opportunity is computed from the two scores, and no field on an outcome holds a count |
+
+Rows are written one at a time through the same `add_outcome` path as
+`desired-outcomes add`, so a row the CLI would refuse is refused here too — with
+its line number in the file and the sentence the single-row command would print —
+while the rest still land. A row that carries scores is recorded as a by-hand
+score, because a spreadsheet is not an interview. A theme name that matches no
+theme, or matches two, leaves its rows created unfiled and says which lines, since
+guessing what a research file meant is how a library gets quietly wrong.
+`--dry-run` writes nothing and prints the same report a real run would, minus the
+ids. An import has no undo token: a write run prints the ids it created, and
+`desired-outcomes delete` takes them back one at a time.
+
+A `.xlsx` is that same file by another route — same header, same refusals, same
+report — with the line numbers a spreadsheet app shows in the gutter. Which sheet
+is read is never guessed: rows in one tab are read, rows in two or more refuse the
+whole run and name the tabs, and `--sheet Backlog` picks one. A formula is read as
+the value the workbook stored, never computed: an uncached formula in `statement`,
+`importance`, or `satisfaction` refuses its row and names the cell, because a score
+nobody calculated is not the same thing as no score entered, while the same cell in
+`theme` or `stage` reads as empty and the report says how many. Reading a workbook
+needs the optional extra (`pip install 'agentic-odi-core[xlsx]'`); a build without
+it prints the install path and points at CSV, which it reads anyway.
 
 Add `--json` to any command for machine-readable output. `export` writes to
 stdout only — CSV has one row per outcome with the same fields the table shows
@@ -754,6 +819,9 @@ agentic-odi themes list
 agentic-odi themes list --job <job-id> --json
 agentic-odi themes rename <theme-id> --name "Payment timing"
 agentic-odi themes delete <theme-id>
+agentic-odi themes rollup <theme-id>
+agentic-odi themes rollup --job <job-id>
+agentic-odi themes rollup --job <job-id> --json
 agentic-odi themes assign --theme <theme-id> --outcome <outcome-id> --outcome <outcome-id>
 agentic-odi themes unassign --theme <theme-id> --outcome <outcome-id>
 ```
@@ -761,6 +829,34 @@ agentic-odi themes unassign --theme <theme-id> --outcome <outcome-id>
 `themes assign` files every outcome or none: an unknown outcome, or one from a
 different job under a job-scoped theme, refuses the whole call before anything
 is written.
+
+`themes rollup` reads the tree with its counts — how many outcomes a theme and the themes filed
+under it hold, how many of those carry a score, and the top opportunity in that branch. The count
+is one set, so an outcome sitting on a parent *and* on two children is counted once, and nothing
+is stored to answer it: the numbers are the library's, read again each time. `--job` prints every
+theme in that scope, each parent before the themes under it. A theme nobody has filed anything
+under reads `no outcomes yet`, and a branch nobody has scored reads `nothing measured yet` —
+neither prints `0.00`, which would read as a measurement that was never taken. Naming neither a
+`THEME_ID` nor a `--job` exits non-zero and says which one it wants.
+
+## Studies and waves
+
+A study is one named pass over a job — its interviews, its outcomes, its dates.
+Opening the same study again is a new **wave**, not a second copy of the first, so
+"the market last quarter" and "the market this quarter" stay comparable. A study
+opens `planned`; the same `(job, name)` may not repeat a wave, which refuses an
+accidental re-run while leaving a deliberate later wave expressible.
+
+```bash
+agentic-odi studies open --job <job-id> --name "Invoice sweep" --wave 1
+agentic-odi studies open --job <job-id> --name "Invoice sweep" --wave 2 --method-notes "revisit after the price change"
+agentic-odi studies list
+agentic-odi studies list --job <job-id> --json
+```
+
+`studies list` is empty until a study has been opened. Outcomes carry an optional
+`study_id` scoping them to a study of their own job; a row that predates studies has
+none, and opening studies never invents one for it.
 
 ## Schema, scoring, and guidance
 
