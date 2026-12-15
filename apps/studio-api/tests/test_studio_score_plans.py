@@ -205,6 +205,7 @@ def test_an_expired_plan_does_not_resolve_a_score(memory: StudioMemory) -> None:
         )
 
     assert memory.resolved_score_plan(conversation_id, STATEMENT) is None
+    assert memory.recent_resolved_score_plans(conversation_id) == []
 
 
 def test_resolved_plan_survives_a_reopen(tmp_path) -> None:

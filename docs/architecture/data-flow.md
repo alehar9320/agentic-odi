@@ -317,8 +317,9 @@ questions, one about the workaround and what it costs) and streams it; the
 person answers, or skips with a reason, at `POST /api/score-plans/{id}`. Only
 then may `add_outcome` carry an `importance` or `satisfaction`: the tool loop
 refuses a scored write with no resolved plan for that statement and attaches the
-plan's basis as the `claim_check`, discarding any the model supplied. A plan
-expires after 24 hours, after which the person is asked again.
+plan's basis as the `claim_check`, discarding any the model supplied. A scored
+`update_outcome` is refused too, since it cannot carry a basis. A plan expires
+after 24 hours, after which the person is asked again.
 
 The SPA owns the visible path; the sidecar owns the record. Turns persist with
 `message_id` and `parent_id`, and the conversation stores `head_id`:

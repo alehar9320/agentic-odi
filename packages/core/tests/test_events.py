@@ -110,6 +110,41 @@ def test_the_device_id_file_is_owner_readable_only(tmp_path) -> None:
 
 
 @pytest.mark.usefixtures("no_configured_device")
+def test_concurrent_device_id_issuance_converges_on_one_id(tmp_path) -> None:
+    import threading
+
+    path = tmp_path / "device_id"
+    barrier = threading.Barrier(20)
+    results: list[str] = []
+
+    def worker() -> None:
+        barrier.wait()
+        results.append(resolve_device_id(path))
+
+    threads = [threading.Thread(target=worker) for _ in range(20)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    file_id = path.read_text(encoding="utf-8").strip()
+    assert len(set(results)) == 1
+    assert results[0] == file_id
+
+
+@pytest.mark.usefixtures("no_configured_device")
+def test_an_empty_device_file_is_recovered(tmp_path) -> None:
+    path = tmp_path / "device_id"
+    path.write_text("", encoding="utf-8")
+
+    first = resolve_device_id(path)
+
+    assert first
+    assert path.read_text(encoding="utf-8").strip() == first
+    assert resolve_device_id(path) == first
+
+
+@pytest.mark.usefixtures("no_configured_device")
 def test_the_device_id_lives_under_the_agentic_odi_home(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
 

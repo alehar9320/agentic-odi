@@ -339,9 +339,10 @@ def test_an_unscored_outcome_is_never_gated(monkeypatch) -> None:
     assert not [data for name, data in events if name == "score_gate"]
 
 
-def test_update_outcome_is_gated_like_add_outcome(monkeypatch) -> None:
+def test_update_outcome_cannot_write_a_score(monkeypatch) -> None:
     # The Studio exposes every MCP tool, so a model could score by updating an
-    # existing outcome. That path needs the same plan.
+    # existing outcome. update_outcome cannot carry a plan's basis, so a scored
+    # update is refused even when a resolved plan exists.
     _install(
         monkeypatch,
         [
@@ -350,7 +351,13 @@ def test_update_outcome_is_gated_like_add_outcome(monkeypatch) -> None:
                     _chunk(
                         tool_calls=[
                             _tool_call(
-                                json.dumps({"id": "OUT-1", "satisfaction": 3.0}),
+                                json.dumps(
+                                    {
+                                        "outcome_id": "OUT-1",
+                                        "statement": STATEMENT,
+                                        "satisfaction": 3.0,
+                                    }
+                                ),
                                 "update_outcome",
                             )
                         ]
@@ -361,13 +368,18 @@ def test_update_outcome_is_gated_like_add_outcome(monkeypatch) -> None:
         ],
     )
     memory = StudioMemory(":memory:")
+    conversation = memory.create_conversation()
+    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS)
+    memory.answer_score_plan(plan.id, ["a", "b", "c"])
     try:
-        events = _collect(_request(), memory)
+        events = _collect(_request(conversation_id=conversation.id), memory)
     finally:
         memory.close()
 
     assert _Mcp.calls == []
-    assert "score_gate" in [name for name, _ in events]
+    gate = next(data for name, data in events if name == "score_gate")
+    assert "update_outcome" in gate["reason"]
+    assert "add_outcome" in gate["reason"]
 
 
 def test_a_plan_that_expires_between_the_reads_fails_closed(monkeypatch) -> None:
