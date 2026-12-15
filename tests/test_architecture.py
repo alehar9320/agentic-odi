@@ -228,6 +228,7 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "migrations",
         "paths",
         "query",
+        "theme_tree",
     ),
     "methodology": (
         "services",
