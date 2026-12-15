@@ -536,14 +536,19 @@ export function OpportunityLandscape() {
                 .filter(Boolean)
                 .join(" and ");
               return (
-                <li key={outcome.id ?? index} className="landscape-unplotted__row">
+                <li
+                  key={outcome.id ?? index}
+                  className="landscape-unplotted__row"
+                  title={outcome.id ?? undefined}
+                >
                   <div className="landscape-unplotted__copy">
                     <span className="landscape-unplotted__statement">
-                      {outcome.id} — {(outcome.statement ?? "").trim() || "Outcome"}
+                      {(outcome.statement ?? "").trim() || "Outcome"}
                     </span>
-                    <span className="landscape-unplotted__missing">{` · ${
-                      missing ? `missing ${missing}` : "missing opportunity score"
-                    }`}</span>
+                    <span className="landscape-unplotted__missing">
+                      {outcome.id ? `${shortOutcomeId(outcome.id)} · ` : ""}
+                      {missing ? `missing ${missing}` : "missing opportunity score"}
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -681,6 +686,12 @@ const PLOT_LABEL_MAX = 28;
 function plotLabel(statement: string | undefined): string {
   const label = (statement ?? "").trim() || "Outcome";
   return label.length > PLOT_LABEL_MAX ? `${label.slice(0, PLOT_LABEL_MAX - 1)}…` : label;
+}
+
+/** Local stores mint UUIDs; keep short ids whole and shorten the long ones. */
+function shortOutcomeId(id: string | undefined): string {
+  const value = id ?? "Outcome";
+  return value.length > 16 ? `${value.slice(0, 8)}…` : value;
 }
 
 function isPlottable(outcome: Outcome): boolean {
@@ -1108,20 +1119,40 @@ function OpportunityTableView({
   onSelectOutcome: (id: string) => void;
 }) {
   return (
-    <div style={{ overflowX: "auto", border: "1px solid var(--studio-border)", borderRadius: 12 }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem", textAlign: "left" }}>
+    <div className="landscape-table" role="region" aria-label="Outcomes table">
+      <table>
         <thead>
-          <tr style={{ background: "rgba(255, 255, 255, 0.03)", borderBottom: "1px solid var(--studio-border)", color: "var(--studio-muted)" }}>
-            <th style={{ padding: "10px 14px" }}>Desired Outcome Statement</th>
-            <th style={{ padding: "10px 14px", textAlign: "right" }}>Importance</th>
-            <th style={{ padding: "10px 14px", textAlign: "right" }}>Satisfaction</th>
-            <th style={{ padding: "10px 14px", textAlign: "right" }}>Opp. Score</th>
-            <th style={{ padding: "10px 14px" }}>Band</th>
-            <th style={{ padding: "10px 14px" }}>Sample</th>
-            <th style={{ padding: "10px 14px", textAlign: "center" }}>Sources</th>
-            <th style={{ padding: "10px 14px", textAlign: "center" }}>Status</th>
-            <th style={{ padding: "10px 14px" }}>Backed by</th>
-            <th style={{ padding: "10px 14px" }}>Advances</th>
+          <tr>
+            <th scope="col">Desired Outcome Statement</th>
+            <th scope="col" className="landscape-table__num landscape-table__col--ratings">
+              Importance
+            </th>
+            <th scope="col" className="landscape-table__num landscape-table__col--ratings">
+              Satisfaction
+            </th>
+            <th scope="col" className="landscape-table__num">
+              Opp. Score
+            </th>
+            <th scope="col" className="landscape-table__col--band" title="The band around the score; an estimate has no band">
+              Band
+            </th>
+            <th
+              scope="col"
+              className="landscape-table__col--sample"
+              title="How many people stand behind each score, and how it was obtained"
+            >
+              Sample
+            </th>
+            <th scope="col" className="landscape-table__num landscape-table__col--sources">
+              Sources
+            </th>
+            <th scope="col">Status</th>
+            <th scope="col" className="landscape-table__col--backed">
+              Backed by
+            </th>
+            <th scope="col" className="landscape-table__col--advances">
+              Advances
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -1131,11 +1162,12 @@ function OpportunityTableView({
             const isSelected = selectedOutcomeId === outcome.id;
             const linkedEvidence = evidence.filter((item) => item.outcome_id === outcome.id);
             const confidence = scoreConfidence(outcome, linkedEvidence);
+            const advisory = nAdvisory(outcome);
 
             return (
               <tr
                 key={outcome.id ?? idx}
-                role="row"
+                className="landscape-table__row"
                 tabIndex={0}
                 aria-selected={isSelected}
                 title={outcome.id ?? undefined}
@@ -1146,93 +1178,59 @@ function OpportunityTableView({
                     onSelectOutcome(outcome.id);
                   }
                 }}
-                style={{
-                  borderBottom: "1px solid var(--studio-border)",
-                  cursor: "pointer",
-                  background: isSelected
-                    ? "rgba(129, 140, 248, 0.12)"
-                    : underserved
-                    ? "rgba(251, 191, 36, 0.03)"
-                    : "transparent",
-                  transition: "background 0.15s ease",
-                }}
               >
-                <td style={{ padding: "10px 14px", color: "var(--studio-text)" }}>
-                  {outcome.statement}
-                </td>
-                <td style={{ padding: "10px 14px", textAlign: "right", fontWeight: 600 }}>
+                <td className="landscape-table__statement">{outcome.statement}</td>
+                <td className="landscape-table__num landscape-table__col--ratings">
                   {outcome.importance ?? "—"}
                 </td>
-                <td style={{ padding: "10px 14px", textAlign: "right", fontWeight: 600 }}>
+                <td className="landscape-table__num landscape-table__col--ratings">
                   {outcome.satisfaction ?? "—"}
                 </td>
                 <td
-                  style={{
-                    padding: "10px 14px",
-                    textAlign: "right",
-                    fontWeight: 800,
-                    color: underserved ? "var(--studio-amber)" : "inherit",
-                  }}
+                  className={`landscape-table__num landscape-table__score${
+                    underserved ? " is-underserved" : ""
+                  }`}
                 >
                   {scored ? formatOpportunityScore(outcome.opportunity_score) : "—"}
                 </td>
                 <td
-                  style={{
-                    padding: "10px 14px",
-                    color: "var(--studio-muted)",
-                    whiteSpace: "nowrap",
-                  }}
+                  className="landscape-table__muted landscape-table__col--band"
                   title="The band around the score; an estimate has no band"
                 >
                   {formatBand(outcome)}
                 </td>
                 <td
-                  style={{
-                    padding: "10px 14px",
-                    color: "var(--studio-muted)",
-                    whiteSpace: "nowrap",
-                  }}
+                  className="landscape-table__muted landscape-table__col--sample"
                   title="How many people stand behind each score, and how it was obtained"
                 >
                   {formatSample(outcome)}
-                  {(() => {
-                    // The M2-14 chip marks exactly the outcomes the shared
-                    // advisory flags; it never hides or re-ranks a row.
-                    const advisory = nAdvisory(outcome);
-                    return advisory ? (
-                      <span
-                        className="studio-pill"
-                        data-testid={`advisory-${outcome.id}`}
-                        title={advisory.message}
-                        style={{
-                          marginLeft: 6,
-                          background: "rgba(251, 191, 36, 0.15)",
-                          color: "var(--studio-amber)",
-                          fontSize: "0.68rem",
-                        }}
-                      >
-                        n&lt;{advisory.threshold}
-                      </span>
-                    ) : null;
-                  })()}
+                  {advisory ? (
+                    <span
+                      className="landscape-table__advisory"
+                      data-testid={`advisory-${outcome.id}`}
+                      title={advisory.message}
+                    >
+                      n&lt;{advisory.threshold}
+                    </span>
+                  ) : null}
                 </td>
-                <td style={{ padding: "10px 14px", textAlign: "center" }}>
+                <td className="landscape-table__num landscape-table__col--sources">
                   {outcome.id ? (sourceCounts.get(outcome.id) ?? 0) : 0}
                 </td>
-                <td style={{ padding: "10px 14px", textAlign: "center" }}>
+                <td>
                   <span
-                    className="studio-pill"
-                    style={{
-                      background: underserved
-                        ? "rgba(251, 191, 36, 0.15)"
-                        : "rgba(255,255,255,0.05)",
-                      color: underserved ? "var(--studio-amber)" : "var(--studio-muted)",
-                    }}
+                    className={`landscape-table__status ${
+                      scored
+                        ? underserved
+                          ? "is-underserved"
+                          : "is-served"
+                        : "is-unscored"
+                    }`}
                   >
-                    {scored ? (underserved ? "UNDERSERVED" : "NORMAL") : UNSCORED_LABEL}
+                    {scored ? (underserved ? "Underserved" : "Served") : UNSCORED_LABEL}
                   </span>
                 </td>
-                <td style={{ padding: "10px 14px" }}>
+                <td className="landscape-table__col--backed">
                   {scored ? (
                     <span
                       className={`badge badge--${confidencePill(confidence).variant}`}
@@ -1241,10 +1239,10 @@ function OpportunityTableView({
                       {confidence.label}
                     </span>
                   ) : (
-                    <span style={{ color: "var(--studio-muted)" }}>—</span>
+                    <span className="landscape-table__muted">—</span>
                   )}
                 </td>
-                <td style={{ padding: "10px 14px", color: "var(--studio-muted)", fontSize: "0.82rem" }}>
+                <td className="landscape-table__muted landscape-table__col--advances">
                   {formatAdvances(outcome)}
                 </td>
               </tr>
