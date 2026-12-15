@@ -44,15 +44,15 @@ it("renders a critical top strip with its actions", async () => {
   await expect.element(screen.getByRole("button", { name: "Recheck" })).toBeVisible();
 });
 
-it("renders the warning strip with every way to keep working", async () => {
+it("renders the storage strip with its one way out", async () => {
   const screen = await render(
     <Frame>
-      <BannerStack banners={[banner("model-offline")]} />
+      <BannerStack banners={[banner("storage-full")]} />
     </Frame>,
   );
 
-  await expect.element(screen.getByText(/Working by hand/i)).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Map the job" })).toBeVisible();
+  await expect.element(screen.getByText(/out of space for this site/i)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Export" })).toBeVisible();
 });
 
 it("stacks corner toasts for success, info, and error", async () => {
