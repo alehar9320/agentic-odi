@@ -118,6 +118,8 @@ async def test_env_proxy_is_preserved_for_default_client(monkeypatch: pytest.Mon
         transport=httpx.MockTransport(lambda r: httpx.Response(200))
     ) as mocked:
         assert mocked.client._mounts == {}
+
+
 async def _noop_sleep(_delay: float) -> None:
     return None
 
