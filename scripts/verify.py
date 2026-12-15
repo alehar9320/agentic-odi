@@ -350,7 +350,11 @@ def plan_changed(files: list[str], base: str = "origin/main", head: str = "HEAD"
     )
 
     # `security`: bandit only understands Python, so it is selected by path.
-    if _paths_under(python_files, "apps/") or _paths_under(python_files, "packages/"):
+    if (
+        _paths_under(python_files, "apps/")
+        or _paths_under(python_files, "packages/")
+        or _paths_under(python_files, "scripts/")
+    ):
         steps.append(
             Step(
                 "bandit (apps + packages + scripts)",

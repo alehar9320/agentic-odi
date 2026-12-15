@@ -4,11 +4,11 @@ Ruff's ``BLE`` rules are enabled, so a ``# noqa: BLE001`` is a deliberate
 suppression — but nothing required the handler to *record* what it caught. A
 ``except Exception: return None`` is a failure the person never sees.
 
-This gate walks every module under ``apps/`` and ``packages/`` with ``ast`` and
-requires each handler that catches ``Exception`` (or ``BaseException``, or
-nothing at all) to either log inside its body or appear in ``ALLOWED`` with a
-reason. The list is a baseline, not a licence: it is capped, and an entry whose
-handler no longer exists fails, so it can only shrink.
+This gate walks every module under ``apps/``, ``packages/`` and ``scripts/``
+with ``ast`` and requires each handler that catches ``Exception`` (or
+``BaseException``, or nothing at all) to either log inside its body or appear in
+``ALLOWED`` with a reason. The list is a baseline, not a licence: it is capped,
+and an entry whose handler no longer exists fails, so it can only shrink.
 
 The shape mirrors ``apps/studio/src/styles/colors.test.ts`` — the same capped
 allow-list and stale-entry failure, in the language of the Python tree. Only
@@ -239,6 +239,11 @@ def test_reads_the_whole_tree() -> None:
     assert blind_excepts()
 
 
+def test_reads_the_scripts_root_too() -> None:
+    roots = {path.relative_to(REPO_ROOT).parts[0] for path in _modules()}
+    assert {"apps", "packages", "scripts"} <= roots
+
+
 def test_caps_the_baseline() -> None:
     assert len(ALLOWED) <= ALLOWED_CAP
 
@@ -300,6 +305,13 @@ def test_flags_a_tuple_that_includes_exception() -> None:
     module = ast.parse("try:\n    x = 1\nexcept (ValueError, Exception):\n        return None\n")
     handler = next(n for n in ast.walk(module) if isinstance(n, ast.ExceptHandler))
     assert _is_broad(handler)
+    assert _log_level(handler) is None
+
+
+def test_leaves_a_narrow_tuple_alone() -> None:
+    module = ast.parse("try:\n    x = 1\nexcept (ValueError, OSError):\n    return None\n")
+    handler = next(n for n in ast.walk(module) if isinstance(n, ast.ExceptHandler))
+    assert not _is_broad(handler)
 
 
 def test_leaves_a_narrow_handler_alone() -> None:

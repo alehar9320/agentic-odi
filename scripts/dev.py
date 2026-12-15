@@ -20,6 +20,8 @@ import subprocess  # nosec B404 - launches only fixed child commands (see B603 n
 import sys
 import time
 
+log = logging.getLogger(__name__)
+
 MCP_PORT = 8000
 STUDIO_PORT = 8100
 
@@ -132,8 +134,8 @@ def main() -> None:
 
             time.sleep(1)
 
-    except Exception as e:  # noqa: BLE001
-        logging.warning("dev session failed: %s", e)
+    except Exception as e:  # noqa: BLE001 - reported to the developer below
+        log.warning("dev launcher stopped: %s", type(e).__name__)
         print(f"\nError: {e}")
     finally:
         shutdown()
