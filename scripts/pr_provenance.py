@@ -74,6 +74,25 @@ def _mentions_an_agent(text: object) -> bool:
     return _AGENT_PATTERN.search(text) is not None
 
 
+_CAMEL_SPLIT = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def _branch_head_tokens(branch: str) -> list[str]:
+    """Tokens of the branch head (before the first ``/``), camelCase-split.
+
+    Agent branches name the tool first, but not always with a slash:
+    ``claude/fix``, ``claude-fix``, ``codex_fix`` and ``claudeFix`` are the
+    same signal wearing different separators. The first token is the tool;
+    later tokens are the human's business (``feat/agent-settings``).
+    """
+    head = (branch or "").split("/", 1)[0]
+    tokens: list[str] = []
+    for chunk in re.split(r"[^A-Za-z0-9]+", head):
+        if chunk:
+            tokens.extend(part.lower() for part in _CAMEL_SPLIT.split(chunk) if part)
+    return tokens
+
+
 def classify(
     pr_user_login: str,
     pr_user_type: str,
@@ -89,7 +108,8 @@ def classify(
     if pr_user_type == "Bot" or _mentions_an_agent(pr_user_login or ""):
         return AGENT_LABEL
 
-    if (branch or "").split("/", 1)[0].lower() in AGENT_BRANCH_PREFIXES:
+    head_tokens = _branch_head_tokens(branch)
+    if head_tokens and head_tokens[0] in AGENT_BRANCH_PREFIXES:
         return AGENT_LABEL
 
     if any(_mentions_an_agent(identity) for identity in commit_identities or []):

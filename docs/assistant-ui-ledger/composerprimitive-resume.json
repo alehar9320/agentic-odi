@@ -1,0 +1,8 @@
+{
+  "capability": "`ComposerPrimitive.Resume`",
+  "group": "composer",
+  "status": "Planned",
+  "file": null,
+  "delivered": "#424",
+  "notes": "Appears only with a checkpoint."
+}

@@ -1,0 +1,8 @@
+{
+  "capability": "`unstable_useComposerInputHistory`",
+  "group": "state-hooks-and-utilities",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/composerHistory.ts",
+  "delivered": "#430",
+  "notes": "ArrowUp recall."
+}
