@@ -279,6 +279,7 @@ export function WorkspacePanel({
     closeDetail,
     promoteDetailToStage,
     closeStageView,
+    openPanel,
     sendMessage,
     streaming = false,
     canvas,

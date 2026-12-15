@@ -220,7 +220,7 @@ describe("studio shell", () => {
     fireEvent.click(screen.getByRole("button", { name: /open side-by-side/i }));
     expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /close workspace view/i }));
+    fireEvent.click(screen.getByRole("button", { name: /back to conversation/i }));
 
     await waitFor(() => {
       expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
