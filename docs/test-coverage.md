@@ -271,6 +271,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | `apps/studio/src/components/workspace/WorkbenchRail.tsx`<br>`apps/studio/src/components/workspace/panels.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | `apps/studio/src/components/workspace/WorkbenchRail.tsx` |
 | `apps/studio/src/components/workspace/WorkspacePanel.test.tsx` | `apps/studio/src/components/workspace/WorkspacePanel.tsx` |
+| `apps/studio/src/components/workspace/WorkspaceStage.test.tsx` | `apps/studio/src/components/workspace/WorkspaceStage.tsx` |
 | `apps/studio/src/components/workspace/panelContext.test.ts` | `apps/studio/src/components/workspace/panelContext.ts`<br>`apps/studio/src/domain/jobStages.ts` |
 | `apps/studio/src/components/workspace/panels.test.tsx` | `apps/studio/src/components/workspace/panels.tsx` |
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | `apps/studio/src/components/SettingsPanel.tsx`<br>`apps/studio/src/diagnostics/DiagnosticsModal.tsx`<br>`apps/studio/src/onboarding/OnboardingProvider.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/updater/types.ts` |
