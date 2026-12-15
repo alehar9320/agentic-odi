@@ -7,10 +7,12 @@ terminal and a script piping into ``jq`` without a second code path.
 from __future__ import annotations
 
 import json
+import textwrap
 from datetime import datetime, timezone
 from typing import Any
 
 _STATEMENT_WIDTH = 60
+_REASON_WIDTH = 80
 
 
 def _json(payload: Any) -> str:
@@ -408,6 +410,113 @@ def render_outcome_list(outcomes: Any, *, as_json: bool) -> str:
     )
 
 
+def render_search(result: dict[str, Any], *, as_json: bool, theme_names: dict[str, str]) -> str:
+    """Render a search_outcomes reply: the page, its total, and the facet counts."""
+    if as_json:
+        return _json(result)
+    items = result.get("items", [])
+    total = result.get("total", len(items))
+    lines = [
+        (
+            "Nothing matches these filters — widen them or clear one and search again."
+            if total == 0
+            else f"{total} outcome(s) match"
+            + (f"; showing {len(items)}." if len(items) != total else ".")
+        )
+    ]
+    lines.append(
+        _table(
+            ("id", "statement", "importance", "satisfaction", "opportunity"),
+            [
+                (
+                    str(item.get("id", "")),
+                    _truncate(str(item.get("statement", ""))),
+                    _num(item.get("importance", "")),
+                    _num(item.get("satisfaction", "")),
+                    _num(item.get("opportunity_score", "")),
+                )
+                for item in items
+            ],
+            empty="",
+        )
+    )
+    facets = result.get("facets", {})
+    for dimension, label, names in (
+        ("stage", "stage", {}),
+        ("theme", "theme", theme_names),
+        ("confidence", "confidence", {}),
+    ):
+        counts = facets.get(dimension, {})
+        shown = [f"{names.get(key, key)}={value}" for key, value in counts.items() if value]
+        if shown:
+            lines.append(f"{label}: " + "  ".join(shown))
+    return "\n".join(line for line in lines if line)
+
+
+def _line_span(lines: Any) -> str:
+    """The file lines a theme note covers: ``line 8`` or ``lines 8, 10, 11``."""
+    if not isinstance(lines, list):
+        return str(lines)
+    named = ", ".join(str(line) for line in lines)
+    return f"lines {named}" if len(lines) > 1 else f"line {named}"
+
+
+def render_import_report(report: Any, *, as_json: bool) -> str:
+    """Render an import: what it wrote, what it refused, and what it could not decide."""
+    data = report.as_dict() if hasattr(report, "as_dict") else report
+    if as_json:
+        return _json(data)
+    if not isinstance(data, dict):
+        return str(data)
+    created = data.get("created", [])
+    refused = data.get("refused", [])
+    dry_run = bool(data.get("dry_run"))
+    verb = "Would create" if dry_run else "Created"
+    headline = f"{verb} {len(created)} outcome(s)"
+    lines = [f"{headline}; {len(refused)} refused." if refused else f"{headline}."]
+    lines.append(
+        _table(
+            ("line", "statement", "reason"),
+            [
+                (
+                    str(row.get("line", "")),
+                    _truncate(str(row.get("statement", ""))),
+                    # The ODI-format verdict can run to a paragraph, which would stretch every
+                    # row of the table to its length; ``--json`` carries it whole.
+                    _truncate(str(row.get("reason", "")), _REASON_WIDTH),
+                )
+                for row in refused
+            ],
+            empty="Every row wrote.",
+        )
+    )
+    for entry in data.get("unmatched_themes", []):
+        lines.append(
+            f'theme "{entry.get("name", "")}" matches no theme on this job, so those rows '
+            f"were created unfiled ({_line_span(entry.get('lines', []))})"
+        )
+    for entry in data.get("ambiguous_themes", []):
+        candidates = entry.get("candidate_ids", [])
+        ids = ", ".join(str(candidate) for candidate in candidates)
+        lines.append(
+            f'theme "{entry.get("name", "")}" matches {len(candidates)} themes ({ids}), so '
+            f"those rows were created unfiled ({_line_span(entry.get('lines', []))})"
+        )
+    for column, why in sorted(data.get("ignored_columns", {}).items()):
+        lines.append(f'column "{column}" ignored: {why}')
+    lines.extend(str(warning) for warning in data.get("warnings", []))
+    aborted = data.get("aborted")
+    if aborted:
+        lines.append(f"stopped at line {aborted.get('line', '')}: {aborted.get('reason', '')}")
+    if created and not dry_run:
+        ids = " ".join(str(row.get("outcome_id", "")) for row in created)
+        lines.append(
+            "To take this back, delete each outcome created: agentic-odi desired-outcomes delete <id>"
+        )
+        lines.extend(textwrap.wrap(ids, width=80))
+    return "\n".join(line for line in lines if line)
+
+
 def render_evidence(item: Any, *, as_json: bool) -> str:
     """Render one evidence record as a labelled block or JSON."""
     if not isinstance(item, dict):
@@ -760,6 +869,104 @@ def render_study(study: Any, *, as_json: bool) -> str:
             ("closed", _cell(study, "closed_at") or "—"),
             ("method notes", _cell(study, "method_notes") or "—"),
         ]
+    )
+
+
+def render_theme_list(themes: Any, *, as_json: bool) -> str:
+    """Render themes as a table: name, parent, and the job they organize."""
+    if not isinstance(themes, list):
+        return _json(themes) if as_json else str(themes)
+    if as_json:
+        return _json(themes)
+    return _table(
+        ("id", "name", "parent", "job_id", "ordinal"),
+        [
+            (
+                _cell(item, "id"),
+                _truncate(_cell(item, "name")),
+                _cell(item, "parent_id"),
+                _cell(item, "job_id"),
+                _cell(item, "ordinal"),
+            )
+            for item in themes
+        ],
+        empty="No themes yet — `odi themes add --name <name>` names your first group.",
+    )
+
+
+def render_theme(theme: Any, *, as_json: bool) -> str:
+    """Render one theme: its name and its place in the tree."""
+    if not isinstance(theme, dict):
+        return _json(theme) if as_json else str(theme)
+    if as_json:
+        return _json(theme)
+    return _block(
+        [
+            ("id", _cell(theme, "id")),
+            ("name", _cell(theme, "name")),
+            ("parent", _cell(theme, "parent_id")),
+            ("job", _cell(theme, "job_id")),
+            ("ordinal", _cell(theme, "ordinal")),
+            ("description", _cell(theme, "description")),
+        ]
+    )
+
+
+def render_theme_deleted(result: dict[str, Any], *, as_json: bool) -> str:
+    """Report a deletion and the children that moved up."""
+    if as_json:
+        return _json(result)
+    reparented = result.get("reparented") or []
+    return f"Deleted theme {result.get('name')!r}; moved {len(reparented)} child theme(s) up."
+
+
+def _rollup_top(rollup: dict[str, Any]) -> str:
+    """The branch's top opportunity, or the reason there isn't one.
+
+    A theme nobody has scored has no opportunity to name, and printing ``0.00`` for it would
+    read as a measured low rather than a missing measurement.
+    """
+    top = rollup.get("top_opportunity")
+    if top is None:
+        return "no outcomes yet" if not rollup.get("outcomes") else "nothing measured yet"
+    statement = str(rollup.get("top_statement") or "")
+    return f"{_num(top)} — {_truncate(statement)}" if statement else _num(top)
+
+
+def render_theme_rollup(rollup: Any, *, as_json: bool) -> str:
+    """Render one theme's rollup: what its branch holds and the top of it."""
+    if not isinstance(rollup, dict):
+        return _json(rollup) if as_json else str(rollup)
+    if as_json:
+        return _json(rollup)
+    rows = [("theme", _cell(rollup, "name"))]
+    outcomes = rollup.get("outcomes") or 0
+    if not outcomes:
+        rows.append(("holds", "no outcomes yet"))
+        return _block(rows)
+    rows.append(("holds", f"{outcomes} outcome(s), {rollup.get('measured') or 0} measured"))
+    rows.append(("top", _rollup_top(rollup)))
+    return _block(rows)
+
+
+def render_theme_rollup_list(rollups: Any, *, as_json: bool) -> str:
+    """Render every rollup in scope, in the order a tree is drawn."""
+    if not isinstance(rollups, list):
+        return _json(rollups) if as_json else str(rollups)
+    if as_json:
+        return _json(rollups)
+    return _table(
+        ("theme", "outcomes", "measured", "top"),
+        [
+            (
+                _truncate(_cell(item, "name")),
+                _cell(item, "outcomes"),
+                _cell(item, "measured"),
+                _rollup_top(item),
+            )
+            for item in rollups
+        ],
+        empty="No themes yet — `odi themes add --name <name>` names your first group.",
     )
 
 
