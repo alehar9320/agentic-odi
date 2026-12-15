@@ -5,7 +5,6 @@ import type { BannerKind } from "./types";
 
 const ALL_KINDS: BannerKind[] = [
   "sidecar-down",
-  "model-offline",
   "offline",
   "app-update-ready",
   "update-available",
@@ -49,11 +48,12 @@ describe("BANNER_CATALOG", () => {
     expect(entry.dismissible).toBe(true);
   });
 
-  it("treats a missing model as a warning strip that cannot be dismissed away", () => {
-    const entry = BANNER_CATALOG["model-offline"];
-    expect(entry.severity).toBe("warning");
-    expect(entry.life).toBe("persistent");
-    expect(entry.dismissible).toBe(false);
+  it("has no banner for a supported state", () => {
+    // A studio with no model chosen is the product working: the turn is carried
+    // by the browser and labelled for what it is. The strip that said otherwise
+    // is gone (#507); this fails if it comes back. `sidecar-down` is not the
+    // same thing — it reports the loss of a sidecar this session was using.
+    expect(Object.keys(BANNER_CATALOG)).not.toContain("model-offline");
   });
 
   it("names what still works when the browser is offline, without claiming sync", () => {
