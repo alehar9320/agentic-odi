@@ -279,8 +279,21 @@ def _cmd_write(args: argparse.Namespace) -> int:
     return 0
 
 
+def _open_url(url: str, *, method: str | None = None, timeout: float = 20):
+    """Open a release URL, refusing every scheme but https.
+
+    The URL is data read from a manifest, so a tampered one could otherwise ask
+    for ``file:`` and read the runner's filesystem.
+    """
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise ValueError(f"refusing a non-https release URL: {url}")
+    target = urllib.request.Request(url, method=method) if method else url
+    # https is enforced immediately above; urlopen is the only reader here.
+    return urllib.request.urlopen(target, timeout=timeout)  # noqa: S310  # nosec B310
+
+
 def _fetch_manifest(url: str) -> dict:
-    with urllib.request.urlopen(url, timeout=20) as response:  # noqa: S310 - release URL
+    with _open_url(url) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -312,10 +325,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             return 1
         url = entry["url"]
         try:
-            request = urllib.request.Request(url, method="HEAD")
-            with urllib.request.urlopen(request, timeout=20):  # noqa: S310 - release URL
+            with _open_url(url, method="HEAD"):
                 pass
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             print(f"::error::{key} updater download does not resolve: {url} ({exc})")
             return 1
         print(f"OK: {key} -> {url} is signed and downloadable")

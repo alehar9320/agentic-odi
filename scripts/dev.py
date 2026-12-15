@@ -12,12 +12,15 @@ Usage:
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import socket
 import subprocess  # nosec B404 - launches only fixed child commands (see B603 notes)
 import sys
 import time
+
+log = logging.getLogger(__name__)
 
 MCP_PORT = 8000
 STUDIO_PORT = 8100
@@ -170,8 +173,9 @@ def main() -> None:
 
     except SystemExit as e:
         exit_code = e.code if isinstance(e.code, int) else 1
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 - reported to the developer below
         exit_code = 1
+        log.warning("dev launcher stopped: %s", e)
         print(f"\nError: {e}")
     finally:
         shutdown()
