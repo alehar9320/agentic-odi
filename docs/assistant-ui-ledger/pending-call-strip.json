@@ -1,0 +1,8 @@
+{
+  "capability": "Pending-call strip",
+  "group": "reasoning-and-work",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/PendingCalls.tsx",
+  "delivered": "#390",
+  "notes": "The running and awaiting-approval calls, below the last message. A summary, never a queue: no speculative \"up next\" rows."
+}

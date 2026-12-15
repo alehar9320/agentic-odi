@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -76,6 +78,26 @@ class ConnectorRegistry:
     def _save(self, connectors: list[ConnectorConfig]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"connectors": [item.model_dump(mode="json") for item in connectors]}
-        with self.path.open("w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
-            handle.write("\n")
+        # Connector settings can carry credentials, so the file is created
+        # owner-only and replaced atomically: a crash mid-write must not leave
+        # a truncated registry behind.
+        descriptor, temp_name = tempfile.mkstemp(
+            dir=self.path.parent, prefix=".connectors-", suffix=".tmp"
+        )
+        temp_path = Path(temp_name)
+        handle = None
+        try:
+            os.chmod(temp_path, 0o600)
+            handle = os.fdopen(descriptor, "w", encoding="utf-8")
+            with handle:
+                json.dump(payload, handle, indent=2)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, self.path)
+        finally:
+            if handle is None:
+                os.close(descriptor)
+            # After a successful replace the temp name is already gone; on any
+            # failure this drops the partial file before the error propagates.
+            temp_path.unlink(missing_ok=True)

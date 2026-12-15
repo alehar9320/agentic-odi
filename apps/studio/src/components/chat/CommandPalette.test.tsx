@@ -51,7 +51,7 @@ describe("Composer command palette", () => {
     rerender(<Composer {...baseProps} value="/status" onCommand={onCommand} />);
 
     expect(screen.getAllByRole("option")).toHaveLength(1);
-    expect(screen.getByRole("option")).toHaveTextContent("/status");
+    expect(screen.getByRole("option")).toHaveTextContent("Status");
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
     expect(onCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "status" }));
   });
@@ -148,7 +148,7 @@ describe("Composer command palette", () => {
     render(<Composer {...baseProps} value="/rec" onCommand={onCommand} />);
 
     expect(screen.getAllByRole("option")).toHaveLength(1);
-    expect(screen.getByRole("option")).toHaveTextContent("/records");
+    expect(screen.getByRole("option")).toHaveTextContent("Records");
 
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
 

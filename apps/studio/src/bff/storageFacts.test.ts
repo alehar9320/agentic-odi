@@ -175,12 +175,14 @@ describe("localStorage facts", () => {
 
   it("lists every key the app writes with the size it holds", () => {
     localStorage.setItem("studio.displayName", "Ada");
+    localStorage.setItem("studio.profile", "{}");
     localStorage.setItem("studio.settings", JSON.stringify({ api_key: "x" }));
 
     const facts = localStorageFacts();
 
     expect(facts).toContainEqual({ key: "studio.displayName", bytes: 21 });
-    expect(facts).toHaveLength(2);
+    expect(facts.some((fact) => fact.key === "studio.profile")).toBe(true);
+    expect(facts).toHaveLength(3);
   });
 
   it("carries a flag key written under the flags prefix", () => {
