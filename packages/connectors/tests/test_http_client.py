@@ -102,3 +102,18 @@ async def test_the_client_is_usable_as_an_async_context_manager() -> None:
     async with ConnectorHTTPClient(pool_size=4) as client:
         assert client.client.is_closed is False
     assert client.client.is_closed is True
+
+
+@pytest.mark.asyncio
+async def test_env_proxy_is_preserved_for_default_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:8443")
+
+    async with new_http_client() as default_client:
+        assert any("https://" in str(pattern.pattern) for pattern in default_client.client._mounts)
+
+    async with ConnectorHTTPClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200))
+    ) as mocked:
+        assert mocked.client._mounts == {}
