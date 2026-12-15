@@ -235,7 +235,7 @@ describe("OpportunityLandscape accessibility", () => {
     const map = screen.getByRole("img", { name: "Opportunity map" });
     expect(map.tagName).toBe("svg");
     expect(map.querySelector("desc")?.textContent).toMatch(
-      /2 outcomes, 1 of them underserved, spanning importance 8 to 9/i,
+      /2 outcomes plotted, 1 of them underserved, 0 not plotted because a rating is missing/,
     );
     expect(container.querySelector(".opportunity-matrix")).not.toBeNull();
   });
@@ -873,8 +873,11 @@ describe("OpportunityLandscape score rendering", () => {
     const nodes = container.querySelectorAll(".matrix-node");
     expect(nodes).toHaveLength(1);
     expect(nodes[0]).toHaveAccessibleName(/^O-SCORED,/);
-    // The summary counts only the plotted points, so it cannot claim two.
-    expect(container.querySelector("#opportunity-map-desc")?.textContent).toMatch(/^1 outcomes,/);
+    // The summary counts the plotted points and names the remainder, so it
+    // cannot claim two plotted outcomes or hide the unplotted one.
+    expect(container.querySelector("#opportunity-map-desc")?.textContent).toBe(
+      "1 outcomes plotted, 1 of them underserved, 1 not plotted because a rating is missing.",
+    );
   });
 
   it("lists unscored outcomes below the matrix with a Score me action", () => {
@@ -884,13 +887,11 @@ describe("OpportunityLandscape score rendering", () => {
     ]);
     render(<OpportunityLandscape />);
 
-    const list = screen.getByRole("region", { name: "Not scored outcomes" });
-    expect(within(list).getByText("Not scored (1)")).toBeInTheDocument();
-    expect(within(list).getByText("Minimize the time to answer a ticket")).toHaveAttribute(
-      "title",
-      "O-UNSCORED",
-    );
-    expect(within(list).queryByText("O-UNSCORED")).toBeNull();
+    const list = screen.getByRole("region", { name: "Not plotted outcomes" });
+    expect(within(list).getByText("Not plotted — missing ratings (1)")).toBeInTheDocument();
+    expect(within(list).getByText(/O-UNSCORED/)).toBeInTheDocument();
+    expect(within(list).getByText(/Minimize the time to answer a ticket/)).toBeInTheDocument();
+    expect(within(list).getByText(/missing importance and satisfaction/)).toBeInTheDocument();
     expect(within(list).getByRole("button", { name: "Score me" })).toBeInTheDocument();
   });
 
@@ -911,9 +912,63 @@ describe("OpportunityLandscape score rendering", () => {
     expect(harness.state.updateOutcome).not.toHaveBeenCalled();
   });
 
-  it("hides the Not scored list when every outcome carries a score", () => {
+  it("hides the not-plotted list when every outcome carries a score", () => {
     render(<OpportunityLandscape />);
-    expect(screen.queryByRole("region", { name: "Not scored outcomes" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Not plotted outcomes" })).toBeNull();
+  });
+
+  // Step 3 of #648: each not-plotted row names which rating is missing, so a
+  // reader can tell an unrated outcome from a half-rated one.
+  it("names the missing rating on each not-plotted row", () => {
+    renderWith([
+      { id: "O-SCORED", statement: "Scored outcome", importance: 9, satisfaction: 2, opportunity_score: 16 },
+      { id: "O-MISS-SAT", statement: "Half-rated outcome", importance: 8, satisfaction: null, opportunity_score: null },
+      { id: "O-MISS-BOTH", importance: null, satisfaction: null, opportunity_score: null },
+    ]);
+    render(<OpportunityLandscape />);
+
+    const list = screen.getByRole("region", { name: "Not plotted outcomes" });
+    expect(within(list).getByText("Not plotted — missing ratings (2)")).toBeInTheDocument();
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("O-MISS-SAT");
+    expect(rows[0]).toHaveTextContent("missing satisfaction");
+    expect(rows[0]).not.toHaveTextContent("missing importance");
+    expect(rows[1]).toHaveTextContent("O-MISS-BOTH");
+    expect(rows[1]).toHaveTextContent("Outcome");
+    expect(rows[1]).toHaveTextContent("missing importance and satisfaction");
+  });
+
+  // Step 5 of #648: with outcomes present but nothing plottable, say so in
+  // words instead of drawing an empty chart that looks broken.
+  it("explains an empty plot instead of rendering an empty chart", () => {
+    renderWith([
+      { id: "O-UNRATED-1", statement: "First unrated outcome", importance: null, satisfaction: 4, opportunity_score: null },
+      { id: "O-UNRATED-2", statement: "Second unrated outcome", importance: 7, satisfaction: null, opportunity_score: null },
+    ]);
+    render(<OpportunityLandscape />);
+
+    expect(
+      screen.getByText("Nothing can be plotted until an outcome has both ratings."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Opportunity map" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Not plotted outcomes" })).toBeInTheDocument();
+  });
+
+  it("lists an outcome missing a rating even when opportunity_score is present, and falls back for blank statements", () => {
+    renderWith([
+      { id: "O-SCORED", statement: "Scored outcome", importance: 9, satisfaction: 2, opportunity_score: 16 },
+      { id: "O-PARTIAL", statement: "   ", importance: 8, satisfaction: null, opportunity_score: 12 },
+    ]);
+    const { container } = render(<OpportunityLandscape />);
+
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(1);
+    expect(container.querySelector("#opportunity-map-desc")?.textContent).toBe(
+      "1 outcomes plotted, 1 of them underserved, 1 not plotted because a rating is missing.",
+    );
+    const list = screen.getByRole("region", { name: "Not plotted outcomes" });
+    expect(within(list).getByText("Not plotted — missing ratings (1)")).toBeInTheDocument();
+    expect(within(list).getByText(/O-PARTIAL — Outcome · missing satisfaction/)).toBeInTheDocument();
   });
 });
 
@@ -1185,6 +1240,31 @@ describe("OpportunityPlot highlight", () => {
     expect(highlighted).toHaveLength(1);
     expect(highlighted[0]).toHaveAttribute("data-highlighted", "true");
     expect(highlighted[0]).toHaveAccessibleName(/^O-101,/);
+  });
+
+  // Step 2 of #648: out-of-range stored ratings clamp to the plot edge for
+  // the SVG transform only; the text list keeps the stored numbers.
+  it("clamps the transform to 0..10 while keeping stored ratings in the text list", () => {
+    const { container } = render(
+      <OpportunityPlot
+        outcomes={[
+          { id: "O-RANGE", statement: "Out of range outcome", importance: 15, satisfaction: -3, opportunity_score: 16 },
+        ]}
+        selectedOutcomeId={null}
+        onSelectOutcome={() => {}}
+        onHoverOutcome={() => {}}
+        activeOutcome={null}
+        compact
+      />,
+    );
+
+    const node = container.querySelector(".matrix-node");
+    expect(node).not.toBeNull();
+    expect((node as HTMLElement).style.left).toBe(`${(plotX(0) / 500) * 100}%`);
+    // jsdom serializes percentages rounded, so compare numerically.
+    expect(parseFloat((node as HTMLElement).style.top)).toBeCloseTo((plotY(10) / 360) * 100, 3);
+    const list = screen.getByRole("list", { name: "Opportunities on the map" });
+    expect(list).toHaveTextContent("importance 15, satisfaction -3");
   });
 
   it("marks nothing when no outcome is highlighted", () => {
