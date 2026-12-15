@@ -10,9 +10,8 @@ const studioDir = path.resolve(__dirname, '..');
 // moved out of package.json. Keep them in one place: CI installs this set only
 // in the jobs that need a browser, Chromatic, or the Tauri CLI.
 const packages = [
-  '@playwright/test@1.65.1',
+  '@playwright/test@1.66.0',
   '@axe-core/playwright@4.14.0',
-  'playwright@1.65.1',
   '@vitest/browser-playwright@5.1.1',
   'vitest-browser-react@2.3.0',
   'chromatic@18.15.0',
