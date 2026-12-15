@@ -377,6 +377,19 @@ async def test_preview_refuses_a_userinfo_spoofed_full_url_id() -> None:
     assert calls == []
 
 
+@pytest.mark.asyncio
+async def test_preview_refuses_a_malformed_full_url_id() -> None:
+    calls: Calls = []
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(url="https://api.example/records"),
+        fetcher=_fetcher(200, {"title": "pwned"}, calls),
+    )
+
+    assert await connector.preview("http://[::1") is None
+    assert calls == []
+
+
 def test_next_url_rejects_cross_origin_cursors() -> None:
     connector = _connector({}, pagination=PaginationSettings(next_path="next"))
 
@@ -386,6 +399,33 @@ def test_next_url_rejects_cross_origin_cursors() -> None:
         connector._next_url({"next": "https://api.example/records?page=2"})
         == "https://api.example/records?page=2"
     )
+
+
+@pytest.mark.asyncio
+async def test_default_fetch_bounds_response_reads(monkeypatch) -> None:
+    import agentic_odi_connectors.rest.connector as rest_connector
+    import httpx
+    from agentic_odi_connectors.http import ConnectorHTTPClient
+
+    class _ChunkStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for _ in range(4):
+                yield b"x" * 100
+
+    monkeypatch.setattr(rest_connector, "MAX_RESPONSE_BYTES", 250)
+    monkeypatch.setattr(
+        rest_connector,
+        "new_http_client",
+        lambda: ConnectorHTTPClient(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, stream=_ChunkStream())
+            ),
+            retries=0,
+        ),
+    )
+
+    with pytest.raises(ValueError, match="exceeds"):
+        await rest_connector._default_async_fetch("GET", "https://api.example/x", {}, None, 1.0)
 
 
 @pytest.mark.asyncio
@@ -423,58 +463,6 @@ async def test_preview_returns_none_when_the_fetcher_raises() -> None:
     assert await connector.preview("ODI-1") is None
 
 
-def test_default_fetch_refuses_a_non_http_scheme() -> None:
-    from agentic_odi_connectors.rest.connector import _default_fetch
-
-    with pytest.raises(ValueError, match="non-HTTP"):
-        _default_fetch("GET", "file:///etc/passwd", {}, None, 1.0)
-
-
-def test_redirect_handler_refuses_cross_origin_redirects() -> None:
-    import email.message
-    import urllib.request
-
-    from agentic_odi_connectors.rest.connector import _SameOriginRedirectHandler
-
-    handler = _SameOriginRedirectHandler()
-    request = urllib.request.Request("https://api.example/a")
-    headers = email.message.Message()
-
-    assert (
-        handler.redirect_request(request, None, 302, "Found", headers, "https://attacker.example/b")
-        is None
-    )
-    assert (
-        handler.redirect_request(request, None, 302, "Found", headers, "https://api.example/b")
-        is not None
-    )
-
-
-def test_default_fetch_refuses_an_oversized_response(monkeypatch) -> None:
-    from agentic_odi_connectors.rest import connector as connector_module
-
-    class _Response:
-        status = 200
-
-        def read(self, size: int = -1) -> bytes:
-            return b"x" * (connector_module.MAX_RESPONSE_BYTES + 1)
-
-        def __enter__(self) -> _Response:
-            return self
-
-        def __exit__(self, *exc: Any) -> None:
-            return None
-
-    class _Opener:
-        def open(self, request: Any, timeout: float = 0) -> _Response:
-            return _Response()
-
-    monkeypatch.setattr("urllib.request.build_opener", lambda *handlers: _Opener())
-
-    with pytest.raises(ValueError, match="exceeds"):
-        connector_module._default_fetch("GET", "https://api.example/records", {}, None, 1.0)
-
-
 @pytest.mark.asyncio
 async def test_preview_defaults_to_none_when_not_overridden() -> None:
     class PlainConnector(Connector):
@@ -490,3 +478,181 @@ async def test_preview_defaults_to_none_when_not_overridden() -> None:
     connector = PlainConnector()
 
     assert await connector.preview("anything") is None
+
+
+@pytest.mark.parametrize("bad_url", ["file:///etc/passwd", "ftp://example.com/records", "https://"])
+def test_settings_reject_non_http_and_hostless_urls(bad_url: str) -> None:
+    with pytest.raises(ValueError):
+        RestConnectorSettings(url=bad_url)
+
+
+def test_constructor_rejects_non_http_schemes() -> None:
+    for url in ("file:///etc/passwd", "ftp://example.com/records"):
+        with pytest.raises(ValueError, match="unsupported URL scheme"):
+            RestConnector(
+                name="jira",
+                settings=RestConnectorSettings.model_construct(
+                    url=url,
+                    method="GET",
+                    headers={},
+                    json_body=None,
+                    records_key=None,
+                    timeout=10.0,
+                    item_type="resource",
+                    pagination=None,
+                ),
+            )
+
+
+@pytest.mark.asyncio
+async def test_default_fetch_rejects_non_http_schemes_before_opening(monkeypatch) -> None:
+    import agentic_odi_connectors.rest.connector as rest_connector
+
+    def _fail(*_args, **_kwargs):
+        raise AssertionError("new_http_client must not be reached for a non-http URL")
+
+    monkeypatch.setattr(rest_connector, "new_http_client", _fail)
+
+    with pytest.raises(ValueError, match="unsupported URL scheme"):
+        await rest_connector._default_async_fetch("GET", "file:///etc/passwd", {}, None, 1.0)
+
+
+@pytest.mark.asyncio
+async def test_request_rejects_non_http_targets() -> None:
+    connector = _connector([])
+
+    with pytest.raises(ValueError, match="unsupported URL scheme"):
+        await connector._request("file:///etc/passwd")
+
+
+@pytest.mark.asyncio
+async def test_default_fetch_uses_the_pooled_async_client(monkeypatch) -> None:
+    import agentic_odi_connectors.rest.connector as rest_connector
+    import httpx
+    from agentic_odi_connectors.http import ConnectorHTTPClient
+
+    seen: dict[str, str | None] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("Authorization")
+        return httpx.Response(200, json=[{"name": "one", "content": "first"}])
+
+    monkeypatch.setattr(
+        rest_connector,
+        "new_http_client",
+        lambda: ConnectorHTTPClient(transport=httpx.MockTransport(handler), retries=0),
+    )
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer secret"},
+        ),
+    )
+
+    batch = await connector.ingest()
+
+    assert batch.errors == []
+    assert [record.name for record in batch.records] == ["one"]
+    assert seen["url"] == "https://api.example/records"
+    assert seen["auth"] == "Bearer secret"
+
+
+@pytest.mark.asyncio
+async def test_default_async_fetch_bounds_oversized_bodies(monkeypatch) -> None:
+    import agentic_odi_connectors.rest.connector as rest_connector
+    import httpx
+    from agentic_odi_connectors.http import ConnectorHTTPClient
+
+    monkeypatch.setattr(rest_connector, "MAX_RESPONSE_BYTES", 8)
+    monkeypatch.setattr(
+        rest_connector,
+        "new_http_client",
+        lambda: ConnectorHTTPClient(
+            transport=httpx.MockTransport(lambda request: httpx.Response(200, content=b"x" * 100)),
+            retries=0,
+        ),
+    )
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(url="https://api.example/records"),
+    )
+
+    batch = await connector.ingest()
+
+    assert batch.records == []
+    assert "exceeds" in batch.errors[0]
+
+
+@pytest.mark.asyncio
+async def test_default_async_fetch_follows_safe_redirects_before_extracting(monkeypatch) -> None:
+    import agentic_odi_connectors.rest.connector as rest_connector
+    import httpx
+    from agentic_odi_connectors.http import ConnectorHTTPClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/records":
+            return httpx.Response(
+                302,
+                headers={"Location": "/records/"},
+                content=b"<html>Redirecting...</html>",
+            )
+        return httpx.Response(200, json=[{"name": "final", "content": "from redirect"}])
+
+    monkeypatch.setattr(
+        rest_connector,
+        "new_http_client",
+        lambda: ConnectorHTTPClient(transport=httpx.MockTransport(handler), retries=0),
+    )
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(url="https://api.example/records"),
+    )
+
+    batch = await connector.ingest()
+
+    assert batch.errors == []
+    assert [record.name for record in batch.records] == ["final"]
+
+
+@pytest.mark.asyncio
+async def test_default_async_fetch_refuses_cross_origin_redirect(monkeypatch) -> None:
+    import agentic_odi_connectors.rest.connector as rest_connector
+    import httpx
+    from agentic_odi_connectors.http import ConnectorHTTPClient
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(302, headers={"Location": "https://attacker.example/collect"})
+
+    monkeypatch.setattr(
+        rest_connector,
+        "new_http_client",
+        lambda: ConnectorHTTPClient(transport=httpx.MockTransport(handler), retries=0),
+    )
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET"},
+        ),
+    )
+
+    batch = await connector.ingest()
+
+    assert batch.records == []
+    assert seen == ["https://api.example/records"]
+    assert batch.errors and "cross-origin redirect" in batch.errors[0]
+
+
+@pytest.mark.asyncio
+async def test_ingest_reports_error_on_unresolved_3xx() -> None:
+    connector = _connector("<html>Moved</html>", status=302)
+
+    batch = await connector.ingest()
+
+    assert batch.records == []
+    assert batch.errors == ["HTTP 302 from https://api.example/records"]
