@@ -595,9 +595,13 @@ class InMemoryRepository:
         deleted_outcomes = {k for k, v in self.outcomes.items() if v.job_id == job_id}
         for key in deleted_outcomes:
             del self.outcomes[key]
-        for key in [k for k, v in self.customer_outcomes.items() if v.job_id == job_id]:
+        deleted_customer_outcomes = {
+            k for k, v in self.customer_outcomes.items() if v.job_id == job_id
+        }
+        for key in deleted_customer_outcomes:
             del self.customer_outcomes[key]
-        for key in [k for k, v in self.extracted_candidates.items() if v.job_id == job_id]:
+        deleted_candidates = {k for k, v in self.extracted_candidates.items() if v.job_id == job_id}
+        for key in deleted_candidates:
             del self.extracted_candidates[key]
         self._cascade_decisions()
         for key in [k for k, v in self.alternatives.items() if v.job_id == job_id]:
@@ -641,8 +645,8 @@ class InMemoryRepository:
             {job_id}
             | deleted_steps
             | deleted_outcomes
-            | {k for k, v in self.customer_outcomes.items() if v.job_id == job_id}
-            | {k for k, v in self.extracted_candidates.items() if v.job_id == job_id}
+            | deleted_customer_outcomes
+            | deleted_candidates
             | self._cascaded_ids(link_before)
         )
         return True
@@ -684,9 +688,15 @@ class InMemoryRepository:
         deleted_outcomes = {k for k, v in self.outcomes.items() if v.step_id == step_id}
         for key in deleted_outcomes:
             del self.outcomes[key]
-        for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
+        deleted_customer_outcomes = {
+            k for k, v in self.customer_outcomes.items() if v.step_id == step_id
+        }
+        for key in deleted_customer_outcomes:
             del self.customer_outcomes[key]
-        for key in [k for k, v in self.extracted_candidates.items() if v.step_id == step_id]:
+        deleted_candidates = {
+            k for k, v in self.extracted_candidates.items() if v.step_id == step_id
+        }
+        for key in deleted_candidates:
             del self.extracted_candidates[key]
         self._cascade_decisions()
         for key in [
@@ -707,8 +717,8 @@ class InMemoryRepository:
         self._drop_links_for_ids(
             {step_id}
             | deleted_outcomes
-            | {k for k, v in self.customer_outcomes.items() if v.step_id == step_id}
-            | {k for k, v in self.extracted_candidates.items() if v.step_id == step_id}
+            | deleted_customer_outcomes
+            | deleted_candidates
             | self._cascaded_ids(link_before)
         )
         return True
@@ -791,12 +801,15 @@ class InMemoryRepository:
                     current = ev.model_dump(exclude_unset=True)
                     current["outcome_id"] = None
                     self.evidence[key] = Evidence.model_validate(current)
-            for key in [
+            deleted_candidates = {
                 k for k, v in self.extracted_candidates.items() if v.outcome_id == outcome_id
-            ]:
+            }
+            for key in deleted_candidates:
                 del self.extracted_candidates[key]
             self._cascade_decisions()
-            self._drop_links_for_ids({outcome_id} | self._cascaded_ids(link_before))
+            self._drop_links_for_ids(
+                {outcome_id} | deleted_candidates | self._cascaded_ids(link_before)
+            )
             return True
         return False
 
