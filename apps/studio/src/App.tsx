@@ -20,6 +20,7 @@ import { LeftDrawer } from "./components/layout/LeftDrawer";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
+import { SearchBox } from "./components/search/SearchBox";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
 import { findPanel } from "./components/workspace/panels";
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
@@ -494,6 +495,7 @@ function StudioShell() {
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
       <ConnectorSuggestionModal />
+      <SearchBox />
     </div>
   );
 }

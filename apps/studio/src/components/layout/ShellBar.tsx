@@ -38,6 +38,7 @@ export function ShellBar({
     setupOpen = false,
     customizeOpen = false,
     activePanel = null,
+    openSearch,
   } = useStudio();
   const isOnHome =
     messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
@@ -93,6 +94,16 @@ export function ShellBar({
             </kbd>
           </button>
         )}
+        <button
+          type="button"
+          className="icon-button bar__search"
+          onClick={openSearch}
+          aria-label="Search everything"
+          aria-keyshortcuts="Control+Shift+F Meta+Shift+F"
+          title="Search everything (Ctrl/Cmd+Shift+F)"
+        >
+          <SearchIcon size={17} />
+        </button>
         <UpdateIndicator />
         <div data-tour="views-menu">
           <ViewsMenu />
