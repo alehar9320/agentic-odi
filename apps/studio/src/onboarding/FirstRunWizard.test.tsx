@@ -461,3 +461,38 @@ describe("FirstRunWizard", () => {
     );
   });
 });
+
+describe("onboarding readiness lead reads the capability sentence (#517)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    studio.checkConnections.mockReset();
+    studio.checkConnections.mockResolvedValue({
+      sidecarReachable: true,
+      mcpReachable: true,
+      llmHealthy: true,
+    });
+  });
+
+  it("does not claim the model is unreachable when it answers", async () => {
+    studio.llmHealth = { healthy: true, message: "ok" };
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    expect(screen.getByText(/A model is connected/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No model endpoint is reachable/i)).not.toBeInTheDocument();
+  });
+
+  it("states the block in the shared sentence when the model is not reachable", async () => {
+    studio.llmHealth = { healthy: false, message: "Connection refused" };
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    expect(screen.getByText(/No model endpoint is reachable/i)).toBeInTheDocument();
+  });
+});

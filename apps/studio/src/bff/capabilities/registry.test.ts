@@ -540,4 +540,10 @@ describe("capability groups (#517)", () => {
     expect(grouped[2].items.map((c) => c.id)).toEqual(["sidecar-mcp"]);
     expect(CAPABILITY_GROUPS.device).toMatch(/this device/i);
   });
+
+  it("drops a group with no rows so no heading stands over an empty list", async () => {
+    const { groupCapabilities } = await import("./registry");
+    const grouped = groupCapabilities([{ id: "local-data" }] as never[]);
+    expect(grouped.map((g) => g.id)).toEqual(["device"]);
+  });
 });

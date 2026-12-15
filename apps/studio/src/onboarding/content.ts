@@ -34,6 +34,9 @@ export interface OnboardingStep {
   label: string;
   title: string;
   lead: string;
+  /** Shown instead of ``lead`` when the step's own subject is not available,
+   * so a step never states a condition the probe has not confirmed (#517). */
+  blockedLead?: string;
 }
 
 export const STEPS: OnboardingStep[] = [
@@ -56,6 +59,9 @@ export const STEPS: OnboardingStep[] = [
     label: "Instruments",
     title: "A quick look at your instruments.",
     lead:
+      "The studio runs locally. A model is connected, so the copilot can answer; " +
+      "everything else works by hand.",
+    blockedLead:
       "The studio runs locally. " +
       blockedReason("endpoint-model").sentence +
       " Everything else works by hand.",

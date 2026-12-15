@@ -1,10 +1,11 @@
 import {
+  DEVICE_ONLY_REASON,
   LOCAL_EVICTION_REASON,
   LOCAL_SESSION_ONLY_REASON,
   groupCapabilities,
   type Capability,
 } from "../../../bff/capabilities/registry";
-import { blockedReason } from "../../../lib/blockedReason";
+import { HOST_POLICY_PREFIX, blockedReason } from "../../../lib/blockedReason";
 import type { ConnectorListItem, ConnectorPreset, StudioConfig, StudioError } from "../../../types";
 import { FailurePanel } from "../../FailurePanel";
 import { StatusDot } from "../../status/StatusDot";
@@ -44,8 +45,8 @@ function specificReason(capability: Capability): string | null {
   if (
     reason === LOCAL_SESSION_ONLY_REASON ||
     reason === LOCAL_EVICTION_REASON ||
-    reason?.startsWith("This hosted page can only call approved model providers.") ||
-    reason?.startsWith("This endpoint is on your machine.")
+    reason?.startsWith(HOST_POLICY_PREFIX) ||
+    reason?.startsWith(DEVICE_ONLY_REASON)
   ) {
     return reason;
   }
@@ -169,39 +170,39 @@ export function ConnectionsSection({
         <div key={group.id}>
           <h4 className="settings__title">{group.label}</h4>
           <ul className="connection-list">
-        {group.items.map((capability) => {
-          const isSidecarOptional = capability.id.startsWith("sidecar-");
-          const tone =
-            capability.status === "available"
-              ? "ok"
-              : isSidecarOptional
-                ? "unknown"
-                : "warn";
-          const statusLabel =
-            capability.status === "available"
-              ? "available"
-              : capability.status === "unknown"
-                ? "configured, not checked"
-                : isSidecarOptional
-                  ? "optional (local service)"
-                  : "unavailable";
-          const rowSpecificReason = specificReason(capability);
-          return (
-            <li key={capability.id}>
-              <StatusDot tone={tone} />
-              <span>{capability.label}</span>
-              <span className="connection-list__value">
-                {statusLabel}
-                {capability.status !== "available" || rowSpecificReason !== null ? (
-                  <span className="connection-list__blocked">
-                    {" "}
-                    — {rowSpecificReason ?? blockedReason(capability.id).sentence}
+            {group.items.map((capability) => {
+              const isSidecarOptional = capability.id.startsWith("sidecar-");
+              const tone =
+                capability.status === "available"
+                  ? "ok"
+                  : isSidecarOptional
+                    ? "unknown"
+                    : "warn";
+              const statusLabel =
+                capability.status === "available"
+                  ? "available"
+                  : capability.status === "unknown"
+                    ? "configured, not checked"
+                    : isSidecarOptional
+                      ? "optional (local service)"
+                      : "unavailable";
+              const rowSpecificReason = specificReason(capability);
+              return (
+                <li key={capability.id}>
+                  <StatusDot tone={tone} />
+                  <span>{capability.label}</span>
+                  <span className="connection-list__value">
+                    {statusLabel}
+                    {capability.status !== "available" || rowSpecificReason !== null ? (
+                      <span className="connection-list__blocked">
+                        {" "}
+                        — {rowSpecificReason ?? blockedReason(capability.id).sentence}
+                      </span>
+                    ) : null}
                   </span>
-                ) : null}
-              </span>
-            </li>
-          );
-        })}
+                </li>
+              );
+            })}
           </ul>
         </div>
       ))}
