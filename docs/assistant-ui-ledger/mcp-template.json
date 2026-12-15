@@ -1,0 +1,8 @@
+{
+  "capability": "`mcp` template",
+  "group": "templates",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "MCP-only template. The Studio is an MCP *client*, not an MCP server surface; this template is the wrong shape."
+}

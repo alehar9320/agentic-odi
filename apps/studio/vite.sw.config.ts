@@ -19,6 +19,9 @@ const PRECACHE_EXTENSIONS = new Set([
   ".svg",
   ".ico",
   ".webmanifest",
+  // The display face is self-hosted (#734) so the shell renders its headings
+  // offline; without this the fallback serif is all a cold start can show.
+  ".woff2",
 ]);
 
 /**
@@ -39,7 +42,11 @@ function collectPrecacheUrls(root: string, dir = root): string[] {
     }
     const dot = entry.name.lastIndexOf(".");
     const extension = dot === -1 ? "" : entry.name.slice(dot);
-    if (!PRECACHE_EXTENSIONS.has(extension) || entry.name === "sw.js") {
+    if (
+      !PRECACHE_EXTENSIONS.has(extension) ||
+      entry.name === "sw.js" ||
+      /^webllm-[A-Za-z0-9_-]+\.js$/.test(entry.name)
+    ) {
       continue;
     }
     urls.push(`/${relative(root, full).split(sep).join("/")}`);

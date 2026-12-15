@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
-import { RECORD_SECTIONS, score, text, type RecordKind, type RecordRow } from "../../lib/records";
+import {
+  RECORD_SECTIONS,
+  recordTitle,
+  score,
+  text,
+  type RecordKind,
+  type RecordRow,
+} from "../../lib/records";
 import { useStudio } from "../../state/StudioContext";
 
 /**
@@ -253,13 +260,18 @@ export function RecordDetail({ row, rows, onFilter, onClose }: RecordDetailProps
                 type="button"
                 className="records__parent"
                 key={parentId}
+                title={parentId}
                 onClick={() => onFilter(parentId)}
               >
-                {labelFor(parent.kind)} {parentId}
+                {labelFor(parent.kind)} {recordTitle(parent)}
               </button>
             ) : (
-              <span className="records__parent records__parent--absent" key={parentId}>
-                {parentId}
+              <span
+                className="records__parent records__parent--absent"
+                key={parentId}
+                title={parentId}
+              >
+                —
               </span>
             );
           })}

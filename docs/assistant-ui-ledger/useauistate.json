@@ -1,0 +1,8 @@
+{
+  "capability": "`useAuiState`",
+  "group": "state-hooks-and-utilities",
+  "status": "Adopted",
+  "file": "apps/studio/src/components/chat/Conversation.tsx",
+  "delivered": "#238",
+  "notes": "Read across the transcript and composer."
+}

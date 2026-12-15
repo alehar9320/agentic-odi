@@ -148,11 +148,17 @@ def objectives_from_v2mom(v2mom: V2MOM | None) -> list[Objective]:
     if v2mom is None:
         return []
     objectives: list[Objective] = []
+    seen: set[str] = set()
     for attribute, field_name in OBJECTIVE_FIELDS:
         for text in getattr(v2mom, attribute):
             stripped = text.strip()
-            if stripped:
-                objectives.append(Objective(field=field_name, text=stripped))
+            if not stripped:
+                continue
+            objective = Objective(field=field_name, text=stripped)
+            if objective.key in seen:
+                continue
+            seen.add(objective.key)
+            objectives.append(objective)
     return objectives
 
 

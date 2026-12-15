@@ -1,0 +1,8 @@
+{
+  "capability": "`unstable_useTriggerPopoverAriaProps` / `unstable_useComposerInput` / `unstable_useComposerRunStartFocusGuard`",
+  "group": "state-hooks-and-utilities",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Trigger ARIA, input-state, and focus-guard hooks exported in `0.15.37`; evaluate alongside `ComposerPrimitive.TriggerPopover` rather than hand-maintaining popover ARIA attributes."
+}
