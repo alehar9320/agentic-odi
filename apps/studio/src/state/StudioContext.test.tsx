@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The browser BFF is the first-run answer path, and it lives in IndexedDB.
 import "fake-indexeddb/auto";
 
-import { SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/session";
+import { CONVERSATION_KEY, SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/session";
 import { queuedUserMessage } from "../assistant/queue";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { getStudioBff } from "../bff/index";
@@ -17,7 +17,8 @@ import {
 } from "../test/renderCounts";
 import type { StudioContextValue } from "./StudioContext";
 import { SETTINGS_KEY } from "./settings/SettingsContext";
-import { StudioProvider, useStudio } from "./StudioContext";
+import { StudioProvider, useStudio, writeReceipt } from "./StudioContext";
+import { LOCAL_BOARD_NOTE } from "../lib/canvasProvenance";
 import { useToasts } from "./notices/NoticesContext";
 import { PROBE_BASE_MS, PROBE_JITTER, PROBE_SETTINGS_DEBOUNCE_MS } from "./scheduleProbe";
 
@@ -127,6 +128,7 @@ let catalogFetches = 0;
 let featuredFetches = 0;
 let capabilityProbes = 0;
 let approvalCalls: Record<string, unknown>[] = [];
+let scoreCalls: unknown[] = [];
 let headPatches: Record<string, unknown>[] = [];
 /** When true, a memory write never reaches the sidecar and falls to the BFF. */
 let memoryWriteFails = false;
@@ -134,6 +136,11 @@ let renamePatches: Record<string, unknown>[] = [];
 /** When true, the conversation PATCH route answers 503 so a rename fails. */
 let renameFails = false;
 let conversationCreates = 0;
+/** When true, a conversation DELETE stays in flight until the test releases it. */
+let conversationDeleteHangs = false;
+let releaseConversationDelete: (() => void) | null = null;
+let activeConversationPreference: string | null = null;
+let latestConversationFetches = 0;
 /** When true, the canvas/evidence write routes answer 503 with no structured error. */
 let writeFails = false;
 
@@ -308,6 +315,22 @@ function route(
     }
     return json({ jobs: [], steps: [], outcomes: [], source: "local", ...canvasRecords });
   }
+  if (url.startsWith("/api/outcomes/score-batch")) {
+    scoreCalls.push(JSON.parse(String(init?.body ?? "[]")));
+    const [item] = JSON.parse(String(init?.body ?? "[]")) as Record<string, unknown>[];
+    return json({
+      ok: true,
+      results: [
+        {
+          outcome_id: item.outcome_id,
+          importance: item.importance,
+          satisfaction: item.satisfaction,
+          ok: true,
+          outcome: { id: item.outcome_id },
+        },
+      ],
+    });
+  }
   if (writeFails && isCanvasWrite(url, init?.method)) {
     return new Response(JSON.stringify({ detail: "Sidecar unreachable" }), {
       status: 503,
@@ -343,7 +366,14 @@ function route(
     }
     return json({ observations: [OBSERVATION] });
   }
+  if (url === "/api/session/conversation") {
+    if (init?.method === "PUT") {
+      activeConversationPreference = (JSON.parse(String(init.body)) as { conversation_id: string | null }).conversation_id;
+    }
+    return json({ conversation_id: activeConversationPreference });
+  }
   if (url === "/api/conversations/latest") {
+    latestConversationFetches += 1;
     return json({
       conversation: CONVERSATION,
       turns: [
@@ -368,6 +398,14 @@ function route(
     approvalCalls.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
     return json({ ok: true, id: url.split("/").pop() });
   }
+  if (init?.method === "DELETE" && url.startsWith("/api/conversations/")) {
+    if (conversationDeleteHangs) {
+      return new Promise<Response>((resolve) => {
+        releaseConversationDelete = () => resolve(json({ ok: true }));
+      });
+    }
+    return json({ ok: true });
+  }
   if (init?.method === "PATCH" && url.startsWith("/api/conversations/")) {
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     if ("title" in body) {
@@ -384,7 +422,13 @@ function route(
     }
     return json({ conversation: CONVERSATION });
   }
-  if (url === "/api/conversations/c-1/tree") {
+  if (url.startsWith("/api/conversations/") && url.endsWith("/tree")) {
+    if (url !== "/api/conversations/c-1/tree") {
+      return new Response(JSON.stringify({ detail: "Conversation not found" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     return json({
       conversation: CONVERSATION,
       messages: [
@@ -468,6 +512,11 @@ function route(
   return json({});
 }
 
+afterEach(() => {
+  activeConversationPreference = null;
+  latestConversationFetches = 0;
+});
+
 describe("StudioContext memory and resume", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -483,6 +532,8 @@ describe("StudioContext memory and resume", () => {
     llmHealthFetches = 0;
     approvalCalls = [];
     headPatches = [];
+    activeConversationPreference = null;
+    latestConversationFetches = 0;
     memoryWriteFails = false;
     renamePatches = [];
     renameFails = false;
@@ -514,6 +565,63 @@ describe("StudioContext memory and resume", () => {
     );
 
     expect(result.current.focusedSubject).toEqual({ kind: "outcome", id: "O-9" });
+  });
+
+  it("opens the subject a shared address names, not only its lens", () => {
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({
+        schema_version: SESSION_SCHEMA_VERSION,
+        job_id: null,
+        step_id: null,
+        outcome_id: "O-9",
+      }),
+    );
+    window.history.replaceState({}, "", "/t/c-1/landscape/outcome/O-12");
+
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+
+    // The address wins over the stored session: the link names O-12.
+    expect(result.current.focusedSubject).toEqual({ kind: "outcome", id: "O-12" });
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}")).toMatchObject({
+      outcome_id: "O-12",
+    });
+  });
+
+  it("restores an evidence subject on back/forward", () => {
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+
+    act(() => {
+      window.history.replaceState({}, "", "/t/c-1/evidence/evidence/ev-7");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    expect(result.current.focusedSubject).toEqual({ kind: "evidence", id: "ev-7" });
+    expect(result.current.focusedEvidenceId).toBe("ev-7");
+  });
+
+  it("clears the remembered conversation when the session is cleared", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    act(() => result.current.clearFocus());
+
+    await waitFor(() => expect(activeConversationPreference).toBeNull());
+    expect(localStorage.getItem(CONVERSATION_KEY)).toBeNull();
   });
 
   it("remembers the subject the user navigates to", () => {
@@ -680,6 +788,48 @@ describe("StudioContext memory and resume", () => {
     expect(result.current.memory.map((item) => item.text)).toEqual([
       "Accountable for activation.",
     ]);
+  });
+
+  it("restores the stored thread without asking for the latest one", async () => {
+    localStorage.setItem(CONVERSATION_KEY, "c-1");
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+    expect(result.current.messages.map((message) => message.content)).toEqual([
+      "I own activation.",
+      "Tell me more.",
+    ]);
+    expect(latestConversationFetches).toBe(0);
+  });
+
+  it("uses the sidecar preference when browser storage is empty", async () => {
+    activeConversationPreference = "c-1";
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+    expect(latestConversationFetches).toBe(0);
+  });
+
+  it("silently falls back when the stored conversation was deleted", async () => {
+    localStorage.setItem(CONVERSATION_KEY, "c-deleted");
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+    expect(latestConversationFetches).toBe(1);
+    await waitFor(() => expect(localStorage.getItem(CONVERSATION_KEY)).toBe("c-1"));
+    expect(result.current.messages.some((message) => message.role === "notice")).toBe(false);
+  });
+
+  it("persists the conversation that answered the user's message", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.sendMessage("hello");
+    });
+
+    await waitFor(() => expect(localStorage.getItem(CONVERSATION_KEY)).toBe("c-2"));
+    await waitFor(() => expect(activeConversationPreference).toBe("c-2"));
   });
 
   it("loads the history list on boot, newest first", async () => {
@@ -2472,6 +2622,8 @@ describe("StudioContext startNewThread (#319)", () => {
     renamePatches = [];
     renameFails = false;
     conversationCreates = 0;
+    conversationDeleteHangs = false;
+    releaseConversationDelete = null;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)),
@@ -2523,6 +2675,36 @@ describe("StudioContext startNewThread (#319)", () => {
     expect(handle).toBeNull();
     expect(harness.result.current.messages).toEqual(before);
     expect(harness.result.current.streaming).toBe(true);
+
+    await act(async () => {
+      releaseChat?.();
+    });
+  });
+
+  it("stops the reply before it asks the sidecar to delete the thread", async () => {
+    const harness = await booted();
+    chatHangs = true;
+    await act(async () => {
+      void harness.result.current.sendMessage("How many jobs?");
+    });
+    expect(harness.result.current.streaming).toBe(true);
+
+    conversationDeleteHangs = true;
+    let deleting: Promise<boolean>;
+    await act(async () => {
+      deleting = harness.result.current.deleteConversation("c-1");
+    });
+
+    // The delete is still in flight, and the reply is already stopped: a turn
+    // that arrived now would land in a conversation that is about to be gone.
+    expect(releaseConversationDelete).not.toBeNull();
+    expect(harness.result.current.streaming).toBe(false);
+
+    await act(async () => {
+      releaseConversationDelete?.();
+      await deleting;
+    });
+    expect(harness.result.current.conversationId).toBeNull();
 
     await act(async () => {
       releaseChat?.();
@@ -3176,7 +3358,9 @@ describe("Studio render budget (#502)", () => {
   // into five renders of the banner area.
   const STREAM_BUDGET = { banners: 2, composer: 5, landscape: 2, rail: 2 };
   const TYPING_BUDGET = { banners: 0, composer: 40, landscape: 0, rail: 0 };
-  const HEALTH_BUDGET = { banners: 5, composer: 1, landscape: 1, rail: 1 };
+  // An unhealthy model raises no banner (#507), so a health poll no longer
+  // repaints the banner surface; the 5 it used to record were that strip.
+  const HEALTH_BUDGET = { banners: 1, composer: 1, landscape: 1, rail: 1 };
 
   it("streams forty deltas within its budget", async () => {
     chatStream = streamOfDeltas(40);
@@ -3646,5 +3830,152 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+  });
+});
+
+describe("StudioContext scoring", () => {
+  beforeEach(() => {
+    bootCorrupt = false;
+    localStorage.clear();
+    chatBody = null;
+    chatStream = null;
+    chatFailure = null;
+    chatAttempts = 0;
+    chatAborts = false;
+    canvasFails = false;
+    connectorFetches = 0;
+    llmTransportFails = false;
+    llmHealthFetches = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)),
+    );
+    scoreCalls = [];
+    approvalCalls = [];
+    headPatches = [];
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("scores one outcome through the shared batch endpoint", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    let item: Awaited<ReturnType<typeof result.current.scoreOutcome>> | undefined;
+    await act(async () => {
+      item = await result.current.scoreOutcome({
+        outcome_id: "O-101",
+        importance: 9,
+        satisfaction: 3,
+      });
+    });
+
+    expect(item?.ok).toBe(true);
+    // One item per call: the same endpoint the CLI's `odi score` writes through.
+    expect(scoreCalls).toEqual([
+      [{ outcome_id: "O-101", importance: 9, satisfaction: 3 }],
+    ]);
+  });
+
+  it("carries a null pair so an unscored outcome can be restored", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    await act(async () => {
+      await result.current.scoreOutcome({
+        outcome_id: "O-101",
+        importance: null,
+        satisfaction: null,
+      });
+    });
+
+    expect(scoreCalls).toEqual([[{ outcome_id: "O-101", importance: null, satisfaction: null }]]);
+  });
+});
+
+describe("writeReceipt (#519)", () => {
+  it("repeats the session-only warning on an acknowledged write", () => {
+    expect(writeReceipt({ id: "j-1" }, "Job created: X", true)).toBe(
+      "Job created: X (This session only — export before closing.)",
+    );
+  });
+
+  it("repeats the session-only warning on a pending write", () => {
+    expect(writeReceipt({ pending: true }, "Job created: X", true)).toBe(
+      "Saved on this device · will sync (This session only — export before closing.)",
+    );
+  });
+
+  it("leaves receipts unchanged when the store is durable", () => {
+    expect(writeReceipt({ id: "j-1" }, "Job created: X")).toBe("Job created: X");
+    expect(writeReceipt({ pending: true }, "Job created: X")).toBe(
+      "Saved on this device · will sync",
+    );
+  });
+});
+
+describe("StudioContext when the board is kept in this browser", () => {
+  /**
+   * The board reports where it lives through `source`. The local BFF answers
+   * "browser"; the sidecar answers "mcp", or "local" for its own repository. A
+   * receipt that just says "saved" promises a server that isn't there, so the
+   * browser-kept case must name the store — and every other case must keep its
+   * old, truthful copy.
+   */
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({ jobs: [], steps: [], outcomes: [], source: "browser" });
+        }
+        return route(input, init);
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("tells the visitor which store kept their write", async () => {
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+    expect(result.current.boardStoredLocally).toBe(true);
+
+    let jobId = "";
+    await act(async () => {
+      jobId =
+        (await result.current.createJob({
+          name: "Get a service from commit to production",
+        })) ?? "";
+    });
+    await act(async () => {
+      await result.current.addOutcome({
+        job_id: jobId,
+        statement: "Minimize the time from merge to production",
+        importance: 9,
+        satisfaction: 3,
+      });
+    });
+
+    const receipts = result.current.toasts.map((toast) => toast.message).join("\n");
+    // "Saved" is not enough on a deployment with no server: a person who later
+    // opens the studio on another machine needs to know the board they wrote is
+    // the one they are standing at.
+    expect(receipts).toContain("Job created: Get a service from commit to production");
+    expect(receipts).toContain(LOCAL_BOARD_NOTE);
+    expect((receipts.match(/Saved in this browser\./g) ?? []).length).toBe(2);
   });
 });

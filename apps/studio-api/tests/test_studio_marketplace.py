@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import pytest
 from agentic_odi_connectors.marketplace import (
+    PRESETS,
     MarketplaceListing,
     MarketplaceService,
     MarketplaceUnavailable,
+    listing_from_preset,
 )
 from agentic_odi_core import InMemoryRepository
 from agentic_odi_studio_api.app import create_app
@@ -100,6 +102,27 @@ def test_search_area_filter_excludes_non_matching(tmp_path) -> None:
 
     # Registry listings carry no area, so a strict area filter yields nothing.
     assert data["listings"] == []
+
+
+def test_search_area_filter_applies_before_limit() -> None:
+    def _listing(listing_id: str, area: str) -> MarketplaceListing:
+        item = listing_from_preset(PRESETS[0])
+        item.id = listing_id
+        item.area = area
+        return item
+
+    all_listings = [_listing(f"a{i}", "alpha") for i in range(6)] + [
+        _listing(f"b{i}", "beta") for i in range(6)
+    ]
+
+    class _FakeService:
+        def search(self, query: str = "", limit: int = 50):
+            return all_listings[:limit], False
+
+    marketplace = StudioMarketplace(service=_FakeService())  # type: ignore[arg-type]
+    found, _ = marketplace.search("", area="beta", limit=6)
+
+    assert [item.id for item in found] == [f"b{i}" for i in range(6)]
 
 
 def test_featured_returns_editor_picks(tmp_path) -> None:

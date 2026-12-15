@@ -71,3 +71,14 @@ def test_invalid_sample_count_fails() -> None:
 def test_percentile_interpolates_linearly() -> None:
     assert percentile([1.0, 2.0, 3.0, 4.0], 0.5) == 2.5
     assert percentile([5.0], 0.9) == 5.0
+
+
+@pytest.mark.parametrize("fraction", [-0.5, -1.0, 1.5, float("nan"), float("inf"), float("-inf")])
+def test_percentile_rejects_out_of_domain_fractions(fraction: float) -> None:
+    with pytest.raises(ValidationError, match="fraction"):
+        percentile([1.0, 2.0, 3.0], fraction)
+
+
+def test_percentile_boundary_fractions_are_the_extremes() -> None:
+    assert percentile([1.0, 2.0, 3.0], 0.0) == 1.0
+    assert percentile([1.0, 2.0, 3.0], 1.0) == 3.0

@@ -13,6 +13,7 @@ from pr_guards import (
     changed_files_from_status,
     check_deletions,
     check_diff_budget,
+    check_ephemeral_artifacts,
     check_freshness,
     guard_diff_shape,
     is_generated,
@@ -72,6 +73,63 @@ def test_missing_release_is_reported_as_unreleased() -> None:
 
     assert len(errors) == 1
     assert "unreleased" in errors[0]
+
+
+# --- Gate 1b: ephemeral AI specs & plans (ADR-0013) --------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/superpowers/specs/2026-12-12-foo-design.md",
+        "docs/superpowers/plans/2026-12-12-foo.md",
+        ".superpowers/specs/2026-12-12-foo-design.md",
+        ".superpowers/sdd/plan/progress.md",
+    ],
+)
+def test_committing_an_ephemeral_spec_or_plan_fails(path: str) -> None:
+    errors = check_ephemeral_artifacts([path])
+
+    assert len(errors) == 1
+    assert path in errors[0]
+    assert "ADR-0013" in errors[0]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/superpowers/freebuff-setup.md",
+        "docs/architecture/adr/0013-ephemeral-specs-stay-out-of-git.md",
+        "docs/architecture/architecture-critique-2026-10-31.md",
+        "packages/core/src/agentic_odi_core/models.py",
+    ],
+)
+def test_durable_docs_and_source_files_pass_ephemeral_check(path: str) -> None:
+    assert check_ephemeral_artifacts([path]) == []
+
+
+def test_guard_diff_shape_blocks_added_ephemeral_specs() -> None:
+    result = guard_diff_shape(
+        deleted=[],
+        numstat={"docs/superpowers/specs/2026-12-12-foo-design.md": (42, 0)},
+        allowlist=[],
+        config=GuardConfig(),
+        release_lookup=_release,
+        added=["docs/superpowers/specs/2026-12-12-foo-design.md"],
+    )
+
+    assert result.failed
+    assert any("2026-12-12-foo-design.md" in err for err in result.errors)
+
+
+def test_deleting_ephemeral_specs_is_excluded_from_code_deletion_budget() -> None:
+    numstat = {
+        "docs/superpowers/specs/old-design.md": (0, 5000),
+        "docs/superpowers/plans/old-plan.md": (0, 5000),
+        "a.py": (1, 1),
+    }
+
+    assert check_diff_budget(numstat, GuardConfig(max_deletions=1000)) == []
 
 
 # --- Gate 2: diff size -------------------------------------------------------
@@ -250,6 +308,18 @@ def test_parse_name_status_handles_renames() -> None:
     parsed = parse_name_status("R100\told.py\tnew.py\n")
 
     assert parsed == [("R100", "new.py", "old.py")]
+
+
+def test_parse_name_status_decodes_c_quoted_non_ascii_paths() -> None:
+    raw = 'A\t"docs/superpowers/specs/caf\\303\\251.md"\n'
+    parsed = parse_name_status(raw)
+    assert parsed == [("A", "docs/superpowers/specs/café.md", None)]
+
+    added_paths = [path for _status, path, _old in parsed]
+    errors = check_ephemeral_artifacts(added_paths)
+    assert len(errors) == 1
+    assert "café.md" in errors[0]
+    assert "ADR-0013" in errors[0]
 
 
 def test_parse_numstat_handles_binary_files() -> None:
@@ -533,6 +603,17 @@ def test_a_hardcoded_measurement_string_warns() -> None:
     assert "measurement" in warnings[0].lower()
 
 
+def test_a_colocated_js_test_is_excluded_from_the_fabrication_guard() -> None:
+    # ``*.test.tsx`` / ``*.spec.ts`` are tests even without a ``tests/`` folder,
+    # so a fixture string like "76 days ago" is not a fabricated measurement.
+    lines = [
+        ("apps/studio/src/ui/UiRenderer.test.tsx", 481, 'expect(getByText("76 days ago"))'),
+        ("apps/studio/src/ui/UiRenderer.spec.ts", 12, 'expect(getByText("3 users"))'),
+    ]
+
+    assert check_fabrication(lines) == []
+
+
 def test_a_new_todo_warns() -> None:
     warnings = check_fabrication([("apps/core/x.py", 1, "# TODO: wire this up")])
 
@@ -685,6 +766,10 @@ def test_the_allowlist_only_approves_reviewed_deletions() -> None:
         approved.setdefault(entry["issue"], set()).add(entry["path"])
 
     assert approved == {
+        13: {
+            "docs/superpowers/plans/*",
+            "docs/superpowers/specs/*",
+        },
         264: {
             "apps/studio/src/components/Toasts.test.tsx",
             "apps/studio/src/components/Toasts.tsx",

@@ -8,13 +8,23 @@ const manifest: UiCatalogManifest = catalogManifest();
 const DOMAIN_CARDS = [
   "outcome-card",
   "opportunity-board",
+  "opportunity-brief",
+  "outcome-compare",
+  "roadmap",
   "impact-simulation",
   "evidence-quote",
   "job-map",
+  "theme-tree",
   "opportunity-thesis",
   "decision-record",
+  "decision-memo",
+  "decision-review",
+  "bet",
+  "segment-profile",
   "segment-card",
   "strategy-card",
+  "batch-scoring",
+  "candidate-queue",
   "finding-card",
 ];
 
