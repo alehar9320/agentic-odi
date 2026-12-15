@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import "fake-indexeddb/auto";
 import { openDB } from "idb";
 
+import { StorageFullError } from "../errors";
 import { IndexedDbLocalStore } from "./indexedDbStore";
 import {
   BACKFILL_IDENTITY,
@@ -66,6 +67,18 @@ describe("IndexedDbLocalStore", () => {
     const jobs = await next.listJobs();
     expect(jobs).toHaveLength(1);
     expect(jobs[0].name).toBe("Job");
+    next.close();
+  });
+
+  it("persists session preferences across store instances", async () => {
+    const first = await makeStore();
+    await first.setPreference("active_conversation_id", "c-1");
+    first.close();
+
+    const next = await makeStore();
+    expect(await next.getPreference("active_conversation_id")).toBe("c-1");
+    await next.setPreference("active_conversation_id", null);
+    expect(await next.getPreference("active_conversation_id")).toBeNull();
     next.close();
   });
 
@@ -192,6 +205,7 @@ describe("IndexedDbLocalStore", () => {
 
   it("snapshots and restores the whole workspace across store instances", async () => {
     const first = await makeStore();
+    await first.setPreference("active_conversation_id", "c-1");
     await first.putJob({
       id: "j-1",
       name: "Job A",
@@ -229,6 +243,7 @@ describe("IndexedDbLocalStore", () => {
       importance_n: null,
       satisfaction_n: null,
       note: null,
+      score_method: "estimate",
     });
     await first.appendTurn({
       conversation_id: "c-1",
@@ -243,6 +258,7 @@ describe("IndexedDbLocalStore", () => {
 
     const second = await makeStore();
     await second.restore(snapshot);
+    expect(await second.getPreference("active_conversation_id")).toBe("c-1");
     const jobs = await second.listJobs();
     expect(jobs.map((j) => j.name)).toEqual(["Job A"]);
     const outcomes = await second.listOutcomes();
@@ -255,6 +271,55 @@ describe("IndexedDbLocalStore", () => {
     const history = await second.listScoreSnapshots("o-1");
     expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
     second.close();
+  });
+
+  it("keeps the stored work when a restore is refused partway through the refill", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "j-keep",
+      name: "Job A",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+
+    //: The clears and the refill share one transaction, so a refused write
+    //: aborts both: the clears roll back instead of leaving an empty workspace.
+    const put = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(function (this: IDBObjectStore) {
+        this.transaction.abort();
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      });
+    const incoming = {
+      version: 1,
+      jobs: [
+        {
+          id: "j-new",
+          name: "Job B",
+          description: "",
+          seq: 1,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [],
+      turns: [],
+    };
+
+    await expect(store.restore(incoming)).rejects.toBeInstanceOf(StorageFullError);
+    put.mockRestore();
+    //: The abort is settled on the task queue, after the rejection is seen.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const jobs = await store.listJobs();
+    expect(jobs.map((job) => job.id)).toEqual(["j-keep"]);
+    store.close();
   });
 
   it("migrates a seeded v1 database to the current version with every row and the schema intact", async () => {
@@ -614,3 +679,77 @@ function expectedSchema() {
     },
   ];
 }
+
+describe("IndexedDbLocalStore persistence ask (#519)", () => {
+  const job: StoredJob = {
+    id: "j-1",
+    name: "Job",
+    description: "",
+    seq: 1,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+
+  function stubStorage(value: unknown): () => void {
+    const original = Object.getOwnPropertyDescriptor(navigator, "storage");
+    Object.defineProperty(navigator, "storage", { configurable: true, value });
+    return () => {
+      if (original) {
+        Object.defineProperty(navigator, "storage", original);
+      } else {
+        Object.defineProperty(navigator, "storage", {
+          configurable: true,
+          writable: true,
+          value: undefined,
+        });
+      }
+    };
+  }
+
+  it("asks the browser to keep its data once, after the first successful write", async () => {
+    const persist = vi.fn(async () => true);
+    const restore = stubStorage({ persist, persisted: async () => true });
+    try {
+      const store = await makeStore();
+      await store.putJob(job);
+      await store.putJob({ ...job, id: "j-2" });
+      store.close();
+
+      expect(persist).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it("still writes when asking for persistence is refused", async () => {
+    const persist = vi.fn(async () => {
+      throw new Error("denied");
+    });
+    const restore = stubStorage({ persist, persisted: async () => false });
+    try {
+      const store = await makeStore();
+      await store.putJob(job);
+      const jobs = await store.listJobs();
+      store.close();
+
+      expect(jobs).toHaveLength(1);
+      expect(persist).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it("writes normally when the browser has no storage manager to ask", async () => {
+    const restore = stubStorage(undefined);
+    try {
+      const store = await makeStore();
+      await store.putJob(job);
+      const jobs = await store.listJobs();
+      store.close();
+
+      expect(jobs).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+});

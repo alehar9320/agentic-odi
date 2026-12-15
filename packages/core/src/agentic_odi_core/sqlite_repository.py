@@ -6,6 +6,8 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 from agentic_odi_core.errors import ConflictError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.events import DEFAULT_DEVICE, DEFAULT_WORKSPACE, Event
+from agentic_odi_core.funnel import FUNNEL_EVENT, FUNNEL_RESET
 from agentic_odi_core.intent_store import IntentStore
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
@@ -21,12 +24,14 @@ from agentic_odi_core.models import (
     V2MOM,
     Alternative,
     AlternativeLink,
+    Bet,
     BetRecord,
     Brief,
     CandidateSolution,
     CandidateStatus,
     Conversation,
     CustomerOutcome,
+    Decision,
     DecisionRecord,
     Evidence,
     ExtractedCandidate,
@@ -47,6 +52,8 @@ from agentic_odi_core.models import (
     Strategy,
     Study,
     SurveyInputSet,
+    Theme,
+    parse_iso_timestamp,
 )
 from agentic_odi_core.paths import default_odi_db_path
 from agentic_odi_core.repository import (
@@ -77,6 +84,14 @@ _DERIVED_EVENT_TYPES = frozenset(
         "SIGNAL_DISMISSED",
     }
 )
+
+#: Non-entity events that share the log by design. Funnel analytics are
+#: replayed straight from the store by the funnel reader; repository replay
+#: intentionally does nothing with them (and must not warn -- every CLI
+#: command that syncs would otherwise print it). Both funnel types are listed:
+#: ``FUNNEL_RESET`` is written by ``stats reset``, so leaving it out warns on
+#: an ordinary command and pollutes its output.
+_IGNORED_EVENT_TYPES = frozenset({FUNNEL_EVENT, FUNNEL_RESET})
 
 
 class SQLiteRepository(Repository):
@@ -112,13 +127,15 @@ class SQLiteRepository(Repository):
         self.alternatives: dict[str, Alternative] = {}
         self.alternative_links: dict[tuple[str, str], AlternativeLink] = {}
         self.evidence: dict[str, Evidence] = {}
+        self.decisions: dict[str, Decision] = {}
+        self.bets: dict[str, Bet] = {}
+        self.score_snapshots: list[ScoreSnapshot] = []
         self.extracted_candidates: dict[str, ExtractedCandidate] = {}
-        self.decisions: dict[str, DecisionRecord] = {}
-        self.bets: dict[str, BetRecord] = {}
+        self.decision_records: dict[str, DecisionRecord] = {}
+        self.bet_records: dict[str, BetRecord] = {}
         self.measurements: dict[str, MeasurementRecord] = {}
         self.signals: dict[str, Signal] = {}
         self.scheduled_work: dict[str, ScheduledWork] = {}
-        self.score_snapshots: list[ScoreSnapshot] = []
         self.survey_input_sets: dict[str, SurveyInputSet] = {}
         self.segments: dict[str, Segment] = {}
         self.strategies: dict[str, Strategy] = {}
@@ -134,10 +151,12 @@ class SQLiteRepository(Repository):
         self.quotes: dict[str, InterviewQuote] = {}
         self.outcome_candidates: dict[str, OutcomeCandidate] = {}
         self.links: dict[str, Link] = {}
+        self.themes: dict[str, Theme] = {}
         self._last_event_id = 0
         self._last_input_event_id = 0
         self._legacy_method_ids = set()
         self._method_backfilled_ids = set()
+        self._warned_unknown_event_types: set[str] = set()
         self._warned_merge_drops: set[tuple[str, str, str]] = set()
         for ev in self.store.get_stream(workspace_id=self._workspace_id, replay_order=True):
             self._apply_event(ev)
@@ -192,14 +211,33 @@ class SQLiteRepository(Repository):
             self._merge_updates(self.outcomes, p, Outcome)
         elif et == "CUSTOMER_OUTCOME_CREATED":
             self.customer_outcomes[p["id"]] = CustomerOutcome.model_validate(p)
+        elif et == "DECISION_RECORDED":
+            self.decisions[p["id"]] = Decision.model_validate(p)
+        elif et == "DECISION_UPDATED":
+            self._merge_updates(self.decisions, p, Decision)
+        elif et == "BET_RECORDED":
+            self.bets[p["id"]] = Bet.model_validate(p)
+        elif et == "BET_UPDATED":
+            self._merge_updates(self.bets, p, Bet)
+        elif et == "SEGMENT_CREATED":
+            self.segments[p["id"]] = Segment.model_validate(p)
+        elif et == "SEGMENT_DELETED":
+            segment_id = p["id"]
+            self.segments.pop(segment_id, None)
+            for key in [k for k, v in self.strategies.items() if v.segment_id == segment_id]:
+                del self.strategies[key]
+        elif et == "STRATEGY_RECORDED":
+            self.strategies[p["id"]] = Strategy.model_validate(p)
+        elif et == "SCORE_SNAPSHOT_RECORDED":
+            self.score_snapshots.append(ScoreSnapshot.model_validate(p))
         elif et == "EVIDENCE_CREATED":
             self.evidence[p["id"]] = Evidence.model_validate(p)
         elif et == "EXTRACTED_CANDIDATE_CREATED":
             self.extracted_candidates[p["id"]] = ExtractedCandidate.model_validate(p)
         elif et == "DECISION_CREATED":
-            self.decisions[p["id"]] = DecisionRecord.model_validate(p)
+            self.decision_records[p["id"]] = DecisionRecord.model_validate(p)
         elif et == "BET_CREATED":
-            self.bets[p["id"]] = BetRecord.model_validate(p)
+            self.bet_records[p["id"]] = BetRecord.model_validate(p)
         elif et == "MEASUREMENT_CREATED":
             self.measurements[p["id"]] = MeasurementRecord.model_validate(p)
         elif et == "SCORE_SNAPSHOT_RECORDED":
@@ -271,6 +309,20 @@ class SQLiteRepository(Repository):
                     current = record.model_dump(exclude_unset=True)
                     current.update(updates)
                     self.evidence[key] = Evidence.model_validate(current)
+            #: The PR's decisions and bets hang off the removed job's outcomes,
+            #: so they cascade; the evidence rows stay, unlinked.
+            for key in [k for k, v in self.decisions.items() if v.job_id == job_id]:
+                del self.decisions[key]
+            for key in [
+                k
+                for k, v in self.bets.items()
+                if v.decision_id not in self.decisions or v.outcome_id not in self.outcomes
+            ]:
+                del self.bets[key]
+            self.score_snapshots = [
+                s for s in self.score_snapshots if s.outcome_id in self.outcomes
+            ]
+
             self._drop_orphan_survey_input_sets()
             for key in [k for k, v in self.interviews.items() if v.job_id == job_id]:
                 del self.interviews[key]
@@ -283,8 +335,9 @@ class SQLiteRepository(Repository):
         elif et == "STEP_DELETED":
             step_id = p["id"]
             self.steps.pop(step_id, None)
-            for key in [k for k, v in self.outcomes.items() if v.step_id == step_id]:
-                del self.outcomes[key]
+            step_outcome_ids = {k for k, v in self.outcomes.items() if v.step_id == step_id}
+            for key in step_outcome_ids:
+                self.outcomes.pop(key, None)
             for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
                 del self.customer_outcomes[key]
             for key in [k for k, v in self.extracted_candidates.items() if v.step_id == step_id]:
@@ -326,12 +379,12 @@ class SQLiteRepository(Repository):
             self.extracted_candidates.pop(p["id"], None)
         elif et == "DECISION_DELETED":
             decision_id = p["id"]
-            self.decisions.pop(decision_id, None)
-            for key in [k for k, v in self.bets.items() if v.decision_id == decision_id]:
-                del self.bets[key]
+            self.decision_records.pop(decision_id, None)
+            for key in [k for k, v in self.bet_records.items() if v.decision_id == decision_id]:
+                del self.bet_records[key]
         elif et == "BET_DELETED":
             bet_id = p["id"]
-            self.bets.pop(bet_id, None)
+            self.bet_records.pop(bet_id, None)
             for key in [k for k, v in self.measurements.items() if v.bet_id == bet_id]:
                 del self.measurements[key]
         elif et == "MEASUREMENT_DELETED":
@@ -361,6 +414,17 @@ class SQLiteRepository(Repository):
                 ]
             for candidate_id in candidate_cascade:
                 self.outcome_candidates.pop(candidate_id, None)
+            # Evidence is kept; only its quote pointer is nulled, so a decision
+            # made from the evidence survives the transcript being deleted.
+            evidence_cascade = p.get("cascaded_evidence_ids")
+            if evidence_cascade is None:
+                evidence_cascade = [
+                    k for k, v in self.evidence.items() if v.raw.get("interview_id") == interview_id
+                ]
+            for evidence_id in evidence_cascade:
+                evidence = self.evidence.get(evidence_id)
+                if evidence is not None:
+                    evidence.raw["quote_id"] = None
         elif et == "CANDIDATE_DELETED":
             self.candidates.pop(p["id"], None)
         elif et == "OUTCOME_CANDIDATE_DELETED":
@@ -421,6 +485,46 @@ class SQLiteRepository(Repository):
             self.links[p["id"]] = Link.model_validate(p)
         elif et == "LINK_DELETED":
             self.links.pop(p["id"], None)
+        elif et == "THEME_CREATED":
+            self.themes[p["id"]] = Theme.model_validate(p)
+        elif et == "THEME_UPDATED":
+            self._merge_updates(self.themes, p, Theme)
+        elif et == "THEME_DELETED":
+            self.themes.pop(p["id"], None)
+            for child_id in p.get("reparented", []):
+                child = self.themes.get(child_id)
+                if child is not None:
+                    self.themes[child_id] = child.model_copy(
+                        update={"parent_id": p.get("parent_id")}
+                    )
+            for stripped in list(self.outcomes.values()):
+                if p["id"] in stripped.theme_ids:
+                    self.outcomes[stripped.id] = stripped.model_copy(
+                        update={"theme_ids": [t for t in stripped.theme_ids if t != p["id"]]}
+                    )
+        elif et == "THEME_MEMBERSHIP_CHANGED":
+            member = self.outcomes.get(p["outcome_id"])
+            if member is not None:
+                remaining = [t for t in member.theme_ids if t not in p.get("removed", [])]
+                for theme_id in p.get("added", []):
+                    if theme_id not in remaining:
+                        remaining.append(theme_id)
+                self.outcomes[member.id] = member.model_copy(update={"theme_ids": remaining})
+        elif et in _IGNORED_EVENT_TYPES:
+            pass
+        else:
+            # Forward compatibility: an older binary opening a newer store
+            # skips event types it does not know (pinned semantics) -- but
+            # never silently: warn once per type per instance so the skip
+            # is visible in logs instead of masquerading as a clean replay.
+            if et not in self._warned_unknown_event_types:
+                self._warned_unknown_event_types.add(et)
+                log.warning(
+                    "ignoring unknown event type %r (event id=%s); "
+                    "the store may be ahead of this version",
+                    et,
+                    ev["id"],
+                )
         self._last_event_id = max(self._last_event_id, ev["id"])
         if et not in _DERIVED_EVENT_TYPES:
             self._last_input_event_id = max(self._last_input_event_id, ev["id"])
@@ -432,12 +536,16 @@ class SQLiteRepository(Repository):
         the decision (and everything measured against it) no longer has a
         referent, so it is removed with it rather than left dangling.
         """
-        orphaned = [k for k, d in self.decisions.items() if d.subject_id not in self.outcomes]
+        orphaned = [
+            k for k, d in self.decision_records.items() if d.subject_id not in self.outcomes
+        ]
         for decision_id in orphaned:
-            del self.decisions[decision_id]
-        for key in [k for k, b in self.bets.items() if b.decision_id not in self.decisions]:
-            del self.bets[key]
-        for key in [k for k, m in self.measurements.items() if m.bet_id not in self.bets]:
+            del self.decision_records[decision_id]
+        for key in [
+            k for k, b in self.bet_records.items() if b.decision_id not in self.decision_records
+        ]:
+            del self.bet_records[key]
+        for key in [k for k, m in self.measurements.items() if m.bet_id not in self.bet_records]:
             del self.measurements[key]
 
     def _drop_orphan_survey_input_sets(self) -> None:
@@ -943,6 +1051,107 @@ class SQLiteRepository(Repository):
                 return True
             return False
 
+    def add_decision(self, decision: Decision) -> Decision:
+        with self._lock:
+            self.store.append(
+                "DECISION_RECORDED",
+                decision.model_dump(mode="json"),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return decision
+
+    def get_decision(self, decision_id: str) -> Decision | None:
+        with self._lock:
+            self._sync()
+            return self.decisions.get(decision_id)
+
+    def list_decisions(
+        self, job_id: str, limit: int | None = None, offset: int = 0
+    ) -> list[Decision]:
+        with self._lock:
+            self._sync()
+            items = [d for d in self.decisions.values() if d.job_id == job_id]
+            items.sort(key=lambda d: (parse_iso_timestamp(d.decided_at), d.id))
+            return page(items, limit, offset)
+
+    def update_decision(self, decision_id: str, updates: dict) -> Decision | None:
+        with self._lock:
+            self._sync()
+            if decision_id not in self.decisions:
+                return None
+            payload = {"id": decision_id, "updates": updates}
+            self.store.append(
+                "DECISION_UPDATED",
+                payload,
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return self.decisions.get(decision_id)
+
+    def add_bet(self, bet: Bet) -> Bet:
+        with self._lock:
+            self.store.append(
+                "BET_RECORDED",
+                bet.model_dump(mode="json"),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return bet
+
+    def get_bet(self, bet_id: str) -> Bet | None:
+        with self._lock:
+            self._sync()
+            return self.bets.get(bet_id)
+
+    def list_bets(
+        self,
+        job_id: str | None = None,
+        decision_id: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Bet]:
+        with self._lock:
+            self._sync()
+            items = list(self.bets.values())
+            if job_id is not None:
+                decision_ids = {d.id for d in self.decisions.values() if d.job_id == job_id}
+                items = [b for b in items if b.decision_id in decision_ids]
+            if decision_id is not None:
+                items = [b for b in items if b.decision_id == decision_id]
+            return page(items, limit, offset)
+
+    def update_bet(self, bet_id: str, updates: dict) -> Bet | None:
+        with self._lock:
+            self._sync()
+            if bet_id not in self.bets:
+                return None
+            self.store.append(
+                "BET_UPDATED",
+                {"id": bet_id, "updates": updates},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return self.bets.get(bet_id)
+
+    def delete_segment(self, segment_id: str) -> bool:
+        with self._lock:
+            self._sync()
+            if segment_id not in self.segments:
+                return False
+            self.store.append(
+                "SEGMENT_DELETED",
+                {"id": segment_id},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return True
+
     def add_extracted_candidate(self, candidate: ExtractedCandidate) -> ExtractedCandidate:
         with self._lock:
             self.store.append(
@@ -1095,7 +1304,7 @@ class SQLiteRepository(Repository):
             self._sync()
             return True
 
-    def add_decision(self, decision: DecisionRecord) -> DecisionRecord:
+    def add_decision_record(self, decision: DecisionRecord) -> DecisionRecord:
         with self._lock:
             self.store.append(
                 "DECISION_CREATED",
@@ -1106,22 +1315,22 @@ class SQLiteRepository(Repository):
             self._sync()
             return decision
 
-    def get_decision(self, decision_id: str) -> DecisionRecord | None:
+    def get_decision_record(self, decision_id: str) -> DecisionRecord | None:
         with self._lock:
             self._sync()
-            return self.decisions.get(decision_id)
+            return self.decision_records.get(decision_id)
 
-    def list_decisions(
+    def list_decision_records(
         self, subject_id: str | None = None, limit: int | None = None, offset: int = 0
     ) -> list[DecisionRecord]:
         with self._lock:
             self._sync()
-            items = list(self.decisions.values())
+            items = list(self.decision_records.values())
             if subject_id is not None:
                 items = [d for d in items if d.subject_id == subject_id]
             return page(items, limit, offset)
 
-    def add_bet(self, bet: BetRecord) -> BetRecord:
+    def add_bet_record(self, bet: BetRecord) -> BetRecord:
         with self._lock:
             self.store.append(
                 "BET_CREATED",
@@ -1132,17 +1341,17 @@ class SQLiteRepository(Repository):
             self._sync()
             return bet
 
-    def get_bet(self, bet_id: str) -> BetRecord | None:
+    def get_bet_record(self, bet_id: str) -> BetRecord | None:
         with self._lock:
             self._sync()
-            return self.bets.get(bet_id)
+            return self.bet_records.get(bet_id)
 
-    def list_bets(
+    def list_bet_records(
         self, decision_id: str | None = None, limit: int | None = None, offset: int = 0
     ) -> list[BetRecord]:
         with self._lock:
             self._sync()
-            items = list(self.bets.values())
+            items = list(self.bet_records.values())
             if decision_id is not None:
                 items = [b for b in items if b.decision_id == decision_id]
             return page(items, limit, offset)
@@ -1623,6 +1832,88 @@ class SQLiteRepository(Repository):
             self._sync()
             return True
 
+    def add_theme(self, theme: Theme) -> Theme:
+        with self._lock:
+            self.store.append(
+                "THEME_CREATED",
+                theme.model_dump(mode="json"),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return theme
+
+    def get_theme(self, theme_id: str) -> Theme | None:
+        with self._lock:
+            self._sync()
+            return self.themes.get(theme_id)
+
+    def list_themes(self, job_id: str | None = None) -> list[Theme]:
+        with self._lock:
+            self._sync()
+            items = list(self.themes.values())
+            if job_id is not None:
+                items = [theme for theme in items if theme.job_id in (job_id, None)]
+            return items
+
+    def update_theme(self, theme_id: str, updates: dict[str, Any]) -> Theme | None:
+        with self._lock:
+            self._sync()
+            theme = self.themes.get(theme_id)
+            if theme is None:
+                return None
+            current = theme.model_dump(exclude_unset=True)
+            current.update(updates)
+            try:
+                new_theme = theme.model_validate(current)
+            except ValidationError:
+                return None
+            self.store.append(
+                "THEME_UPDATED",
+                {"id": theme_id, "updates": updates},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return new_theme
+
+    def delete_theme(self, theme_id: str) -> bool:
+        with self._lock:
+            self._sync()
+            theme = self.themes.get(theme_id)
+            if theme is None:
+                return False
+            reparented = [child.id for child in self.themes.values() if child.parent_id == theme_id]
+            self.store.append(
+                "THEME_DELETED",
+                {"id": theme_id, "parent_id": theme.parent_id, "reparented": reparented},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return True
+
+    def change_theme_membership(
+        self, outcome_id: str, added: list[str], removed: list[str]
+    ) -> Outcome | None:
+        with self._lock:
+            self._sync()
+            outcome = self.outcomes.get(outcome_id)
+            if outcome is None:
+                return None
+            current = [t for t in outcome.theme_ids if t not in removed]
+            for theme_id in added:
+                if theme_id not in current:
+                    current.append(theme_id)
+            self.store.append(
+                "THEME_MEMBERSHIP_CHANGED",
+                {"outcome_id": outcome_id, "added": added, "removed": removed},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return self.outcomes[outcome_id]
+
     def add_strategy(self, strategy: Strategy) -> Strategy:
         with self._lock:
             self.store.append(
@@ -1725,12 +2016,18 @@ class SQLiteRepository(Repository):
             cascaded_candidates = [
                 c for c, v in self.outcome_candidates.items() if v.interview_id == interview_id
             ]
+            # Evidence survives, but its quote pointer is nulled: record which
+            # rows changed so replay reproduces the nulling, not just the delete.
+            cascaded_evidence = [
+                k for k, v in self.evidence.items() if v.raw.get("interview_id") == interview_id
+            ]
             self.store.append(
                 "INTERVIEW_DELETED",
                 {
                     "id": interview_id,
                     "cascaded_quote_ids": cascaded,
                     "cascaded_candidate_ids": cascaded_candidates,
+                    "cascaded_evidence_ids": cascaded_evidence,
                 },
                 workspace_id=self._workspace_id,
                 device_id=self._device_id,
@@ -1895,7 +2192,30 @@ class SQLiteRepository(Repository):
 
     def reload(self) -> None:
         """Re‑load the local snapshot from the event store."""
-        self._load_snapshot()
+        with self._lock:
+            self._load_snapshot()
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Run a multi-event write as one atomic unit.
+
+        The SQLite transaction is opened before the first append, so a failure
+        anywhere in the block rolls back every event it wrote. The in-memory
+        projection is re-read from the surviving log on failure, so a caller
+        never sees rows the database no longer has. ``self._lock`` is re-entrant,
+        so the repository methods called inside the block keep working.
+        """
+        with self._lock:
+            try:
+                with self.store.write_transaction():
+                    yield
+            except BaseException as exc:
+                log.warning(
+                    "sqlite transaction rolled back (%s)",
+                    type(exc).__name__,
+                )
+                self._load_snapshot()
+                raise
 
     def commit(self) -> None:
         """Flush any open transaction in the event store to disk."""
