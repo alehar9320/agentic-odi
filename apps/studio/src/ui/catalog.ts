@@ -702,7 +702,7 @@ export const CATALOG: readonly UiCatalogEntry[] = [
       basis: {
         enum: ["job_step_inference", "research_evidence"],
         description:
-          "What the group rests on (#475): a job-step pattern (a hypothesis) or linked evidence for every outcome.",
+          "What the group rests on (issue #475): a job-step pattern (a hypothesis) or linked evidence for every outcome.",
       },
       jobStatement: { type: "string", description: "The functional job this segment is doing." },
       verdict: {
