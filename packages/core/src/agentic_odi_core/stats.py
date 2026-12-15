@@ -4,7 +4,7 @@ The percentile bootstrap lives here as a pure function over numeric sequences,
 so it can be tested against hand-computed fixtures without a repository. It is
 deliberately the only place the interval convention is written down.
 
-Provisional convention (pending the B3 gate; see ``docs/superpowers/plans``):
+Provisional convention (pending the B3 gate / ALH-26):
 
 * Confidence level 0.95, i.e. the 2.5th and 97.5th percentiles.
 * 1000 resamples from ``random.Random(seed)`` with ``seed=0`` by default, so

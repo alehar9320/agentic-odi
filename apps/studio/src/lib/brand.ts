@@ -13,8 +13,8 @@ export const COMPANY_NAME = "Agentic ODI";
 /**
  * The one phrase for "no model connected, answering from this device".
  *
- * The bar, the composer hint, the banner, and the reply tag all use this
- * constant so no surface invents a synonym (#698 D35).
+ * The bar reads this constant in both its measured and not-yet-measured
+ * cases so it never invents a synonym (#698 D35).
  */
 export const LOCAL_MODE_LABEL = "Local mode";
 

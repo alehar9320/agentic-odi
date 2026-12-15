@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -106,6 +106,19 @@ describe("the shared scoring fixture", () => {
     }).toThrow();
   });
 });
+interface OpportunityScoreRow {
+  importance: number;
+  satisfaction: number;
+  score: number;
+  underserved: boolean;
+}
+
+// Vitest runs with the studio package as its working directory.
+const SHARED_FIXTURE = join(
+  process.cwd(),
+  "../../packages/core/tests/fixtures/opportunity_scores.json",
+);
+const SHARED_ROWS = JSON.parse(readFileSync(SHARED_FIXTURE, "utf8")) as OpportunityScoreRow[];
 
 describe("opportunityScore", () => {
   it("computes importance + max(importance - satisfaction, 0)", () => {
@@ -143,6 +156,17 @@ describe("scoreMismatch", () => {
   it("never mismatches an unscored outcome", () => {
     expect(scoreMismatch(null, 8.6, 4.9)).toBe(false);
     expect(scoreMismatch(undefined, 8.6, 4.9)).toBe(false);
+  });
+});
+
+describe("opportunityScore against packages/core's fixture", () => {
+  it("explains every committed row the same way Python does", () => {
+    expect(SHARED_ROWS).toHaveLength(5);
+    for (const row of SHARED_ROWS) {
+      const score = opportunityScore(row.importance, row.satisfaction);
+      expect(score, `${row.importance}/${row.satisfaction}`).toBeCloseTo(row.score, 5);
+      expect(isUnderserved(score), `${row.importance}/${row.satisfaction}`).toBe(row.underserved);
+    }
   });
 });
 
@@ -685,5 +709,34 @@ describe("confidencePill", () => {
       confidencePill({ level: "hypothesis", label: "Hypothesis", basis: "", quotes: 0, sources: [] })
         .variant,
     ).toBe("blue");
+  });
+});
+
+describe("PR outcome score honesty", () => {
+  it("flags a stored score that no longer matches its inputs", () => {
+    // 8.6 / 4.9 produce 12.3, not the 14.0 the record holds.
+    expect(scoreMismatch(14, 8.6, 4.9)).toBe(true);
+  });
+  it("tolerates a rounding difference within a twentieth", () => {
+    // 8.6 / 4.9 produce 12.3; four hundredths away is a rounding difference.
+    expect(scoreMismatch(12.34, 8.6, 4.9)).toBe(false);
+    // A tenth away is a real disagreement.
+    expect(scoreMismatch(12.4, 8.6, 4.9)).toBe(true);
+  });
+  it("agrees at half a twentieth and disagrees just beyond it", () => {
+    // 5 / 5 produce 5 exactly, so there is no floating-point noise in the
+    // recomputed score. Half a twentieth (0.05) is still a rounding difference;
+    // anything past it is a real disagreement.
+    expect(scoreMismatch(5.05, 5, 5)).toBe(false);
+    expect(scoreMismatch(5.049, 5, 5)).toBe(false);
+    expect(scoreMismatch(5.051, 5, 5)).toBe(true);
+  });
+  it("never mismatches an unscored outcome", () => {
+    expect(scoreMismatch(null, 8.6, 4.9)).toBe(false);
+    expect(scoreMismatch(undefined, 8.6, 4.9)).toBe(false);
+  });
+  it("renders the shared label for nullish scores", () => {
+    expect(formatOpportunityScore(null)).toBe(UNSCORED_LABEL);
+    expect(formatOpportunityScore(undefined)).toBe(UNSCORED_LABEL);
   });
 });

@@ -115,19 +115,19 @@ describe("BannerBridge", () => {
   it("raises nothing while the model is healthy", () => {
     studio.llmHealth = { healthy: true, message: "" };
     renderShell();
-    expect(screen.queryByText(/Local mode/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Working by hand/i)).not.toBeInTheDocument();
   });
 
-  it("raises nothing while reachability is still unknown", () => {
-    studio.llmHealth = { healthy: null, message: "" };
-    renderShell();
-    expect(screen.queryByText(/Local mode/i)).not.toBeInTheDocument();
-  });
-
-  it("raises a local-mode strip when no model is reachable", () => {
+  it("raises nothing when no model is chosen, because that studio is working", () => {
+    // The supported state a first-time hosted visitor is actually in: local
+    // data, local memory, no model. It used to meet a "Working by hand" strip
+    // telling them the assistant was paused. A supported state needs no notice;
+    // the bar names the mode it is in.
     studio.llmHealth = { healthy: false, message: "no model" };
     renderShell();
-    expect(screen.getByText(/Local mode/i)).toBeInTheDocument();
+
+    expect(screen.queryByText(/Working by hand/i)).not.toBeInTheDocument();
+    expect(document.querySelector(".banner")).toBeNull();
   });
 
   it("raises the storage-full strip with Export as its one action", () => {
@@ -203,18 +203,17 @@ describe("BannerBridge", () => {
     goOffline();
 
     expect(screen.getByText(/you're offline/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Local mode/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Working by hand/i)).not.toBeInTheDocument();
   });
 
-  it("brings back the working-by-hand line once the browser is back online", () => {
+  it("still says nothing about the model once the browser is back online", () => {
     studio.llmHealth = { healthy: false, message: "no model" };
     renderShell();
     goOffline();
-    expect(screen.queryByText(/Local mode/i)).not.toBeInTheDocument();
-
     goOnline();
 
-    expect(screen.getByText(/Local mode/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Working by hand/i)).not.toBeInTheDocument();
+    expect(document.querySelector(".banner")).toBeNull();
   });
 
   it("offers a reload once, never a forced one, when a new build is staged", () => {

@@ -21,7 +21,7 @@ import { LOCAL_MODE_LABEL, PRODUCT_NAME, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
 import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } from "../../lib/modelEndpoint";
 import { formatRelativeTime, groupByDay } from "../../lib/relativeTime";
-import { resolveTheme } from "../../lib/theme";
+import { useSettings } from "../../state/settings/SettingsContext";
 import { formatRetryCountdown } from "../../state/probeBreaker";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
@@ -107,7 +107,7 @@ export function LeftDrawer({
   const openTour = onboarding?.openTour ?? (() => {});
   const { enabled: guidedTourEnabled, startGuidedTour } = useGuidedTour();
   const update = useUpdateSnapshot();
-  const theme = resolveTheme(settings.theme);
+  const { theme } = useSettings();
   const nextTheme = theme === "dark" ? "light" : "dark";
   // The row that has been asked to confirm its own deletion, and the row whose
   // delete is in flight. Both are ids, not indexes: the list re-reads after a

@@ -4,9 +4,11 @@
  * One entry per kind, and a new banner is an entry here plus a `raise()` call —
  * never a new component and never a new CSS class. This file is the single
  * source of truth for a banner's severity, life, dock, and default copy.
+ *
+ * A state the studio supports without notice has no entry here: a studio with no
+ * model chosen is the product working, so it never gets a strip (#507).
  */
 
-import { LOCAL_MODE_LABEL } from "../lib/brand";
 import type { Banner, BannerDefaults, BannerKind, BannerSeverity, BannerSpec } from "./types";
 
 /** How long a transient banner lingers before it expires. */
@@ -23,19 +25,6 @@ export const BANNER_CATALOG: Record<BannerKind, BannerDefaults> = {
     actions: [
       { label: "Recheck", action: "recheck-sidecar", tone: "ghost" },
       { label: "Start the sidecar", action: "open-setup", tone: "ghost" },
-    ],
-  },
-  "model-offline": {
-    severity: "warning",
-    life: "persistent",
-    dock: "top",
-    title: `${LOCAL_MODE_LABEL}.`,
-    body: "No model is reachable, so the assistant is paused. Every change still writes to your ODI repository.",
-    dismissible: false,
-    actions: [
-      { label: "Capture an outcome", action: "open-capture", tone: "ghost" },
-      { label: "Map the job", action: "open-jobmap", tone: "ghost" },
-      { label: "Set your context", action: "open-setup", tone: "ghost" },
     ],
   },
   "offline": {
