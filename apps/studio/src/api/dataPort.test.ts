@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type { RuntimeFacts } from "../bridge/runtime";
 import type { Capability, CapabilityId, CapabilityStatus } from "../bff/capabilities/registry";
-import { currentDataPort, selectDataPort, setDataPort } from "./dataPort";
+import { currentDataPort, hasSyncTarget, selectDataPort, setDataPort } from "./dataPort";
+
+afterEach(() => {
+  setDataPort("sidecar");
+});
 
 function facts(host: RuntimeFacts["host"]): RuntimeFacts {
   return {
@@ -76,5 +80,15 @@ describe("currentDataPort", () => {
     expect(currentDataPort()).toBe("local");
     setDataPort("sidecar");
     expect(currentDataPort()).toBe("sidecar");
+  });
+});
+
+describe("hasSyncTarget", () => {
+  it("is true only while the sidecar port is active", () => {
+    expect(hasSyncTarget()).toBe(true);
+    setDataPort("local");
+    expect(hasSyncTarget()).toBe(false);
+    setDataPort("sidecar");
+    expect(hasSyncTarget()).toBe(true);
   });
 });

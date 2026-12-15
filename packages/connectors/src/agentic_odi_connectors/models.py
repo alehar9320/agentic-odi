@@ -2,11 +2,33 @@
 
 from __future__ import annotations
 
+import urllib.parse
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+#: Only these schemes may be requested. A ``file://`` URL would otherwise let a
+#: connector config read local files through the same fetch path.
+ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
+
+
+def validate_http_url(url: str) -> str:
+    """Reject any URL whose scheme is not ``http`` or ``https`` or lacks a host."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError as exc:
+        raise ValueError(f"invalid URL {url!r}: {exc}") from exc
+    scheme = parts.scheme.lower()
+    if scheme not in ALLOWED_URL_SCHEMES:
+        raise ValueError(
+            f"unsupported URL scheme {scheme!r} in {url!r}; "
+            f"only {sorted(ALLOWED_URL_SCHEMES)} are allowed"
+        )
+    if not parts.hostname:
+        raise ValueError(f"connector URL {url!r} must include a hostname")
+    return url
 
 
 class ConfigurationError(ValueError):
@@ -113,6 +135,11 @@ class RestConnectorSettings(BaseModel):
     timeout: float = 10.0
     item_type: ItemType = "resource"
     pagination: PaginationSettings | None = None
+
+    @field_validator("url")
+    @classmethod
+    def _require_http_url(cls, value: str) -> str:
+        return validate_http_url(value)
 
 
 class ConnectorConfig(BaseModel):

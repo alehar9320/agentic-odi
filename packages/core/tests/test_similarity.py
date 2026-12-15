@@ -121,6 +121,30 @@ def test_duplicate_threshold_is_the_documented_default() -> None:
     assert DUPLICATE_THRESHOLD == 0.82
 
 
+@pytest.mark.parametrize(
+    "threshold",
+    [2.0, -1.0, float("nan"), float("inf"), float("-inf")],
+)
+def test_duplicate_groups_reject_out_of_contract_thresholds(threshold: float) -> None:
+    candidates = [
+        _Candidate("a", "minimize onboarding time"),
+        _Candidate("b", "minimize onboarding time"),
+    ]
+
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        find_duplicate_groups(candidates, threshold)
+
+
+def test_duplicate_groups_accept_boundary_thresholds() -> None:
+    candidates = [
+        _Candidate("a", "minimize onboarding time"),
+        _Candidate("b", "minimize onboarding time"),
+    ]
+
+    assert find_duplicate_groups(candidates, threshold=1.0) == [["a", "b"]]
+    assert find_duplicate_groups(candidates, threshold=0.0) == [["a", "b"]]
+
+
 def test_duplicate_suggestions_list_the_other_members_only() -> None:
     candidates = [
         _Candidate("a", "Minimize the time to onboard a new hire"),

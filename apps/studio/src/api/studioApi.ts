@@ -4,10 +4,15 @@ import { getStudioBff } from "../bff/index";
 import { endpointReachability, isPrivateHost } from "../lib/modelEndpoint";
 import type {
   AddConnectorPayload,
+  ScoreSnapshot,
+  OutcomeInterval,
+  OutcomeInputs,
+  OutcomeAlternativeLink,
+  OutcomeAlternative,
+  AlternativeLink,
+  Alternative,
   AddOutcomePayload,
   AddStepPayload,
-  Alternative,
-  AlternativeLink,
   CanvasData,
   ChangelogData,
   ChatStreamRequest,
@@ -20,6 +25,9 @@ import type {
   ConversationTree,
   CreateJobPayload,
   ExistingSolution,
+  Evidence,
+  ImportInterviewPayload,
+  ImportInterviewResult,
   Job,
   LatestConversation,
   LlmHealth,
@@ -31,11 +39,8 @@ import type {
   ObservationStatus,
   ObservationSubjectType,
   Outcome,
-  OutcomeAlternative,
-  OutcomeAlternativeLink,
-  OutcomeInterval,
-  OutcomeInputs,
-  ScoreSnapshot,
+  ScoreBatchResponse,
+  ScoreOutcomePayload,
   Segment,
   SettingsSummary,
   Signal,
@@ -47,7 +52,10 @@ import type {
   SharedArtifactPayload,
   ShareLink,
   StudioError,
+  Thesis,
+  V2MOM,
   Study,
+  Theme,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
@@ -343,9 +351,11 @@ async function withLocal<T>(
  *
  * The returned record carries `pending: true` when the write was queued rather
  * than acknowledged, so the caller can show a receipt that says where the change
- * lives. A sidecar that answers with an application error (400/401/409) is a real
- * failure and is rethrown untouched — the fallback is for a sidecar that is not
- * there, not for one that refused.
+ * lives. When the selected port is `local` there is nothing to sync to, so the
+ * write is stored directly and returns `pending: false`. A sidecar that answers
+ * with an application error (400/401/409) is a real failure and is rethrown
+ * untouched — the fallback is for a sidecar that is not there, not for one that
+ * refused.
  */
 async function queuedWrite<T>(
   sidecar: () => Promise<T>,
@@ -802,6 +812,56 @@ export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ dele
   );
 }
 
+/**
+ * Score one or more outcomes in a single call, one result per item.
+ *
+ * This is the same route `odi score` drives, so a click and a keypress reach
+ * the same store. The Studio sends one item at a time to keep the pass
+ * sequential — the endpoint accepts a list, but a client-side queue would need
+ * its own per-item error handling and undo and would then disagree with the
+ * CLI. A refusal lands in that item's result and never throws away the batch.
+ */
+export function scoreOutcomes(
+  items: ScoreOutcomePayload[],
+  mcpUrl: string,
+): Promise<ScoreBatchResponse> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return postJson<ScoreBatchResponse>(`/api/outcomes/score-batch${query}`, items);
+}
+
+/**
+ * Import a transcript the composer attached, through the shared importer.
+ *
+ * The browser sends the extracted text plus the attachment's filename and
+ * format, never a file: the same importer `odi interviews import` calls does
+ * the parsing and the refusal, so a `.vtt` and an extensionless paste both land
+ * as the same interview the CLI would produce.
+ */
+export function importInterview(
+  payload: ImportInterviewPayload,
+  mcpUrl?: string,
+): Promise<ImportInterviewResult> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return postJson<ImportInterviewResult>(
+    `/api/interviews/import${query}`,
+    mcpUrl ? { ...payload, mcp_url: mcpUrl } : payload,
+  );
+}
+
+/**
+ * The verbatim evidence behind one outcome. The count a surface shows is this
+ * list's length, never a stored counter, so it cannot drift from the records.
+ */
+export function fetchOutcomeEvidence(
+  outcomeId: string,
+  mcpUrl?: string,
+): Promise<{ ok: boolean; result: Evidence[] }> {
+  const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
+  return getJson<{ ok: boolean; result: Evidence[] }>(
+    `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+  );
+}
+
 export function fetchConnectorCatalog(): Promise<ConnectorPreset[]> {
   return getJson<ConnectorPreset[]>("/api/connectors/catalog");
 }
@@ -1007,6 +1067,14 @@ export async function fetchStudies(mcpUrl: string, jobId?: string): Promise<Stud
   return getJson<Study[]>(`/api/studies?${params.toString()}`);
 }
 
+export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme[]> {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  if (jobId) {
+    params.set("job_id", jobId);
+  }
+  return getJson<Theme[]>(`/api/themes?${params.toString()}`);
+}
+
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
 export async function fetchStrategy(mcpUrl: string): Promise<Strategy | null> {
   const params = new URLSearchParams({ mcp_url: mcpUrl });
@@ -1161,17 +1229,25 @@ export async function fetchBrief(): Promise<StudioBrief | null> {
   );
 }
 
+const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
+
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
   return withLocal(
     () =>
-      putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) =>
-        body.brief ? toBrief(body.brief) : null,
-      ),
+      putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) => {
+        try {
+          globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+        } catch {
+          /* best-effort cleanup */
+        }
+        return body.brief ? toBrief(body.brief) : null;
+      }),
     async () => {
       try {
         globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
+        globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");
       } catch {
-        /* ignore quota/private-mode errors */
+        /* best-effort local copy */
       }
       return brief;
     },
@@ -1228,6 +1304,30 @@ export async function fetchConversation(conversationId: string): Promise<Convers
         })),
         head_id: tree.head_id,
       };
+    },
+  );
+}
+
+/** The active thread remembered by the sidecar, or this browser's IndexedDB BFF. */
+export async function fetchActiveConversationId(): Promise<string | null> {
+  const result = await withLocal(
+    () => getJson<{ conversation_id: string | null }>("/api/session/conversation"),
+    async (bff) => ({
+      conversation_id: await bff.store.getPreference("active_conversation_id"),
+    }),
+  );
+  return result.conversation_id;
+}
+
+/** Remember the active thread for all clients using this sidecar. */
+export async function setActiveConversationId(conversationId: string | null): Promise<void> {
+  await withLocal(
+    () => sendJson<{ conversation_id: string | null }>("PUT", "/api/session/conversation", {
+      conversation_id: conversationId,
+    }),
+    async (bff) => {
+      await bff.store.setPreference("active_conversation_id", conversationId);
+      return { conversation_id: conversationId };
     },
   );
 }
@@ -1414,6 +1514,43 @@ export function promoteEvidence(
   return postJson<{ ok: boolean }>(
     `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
     payload,
+  );
+}
+
+export function fetchVision(): Promise<V2MOM | null> {
+  return getJson<{ ok: boolean; result: V2MOM | null }>("/api/vision").then(
+    (body) => body.result
+  );
+}
+
+export function saveVision(v2mom: V2MOM): Promise<V2MOM> {
+  return putJson<V2MOM>("/api/vision", v2mom);
+}
+
+export function fetchTheses(): Promise<Thesis[]> {
+  return getJson<{ ok: boolean; result: Thesis[] }>("/api/theses").then(
+    (body) => body.result
+  );
+}
+
+export function addThesis(
+  payload: {
+    outcome_id: string;
+    job_id: string;
+    statement: string;
+    rationale?: string;
+    importance?: number;
+    satisfaction?: number;
+  },
+): Promise<Thesis> {
+  return postJson<{ ok: boolean; result: Thesis }>("/api/theses", payload).then(
+    (body) => body.result
+  );
+}
+
+export function deleteThesis(thesisId: string): Promise<{ ok: boolean }> {
+  return deleteJson<{ ok: boolean }>(
+    `/api/theses/${encodeURIComponent(thesisId)}`,
   );
 }
 

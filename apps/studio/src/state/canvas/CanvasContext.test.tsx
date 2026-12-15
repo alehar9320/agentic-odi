@@ -29,6 +29,8 @@ function actionsValue(onRefresh: () => void): CanvasActionsValue {
     updateStep: noop,
     deleteStep: noop,
     updateOutcome: async () => null,
+    scoreOutcome: async (item) => ({ outcome_id: item.outcome_id, importance: item.importance, satisfaction: item.satisfaction, ok: true }),
+    importInterview: async () => ({ interview: { id: "interview-1", title: "Title", participant_label: "Participant", source_kind: "manual" }, quote_count: 0 }),
     deleteOutcome: noop,
     deleteEvidence: noop,
     promoteEvidence: noop,

@@ -1,4 +1,7 @@
 import "@testing-library/jest-dom/vitest";
+import { beforeEach } from "vitest";
+
+import { setDataPort } from "../api/dataPort";
 
 // assistant-ui's viewport measures the scroll container. jsdom has no layout,
 // so the observer only needs to exist and to be inert.
@@ -64,6 +67,15 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   });
 }
 
+// The studio reads the address bar on boot. A test is a page load, so each one
+// starts at the home address instead of inheriting a deep link from the test
+// before it.
+beforeEach(() => {
+  // The data port is runtime state, not React state. A test is a fresh page, so
+  // it starts on the sidecar default instead of inheriting a local choice.
+  setDataPort("sidecar");
+  window.history.replaceState({}, "", "/");
+});
 // jsdom 31 does not implement object URLs. Node's `URL.createObjectURL` is still
 // reachable and looks callable, but it reads a Node `Blob`'s internal buffer and
 // throws on jsdom's `Blob` ("Cannot read properties of undefined (reading

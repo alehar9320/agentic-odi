@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setDataPort } from "../api/dataPort";
 import { StudioBff } from "./index";
 import { MemoryLocalStore } from "./store/memoryStore";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setDataPort("sidecar");
 });
 
 function makeBff() {
@@ -13,6 +15,19 @@ function makeBff() {
 }
 
 describe("StudioBff queued writes (#523)", () => {
+  it("skips outbox rows when the local data port has no sync target", async () => {
+    setDataPort("local");
+    const bff = makeBff();
+
+    await bff.createJob({ name: "Local job" });
+    await bff.addEvidence({ name: "Local note", content: "Stays here" });
+    expect(await bff.listOutbox()).toHaveLength(0);
+
+    setDataPort("sidecar");
+    await bff.createJob({ name: "Synced job" });
+    expect(await bff.listOutbox()).toHaveLength(1);
+  });
+
   it("applies a job, step, and outcome locally and enqueues one record each", async () => {
     const bff = makeBff();
 
