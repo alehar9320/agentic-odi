@@ -55,6 +55,6 @@ npx skills add obra/superpowers --agent universal --skill '*' --copy -y
 ## Freebuff limitations
 
 - **No subagent tool.** Use `executing-plans` instead of `subagent-driven-development`, and run independent tasks sequentially instead of `dispatching-parallel-agents`.
-- **No plan mode.** Designs and plans are written to `docs/superpowers/specs/` and `docs/superpowers/plans/` with `write_file`.
+- **No plan mode.** Working designs and plans are written locally to `.superpowers/specs/` and `.superpowers/plans/` with `write_file` (gitignored, never committed; see `docs/architecture/adr/0013-ephemeral-specs-stay-out-of-git.md`).
 - **No session hooks.** `AGENTS.md` is the session-start surface; there is no plugin to install and no per-session opt-in.
 - **Compaction.** `write_todos` is a live view. Keep the durable ledger from `executing-plans` under `.superpowers/sdd/<plan-basename>/progress.md`.

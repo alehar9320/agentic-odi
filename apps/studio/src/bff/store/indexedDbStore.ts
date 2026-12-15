@@ -12,6 +12,7 @@ import {
   type StudioDb,
 } from "./migrations";
 import {
+  MAX_CONVERSATION_TITLE,
   byCreated,
   bySeq,
   type DrainLease,
@@ -81,6 +82,22 @@ export class IndexedDbLocalStore implements LocalStore {
     };
   }
 
+  async getPreference(key: string): Promise<string | null> {
+    const value = (await this.db.get("meta", `preference:${key}`))?.value;
+    return typeof value === "string" ? value : null;
+  }
+
+  async setPreference(key: string, value: string | null): Promise<void> {
+    const tx = this.db.transaction("meta", "readwrite");
+    const storageKey = `preference:${key}`;
+    if (value === null) {
+      await tx.store.delete(storageKey);
+    } else {
+      await tx.store.put({ key: storageKey, value });
+    }
+    await tx.done;
+  }
+
   private markNeedsReload(): void {
     if (this.reloadNeeded) {
       return;
@@ -100,9 +117,35 @@ export class IndexedDbLocalStore implements LocalStore {
     return this.guard.subscribe(listener);
   }
 
-  /** One write, guarded so a full origin pauses every later write. */
+  /**
+   * One write, guarded so a full origin pauses every later write. After the
+   * first successful write the store asks the browser to keep this origin's
+   * data (#519): under storage pressure an unkept origin may be evicted whole,
+   * work included. The ask happens once per store instance and never blocks or
+   * fails the write that triggered it; the answer is read back through
+   * `navigator.storage.persisted()` where the facts are reported, and a
+   * browser without the API simply stays ungranted.
+   */
+  private persistAsked = false;
+
   private write<T>(run: () => Promise<T>): Promise<T> {
-    return this.guard.run(run);
+    return this.guard.run(run).then((result) => {
+      this.askPersistOnce();
+      return result;
+    });
+  }
+
+  private askPersistOnce(): void {
+    if (this.persistAsked) {
+      return;
+    }
+    this.persistAsked = true;
+    try {
+      void globalThis.navigator?.storage?.persist?.().catch(() => undefined);
+    } catch {
+      // A browser that refuses the call synchronously has not granted
+      // persistence; `persisted()` keeps reporting that honestly.
+    }
   }
 
   async nextSeq(): Promise<number> {
@@ -392,9 +435,13 @@ export class IndexedDbLocalStore implements LocalStore {
       if (!conversation) {
         throw new Error(`Conversation ${id} not found`);
       }
+      const cleaned = title.trim();
+      if (!cleaned) {
+        throw new Error("A conversation needs a name.");
+      }
       const next: StoredConversation = {
         ...conversation,
-        title,
+        title: cleaned.slice(0, MAX_CONVERSATION_TITLE),
         updated_at: nowIso(),
       };
       await this.db.put("conversations", next);
@@ -543,21 +590,50 @@ export class IndexedDbLocalStore implements LocalStore {
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
     return this.write(async () => {
-      await this.clearAll();
+      const activeConversationId = await this.getPreference("active_conversation_id");
+      // Clear and refill in one transaction: clearing first in its own
+      // transaction would leave the workspace empty if the refill failed.
       const tx = this.db.transaction(
         [
+          "meta",
           "jobs",
           "steps",
           "outcomes",
           "evidence",
           "observations",
+          "outbox",
           "conversations",
           "turns",
+          "interview_drafts",
           "score_snapshots",
           "feedback",
         ],
         "readwrite",
       );
+      //: A refused write aborts the transaction, so `done` rejects with the same
+      //: failure the refill reports; keep that rejection handled and let the
+      //: refill's error win.
+      const done = tx.done;
+      done.catch(() => undefined);
+      await Promise.all([
+        tx.objectStore("meta").clear(),
+        tx.objectStore("jobs").clear(),
+        tx.objectStore("steps").clear(),
+        tx.objectStore("outcomes").clear(),
+        tx.objectStore("evidence").clear(),
+        tx.objectStore("observations").clear(),
+        tx.objectStore("outbox").clear(),
+        tx.objectStore("conversations").clear(),
+        tx.objectStore("turns").clear(),
+        tx.objectStore("interview_drafts").clear(),
+        tx.objectStore("score_snapshots").clear(),
+      ]);
+      if (activeConversationId !== null) {
+        await tx.objectStore("meta").put({
+          key: "preference:active_conversation_id",
+          value: activeConversationId,
+        });
+      }
       await Promise.all([
         ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
         ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
@@ -579,7 +655,7 @@ export class IndexedDbLocalStore implements LocalStore {
           tx.objectStore("feedback").put(entry),
         ),
       ]);
-      await tx.done;
+      await done;
     });
   }
 

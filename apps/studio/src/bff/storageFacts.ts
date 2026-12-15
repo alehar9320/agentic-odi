@@ -99,10 +99,13 @@ async function estimateBytes(): Promise<ByteTotal> {
   }
 }
 
-async function isPersistent(store: LocalStore): Promise<boolean | "unknown"> {
-  if (!store.durable) {
-    return false;
-  }
+/**
+ * Whether the browser has granted persistent storage to this origin, or
+ * `"unknown"` when it cannot be asked. Asked live rather than recorded, so a
+ * grant the store requested after its first write (#519) shows up here without
+ * a second copy of the answer to keep in step.
+ */
+export async function storagePersisted(): Promise<boolean | "unknown"> {
   const storage = globalThis.navigator?.storage;
   if (typeof storage?.persisted !== "function") {
     return "unknown";
@@ -112,6 +115,13 @@ async function isPersistent(store: LocalStore): Promise<boolean | "unknown"> {
   } catch {
     return "unknown";
   }
+}
+
+async function isPersistent(store: LocalStore): Promise<boolean | "unknown"> {
+  if (!store.durable) {
+    return false;
+  }
+  return storagePersisted();
 }
 
 export async function storageFacts(store: LocalStore): Promise<StorageFacts> {

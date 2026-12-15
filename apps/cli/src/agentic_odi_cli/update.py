@@ -35,19 +35,34 @@ class UpdateError(Exception):
     """Raised when an update cannot be performed."""
 
 
-def parse_version(s: str) -> tuple[int, int, int]:
-    """Parse a version string into a ``(major, minor, patch)`` tuple."""
-    cleaned = s.strip().lstrip("v")
-    parts = cleaned.split(".")[:3]
-    nums = [int(p) for p in parts]
+def parse_version(s: str) -> tuple[int, ...]:
+    """Parse a version string into numeric components, zero-padded to three.
+
+    A ``-prerelease``/``+build`` suffix is dropped (precedence is decided on
+    the numeric core), every component is kept, and anything that is not a
+    non-empty run of ASCII digits is rejected by name.
+    """
+    cleaned = s.strip()
+    if cleaned[:1] in ("v", "V"):
+        cleaned = cleaned[1:]
+    core = cleaned.split("-", 1)[0].split("+", 1)[0]
+    parts = core.split(".")
+    if not core or any(not part.isascii() or not part.isdigit() for part in parts):
+        raise ValueError(f"invalid version: {s!r}")
+    nums = [int(part) for part in parts]
     while len(nums) < 3:
         nums.append(0)
-    return (nums[0], nums[1], nums[2])
+    return tuple(nums)
 
 
 def is_newer(latest: str, current: str) -> bool:
     """Return True if ``latest`` is strictly newer than ``current``."""
-    return parse_version(latest) > parse_version(current)
+    latest_nums = parse_version(latest)
+    current_nums = parse_version(current)
+    width = max(len(latest_nums), len(current_nums))
+    padded_latest = latest_nums + (0,) * (width - len(latest_nums))
+    padded_current = current_nums + (0,) * (width - len(current_nums))
+    return padded_latest > padded_current
 
 
 def asset_name(version: str, os_name: str, arch: str) -> str:
@@ -197,12 +212,12 @@ def latest_release(current: str, *, fetch: Callable[[str], str] | None = None) -
     try:
         payload = json.loads(fetcher(RELEASES_API))
         tag = str(payload["tag_name"]).strip()
+        latest = tag.lstrip("v")
+        if is_newer(latest, current):
+            return latest
+        return None
     except Exception:  # noqa: BLE001
         return None
-    latest = tag.lstrip("v")
-    if is_newer(latest, current):
-        return latest
-    return None
 
 
 def _parse_checksums(text: str, filename: str) -> str | None:
