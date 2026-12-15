@@ -21,6 +21,7 @@ import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
 import { PanelBoundary } from "./components/workspace/PanelBoundary";
+import { SearchBox } from "./components/search/SearchBox";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
 import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
@@ -417,6 +418,7 @@ function StudioShell() {
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <ConnectorSuggestionModal />
+      <SearchBox />
     </div>
   );
 }

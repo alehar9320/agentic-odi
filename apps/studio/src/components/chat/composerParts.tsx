@@ -212,6 +212,7 @@ export function CommandPalette({
 export function ConnectorChips() {
   const {
     connectorSuggestions,
+    connectors,
     presets,
     dismissConnectorSuggestion,
     refreshConnectors,
@@ -225,18 +226,24 @@ export function ConnectorChips() {
     <div className="composer__suggestions" aria-label="Connector suggestions">
       {connectorSuggestions.map((id) => {
         const label = presets.find((preset) => preset.id === id)?.label ?? id;
+        // A connection the store already holds is a state; one that was just
+        // added is still a proposal (#698 D33).
+        const persisted = (connectors ?? []).some(
+          (connector) =>
+            connector.name === id || connector.name.toLowerCase() === label.toLowerCase(),
+        );
         return (
           <button
             key={id}
             type="button"
             className="composer__suggestion"
-            aria-label={`Added ${label}, dismiss`}
+            aria-label={`Hide ${label}`}
             onClick={() => {
               dismissConnectorSuggestion(id);
               void refreshConnectors();
             }}
           >
-            <span>Added {label}</span>
+            <span>{persisted ? `Connected to ${label}` : `Added ${label}`}</span>
             <span aria-hidden>✕</span>
           </button>
         );
