@@ -21,11 +21,7 @@ import type { BannerActionId } from "./types";
  */
 export function BannerBridge() {
   const { raise, resolve } = useBanner();
-  const {
-    llmHealth,
-    streaming,
-    storageFull,
-  } = useStudio();
+  const { streaming, storageFull } = useStudio();
   const online = useOnlineStatus();
   const appUpdate = useAppUpdate();
   const desktopSnapshot = useUpdateSnapshotOptional();
@@ -84,15 +80,6 @@ export function BannerBridge() {
     }
   }, [online, raise, resolve]);
 
-  useEffect(() => {
-    // Same reason as the sidecar strip: the offline line says what still works.
-    if (llmHealth.healthy === false && online) {
-      raise({ kind: "model-offline" });
-    } else {
-      resolve("model-offline");
-    }
-  }, [llmHealth.healthy, online, raise, resolve]);
-
   // A full origin is not dismissed by a retry: the strip stays until the write
   // pause clears, which only happens when the person frees space or exports.
   useEffect(() => {
@@ -122,7 +109,6 @@ export function useBannerActionDispatcher(): {
   const {
     recheckConnections,
     openSetup,
-    openPanel,
     exportWorkspace,
     dismissToast,
     ask,
@@ -135,12 +121,6 @@ export function useBannerActionDispatcher(): {
         break;
       case "open-setup":
         openSetup();
-        break;
-      case "open-capture":
-        openPanel("capture");
-        break;
-      case "open-jobmap":
-        openPanel("jobmap");
         break;
       case "export-workspace":
         // The one way out of a full disk: take the work with you. Nothing is
