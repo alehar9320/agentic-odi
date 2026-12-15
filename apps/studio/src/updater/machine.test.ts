@@ -5,6 +5,7 @@ import {
   canRestartNow,
   describeCheckedAt,
   formatActionTime,
+  indicatorView,
   initialSnapshot,
   progressPercent,
   reduce,
@@ -357,5 +358,63 @@ describe("statusLine", () => {
 
   it("falls back to when the last check happened", () => {
     expect(statusLine(initialSnapshot(), NOW)).toBe("Not checked yet");
+  });
+});
+
+describe("indicatorView", () => {
+  it("returns null for idle, checking, up-to-date, unsupported, and downloading", () => {
+    expect(indicatorView(initialSnapshot())).toBeNull();
+    expect(indicatorView(reduce(initialSnapshot(), { type: "check-started" }))).toBeNull();
+    expect(
+      indicatorView(
+        reduce(initialSnapshot(), { type: "check-none", currentVersion: "0.12.0", at: NOW }),
+      ),
+    ).toBeNull();
+    expect(indicatorView(reduce(initialSnapshot(), { type: "unsupported" }))).toBeNull();
+    expect(indicatorView(found())).toBeNull();
+  });
+
+  it("returns ready even when the corner toast was dismissed", () => {
+    const dismissed = reduce(ready(), { type: "dismissed" });
+    expect(indicatorView(dismissed)).toEqual({
+      kind: "ready",
+      version: "0.12.0",
+      pendingInstall: false,
+      error: null,
+    });
+  });
+
+  it("returns null when the available version was skipped", () => {
+    const skipped = reduce(ready(), { type: "skipped", version: "0.12.0" });
+    expect(indicatorView(skipped)).toBeNull();
+  });
+
+  it("returns installing and error when available is present, and null for error without available", () => {
+    const installing = reduce(found(), { type: "install-started" });
+    expect(indicatorView(installing)).toEqual({
+      kind: "installing",
+      version: "0.12.0",
+      pendingInstall: false,
+      error: null,
+    });
+
+    const failedWithAvailable = reduce(found(), {
+      type: "failed",
+      message: "Install failed",
+      at: NOW,
+    });
+    expect(indicatorView(failedWithAvailable)).toEqual({
+      kind: "error",
+      version: "0.12.0",
+      pendingInstall: false,
+      error: "Install failed",
+    });
+
+    const failedCheckOnly = reduce(initialSnapshot(), {
+      type: "failed",
+      message: "Offline",
+      at: NOW,
+    });
+    expect(indicatorView(failedCheckOnly)).toBeNull();
   });
 });

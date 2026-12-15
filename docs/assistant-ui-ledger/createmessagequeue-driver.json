@@ -1,0 +1,8 @@
+{
+  "capability": "`createMessageQueue(driver)`",
+  "group": "queue",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/queue.ts",
+  "delivered": "#410",
+  "notes": "`driver.run(message, {steer})`, optional `driver.cancel`."
+}

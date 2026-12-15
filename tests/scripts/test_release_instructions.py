@@ -8,6 +8,7 @@ or `gh` binary is required.
 import shlex
 import subprocess
 
+import pytest
 from release_instructions import (
     _studio_install_command,
     apply_instructions,
@@ -158,6 +159,59 @@ def test_main_publishes_instructions(monkeypatch, capsys):
     assert "## 📦 Download & Run" in out
 
 
+def test_main_fetches_assets_without_an_invalid_json_flag(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        if _is_release_view(cmd, "v0.7.0"):
+
+            class R:
+                stdout = '{"body": "# Changelog\\n"}'
+
+            return R()
+        if len(cmd) >= 2 and cmd[0] == "gh" and cmd[1] == "api":
+
+            class R:
+                stdout = '{"assets": []}'
+
+            return R()
+
+        class R:
+            stdout = ""
+
+        return R()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    rc = main(["--tag", "v0.7.0", "--repo", "alehar9320/agentic-odi", "--dry-run"])
+
+    assert rc == 0
+    api_calls = [c for c in calls if len(c) >= 2 and c[0] == "gh" and c[1] == "api"]
+    assert api_calls == [["gh", "api", "repos/alehar9320/agentic-odi/releases/tags/v0.7.0"]]
+
+
+def test_main_fails_loudly_when_the_assets_fetch_fails(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        if _is_release_view(cmd, "v0.7.0"):
+
+            class R:
+                stdout = '{"body": "# Changelog\\n"}'
+
+            return R()
+        if len(cmd) >= 2 and cmd[0] == "gh" and cmd[1] == "api":
+            raise subprocess.CalledProcessError(1, cmd)
+
+        class R:
+            stdout = ""
+
+        return R()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        main(["--tag", "v0.7.0", "--repo", "alehar9320/agentic-odi", "--dry-run"])
+
+
 def _fenced_block_after(section: str, heading: str, language: str = "bash") -> list[str]:
     """Return the lines of the first fenced block of ``language`` after ``heading``."""
     rest = section.split(heading, 1)[1]
@@ -170,7 +224,7 @@ def test_verify_block_is_one_copy_pasteable_curl_command():
 
     section = build_instructions_section("v0.7.0", "alehar9320/agentic-odi", [], "")
 
-    block = _fenced_block_after(section, "### 2. Verify the download")
+    block = _fenced_block_after(section, "### Verify the download")
     urls = [line for line in block if line.startswith("http")]
     curl_lines = [line for line in block if line.startswith("curl")]
 
@@ -206,10 +260,10 @@ def test_instructions_are_numbered_steps_with_a_quick_start():
     section = build_instructions_section("v0.12.0", "alehar9320/agentic-odi", [], "")
 
     for heading in (
-        "### 1. Download the archive for your platform",
-        "### 2. Verify the download",
-        "### 3. Install",
-        "### 4. Quick start",
+        "### Developer CLI (Terminal Only)",
+        "### Verify the download",
+        "### Install",
+        "### Quick start",
     ):
         assert heading in section
     assert "odi --version" in section
