@@ -22,11 +22,11 @@ Python project:
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy apps packages
+uv run mypy apps packages scripts
 uv run --directory website mypy .
 
 # Security scanning
-uv run bandit -c pyproject.toml -r apps packages website/
+uv run bandit -c pyproject.toml -r apps packages scripts website/
 ```
 
 Bandit reads code patterns. It cannot say that a pinned version has a known

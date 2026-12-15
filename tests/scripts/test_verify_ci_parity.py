@@ -118,7 +118,15 @@ def test_a_python_diff_runs_the_format_check_it_used_to_skip() -> None:
 
     assert "ruff check (touched paths)" in names
     assert "ruff format --check (touched paths)" in names
-    assert "bandit (apps + packages)" in names
+    assert "bandit (apps + packages + scripts)" in names
+
+
+def test_a_scripts_only_diff_runs_the_security_scan() -> None:
+    """``scripts/`` is the highest-privilege automation and used to be skipped."""
+    names = _names(verify.plan_changed(["scripts/pr_guards.py"]))
+
+    assert "bandit (apps + packages + scripts)" in names
+    assert "ruff check (touched paths)" in names
 
 
 def test_a_docs_only_diff_runs_the_invariant_checks() -> None:
