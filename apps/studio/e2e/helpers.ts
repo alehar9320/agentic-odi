@@ -207,12 +207,23 @@ export function banners(page: Page) {
     .filter({ has: page.getByRole("button") });
 }
 
+/** Run one composer command, e.g. `/capture`, from the command palette. */
+export async function runCommand(page: Page, command: string): Promise<void> {
+  const composer = page.getByRole("textbox", { name: COMPOSER });
+  await composer.fill(command);
+  await composer.press("Enter");
+}
+
 /**
- * The offline notice, which offers the by-hand routes when no model is
- * reachable.
+ * Open the Capture-by-hand panel from the composer's command palette.
+ *
+ * The strip that used to offer this button was deleted with #507: a studio with
+ * no model is working, not failing, so a supported state raises no notice. The
+ * palette is the door that exists on an empty repository, where the rail does
+ * not render yet.
  */
-export function offlineNotice(page: Page) {
-  return banners(page).filter({ hasText: "Working by hand" });
+export async function openCapture(page: Page): Promise<void> {
+  await runCommand(page, "/capture");
 }
 
 /** Send a message through the composer and wait for the reply to land. */
