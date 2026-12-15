@@ -2,7 +2,7 @@ import { useState, type RefObject } from "react";
 
 import { PRODUCT_NAME } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
-import { PanelLeftIcon, PanelRightIcon, HomeIcon, SparkIcon } from "../icons";
+import { PanelLeftIcon, PanelRightIcon, HomeIcon, SparkIcon, SearchIcon } from "../icons";
 import { CapabilityPopover } from "../capabilities/CapabilityPopover";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
@@ -39,6 +39,7 @@ export function ShellBar({
     capabilities = [],
     deviceStatus,
     openPanel,
+    openSearch,
   } = useStudio();
   const isOnHome =
     messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
@@ -80,6 +81,16 @@ export function ShellBar({
       </div>
 
       <div className="bar__right">
+        <button
+          type="button"
+          className="icon-button bar__search"
+          onClick={openSearch}
+          aria-label="Search everything"
+          aria-keyshortcuts="Control+Shift+F Meta+Shift+F"
+          title="Search everything (Ctrl/Cmd+Shift+F)"
+        >
+          <SearchIcon size={17} />
+        </button>
         <button
           type="button"
           className="studio-pill pill-works"

@@ -142,6 +142,30 @@ describe("ShellBar", () => {
     expect(container.querySelector('.brand__mark svg[data-filled="false"]')).not.toBeNull();
     expect(brand.getAttribute("aria-current")).toBeNull();
   });
+
+  it("opens the one search box from the bar control", () => {
+    const openSearch = vi.fn();
+    vi.mocked(useStudio).mockReturnValue({
+      unreadSignalCount: 0,
+      activePanel: null,
+      openPanel: vi.fn(),
+      openSearch,
+    } as never);
+    render(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen={false}
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Search everything" });
+    expect(button).toHaveAttribute("aria-keyshortcuts", "Control+Shift+F Meta+Shift+F");
+
+    fireEvent.click(button);
+    expect(openSearch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("ShellBar what works here (#509)", () => {
