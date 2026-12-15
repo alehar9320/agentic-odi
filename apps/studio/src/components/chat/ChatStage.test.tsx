@@ -26,6 +26,11 @@ const harness = vi.hoisted(() => ({
     pushNotice: vi.fn(),
     openSetup: vi.fn(),
     setupOpen: false,
+    saveBrief: vi.fn(),
+    deleteEvidence: vi.fn<(id: string) => Promise<void>>(),
+    deleteJob: vi.fn<(id: string) => Promise<void>>(),
+    deleteOutcome: vi.fn<(id: string) => Promise<void>>(),
+    deleteStep: vi.fn<(id: string) => Promise<void>>(),
     canvas: null as unknown,
     displayName: "",
     brief: null as unknown,
@@ -776,5 +781,114 @@ describe("ChatStage /interview", () => {
         /Could not import \*\*broken\.vtt\*\*: broken\.vtt: line 3: malformed cue timing/i,
       ),
     );
+  });
+
+  const REFERENCE_BRIEF = {
+    product_name: "Reference canvas",
+    target_user: "A first-time founder",
+    job_statement: "Decide what to build next",
+    core_problem: "No idea which problem is worth solving",
+    starter_reference: {
+      id: "yc-rfs-winter-2027",
+      title: "Compliance for small clinics",
+      source_label: "YC RFS",
+      source_url: "https://www.ycombinator.com/rfs",
+      batch: "Winter 2027",
+    },
+  };
+
+  function renderWithThread() {
+    harness.state.messages = [
+      { id: "u-1", parentId: null, role: "user", content: "Where do I start?" },
+    ];
+    return render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+  }
+
+  it("names the starter reference above the thread, with its source", () => {
+    harness.state.brief = REFERENCE_BRIEF;
+
+    renderWithThread();
+
+    const strip = screen.getByRole("group", { name: "Starter reference" });
+    expect(strip).toHaveTextContent("YC RFS · Winter 2027");
+    expect(strip).toHaveTextContent("Compliance for small clinics");
+    const link = screen.getByRole("link", { name: "Source" });
+    expect(link).toHaveAttribute("href", "https://www.ycombinator.com/rfs");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByRole("button", { name: "Try another reference" })).toHaveAttribute(
+      "type",
+      "button",
+    );
+    expect(screen.getByRole("button", { name: "Start with my own context" })).toHaveAttribute(
+      "type",
+      "button",
+    );
+  });
+
+  it("never shows reference mode on a brief the person wrote", () => {
+    harness.state.brief = { ...REFERENCE_BRIEF, starter_reference: undefined };
+
+    renderWithThread();
+
+    expect(screen.queryByRole("group", { name: "Starter reference" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start with my own context" })).toBeNull();
+  });
+
+  it("shows reference mode before the thread has any messages", () => {
+    harness.state.brief = REFERENCE_BRIEF;
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    const strip = screen.getByRole("group", { name: "Starter reference" });
+    expect(strip).toHaveTextContent("Compliance for small clinics");
+    expect(screen.getByRole("button", { name: "Start with my own context" })).toBeInTheDocument();
+  });
+
+  it("reopens the interview to try another reference", () => {
+    harness.state.brief = REFERENCE_BRIEF;
+    harness.state.canvas = { source: "local", jobs: [], steps: [], outcomes: [], evidence: [] };
+
+    renderWithThread();
+    fireEvent.click(screen.getByRole("button", { name: "Try another reference" }));
+
+    expect(harness.state.openSetup).toHaveBeenCalledTimes(1);
+    // Nothing on the canvas is touched until the person leaves the reference.
+    expect(harness.state.deleteJob).not.toHaveBeenCalled();
+    expect(harness.state.saveBrief).not.toHaveBeenCalled();
+  });
+
+  it("deletes only the reference's records and opens the person's own context", async () => {
+    harness.state.brief = REFERENCE_BRIEF;
+    harness.state.canvas = {
+      source: "local",
+      jobs: [{ id: "REF-yc-rfs-winter-2027-job-1" }, { id: "JOB-1" }],
+      steps: [],
+      outcomes: [{ id: "REF-yc-rfs-winter-2027-outcome-1" }, { id: "O-1" }],
+      evidence: [],
+    };
+
+    renderWithThread();
+    fireEvent.click(screen.getByRole("button", { name: "Start with my own context" }));
+
+    await waitFor(() => expect(harness.state.openSetup).toHaveBeenCalledTimes(1));
+    expect(harness.state.deleteJob).toHaveBeenCalledWith("REF-yc-rfs-winter-2027-job-1");
+    expect(harness.state.deleteOutcome).toHaveBeenCalledWith(
+      "REF-yc-rfs-winter-2027-outcome-1",
+    );
+    expect(harness.state.deleteJob).not.toHaveBeenCalledWith("JOB-1");
+    expect(harness.state.deleteOutcome).not.toHaveBeenCalledWith("O-1");
+    expect(harness.state.saveBrief).toHaveBeenCalledTimes(1);
+    const saved = harness.state.saveBrief.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(saved).not.toHaveProperty("starter_reference");
+    expect(saved.product_name).toBe("Reference canvas");
   });
 });

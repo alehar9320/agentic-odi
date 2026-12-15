@@ -52,6 +52,64 @@
   color: var(--muted);
 }
 
+/* Reference mode: a strip under the bar that names the starter canvas and
+   offers the two ways out. It is chrome too, so it never scrolls with the
+   thread and never grows past one row of quiet actions. */
+.mainstage__reference {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  flex: none;
+  padding: 6px 22px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--amber) 6%, transparent);
+}
+
+.mainstage__reference-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.mainstage__reference-tag {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
+  border-radius: 999px;
+  color: var(--amber);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mainstage__reference-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.mainstage__reference-link {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-decoration: underline;
+}
+
+.mainstage__reference-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
 /* A user turn reads as a column under its own name, with the initial beside it,
    so a name and a time belong to the turn rather than floating in the row. */
 .message__column--user {

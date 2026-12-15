@@ -7,14 +7,16 @@ import {
 } from "../lib/sampleLoop";
 
 /**
- * Removing the sample brief.
+ * Removing the sample brief, or the records a starter reference loaded.
  *
- * The plan is built from the fixed sample ids only, so a record a person made
- * can never be matched. Children are removed before parents.
+ * The plan is built from ids this app minted — the fixed sample ids and the
+ * `REF-` starter prefix — so a record a person made can never be matched.
+ * Children are removed before parents.
  */
 
 export type SampleRecordKind = "evidence" | "outcome" | "step" | "job";
 
+/** A record this app seeded. `sample` is the tour's brief; `starter` is a reference's. */
 export interface SampleRecord {
   kind: SampleRecordKind;
   id: string;
@@ -41,8 +43,22 @@ export function isSampleId(kind: SampleRecordKind, id: string): boolean {
   return SAMPLE_IDS[kind].has(id);
 }
 
-/** The sample records a canvas holds. Anything else is left alone. */
-export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
+/**
+ * A starter reference's records are named `REF-<slug>-…`: a prefix this app
+ * mints, so it can never match a record a person made (`JOB-1`, `O-1`). The
+ * exact suffix belongs to the starter canvases; only this pattern knows it.
+ */
+const STARTER_RECORD_ID = /^REF-[a-z0-9]+(?:-[a-z0-9]+)+$/i;
+
+/** True when an id was minted for a starter reference's canvas. */
+export function isStarterRecordId(id: string): boolean {
+  return STARTER_RECORD_ID.test(id);
+}
+
+function recordsIn(
+  canvas: CanvasData | null | undefined,
+  matches: (kind: SampleRecordKind, id: string) => boolean,
+): SampleRecord[] {
   if (!canvas) {
     return [];
   }
@@ -52,7 +68,7 @@ export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRe
     items: Array<{ id?: string }> | undefined,
   ) => {
     for (const item of items ?? []) {
-      if (item.id && isSampleId(kind, item.id)) {
+      if (item.id && matches(kind, item.id)) {
         records.push({ kind, id: item.id });
       }
     }
@@ -62,6 +78,16 @@ export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRe
   collect("step", canvas.steps);
   collect("job", canvas.jobs);
   return records;
+}
+
+/** The sample records a canvas holds. Anything else is left alone. */
+export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
+  return recordsIn(canvas, isSampleId);
+}
+
+/** The starter-reference records a canvas holds. Anything else is left alone. */
+export function starterRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
+  return recordsIn(canvas, (_kind, id) => isStarterRecordId(id));
 }
 
 /** Merge record lists into a de-duplicated, child-first removal plan. */

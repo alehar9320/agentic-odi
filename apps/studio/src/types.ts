@@ -529,6 +529,19 @@ export interface V2Mom {
   measures?: string[];
 }
 
+/**
+ * The curated starting point a brief was seeded from. Present only while the
+ * canvas is a reference the person is exploring; starting their own context
+ * drops it, so the strip that names it disappears with the data.
+ */
+export interface StarterReference {
+  id: string;
+  title: string;
+  source_label: string;
+  source_url: string;
+  batch: string;
+}
+
 export interface StudioBrief {
   product_name: string;
   product_url?: string;
@@ -543,6 +556,8 @@ export interface StudioBrief {
   evidence_at_hand?: string[];
   job_id?: string;
   v2mom?: V2Mom;
+  /** Set while the canvas holds a starter reference's records, never for own work. */
+  starter_reference?: StarterReference;
 }
 
 /**
