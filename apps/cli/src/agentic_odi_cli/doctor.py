@@ -308,7 +308,7 @@ def _unwrap(response: httpx.Response, token: str | None = None) -> tuple[bool, A
         suffix = f": {detail}" if detail else ""
         return False, f"HTTP {response.status_code}{suffix}"
     try:
-        payload: Any = response.json()
+        payload = response.json()
     except ValueError:
         payload = response.text
     return response.status_code < 400, payload
