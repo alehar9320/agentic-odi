@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from coverage_map import (
-    DEVELOPMENT_DOC,
+    COVERAGE_DOC,
     ROOT,
     discover_tests,
     drift,
@@ -62,7 +62,7 @@ def test_generation_is_deterministic(tmp_path: Path) -> None:
 
 
 def test_the_committed_map_matches_the_repository() -> None:
-    assert drift(ROOT, ROOT / DEVELOPMENT_DOC) == []
+    assert drift(ROOT, ROOT / COVERAGE_DOC) == []
 
 
 def test_the_scan_finds_tests_in_every_project() -> None:
