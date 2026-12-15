@@ -3153,6 +3153,19 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    */
   const deleteConversation = useCallback(
     async (targetId: string) => {
+      const wasOpen = targetId === conversationId;
+      if (wasOpen) {
+        // Stop the reply before the delete is asked for, not after it answers:
+        // a turn that arrives while the sidecar is deleting would be appended
+        // to a conversation that is about to be gone.
+        openRequestIdRef.current += 1;
+        abortRef.current?.abort();
+        abortRef.current = null;
+        turnQueueRef.current?.clear();
+        setStreaming(false);
+        setThinkingPhase(null);
+        setOfflineReplyFor(null);
+      }
       try {
         await apiDeleteConversation(targetId);
       } catch (error) {
@@ -3161,14 +3174,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("error", "I couldn't delete that conversation.");
         return false;
       }
-      if (targetId === conversationId) {
-        openRequestIdRef.current += 1;
-        abortRef.current?.abort();
-        abortRef.current = null;
-        turnQueueRef.current?.clear();
-        setStreaming(false);
-        setThinkingPhase(null);
-        setOfflineReplyFor(null);
+      if (wasOpen) {
         setToolActivity([]);
         setMessages([]);
         setConversationId(null);
