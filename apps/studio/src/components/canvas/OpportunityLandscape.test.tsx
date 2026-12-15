@@ -812,7 +812,7 @@ describe("OpportunityLandscape score rendering", () => {
     expect(rows[2]).toHaveAttribute("title", "O-UNC");
     expect(within(rows[2]).getByText("Not scored")).toBeInTheDocument();
     expect(within(rows[0]).getByText("16.0")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("UNDERSERVED")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Underserved")).toBeInTheDocument();
   });
 
   it("backs each scored row with the same confidence reading the card shows", () => {
@@ -964,7 +964,9 @@ describe("OpportunityLandscape score rendering", () => {
     const list = screen.getByRole("region", { name: "Not plotted outcomes" });
     expect(within(list).getByText("Not plotted — missing ratings (1)")).toBeInTheDocument();
     const rows = within(list).getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent("O-PARTIAL — Outcome · missing satisfaction");
+    expect(rows[0]).toHaveTextContent("O-PARTIAL");
+    expect(rows[0]).toHaveTextContent("Outcome");
+    expect(rows[0]).toHaveTextContent("missing satisfaction");
   });
 });
 

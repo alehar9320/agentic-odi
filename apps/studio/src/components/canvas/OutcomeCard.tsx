@@ -190,7 +190,9 @@ export function OutcomeCard({
     >
       <header className="card__head">
         {detail ? (
-          <span className="card__id">{outcomeId}</span>
+          <span className="card__id" title={outcomeId}>
+            {outcomeId}
+          </span>
         ) : null}
         <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
         {showConfidence && (
