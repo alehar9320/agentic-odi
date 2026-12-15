@@ -19,7 +19,6 @@ export type BannerDock = "top" | "corner";
 
 export type BannerKind =
   | "sidecar-down"
-  | "model-offline"
   | "offline"
   | "app-update-ready"
   | "update-available"
@@ -35,8 +34,6 @@ export type BannerKind =
 export type BannerActionId =
   | "recheck-sidecar"
   | "open-setup"
-  | "open-capture"
-  | "open-jobmap"
   | "install-update"
   | "restart"
   | "export-workspace"
