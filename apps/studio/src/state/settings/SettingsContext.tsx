@@ -10,8 +10,8 @@ import {
   type ReactNode,
 } from "react";
 
-import type { StudioConfig, StudioTheme } from "../../types";
-import { resolveTheme } from "../../lib/theme";
+import type { StudioConfig, StudioTheme, StudioThemePreference } from "../../types";
+import { resolveTheme, useSystemTheme } from "../../lib/theme";
 
 export const SETTINGS_KEY = "studio.settings";
 
@@ -31,7 +31,7 @@ interface PersistedSettings {
   base_url: string;
   model_name: string;
   mcp_url: string;
-  theme?: StudioTheme;
+  theme?: StudioThemePreference;
 }
 
 /** Project a config onto the fields a browser store may hold. */
@@ -116,12 +116,19 @@ const SettingsContext = createContext<{
   settings: StudioConfig;
   saveSettings: (config: StudioConfig) => void;
   theme: StudioTheme;
-  setTheme: (theme: StudioTheme | undefined) => void;
+  setTheme: (theme: StudioThemePreference | undefined) => void;
 } | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<StudioConfig>(loadSettings);
-  const theme = useMemo<StudioTheme>(() => resolveTheme(settings.theme), [settings.theme]);
+  // The live answer to the operating system's theme question. The provider is
+  // the only subscriber: everything else reads `theme` below, so an OS change
+  // repaints the Studio instead of waiting for the next reload.
+  const systemTheme = useSystemTheme();
+  const theme = useMemo<StudioTheme>(
+    () => resolveTheme(settings.theme, systemTheme === "light"),
+    [settings.theme, systemTheme],
+  );
 
   const saveSettings = useCallback((config: StudioConfig) => {
     setSettings(config);
@@ -133,7 +140,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const setTheme = useCallback((next: StudioTheme | undefined) => {
+  const setTheme = useCallback((next: StudioThemePreference | undefined) => {
     const nextConfig = { ...settings };
     if (next === undefined) {
       delete nextConfig.theme;
