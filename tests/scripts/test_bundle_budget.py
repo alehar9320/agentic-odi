@@ -124,3 +124,18 @@ def test_missing_manifest_explains_the_build_step(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "Build the Studio first" in result.stderr
+
+
+def test_warns_above_90_percent_of_ceiling_without_failing(tmp_path: Path) -> None:
+    baseline = tmp_path / "bundle-budget.json"
+    _run(_write_manifest(tmp_path / "dist", entry_bytes=1000), baseline, "--update")
+
+    # Ceiling is 1200 (+20%); 1100 is 91.7% of ceiling -> warning, exit 0.
+    warn_result = _run(_write_manifest(tmp_path / "dist", entry_bytes=1100), baseline)
+    assert warn_result.returncode == 0
+    assert "::warning title=Cold-start bundle budget::" in warn_result.stdout
+
+    # 1000 is 83.3% of ceiling -> no warning, exit 0.
+    ok_result = _run(_write_manifest(tmp_path / "dist", entry_bytes=1000), baseline)
+    assert ok_result.returncode == 0
+    assert "::warning" not in ok_result.stdout

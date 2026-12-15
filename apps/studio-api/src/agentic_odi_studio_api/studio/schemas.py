@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from enum import Enum
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from agentic_odi_core import BusinessValue, ClaimCheck, CustomerValue
-from agentic_odi_core.models import JobStage
+from agentic_odi_core.models import (
+    MAX_VALUE_SOURCE,
+    BetStatus,
+    DecisionConfidence,
+    Interview,
+    JobStage,
+    ScoreMethod,
+    StrategyKind,
+    ValueBasis,
+    ValueUnit,
+)
+from agentic_odi_core.models import ObservationCategory as CoreObservationCategory
+from agentic_odi_core.models import ObservationStatus as CoreObservationStatus
 from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
@@ -58,6 +71,18 @@ class ModelListRequest(BaseModel):
     api_key: str = ""
 
 
+class ModelKeyRequest(BaseModel):
+    """A model key on its way to the sidecar's write-only store.
+
+    The value travels in the body and is never echoed back: the response to a
+    write reports only whether a key is set and when it was set.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(min_length=1)
+
+
 class AddStepRequest(BaseModel):
     mcp_url: str
     job_id: str
@@ -71,6 +96,34 @@ class AddOutcomeRequest(BaseModel):
     mcp_url: str
     job_id: str
     statement: str
+    importance: float | None = Field(None, ge=1.0, le=10.0)
+    satisfaction: float | None = Field(None, ge=1.0, le=10.0)
+    importance_n: int | None = Field(None, ge=1)
+    satisfaction_n: int | None = Field(None, ge=1)
+    score_method: ScoreMethod = "estimate"
+    note: str | None = Field(None, max_length=500)
+    claim_check: ClaimCheck | None = None
+
+
+class RejectedOptionRequest(BaseModel):
+    """One option a decision considered and turned down, with its reason."""
+
+    outcome_id: str = Field(min_length=1)
+    reason: str = ""
+
+
+class RecordDecisionRequest(BaseModel):
+    """Record a decision, optionally naming the one it supersedes."""
+
+    mcp_url: str = ""
+    job_id: str = Field(min_length=1)
+    chosen_outcome_ids: list[str] = Field(min_length=1)
+    rationale: str = Field(min_length=1)
+    decided_by: str = Field(min_length=1)
+    decided_at: str | None = None
+    rejected: list[RejectedOptionRequest] = Field(default_factory=list)
+    confidence: DecisionConfidence = DecisionConfidence.MEDIUM
+    supersedes: str | None = None
     importance: float | None = Field(default=None, ge=1.0, le=10.0)
     satisfaction: float | None = Field(default=None, ge=1.0, le=10.0)
     #: The questions behind the score. Required when either score is set; a
@@ -102,7 +155,107 @@ class UpdateOutcomeRequest(BaseModel):
     statement: str | None = None
     importance: float | None = None
     satisfaction: float | None = None
+    importance_n: int | None = Field(None, ge=1)
+    satisfaction_n: int | None = Field(None, ge=1)
+    score_method: ScoreMethod | None = None
+    at: str | None = None
+    note: str | None = None
     mcp_url: str = ""
+
+
+class SetOutcomeValueRequest(BaseModel):
+    """Record what an opportunity is worth, with its unit and its basis.
+
+    ``estimate=None`` clears the value and its companions. A ``market`` or
+    ``pilot`` basis requires a ``source`` — enforced by the model, mirrored here.
+    """
+
+    estimate: float | None = Field(None, ge=0.0)
+    unit: ValueUnit | None = None
+    basis: ValueBasis = "estimate"
+    n: int | None = Field(None, ge=1)
+    source: str | None = Field(None, max_length=MAX_VALUE_SOURCE)
+    mcp_url: str = ""
+
+
+class ReviewDecisionRequest(BaseModel):
+    """Re-examine a past decision against today's numbers."""
+
+    decision_id: str = Field(min_length=1)
+    today: str | None = None
+    mcp_url: str = ""
+
+
+class RenderMemoRequest(BaseModel):
+    """Assemble the decision memo from what is already recorded."""
+
+    decision_id: str = Field(min_length=1)
+    format: Literal["md", "html"] = "md"
+    generated_at: str | None = None
+    mcp_url: str = ""
+
+
+class RecordBetRequest(BaseModel):
+    """Record a bet: a hypothesis with its baseline captured at creation."""
+
+    mcp_url: str = ""
+    decision_id: str = Field(min_length=1)
+    outcome_id: str = Field(min_length=1)
+    hypothesis: str = Field(min_length=1)
+    target: float
+    measure_by: str = Field(min_length=1)
+    baseline: float | None = None
+
+
+class AdvanceBetRequest(BaseModel):
+    """Advance a bet. The bet is named by the path, so it is not in the body."""
+
+    status: BetStatus
+    at: str | None = None
+    mcp_url: str = ""
+
+
+class SegmentOrigin(str, Enum):
+    """Where a segment came from: typed by hand, or accepted from a suggestion."""
+
+    MANUAL = "manual"
+    CANDIDATE = "candidate"
+
+
+class AddSegmentRequest(BaseModel):
+    """Create a segment from its member outcomes."""
+
+    mcp_url: str = ""
+    job_id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    criterion: str = Field(min_length=1)
+    outcome_ids: list[str] = Field(min_length=1)
+    notes: str | None = None
+    origin: SegmentOrigin = SegmentOrigin.MANUAL
+
+
+class AcceptSegmentCandidateRequest(BaseModel):
+    """Accept a suggested candidate, matched by its stable fingerprint."""
+
+    mcp_url: str = ""
+    job_id: str = Field(min_length=1)
+    fingerprint: str = Field(min_length=1)
+    name: str | None = None
+    criterion: str | None = None
+
+
+class ChooseStrategyRequest(BaseModel):
+    """Record a strategy for a segment."""
+
+    mcp_url: str = ""
+    kind: StrategyKind
+    rationale: str = Field(min_length=1)
+    expected_effect: str = Field(min_length=1)
+    chosen_at: str | None = None
+    rejected: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description='The paths this one beat: [{"kind": "disruptive", "why": "..."}]',
+    )
 
 
 class SignalActionRequest(BaseModel):
@@ -176,6 +329,89 @@ class UpdateCustomerOutcomeRequest(BaseModel):
     step_id: str | None = None
 
 
+class ScoreItem(BaseModel):
+    """One outcome's scores in a batch pass.
+
+    ``importance`` and ``satisfaction`` are optional so a truly unscored
+    outcome — one whose pair is absent, not zero — can be restored to that
+    state. ``None`` means "no score", never a hidden default. ``why`` is the
+    optional note the scorer leaves with the number; it is not stored on the
+    outcome, but the endpoint echoes it back on the item result so a caller can
+    correlate a decision with the row that produced it.
+    """
+
+    outcome_id: str
+    importance: float | None = None
+    satisfaction: float | None = None
+    why: str | None = None
+
+
+class ImportInterviewRequest(BaseModel):
+    """One transcript handed to the shared importer from the thread.
+
+    The composer already holds the attachment's text, so the route takes text
+    plus metadata rather than a multipart upload — a second upload path would
+    double the refusal surface. ``filename`` and ``format`` are the metadata the
+    shared importer already accepts: the filename drives extension detection and
+    names the refusal, and ``format`` overrides detection for an extensionless
+    file. ``participant`` and ``role`` map onto the importer's
+    ``participant_label`` and ``participant_role``.
+    """
+
+    text: str
+    title: str = Field(min_length=1)
+    participant: str = Field(default="Participant", min_length=1)
+    role: str | None = None
+    job_id: str | None = None
+    filename: str | None = None
+    format: str | None = None
+    conducted_at: str | None = None
+    mcp_url: str = ""
+
+
+class ImportInterviewResponse(BaseModel):
+    """The interview the shared importer created, and its quote count."""
+
+    interview: Interview
+    quote_count: int
+
+
+class DecideCandidateRequest(BaseModel):
+    """One reviewer decision on a candidate.
+
+    ``status`` is ``accepted``, ``rejected`` or ``merged``. Accepting requires
+    the importance and satisfaction the outcome contract needs; rejecting
+    requires a nonblank ``reason``; merging requires the accepted outcome id in
+    ``merged_into``. Omitting ``status`` edits the statement only.
+    """
+
+    status: Literal["accepted", "rejected", "merged"] | None = None
+    statement: str | None = None
+    reason: str | None = None
+    importance: float | None = Field(default=None, ge=1.0, le=10.0)
+    satisfaction: float | None = Field(default=None, ge=1.0, le=10.0)
+    step_id: str | None = None
+    merged_into: str | None = None
+    mcp_url: str = ""
+
+
+class AddAlternativeRequest(BaseModel):
+    mcp_url: str = ""
+    job_id: str
+    name: str
+    kind: str
+    notes: str | None = None
+    source_kind: str = "manual"
+
+
+class LinkAlternativeRequest(BaseModel):
+    mcp_url: str = ""
+    alternative_id: str
+    adequacy: float
+    usage_n: int | None = None
+    note: str | None = None
+
+
 class StudioBrief(BaseModel):
     """The user's context, captured during first-run onboarding."""
 
@@ -222,17 +458,26 @@ class FocusRef(BaseModel):
     id: str = Field(min_length=1, max_length=64)
 
 
+#: Attachments are context, not a corpus: five files, mirroring the slice
+#: the chat loop enforces - now bounded at parse time instead of after it.
+MAX_ATTACHMENTS = 5
+
+#: A client resends its whole history per turn; bound the parse, not just
+#: the use. Generous vs any real conversation, finite vs unbounded input.
+MAX_CHAT_MESSAGES = 1000
+
+
 class ChatRequest(BaseModel):
     base_url: str
     api_key: str = ""
     model: str
     mcp_url: str
     routing_mode: str = "auto"
-    messages: list[ChatMessage] = Field(default_factory=list)
+    messages: list[ChatMessage] = Field(default_factory=list, max_length=MAX_CHAT_MESSAGES)
     brief: StudioBrief | None = None
     ui_catalog: UiCatalogRequest | None = None
     conversation_id: str | None = None
-    attachments: list[AttachmentRef] = Field(default_factory=list)
+    attachments: list[AttachmentRef] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
     #: Ask before a tool writes. Off by default so the CLI and older clients keep
     #: their current, unprompted behaviour.
     approvals: bool = False
@@ -304,6 +549,27 @@ class MarketplaceSearchResponse(BaseModel):
     types: list[dict[str, object]] = Field(default_factory=list)
 
 
+class SearchHitOut(BaseModel):
+    kind: str
+    id: str
+    label: str
+    snippet: str
+    score: int
+
+
+class SearchGroupOut(BaseModel):
+    kind: str
+    label: str
+    hits: list[SearchHitOut] = Field(default_factory=list)
+
+
+class SearchResponseOut(BaseModel):
+    query: str
+    groups: list[SearchGroupOut] = Field(default_factory=list)
+    total: int = 0
+    truncated: bool = False
+
+
 class ConnectorOperationResponse(BaseModel):
     ok: bool
     name: str
@@ -345,7 +611,8 @@ class ObservationResponse(BaseModel):
 
 
 class ObservationCreateRequest(BaseModel):
-    kind: ObservationKind
+    kind: ObservationKind | None = None
+    category: str | None = None
     text: str = Field(min_length=1, max_length=2000)
     data: dict[str, Any] | None = None
     confidence: float = Field(default=0.6, ge=0, le=1)
@@ -381,6 +648,14 @@ class ConversationListResponse(BaseModel):
 
 class ConversationResponse(BaseModel):
     conversation: ConversationModel
+
+
+class ConversationPreferenceUpdate(BaseModel):
+    conversation_id: str | None = None
+
+
+class ConversationPreferenceResponse(BaseModel):
+    conversation_id: str | None = None
 
 
 class ClaimCitationOut(BaseModel):
@@ -503,6 +778,77 @@ class PromoteEvidenceRequest(BaseModel):
     mcp_url: str = ""
 
 
+class V2MOMRequest(BaseModel):
+    """The four lists and the statement, bounded like every other stored text.
+
+    ``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to
+    free text; an unbounded body is a body-size bug, so the contract names it.
+    """
+
+    vision: str = Field(default="", max_length=2_000)
+    values: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    methods: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    obstacles: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+    measures: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list)
+
+
+class ThesisRequest(BaseModel):
+    """A bet on one outcome.
+
+    The job and the scores come from the outcome the server looks up, so a
+    number in this body is ignored: a browser cannot claim a score the store does
+    not hold. ``created_at`` is the idempotency key used when a thesis that lived
+    in a browser is posted again.
+    """
+
+    outcome_id: str
+    statement: str = Field(min_length=1, max_length=2_000)
+    rationale: str = Field(default="", max_length=2_000)
+    created_at: str | None = None
+
+
+class ThesisResponse(BaseModel):
+    id: str
+    outcome_id: str
+    job_id: str
+    statement: str
+    rationale: str
+    importance: float
+    satisfaction: float
+    opportunity_score: float
+    created_at: str
+    updated_at: str
+
+
+class V2MOMResponse(BaseModel):
+    vision: str
+    values: list[str]
+    methods: list[str]
+    obstacles: list[str]
+    measures: list[str]
+
+
+class VisionEnvelope(BaseModel):
+    """One vision, or ``None`` before anyone has named it."""
+
+    ok: bool = True
+    result: V2MOMResponse | None = None
+
+
+class ThesisListEnvelope(BaseModel):
+    """The bets saved against outcomes, newest first."""
+
+    ok: bool = True
+    result: list[ThesisResponse] = Field(default_factory=list)
+
+
+class ThesisEnvelope(BaseModel):
+    """One saved bet; ``None`` when the backend has no sidecar to write to."""
+
+    ok: bool = True
+    result: ThesisResponse | None = None
+
+
 class ProposeOutcomeRequest(BaseModel):
     """Propose a desired outcome from an evidence record."""
 
@@ -563,6 +909,7 @@ class ShareMintResponse(BaseModel):
     token: str
     url: str
     expires_at: str
+    shareable: bool
 
 
 class SharedArtifactResponse(BaseModel):
@@ -571,3 +918,65 @@ class SharedArtifactResponse(BaseModel):
     artifact_kind: str
     artifact: dict[str, Any]
     evidence: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SettingsUpdateRequest(BaseModel):
+    """A partial edit of the sidecar's own settings; an omitted key is kept."""
+
+    base_url: str | None = None
+    model: str | None = None
+    mcp_url: str | None = None
+    api_key: str | None = None
+
+
+class SettingsResponse(BaseModel):
+    """The sidecar's non-secret settings, plus whether a key is set."""
+
+    base_url: str = ""
+    model: str = ""
+    mcp_url: str = ""
+    has_api_key: bool = False
+    masked: str = ""
+    model_key: dict[str, Any] = Field(default_factory=dict)
+
+
+class BriefResponse(BaseModel):
+    """The standing brief, or null before anything was saved."""
+
+    brief: dict[str, Any] | None = None
+
+
+class StoreObservationListResponse(BaseModel):
+    observations: list[dict[str, Any]]
+
+
+class StoreObservationResponse(BaseModel):
+    observation: dict[str, Any]
+
+
+class OkResponse(BaseModel):
+    ok: bool = True
+
+
+class OutcomeEvidenceResponse(BaseModel):
+    ok: bool = True
+    result: list[dict[str, Any]]
+
+
+class StoreObservationCreateRequest(BaseModel):
+    """A fact the studio proposes about the person, in the store's vocabulary."""
+
+    category: CoreObservationCategory = "other"
+    text: str = Field(min_length=1, max_length=300)
+    confidence: float = Field(default=0.5, ge=0, le=1)
+    confirmed: bool = False
+    conversation_id: str | None = None
+    source_message_id: str | None = None
+    data: dict[str, Any] | None = None
+
+
+class StoreObservationUpdateRequest(BaseModel):
+    text: str | None = None
+    status: CoreObservationStatus | None = None
+    data: dict[str, Any] | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)

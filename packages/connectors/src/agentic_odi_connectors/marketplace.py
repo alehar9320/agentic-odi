@@ -17,6 +17,7 @@ The transport is injectable so tests never touch the network.
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 import urllib.error
@@ -112,11 +113,36 @@ class MarketplaceUnavailable(RuntimeError):
     """Raised when a marketplace source cannot be reached."""
 
 
-def _remote_is_http(remote: dict[str, Any]) -> bool:
-    return str(remote.get("type", "")) in {"streamable-http", "sse"} and bool(remote.get("url"))
+def _decode_json_object(body: bytes, *, source: str) -> dict[str, Any]:
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise MarketplaceUnavailable(f"{source} returned malformed JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise MarketplaceUnavailable(f"{source} returned a malformed payload")
+    return payload
 
 
-def _headers_from_remote(remote: dict[str, Any]) -> tuple[dict[str, str], list[str]]:
+def _payload_records(payload: dict[str, Any], key: str, *, source: str) -> list[Any]:
+    records = payload.get(key, [])
+    if not isinstance(records, list):
+        raise MarketplaceUnavailable(f"{source} returned a malformed payload")
+    return records
+
+
+def _str_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _remote_is_http(remote: Any) -> bool:
+    return (
+        isinstance(remote, dict)
+        and str(remote.get("type", "")) in {"streamable-http", "sse"}
+        and bool(remote.get("url"))
+    )
+
+
+def _headers_from_remote(remote: Any) -> tuple[dict[str, str], list[str]]:
     """Turn a remote's header declarations into connector settings.
 
     A declared secret header becomes a ``${VAR}`` placeholder so no token is
@@ -125,7 +151,10 @@ def _headers_from_remote(remote: dict[str, Any]) -> tuple[dict[str, str], list[s
     """
     headers: dict[str, str] = {}
     env_vars: list[str] = []
-    for header in remote.get("headers", []) or []:
+    raw_headers = remote.get("headers", []) if isinstance(remote, dict) else []
+    for header in raw_headers if isinstance(raw_headers, list) else []:
+        if not isinstance(header, dict):
+            continue
         name = str(header.get("name", "")).strip()
         if not name:
             continue
@@ -139,25 +168,45 @@ def _headers_from_remote(remote: dict[str, Any]) -> tuple[dict[str, str], list[s
     return headers, env_vars
 
 
-def _env_vars_from_packages(packages: list[dict[str, Any]]) -> list[str]:
+def _env_vars_from_packages(packages: Any) -> list[str]:
     """Required environment variables declared on stdio packages."""
     names: list[str] = []
-    for package in packages or []:
-        for env in package.get("environmentVariables", []) or []:
-            if env.get("isRequired") and env.get("name"):
+    if not isinstance(packages, list):
+        return names
+    for package in packages:
+        if not isinstance(package, dict):
+            continue
+        raw_envs = package.get("environmentVariables", []) or []
+        if not isinstance(raw_envs, list):
+            continue
+        for env in raw_envs:
+            if isinstance(env, dict) and env.get("isRequired") and env.get("name"):
                 names.append(str(env["name"]))
     return names
 
 
-def listing_from_registry_record(record: dict[str, Any]) -> MarketplaceListing | None:
+def listing_from_registry_record(record: Any) -> MarketplaceListing | None:
     """Normalize one official-registry record, or ``None`` when it has no HTTP remote."""
-    server = record.get("server") or {}
+    if not isinstance(record, dict):
+        return None
+    server_raw = record.get("server")
+    server = server_raw if isinstance(server_raw, dict) else {}
     name = str(server.get("name") or "").strip()
     if not name:
         return None
-    remotes = [remote for remote in server.get("remotes", []) or [] if _remote_is_http(remote)]
-    packages = server.get("packages", []) or []
-    env_vars = _env_vars_from_packages(packages)
+    raw_remotes = server.get("remotes", [])
+    remotes = [
+        remote
+        for remote in (raw_remotes if isinstance(raw_remotes, list) else [])
+        if _remote_is_http(remote)
+    ]
+    env_vars = _env_vars_from_packages(server.get("packages", []))
+    repository_raw = server.get("repository")
+    repository = (
+        _str_or_none(repository_raw.get("url")) if isinstance(repository_raw, dict) else None
+    )
+    title = _str_or_none(server.get("title"))
+    docs = _str_or_none(server.get("websiteUrl"))
     if remotes:
         remote = remotes[0]
         headers, header_vars = _headers_from_remote(remote)
@@ -165,13 +214,13 @@ def listing_from_registry_record(record: dict[str, Any]) -> MarketplaceListing |
         return MarketplaceListing(
             id=f"official:{name}",
             name=name,
-            title=server.get("title"),
+            title=title,
             summary=str(server.get("description") or "").strip(),
             version=str(server.get("version") or ""),
             url=str(remote.get("url") or ""),
             source="official",
-            repository=(server.get("repository") or {}).get("url"),
-            docs=server.get("websiteUrl"),
+            repository=repository,
+            docs=docs,
             env_vars=env_vars,
             headers=headers,
             installable=True,
@@ -181,12 +230,12 @@ def listing_from_registry_record(record: dict[str, Any]) -> MarketplaceListing |
     return MarketplaceListing(
         id=f"official:{name}",
         name=name,
-        title=server.get("title"),
+        title=title,
         summary=str(server.get("description") or "").strip(),
         version=str(server.get("version") or ""),
         source="official",
-        repository=(server.get("repository") or {}).get("url"),
-        docs=server.get("websiteUrl"),
+        repository=repository,
+        docs=docs,
         env_vars=env_vars,
         installable=False,
         unavailable_reason="Runs as a local package, not a hosted endpoint.",
@@ -216,9 +265,9 @@ class OfficialRegistryProvider:
         status, body = self._fetch(url, self._timeout)
         if status != 200:
             raise MarketplaceUnavailable(f"registry returned {status}")
-        payload = json.loads(body.decode("utf-8"))
+        payload = _decode_json_object(body, source="registry")
         listings: list[MarketplaceListing] = []
-        for record in payload.get("servers", []):
+        for record in _payload_records(payload, "servers", source="registry"):
             listing = listing_from_registry_record(record)
             if listing is not None:
                 self._cache[listing.id] = listing
@@ -264,9 +313,11 @@ class DockerTrustIndex:
         status, body = self._fetch(f"{self._base_url}?{params}", self._timeout)
         if status != 200:
             raise MarketplaceUnavailable(f"docker hub returned {status}")
-        payload = json.loads(body.decode("utf-8"))
-        for repo in payload.get("results", []):
-            name = str(repo.get("name") or "")
+        payload = _decode_json_object(body, source="docker hub")
+        for repo in _payload_records(payload, "results", source="docker hub"):
+            if not isinstance(repo, dict):
+                continue
+            name = _str_or_none(repo.get("name")) or ""
             if name:
                 self._by_slug[_slug(name)] = repo
         self._loaded = True
@@ -314,7 +365,16 @@ class MarketplaceCache:
             return None
         if not isinstance(payload, dict):
             return None
-        if time.time() - float(payload.get("fetched_at", 0)) > self.ttl:
+        raw_fetched_at = payload.get("fetched_at", 0)
+        if isinstance(raw_fetched_at, bool):
+            return None
+        try:
+            fetched_at = float(raw_fetched_at)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(fetched_at):
+            return None
+        if time.time() - fetched_at > self.ttl:
             return None
         listings = payload.get("listings")
         if not isinstance(listings, list):
@@ -369,7 +429,7 @@ class MarketplaceService:
         """Return ``(listings, from_cache)``."""
         try:
             listings = self._provider.search(query, limit)
-        except (MarketplaceUnavailable, OSError, ValueError):
+        except (MarketplaceUnavailable, OSError, ValueError, TypeError, AttributeError):
             cached = self._cache.read() if self._cache else None
             if cached is not None:
                 return self._filter(cached, query, limit), True
@@ -382,6 +442,7 @@ class MarketplaceService:
     def _filter(
         self, listings: list[MarketplaceListing], query: str, limit: int
     ) -> list[MarketplaceListing]:
+        limit = max(limit, 0)
         if not query:
             return listings[:limit]
         needle = query.lower()
@@ -397,7 +458,7 @@ class MarketplaceService:
         """Editor's picks: the curated presets, ranked recommended-first."""
         listings = [listing_from_preset(preset) for preset in PRESETS]
         listings.sort(key=lambda item: (not item.is_recommended, item.name))
-        return self._decorate(listings)[:limit], False
+        return self._decorate(listings)[: max(limit, 0)], False
 
     def resolve(self, listing_id: str) -> MarketplaceListing | None:
         """Find one listing by id, for an install request."""

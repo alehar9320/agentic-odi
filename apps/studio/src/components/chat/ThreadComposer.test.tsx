@@ -6,8 +6,8 @@ import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
 import type { StudioCommand } from "../../lib/commands";
 import { focusableWithin } from "../../lib/useFocusTrap";
 import type { StudioContextValue } from "../../state/StudioContext";
+import { MAX_MENTIONS, formatMention, insertMentionDraft, mentionDraft, toMentionItems } from "../../assistant/mentions";
 import type { CanvasData, ChatMessage } from "../../types";
-import { MAX_MENTIONS, mentionFormatter, toMentionItems } from "../../assistant/mentions";
 import { ThreadComposer } from "./ThreadComposer";
 
 vi.mock("../../state/StudioContext", () => ({ useStudio: vi.fn() }));
@@ -546,6 +546,152 @@ describe("ThreadComposer oversized attachments", () => {
   });
 });
 
+describe("ThreadComposer autocomplete", () => {
+  const emptyCanvas = { source: "mcp" as const, jobs: [], steps: [], outcomes: [] };
+  const jobCanvas = {
+    source: "mcp" as const,
+    jobs: [{ id: "j1", name: "Onboard a customer" }],
+    steps: [],
+    outcomes: [],
+  };
+
+  it("shows the no_job hint as placeholder on empty draft and inserts it on Tab", () => {
+    const input = renderComposer({ canvas: emptyCanvas });
+    expect(input.placeholder).toBe("Help me name the job my customers are trying to get done.");
+
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("Help me name the job my customers are trying to get done.");
+  });
+
+  it("shows ghost suffix while typing and completes on Tab", () => {
+    const input = renderComposer({ canvas: jobCanvas });
+    fireEvent.change(input, { target: { value: "Min" } });
+
+    expect(document.querySelector(".composer__ghost-suffix")?.textContent).toBe(
+      "imize the time it takes to ",
+    );
+
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("Minimize the time it takes to ");
+  });
+
+  it("dismisses ghost suggestion on Escape so a following Tab is not prevented", () => {
+    const input = renderComposer({ canvas: jobCanvas });
+    fireEvent.change(input, { target: { value: "Min" } });
+    expect(document.querySelector(".composer__ghost-suffix")).not.toBeNull();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(document.querySelector(".composer__ghost-suffix")).toBeNull();
+
+    const tabEvent = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    input.dispatchEvent(tabEvent);
+    expect(tabEvent.defaultPrevented).toBe(false);
+  });
+
+  it("never intercepts Shift+Tab", () => {
+    const input = renderComposer({ canvas: emptyCanvas });
+    const shiftTab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(shiftTab);
+    expect(shiftTab.defaultPrevented).toBe(false);
+    expect(input.value).toBe("");
+  });
+
+  it("suppresses ghost text when slash palette is open and lets Tab choose the command", () => {
+    const onCommand = vi.fn();
+    const input = renderComposer({ canvas: jobCanvas }, onCommand);
+    fireEvent.change(input, { target: { value: "/help" } });
+
+    expect(document.querySelector(".composer__ghost-suffix")).toBeNull();
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(onCommand).toHaveBeenCalled();
+  });
+
+  it("ignores Tab while IME is composing", () => {
+    const input = renderComposer({ canvas: emptyCanvas });
+    composingKeyDown(input, { key: "Tab" });
+    expect(input.value).toBe("");
+  });
+
+  it("keeps default placeholder when canvas is null", () => {
+    const input = renderComposer({ canvas: null });
+    expect(input.placeholder).toBe("What do you want to make happen?");
+  });
+
+  it("still provides local autocomplete when model is offline", () => {
+    const input = renderComposer({
+      canvas: jobCanvas,
+      llmHealth: { healthy: false, message: "offline" },
+    });
+    fireEvent.change(input, { target: { value: "Min" } });
+    expect(document.querySelector(".composer__ghost-suffix")?.textContent).toBe(
+      "imize the time it takes to ",
+    );
+  });
+});
+
+describe("ThreadComposer visual state", () => {
+  it("sets data-state=idle at rest", () => {
+    renderComposer();
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("idle");
+  });
+
+  it("sets data-state=offline when unhealthy", () => {
+    renderComposer({ llmHealth: { healthy: false, message: "offline" } });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("offline");
+  });
+
+  it("sets data-state=thinking when running without assistant output", () => {
+    renderComposer({
+      streaming: true,
+      messages: [{ id: "u-1", parentId: null, role: "user", content: "Hello" }],
+    });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("thinking");
+  });
+
+  it("sets data-state=streaming once assistant output arrives", () => {
+    renderComposer({
+      streaming: true,
+      messages: [
+        { id: "u-1", parentId: null, role: "user", content: "Hello" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "Working on it" },
+      ],
+    });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("streaming");
+  });
+
+  it("sets data-state=approval when the last assistant message has a pending tool approval", () => {
+    renderComposer({
+      streaming: false,
+      messages: [
+        { id: "u-1", parentId: null, role: "user", content: "Save it" },
+        {
+          id: "a-1",
+          parentId: "u-1",
+          role: "assistant",
+          content: "",
+          parts: [
+            {
+              kind: "tool",
+              id: "tc-1",
+              name: "record_outcome",
+              status: "running",
+              approval: { id: "ap-1", prompt: "Record outcome?", arguments: {} },
+            },
+          ],
+        },
+      ],
+    });
+    expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("approval");
+  });
+});
+
+
+
 const mentionCanvas = {
   jobs: [{ id: "J-1", name: "Reconcile a payment" }],
   steps: [{ id: "S-1", job_id: "J-1", name: "Find the failure" }],
@@ -583,7 +729,7 @@ describe("ThreadComposer @ mentions", () => {
     const option = await screen.findByRole("option", { name: /Minimize the time to reconcile/ });
     fireEvent.click(option);
 
-    await waitFor(() => expect(input.value).toContain("@O-1"));
+    await waitFor(() => expect(input.value).toBe("@O-1 "));
     expect(input.value).not.toContain("Minimize the time to reconcile");
   });
 
@@ -604,25 +750,41 @@ describe("ThreadComposer @ mentions", () => {
 
     fireEvent.change(input, { target: { value: "@" } });
 
+    expect(await screen.findByRole("listbox", { name: "Records" })).toBeInTheDocument();
     expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(screen.getByText("No matching records.")).toBeInTheDocument();
   });
 
   it("sends an unknown @word as typed rather than inventing a record", async () => {
     const sendMessage = vi.fn(async () => {});
     const input = mentionComposer({ sendMessage });
 
-    fireEvent.change(input, { target: { value: "@nobody please look" } });
+    fireEvent.change(input, { target: { value: "@nobody" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(sendMessage).toHaveBeenCalledWith("@nobody please look", expect.anything());
+    expect(sendMessage).toHaveBeenCalledWith("@nobody", expect.anything());
   });
 
   it("leaves @ inside a word alone", async () => {
     const input = mentionComposer();
 
-    fireEvent.change(input, { target: { value: "user@example.com" } });
+    fireEvent.change(input, { target: { value: "team@channel" } });
 
     expect(screen.queryByRole("listbox", { name: "Records" })).not.toBeInTheDocument();
+  });
+
+  it("moves the highlight with arrows and selects with Enter", async () => {
+    const input = mentionComposer();
+
+    fireEvent.change(input, { target: { value: "@" } });
+    await screen.findByRole("listbox", { name: "Records" });
+    expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(input.value).toBe("@O-1 "));
   });
 
   it("closes on Escape without sending", async () => {
@@ -649,15 +811,14 @@ describe("ThreadComposer / commands", () => {
     expect(screen.queryByRole("listbox", { name: "Commands" })).not.toBeInTheDocument();
   });
 
-  it("exposes slash results through the composer trigger and runs the same command", async () => {
+  it("runs the command picked from the slash palette", async () => {
     const onCommand = vi.fn();
     const input = renderComposer({}, onCommand);
 
     fireEvent.change(input, { target: { value: "/stat" } });
 
     const listbox = await screen.findByRole("listbox", { name: "Commands" });
-    expect(input).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(await screen.findByRole("option", { name: /\/status/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Status/ }));
 
     expect(onCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "status" }));
     await waitFor(() => expect(input.value).toBe(""));
@@ -668,6 +829,7 @@ describe("ThreadComposer / commands", () => {
     const onCommand = vi.fn();
     const input = renderComposer({}, onCommand);
 
+    input.focus();
     fireEvent.change(input, { target: { value: "/stat" } });
     await screen.findByRole("option", { name: /Status/ });
     fireEvent.keyDown(input, { key: "Tab" });
@@ -769,16 +931,14 @@ describe("canvas mentions", () => {
     expect(toMentionItems(many)).toHaveLength(MAX_MENTIONS);
   });
 
-  it("inserts a selected mention as its literal id", () => {
-    expect(
-      mentionFormatter.serialize({ id: "O-1", type: "outcome", label: "Minimize the time" }),
-    ).toBe("@O-1");
+  it("formats a selected mention as its literal id", () => {
+    expect(formatMention("O-1")).toBe("@O-1");
+    expect(insertMentionDraft("ask @min", "O-1")).toBe("ask @O-1 ");
   });
 
   it("leaves unknown ids and surrounding text as ordinary prose", () => {
-    expect(mentionFormatter.parse("@O-1 please look")).toEqual([
-      { kind: "text", text: "@O-1 please look" },
-    ]);
-    expect(mentionFormatter.parse("")).toEqual([]);
+    expect(mentionDraft("@nobody please look")).toBeNull();
+    expect(mentionDraft("user@example")).toBeNull();
+    expect(toMentionItems(data, "nobody")).toEqual([]);
   });
 });

@@ -8,6 +8,7 @@ import {
   ATTACHMENT_READ_FAILURE,
   AttachmentReadError,
   MAX_ATTACHMENT_CHARS,
+  MAX_ATTACHMENTS,
   MAX_DOCUMENT_BYTES,
   MAX_IMAGE_BYTES,
   attachmentRejection,
@@ -72,6 +73,20 @@ describe("attachmentRejection", () => {
     );
     expect(rejection).toContain("huge.png");
     expect(rejection).toContain("5 MB");
+    expect(rejection).toContain("PNG");
+  });
+
+  it("rejects a file the studio cannot read with the types and limits that can", () => {
+    const rejection = attachmentRejection(fileOf("deck.pptx", ""));
+
+    expect(rejection).toContain("deck.pptx");
+    expect(rejection).toContain("Markdown");
+    // Every format the studio does read is named, including PDF (#698 D31).
+    expect(rejection).toContain("PDF");
+    expect(rejection).toContain("20,000 characters");
+    expect(rejection).toContain(".docx and PDF files up to 25 MB");
+    expect(rejection).toContain("5 MB");
+    expect(rejection).not.toBe("deck.pptx is not supported");
   });
 
   it("accepts a .pdf by name and by the PDF content type", () => {
@@ -89,6 +104,7 @@ describe("attachmentRejection", () => {
     const rejection = attachmentRejection(fileOf("chart.svg", "image/svg+xml"));
     expect(rejection).toContain("chart.svg");
     expect(rejection).toContain("PNG");
+    expect(rejection).toContain("5 MB");
   });
 });
 
@@ -297,5 +313,40 @@ describe("formatFileSize", () => {
 
   it("says nothing when there is no size to report", () => {
     expect(formatFileSize(0)).toBe("");
+  });
+});
+
+describe("adapter-level attachment guards (#859)", () => {
+  it("rejects an oversized image before yielding a chip", async () => {
+    const adapter = createAttachmentAdapter();
+    const oversized = fileOf("huge.png", "image/png", MAX_IMAGE_BYTES + 1);
+
+    await expect(addedStates(adapter, oversized)).rejects.toThrow(
+      /larger than the 5 MB limit for PNG, JPEG, WebP, and GIF images/,
+    );
+  });
+
+  it("rejects additions past MAX_ATTACHMENTS including concurrent in-flight adds", async () => {
+    let existing = MAX_ATTACHMENTS - 2;
+    const adapter = createAttachmentAdapter({
+      getAttachmentCount: () => existing,
+    });
+    const results = await Promise.allSettled([
+      addedStates(adapter, fileOf("a.md", "text/markdown")),
+      addedStates(adapter, fileOf("b.md", "text/markdown")),
+      addedStates(adapter, fileOf("c.md", "text/markdown")),
+    ]);
+
+    expect(results[0]?.status).toBe("fulfilled");
+    expect(results[1]?.status).toBe("fulfilled");
+    expect(results[2]?.status).toBe("rejected");
+    if (results[2]?.status === "rejected") {
+      expect(String(results[2].reason)).toContain(`exceeds the ${MAX_ATTACHMENTS}-file`);
+    }
+
+    existing = MAX_ATTACHMENTS;
+    await expect(addedStates(adapter, fileOf("d.md", "text/markdown"))).rejects.toThrow(
+      `d.md exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`,
+    );
   });
 });

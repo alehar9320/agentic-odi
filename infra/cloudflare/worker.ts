@@ -26,6 +26,8 @@ interface Env {
    * model endpoint, e.g. "https://api.myprovider.com". Curated defaults are
    * always included. */
   LLM_ORIGINS?: string;
+  /** Set to "1" to omit HuggingFace/GitHub on-device model origins from connect-src. */
+  DISABLE_HOSTED_WEBLLM?: string;
   /** The tag this Worker was deployed from, declared in `wrangler.jsonc`.
    * Answers `GET /api/build`; nothing else about the deployment. */
   RELEASE_VERSION?: string;
@@ -127,22 +129,48 @@ const DEFAULT_LLM_ORIGINS = [
   "http://127.0.0.1:*",
 ];
 
-function buildConnectSrc(env: Env): string {
+/** The exact source list `connect-src` carries. One function answers both the
+ * header and the `/api/capabilities` manifest, so the page's pre-flight cannot
+ * disagree with the policy the browser enforces (#1295). */
+function connectSrcSources(env: Env): string[] {
   const configured = env.LLM_ORIGINS
     ? String(env.LLM_ORIGINS)
         .split(/[,;\s]+/)
         .filter(Boolean)
     : [];
-  return [...DEFAULT_LLM_ORIGINS, ...configured].join(" ");
+  return [...DEFAULT_LLM_ORIGINS, ...configured];
+}
+
+function buildConnectSrc(env: Env): string {
+  return connectSrcSources(env).join(" ");
+}
+
+/** On-device WebGPU model weight/WASM origins (kept separate from LLM_ORIGINS). */
+const ON_DEVICE_MODEL_ORIGINS = [
+  "https://huggingface.co",
+  "https://*.hf.co",
+  "https://raw.githubusercontent.com",
+];
+
+function buildHeaderConnectSrc(env: Env): string {
+  const base = connectSrcSources(env);
+  const extra = env.DISABLE_HOSTED_WEBLLM === "1" ? [] : ON_DEVICE_MODEL_ORIGINS;
+  return [...base, ...extra].join(" ");
 }
 
 function securityHeaders(env: Env): Record<string, string> {
+  // `style-src 'unsafe-inline'` is required by React's `style` prop, which the
+  // Studio uses for a handful of one-off layout values (see EvidenceStream,
+  // SkeletonCard). Removing it means moving every one of those into a class in
+  // theme.css first. Scripts allow `'wasm-unsafe-eval'` only for lazy
+  // `@mlc-ai/web-llm` WebAssembly compilation; `'unsafe-inline'` and
+  // `'unsafe-eval'` remain forbidden.
   return {
     "Content-Security-Policy": [
       "default-src 'self'",
-      "script-src 'self'",
+      "script-src 'self' 'wasm-unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
-      `connect-src 'self' ${buildConnectSrc(env)}`.replace(/\s+/g, " ").trim(),
+      `connect-src 'self' ${buildHeaderConnectSrc(env)}`.replace(/\s+/g, " ").trim(),
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
       "object-src 'none'",
@@ -225,7 +253,12 @@ function sidecarError(
 }
 
 function localCapabilitiesResponse(env: Env): Response {
-  return secure(Response.json(LOCAL_CAPABILITIES), env);
+  // The manifest states the origins the header allows, so the SPA can explain a
+  // refusal before the first call fails instead of after a silent block (#1295).
+  return secure(
+    Response.json({ ...LOCAL_CAPABILITIES, llm_origins: connectSrcSources(env) }),
+    env,
+  );
 }
 
 export default {
@@ -306,9 +339,26 @@ export default {
 
     // Without a sidecar the Worker can still serve a local-only capabilities
     // manifest so the browser BFF knows what works offline. Anything else
-    // under /api needs the sidecar.
+    // under /api needs the sidecar. Like `/api/build` and `/api/deploy`, the
+    // route answers only GET, so a probe that guesses the verb is told so
+    // rather than handed a manifest that reads as accepted.
     if (!sidecar) {
       if (url.pathname === "/api/capabilities" || url.pathname === "/api/capabilities/") {
+        if (request.method !== "GET") {
+          return secure(
+            sidecarError(
+              {
+                code: "method_not_allowed",
+                message: "The capabilities route only answers GET.",
+                suggestion: "Read /api/capabilities with GET.",
+                retryable: false,
+              },
+              requestId,
+              { status: 405, headers: { Allow: "GET" } },
+            ),
+            env,
+          );
+        }
         return localCapabilitiesResponse(env);
       }
       console.error(
@@ -330,9 +380,25 @@ export default {
     }
 
     // The Quick Tunnel routes by hostname, so the Worker's Host must not leak.
-    const headers = new Headers(request.headers);
-    headers.delete("host");
-    headers.delete("cf-connecting-ip");
+    // The allowlist is the point: the sidecar asks for Authorization, Content-Type,
+    // Accept, Accept-Language and the request id, and nothing else crosses the
+    // tunnel. Copying the client's headers wholesale would forward cookies,
+    // origin, referer, and any browser-extension header to a machine the person
+    // owns, where they are useless and logged by anything that logs headers.
+    // `accept-encoding` is deliberately excluded: the Worker's own fetch
+    // negotiates encoding, and copying it can produce a double-encoded stream.
+    const FORWARDED_HEADERS = [
+      "authorization",
+      "content-type",
+      "accept",
+      "accept-language",
+      "x-request-id",
+    ] as const;
+    const headers = new Headers();
+    for (const name of FORWARDED_HEADERS) {
+      const value = request.headers.get(name);
+      if (value !== null) headers.set(name, value);
+    }
 
     const target = new URL(`${url.pathname}${url.search}`, `${sidecar}/`);
 

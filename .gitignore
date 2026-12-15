@@ -176,6 +176,8 @@ _site/
 .opencode/node_modules/
 .pi/git/
 .superpowers/
+docs/superpowers/specs/
+docs/superpowers/plans/
 .entire/tmp/
 .freebuff/
 .qodo/
@@ -184,3 +186,4 @@ node_modules/
 
 # Generated site output is built in CI and never committed.
 _site/
+factory/factory-queue.json

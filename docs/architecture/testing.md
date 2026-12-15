@@ -34,6 +34,7 @@ having run nothing for a studio-only or website-only diff.
 
 ```bash
 uv run pytest                       # all packages + root contract/launcher tests
+uv run pytest -n auto               # the same suite, distributed across CPU workers
 uv run pytest packages/core         # one package
 uv run pytest tests/contract        # MCP contract only
 uv run mypy apps brand packages
@@ -42,6 +43,42 @@ uv run ruff format --check .
 uv run bandit -c pyproject.toml -r apps packages
 uv run bandit -c pyproject.toml -r website/
 ```
+
+`-n auto` is an explicit, opt-in flag (pytest-xdist), never an `addopts`
+entry, so a plain `uv run pytest` still runs one worker. CI's `test` job runs
+the suite with `-n auto` and keeps every `--cov*` flag, so `coverage.xml` is
+still produced and uploaded.
+
+`auto` means one worker per visible CPU, which is the wrong number in a
+CPU-quota-limited container: `nproc` can report the host's cores while the
+cgroup allows a fraction of them, and oversubscribing makes the run slower than
+serial. Name the count instead — `uv run pytest -n 4` — when the machine is
+shared, and keep `-n auto` for CI's dedicated runner.
+
+Measured on a 4 vCPU container at this head on 2026-12-02: serial 294 s,
+`-n auto` (four workers) 89 s, and `-n auto` with CI's five `--cov*` flags
+129 s — with identical counts every time (`3,842 passed, 1 xfailed`). Both
+coverage runs combined correctly to `89.54%` — above the `fail_under = 89`
+floor — and wrote the XML report, because pytest-cov merges the per-worker data
+files.
+
+One real order dependency surfaced when the suite first ran distributed, and it
+was fixed rather than pinned to one worker: the live-registry contract tests
+depended on `test_mcp_contract.py` having called `mcp_server.configure()` in the
+same process. `tests/contract/conftest.py` now names a store for every test in
+that directory, so the dependency no longer rests on collection order or worker
+assignment.
+
+Distributed runs also exposed a same-second backup-ordering bug: `recovery`
+ranked `odi-<stamp>.db` above its own `odi-<stamp>-1.db` sibling when the two
+mtimes tied (`.` sorts after `-`), so `prune_backups` could delete the snapshot
+it had just written. `main` fixed that ordering in #1166 and pinned it with
+`test_a_same_tick_pair_keeps_the_file_with_the_collision_suffix`, so nothing in
+this change is owed to it; the numbers above were taken with that fix in place.
+
+The suite is in-memory and each xdist worker is its own process, so the seven
+`conftest.py` files' module-level state and `monkeypatch` fixtures stay
+isolated.
 
 The root `pyproject.toml` owns pytest, coverage, ruff, mypy, and bandit configuration. There is no per-package test configuration to keep in sync. Coverage floor is enforced in CI (`fail_under = 89`).
 
@@ -57,19 +94,195 @@ themselves by `scripts/docs_index.py`, so a new test file appears there after
 `--write` and a file with no description still appears, named, with `—`. The
 rules below are what stays prose here.
 
-### `website/tests/` contracts
+### Broad `except` handlers
+
+`tests/scripts/test_blind_excepts.py` walks `apps/` and `packages/` with `ast`
+and fails on any handler that catches `Exception` (or `BaseException`, or
+nothing) without a log call. A suppression that genuinely needs no log is named
+in the test's `ALLOWED` baseline with a reason; that list is capped, and an
+entry whose handler is gone fails, so it can only shrink.
+
+
+### `apps/studio-api/tests/`
+
+- `test_api.py` — health, config, and canvas bootstrap.
+- `test_studio_api.py` — step and outcome passthrough.
+- `test_studio_manual_crud.py` — local-backend CRUD from the SPA.
+- `test_studio_mcp_data.py` — MCP-backed canvas hydration.
+- `test_studio_chat_ui.py` — the `render_ui` local tool in the streaming loop.
+- `test_studio_chat_branches.py` — branches of the streaming tool loop.
+- `test_studio_brief.py` — onboarding brief reaches the model and the offline fallback.
+- `test_studio_connectors.py` — connector registry add, remove, and health.
+- `test_studio_connectors_router.py` — connector HTTP routes and catalog.
+- `test_studio_memory.py` — conversation memory and recall.
+- `test_studio_errors.py` — failures surface as considered errors, not log noise.
+- `test_studio_observability.py` — the per-turn structured log line and its redaction.
+- `test_studio_probes.py` — endpoint probing and LLM health classification.
+- `test_studio_ui_spec.py` — catalog-driven UI validation.
+- `test_studio_router.py` — passthrough responses from the Studio router.
+- `test_app_spa.py` — static SPA fallback and the local server entrypoint.
+- `test_boot_integrity.py` — the boot failure page, the idle checkpoint, and the clean shutdown that closes both stores.
+- `test_openapi_contract.py` — the committed OpenAPI contract matches the live app, and the count of operations answering with an open object stays at or below a ratchet ceiling (60 today).
+- `conftest.py` — shared `InMemoryRepository` fixtures.
+
+The contract check is not just a test. `uv run python -m agentic_odi_studio_api.openapi --check`
+regenerates the document from the running app and fails, naming the drifted
+paths, when `apps/studio/openapi.json` is stale; `--write` refreshes it. CI runs
+`--check` in the `docs` job, which is a required input to `CI green`. The SPA's
+`src/api/schema.d.ts` is generated from that file by `npm run gen:api-types`, and
+`src/api/contract.ts` asserts the hand-written interfaces in `src/types.ts`
+satisfy the generated models, so `npm run typecheck` (the `studio` job) fails on
+a renamed server field. A route change is one `--write`, one `gen:api-types`, and
+whatever `contract.ts` then complains about — never a hand edit of the artifacts.
+
+### `apps/cli/tests/`
+
+- `test_cli.py`, `test_cli_edges.py` — root commands and their edge cases.
+- `test_jobs_cli.py`, `test_steps_cli.py`, `test_desired_outcomes_cli.py`, `test_customer_outcomes_cli.py`, `test_evidence_cli.py` — one file per command group.
+- `test_insight_commands.py` — `evaluate`, guidelines, and capabilities on the local backend.
+- `test_backend.py`, `test_backend_edges.py`, `test_backend_selection.py` — local vs MCP backend selection and errors.
+- `test_context.py` — the global backend context.
+- `test_chat_cli.py`, `test_chat_runtime.py`, `test_chat_wizard.py` — chat command, interactive loop and handlers (including reasoning kept out of the answer, and the terminal-only `thinking…` hint), and first-run wizard.
+- `test_connectors_cli.py`, `test_connectors_edges.py` — `connectors` subcommands and their edges.
+- `test_onboard.py` — first-run onboarding signal extraction and gating.
+- `test_update.py`, `test_update_command.py`, `test_update_edges.py`, `test_update_check.py` — update checks and installation.
+- `test_profile.py`, `test_paths.py` — config/data directories and `--profile`.
+- `test_persistence.py` — every entity survives a fresh repository.
+- `test_data_export.py` — `data-export` writes a restorable JSON snapshot.
+- `test_render.py` — table and JSON rendering.
+- `test_mascot.py` — the CLI banner.
+- `test_build_info.py` — the version string matches build metadata.
+- `test_startup_perf.py` — import-time budget.
+
+### `packages/connectors/tests/`
+
+- `test_catalog.py` — preset catalog contents.
+- `test_registry.py` — `connectors.json` persistence.
+- `test_factory.py` — building a connector from a config.
+- `test_config_path.py` — `AGENTIC_ODI_CONNECTORS_CONFIG` and the default path.
+- `test_mcp_connector.py`, `test_rest_connector.py` — MCP and REST ingest.
+- `test_mapping.py` — connector records mapped to evidence drafts.
+- `test_http_client.py` — the shared HTTP client reads its pool, timeout, and retry settings from the environment.
+- `test_rate_limit.py` — token-bucket ingest limits and environment configuration.
+- `test_sink.py` — the in-process ingest sink and its rate gate.
+
+### Root `tests/`
+
+Checks that span the workspace rather than one distribution:
+
+- `tests/contract/test_mcp_contract.py` — live FastMCP names, argument names, and required fields match `agentic_odi_core.contract.TOOL_SPECS`.
+- `tests/contract/test_contract_snapshot.py` — the same contract, pinned: the declared `TOOL_SPECS`, the input schemas the live registry serves, and `odi_schema()` for the entities.
+- `tests/contract/test_cli_contract.py` — the CLI local-handler keys are a subset of `TOOL_NAMES`.
+- `tests/test_architecture.py` — the package diagram in the [architecture index](README.md#dependency-direction), the `[project] dependencies` each member declares, and the imports the source actually contains must all agree. It also checks the four groups inside `packages/core`: persistence imports no methodology, and every core module belongs to exactly one group ([the layer table](README.md#inside-packagescore)).
+- `tests/test_worker_security_headers.py` — the Living Studio Worker sends its security headers.
+- `tests/test_worker_error_origin.py` — every Worker-generated failure body carries `origin: "proxy"`, and no failure path bypasses the one factory.
+- `tests/scripts/test_dev.py`, `test_dev_main.py` — `scripts/dev.py` startup, ports, signals, and shutdown.
+- `tests/scripts/test_doc_check.py` — documentation drift: commands, paths, routes, env vars, and README layout.
+- `tests/scripts/test_assistant_ui_ledger.py` — the assistant-ui ledger (issue #429): adopted rows cite a merged delivery and name an existing file, counts and the Living Studio projection match the rows.
+- `tests/scripts/test_openapi_contract_ci.py` — the Studio OpenAPI drift check runs in CI and is enforced by `CI green`.
+- `tests/scripts/test_pr_body_gate.py` — CI refuses a branch without a described pull request.
+- `tests/scripts/test_release_instructions.py` — release-note section generation.
+- `tests/scripts/test_version_sync.py` — the declared version matches the release.
+
+### `brand/tests/` and `website/tests/`
+
+- `brand/tests/test_brand_assets.py`, `test_generated_sources.py` — mascot art and generated brand sources.
+- `website/tests/` — static site integrity (`test_site.py`), docs rendering (`test_docs_render.py`), content sync with the repo (`test_content_sync.py`, `test_generated.py`), OG art reproducibility (`test_make_og.py`), the design system (`test_design_system.py`), the Pages deploy (`test_pages_deploy.py`), and the CI wiring that runs this suite (`test_ci_required.py`).
+
 
 `test_ci_required.py` is the contract that keeps the site from shipping on faith. It asserts the `website` job in `ci.yml` runs `uv run --directory website pytest tests/`, carries no `continue-on-error`, and is both a `needs:` entry and an enforced result in the `CI green` aggregate — the status check the `main-requires-ci-green` ruleset requires. It also asserts the Pages `deploy` job waits on the tested `build`. The wiring has regressed before: the site's checks once lived in a `feature/gh-pages`-only workflow that never ran for a pull request into `main` (402f0a5).
+
+## Pinned Data
+
+`tests/contract/test_contract_snapshot.py` pins the shape of the MCP contract with
+`inline-snapshot`, declared in the root `[dependency-groups] dev`. Three surfaces are
+pinned in one file, because they can drift apart three different ways: the declared
+`TOOL_SPECS`, the input schemas the live registry actually serves, and `odi_schema()`
+for the entities those tools move.
+
+The pins cover structure — argument names, which of them are required, the read/write
+effect, the ODI stage, and the JSON-schema shape of every entity field. They do not
+cover wording. A reworded tool summary or field description is not a contract change,
+and a gate that fails on one trains people to regenerate without reading.
+
+When the contract is meant to change, regenerate deliberately, read the diff, then
+prove the file matches the code:
+
+```bash
+uv run pytest tests/contract/test_contract_snapshot.py --inline-snapshot=create
+uv run pytest tests/contract -k snapshot
+```
+
+CI runs only the second form. The first rewrites a test file, which is the opposite of
+a gate, so it never appears in a workflow. `[tool.inline-snapshot] format-command` in
+the root `pyproject.toml` pipes the generated literals through `ruff format`, so a
+regenerated pin is already in the shape `uv run ruff format --check .` expects.
 
 ## Isolation Rules
 
 - Use `InMemoryRepository` in tests. `create_app(InMemoryRepository())` keeps the Studio API off the real `~/.agentic-odi/odi.db`.
-- The MCP server uses `build_repository()`; tests set `AGENTIC_ODI_DB=:memory:` before import and call tools through `Client(mcp)` without HTTP.
+- The MCP server builds no store at import. `main()` calls `configure()`; a test calls `configure(InMemoryRepository())` in an autouse fixture and reaches tools through `Client(mcp)` without HTTP.
 - Async tests use `@pytest.mark.asyncio` (strict mode).
 
 ## Coverage
 
-CI runs the root suite on Python 3.10, 3.11, and 3.12, collects coverage for every `agentic_odi_*` distribution, and uploads `coverage.xml` from the 3.12 job. Codecov requires 90% project coverage; patch coverage is advisory. Python tests and `apps/studio/**` are excluded from the report by `codecov.yml`.
+The authoritative Python gate is the `test` job, not Codecov. Pytest runs with
+coverage on, and pytest-cov enforces `[tool.coverage.report] fail_under`
+(89) from `pyproject.toml` — token-free, so it gates
+a fork PR the same way it gates `main`. On pull requests,
+`scripts/coverage_floor.py` refuses a `pyproject.toml` whose `fail_under` is
+lower than the base branch's, so the floor can only ratchet upward. The 3.12 job
+writes per-distribution percentages to the job summary and uploads
+`coverage.xml` to Codecov under the `python` flag; Codecov reports a 90% project
+target with a 1% dip (the same 89% minimum) and is not the gate. Patch coverage
+is advisory.
+
+Measured on 2026-11-21: **89.52%** combined (16,467 statements, 1,726 missed),
+split as:
+
+| Distribution | Coverage |
+|---|---|
+| `agentic_odi_cli` | 86.44% |
+| `agentic_odi_connectors` | 93.70% |
+| `agentic_odi_core` | 94.14% |
+| `agentic_odi_mcp_server` | 72.36% |
+| `agentic_odi_studio_api` | 89.07% |
+
+The Studio is gated by Vitest thresholds instead. `npm run test:coverage`
+enforces statements 83, branches 75, functions 83, and lines 83 in
+`apps/studio/vite.config.ts`; the values measured on 2026-11-21 are 83.3%,
+75.9%, 83.5%, and 83.4%. It writes `apps/studio/coverage/lcov.info`, uploaded
+to Codecov under the `studio` flag on a non-blocking basis. The Vitest thresholds
+are what gate the merge. `scripts/coverage_map.py --check` keeps the generated
+map in `docs/development.md` in sync with the test tree.
+
+### Known coverage gaps
+
+Recorded from issue #88 so the holes the coverage map exposes are not hidden.
+None of these are fixed by the coverage work itself; they are the next tests to
+write. The numbers are from the 2026-11-21 run.
+
+Python:
+
+- `apps/studio-api/.../studio/changelog.py` measures **30%**. The markdown
+  parser is reached only through `/api/changelog` against the real
+  `CHANGELOG.md`, and it is the least-covered Python module in the tree.
+- `packages/core/src/agentic_odi_core/intent_store.py` measures **75%**. Its
+  uncovered lines are concentrated in the remote-sync half of the store.
+- `apps/studio-api/.../studio/chat.py` measures **91%**. What remains uncovered
+  is the failure and fallback handling: model errors, a mid-stream stop, and the
+  catch-all turn handler.
+- `agentic_odi_mcp_server` is the lowest distribution at **72.36%**, more than
+  twenty points below `agentic_odi_core`.
+
+Studio:
+
+- `src/ui/catalog.ts` (**37.93%** lines, **10.34%** branches) and
+  `src/ui/primitives.tsx` (**26.82%** lines) are the least exercised modules.
+- `src/state/StudioContext.tsx` measures **76.82%** lines and **62.7%** branches
+  even with its own test file; `useMediaQuery` returns `false` under jsdom, so
+  the mobile branch never runs.
+- `src/ui/cards.tsx` measures **76.97%** lines.
 
 ## Frontend
 
@@ -77,6 +290,7 @@ CI runs the root suite on Python 3.10, 3.11, and 3.12, collects coverage for eve
 npm --prefix apps/studio run lint
 npm --prefix apps/studio run typecheck
 npm --prefix apps/studio test -- --run
+npm --prefix apps/studio run test:coverage
 npm --prefix apps/studio run build
 cd apps/studio/src-tauri && cargo fmt --check && cargo clippy -- -D warnings && cargo check
 ```
@@ -85,8 +299,8 @@ The self-updater lives in `apps/studio/src/updater/` and is covered by vitest:
 `machine.test.ts` (state transitions, including the failed-check status line
 naming the last *successful* check), `service.test.ts` (scheduling, download,
 install, and the bounded in-session action log), `transport.test.ts` (Tauri boundary), and the
-`UpdateBanner`/`UpdateSettings` component tests. `StudioBar.test.tsx` and
-`SettingsPanel.test.tsx` cover the UI integration points.
+`UpdateBanner`/`UpdateSettings` component tests. `LeftDrawer.test.tsx`,
+`ShellBar.test.tsx`, and `SettingsPanel.test.tsx` cover the UI integration points.
 
 The outbox drain guard in `apps/studio/src/bff/outbox.ts` is covered by
 `outbox.test.ts`, which races two drains twice: once with a `navigator.locks`
@@ -326,3 +540,84 @@ than on a line existing:
   is idempotent: calling it twice does not duplicate a handler.
 
 See [Observability](observability.md) for the two record shapes.
+
+## Cold-open budget
+
+A study at scale must reach an interactive screen in under a second, or a PM
+batches their work instead of checking something. The reference study is 1,500
+outcomes over 30 jobs, each with a complete eight-step job map and one customer
+quote per outcome (3,270 events). It is generated deterministically by
+`agentic_odi_core.corpus.build_corpus`, so the number is comparable between runs
+and machines:
+
+```bash
+uv run python scripts/gen_corpus.py --out /tmp/corpus.db
+```
+
+The number is measured per segment, because the fix differs per segment, and the
+regression tests live with the segment they cover:
+
+```bash
+uv run pytest packages/core -k perf --no-header -q
+npm --prefix apps/studio test -- --run src/components/canvas/opportunityLandscape.perf.test.tsx
+```
+
+**Reference environment:** AMD EPYC 9B14, 4 vCPU, 15 GiB RAM, Linux, Python
+3.13.15, `uv` 0.13.5, median of seven cold-open runs.
+
+| Segment | Before | After | Fix |
+|---|---|---|---|
+| Store open (`_load_snapshot` replay) | 32 ms | 27 ms | Unchanged; replay itself was never the bottleneck. |
+| Canvas assembly (`fetch_local_canvas`) | 1,146 ms | 23 ms | `_sync` now reads only events appended since the last apply (`get_stream(after_id=…)`) instead of re-parsing the whole log on every read. One assembly read 206,010 rows; it now reads 3,270. |
+| First interactive render (SPA matrix) | 590 ms | 162 ms | The landscape plots the 200 highest-opportunity outcomes above the fold and offers "Plot all"; 8,957 DOM nodes became 1,709. |
+
+Cold open, end to end, is store open plus assembly plus first render: **32 + 1,146
++ 590 ≈ 1,768 ms before, 27 + 23 + 162 ≈ 212 ms after.**
+
+The Python bounds in `packages/core/tests/test_perf_cold_open.py` are deliberately
+loose (2 s per segment — roughly an order of magnitude over the reference number).
+A tight wall-clock bound on a shared runner fails on a busy box and gets deleted
+within a month. The deterministic guard is
+`test_perf_canvas_assembly_does_not_rescan_the_whole_log`: it counts rows read
+rather than seconds, and a return to the full rescan (206,010 rows) fails it on
+any machine.
+
+## Render budget
+
+The cold-open number above is one screen appearing. The second cost is a screen
+that re-renders while you use it, and that is what the Studio's state splits
+(#503, #504, #505) are for. Their precondition is a number, so
+`apps/studio/src/test/renderCounts.tsx` counts renders and
+`src/state/StudioContext.test.tsx` pins them.
+
+Four surfaces are instrumented — the composer, the opportunity landscape, the
+workbench rail, and the banner area — mounted inside the real provider stack.
+A counter rendered *beside* a context consumer cannot see that consumer re-render
+(React bails out below a provider whose children element is stable), so each
+surface is wrapped in a `Profiler` and the number is commits that included it.
+
+| Scenario | composer | landscape | rail | banners |
+|---|---|---|---|---|
+| Forty streamed deltas | 5 | 2 | 2 | 2 |
+| Twenty keystrokes in the composer | 40 | 0 | 0 | 0 |
+| One health poll turning unhealthy | 1 | 1 | 1 | 5 |
+
+Baseline recorded on 2026-11-05 at commit `c403ba17`.
+
+```bash
+npm --prefix apps/studio test -- --run src/state/StudioContext.test.tsx   # the budget
+npm --prefix apps/studio test -- --run src/test/renderCounts.test.tsx     # the harness
+```
+
+Two things make these numbers usable. They are **exact, not ceilings**: the split
+issues may only lower a row, and a rise — or a drop — fails with the surface
+named, so it has to be argued with and re-recorded in the same pull request. And
+the scenario starts only once the boot has gone quiet: the harness waits for the
+fetches the boot left in flight, because a health answer landing mid-typing
+otherwise measures the race instead of the interaction.
+
+The harness is imported by tests alone, and the shipped bundle is byte-identical
+to the baseline it was taken against (`index-BLu6eXb1.js`, 1,321.24 kB / 392.52 kB
+gzip; `index-BXj2fr1g.css`, 106.89 kB / 20.56 kB gzip). A wall-clock render
+budget is deliberately not asserted: it would fail on a busy runner for reasons
+unrelated to the code under review.

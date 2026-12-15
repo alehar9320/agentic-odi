@@ -43,22 +43,27 @@ SPA never contacts MCP or the LLM directly.
 
 The Studio opens as a conversation, not a dashboard.
 
+Functional type never goes below `--text-sm` (0.78rem). Anything a person must read to use a control — the model name, the composer hint, attachment details, action labels, the message clock, the health chip — sits at that step or larger. `--text-xs` and `--text-2xs` are for decoration, never for a label.
+
 | Surface | What it does |
 |---|---|
-| **First paint** | The window opens already the right colour. `apps/studio/index.html` carries an inline `<style>` with the background and the shell grid (bar, rail, stage) and a short inline script that resolves the theme — the stored `studio.settings` choice, or `prefers-color-scheme` when nothing is stored — and sets the class on `<html>` before the module bundle parses. React replaces the shell on its first commit, so there is no white flash and no dark-then-light flip. The inline colours are copies of `--bg` and `--line` in `src/styles/theme.css`, and `src/styles/bootShell.test.ts` fails if the two drift apart. |
+| **First paint** | The window opens already the right colour. `apps/studio/index.html` loads same-origin `public/boot.css`, which carries the background and the shell grid (bar, rail, stage), and `public/boot-theme.js`, which resolves the theme — the stored `studio.settings` choice, or `prefers-color-scheme` when nothing is stored — and sets the class on `<html>` before the module bundle parses. React replaces the shell on its first commit, so there is no white flash and no dark-then-light flip. The stored value is read as one of three: `light` and `dark` set the class, and anything else — `system`, a value from an older build, a store that will not parse — falls through to the media query, which is the only reason the bootstrap and `resolveTheme` in `src/lib/theme.ts` cannot disagree about what to paint. The colours in `public/boot.css` are copies of `--bg` and `--line` in `src/styles/theme.css`, and `src/styles/bootShell.test.ts` fails if the two drift apart. |
 | **First minute** | The studio opens on one question — what do you want to win — with three starters and the composer already focused. Nothing covers the stage: no tour, no form, no required step, and no warning about a server nothing you have done needs yet. After the first exchange, at most one quiet line suggests the next thing (add context, or capture the evidence a score is missing). It sits above the composer, never over the thread, and can be dismissed forever. |
 | **Product tour** | An optional four-step tour: what the studio is, which ambition brought you here, the live state of your sidecar/MCP/model (with inline repair when the model is down), and where the outcome lands. The four doors are **I have one in mind**, **My boss handed me a priority**, **Help me find the next one**, and **Pressure-test a bet**; each starts the matching conversation. The last scene plots the scored sample outcome on the landscape beside two comparisons and names the evidence the sample is missing. It ends on one honest choice: **Start your own job** removes every record the tour made (and never a job you made), or **Keep the sample to poke at** leaves the sample marked. It never opens by itself: **Show me around** on the home stage opens it, and **Settings → About → Take the tour** opens it. |
 | **Context conversation** | Opened when you ask for it — the **Start with you and your team** starter, the context hint, `/start`, or Settings. A five-turn introduction in the chat, led by the agent: who you are and your team, who feels the problem first, what they are trying to win, where it breaks, and what you already have. One question at a time, examples shown as muted text, with **Skip this question** and **Explore on my own** always available. The five answers come back as an editable card, in your words; skipping stores nothing, and progress is kept as a draft. |
-| **Hero** | One headline above the composer. A first run holds a single invitation — *What do you want to win?* — and never changes while you think. With context or canvas data it becomes a quiet rotation: a greeting (time of day, plus your name if you set one in Settings), the product/job you set up, or what is already on the canvas. It stays still under `prefers-reduced-motion`. |
-| **Starter cards** | Above the composer, three canvas-aware conversation cards name a situation the person is actually in rather than one of our nouns: **Turn 40 interview notes into one bet**, **Find what the churn spike is telling you**, and **Inherit a roadmap without inheriting its assumptions**. An empty canvas always offers those three, in that order; once the canvas holds outcomes or jobs the second and third swap to **Pressure-test a bet** and **Capture what you heard**. Each card carries a subtitle and the artifact it produces (`artifact` on `StudioSuggestion`), which the card layout (#317) renders. Select one to start that prompt in the thread — the prompt is sent verbatim, and it opens with the material the person brings. **Opportunity landscape** remains a separate, quiet shortcut. |
-| **Composer** | Docked at the bottom of the transcript. `Enter` sends, `Shift`+`Enter` adds a line, `Cmd/Ctrl`+`K` focuses it, `/` opens the command popover, and `@` finds a job, step, outcome, or evidence record and inserts its id. The popovers own their keyboard while open; selecting a command runs the same action as its matching Studio command, and an unknown `@id` stays literal text. The paperclip attaches a text file or an image. Files can also be dropped anywhere on the composer or pasted from the clipboard (a clipboard carrying both text and a file keeps the text and attaches the file), and each one is shown with a size (and a thumbnail, for images) plus a remove control before it is sent; a file whose format the studio does not accept is refused with the reason instead of becoming a chip that promises content the model will never see, and a file it accepts but cannot turn into content stays on the chip marked *Could not read this file*, with send disabled, until it is removed. The hint row's **Model** control lists the ids the configured backend reports and writes the choice through the same Settings store as the Base URL field. The send button becomes a stop button while a reply streams. Selecting prose in a reply shows **Quote**; one click puts the passage in the composer as a verbatim blockquote attributed to the reply, removable without touching the question you typed, and it is sent as part of the question. On an empty draft `↑` recalls the message you sent last — again for the one before it — and `↓` walks forward and finally restores the draft you were typing; inside a multi-line draft the arrows keep their native caret behavior. |
+| **Hero** | One headline and a single guiding sentence above the composer, with generous negative space. Secondary navigation (`Start with you and your team`, `Quick tour`, `Show me around`) lives in `LeftDrawer` and the Studio menu. A first run holds a single invitation — *What do you want to win?* — and never changes while you think. |
+| **Starter cards** | Above the composer, three canvas-aware conversation cards name a situation the person is actually in rather than one of our nouns: **Turn 40 interview notes into one bet**, **Find what the churn spike is telling you**, and **Inherit a roadmap without inheriting its assumptions**. An empty canvas always offers those three, in that order; once the canvas holds outcomes or jobs the second and third swap to **Pressure-test a bet** and **Capture what you heard**. Each card carries a subtitle and the artifact it produces (`artifact` on `StudioSuggestion`), which the card layout (#317) renders. Select one to start that prompt in the thread — the prompt is sent verbatim, and it opens with the material the person brings. **Where to focus** remains a separate, quiet shortcut. |
+| **Composer** | Docked at the bottom of the transcript. `Enter` sends, `Shift`+`Enter` adds a line, `Cmd/Ctrl`+`K` opens the one command palette from any view, `/` opens the composer's slash palette, `@` names a canvas record and inserts its stored id, and the paperclip attaches a text file or an image. When the draft is empty, the placeholder shows a local, journey-aware hint; while typing a single-line prompt, inline ghost text predicts the rest of the intent — `Tab` inserts it and `Esc` dismisses it. Files can also be dropped anywhere on the composer or pasted from the clipboard (a clipboard carrying both text and a file keeps the text and attaches the file), and each one is shown with a size (and a thumbnail, for images) plus a remove control before it is sent; a file whose format the studio does not accept is refused with the reason instead of becoming a chip that promises content the model will never see, and a file it accepts but cannot turn into content stays on the chip marked *Could not read this file*, with send disabled, until it is removed. The hint row's **Model** control lists the ids the configured backend reports and writes the choice through the same Settings store as the Base URL field. The send button becomes a stop button while a reply streams. Selecting prose in a reply shows **Quote**; one click puts the passage in the composer as a verbatim blockquote attributed to the reply, removable without touching the question you typed, and it is sent as part of the question. On an empty draft `↑` recalls the message you sent last — again for the one before it — and `↓` walks forward and finally restores the draft you were typing; inside a multi-line draft the arrows keep their native caret behavior. |
+| **Command palette** | `Cmd/Ctrl`+`K` opens the same overlay from the thread, a lens, Settings, and Customize. Typing filters the slash-command index and the panel destinations; `ArrowUp`/`ArrowDown` move the active item, `Enter` opens an enabled one, and `Escape` closes it and returns focus to whatever had it. Command destinations (help, new, start, jobs, status, impact) stay listed but disabled with the reason while the conversation stage is not mounted, so the palette never runs a command against a canvas the person cannot see. It never sends a message to the model and never touches the composer draft. |
 | **Regions** | Three regions, one direction. The **drawer** (left) holds what you are working on, the **mainstage** (middle) holds the work itself, and the **right region** holds exactly one detail at a time. `openDetail(panel, subject?)` is the only way into the right region and it is reached from a mainstage element that offers it, so deeper is right and backing out is left; the top bar's settings, health, and version controls may open it directly because the bar is the system region, not a navigation region. Opening a detail closes nothing else, and no state exists in which two regions show the same subject. The contract is declared once in `src/state/regions.ts`. |
-| **Bar** | The only persistent chrome: home, **New thread**, catch-up, live model status, **Customize**, and settings. **New thread** shows its words above 720px and is named *Start a new thread* at every width; it is switched off with the reason *This thread is already new.* when there is nothing to leave, asks — *A reply is still coming. Stop it and start a new thread?* — only while a reply is in flight, and otherwise gives the thread back for ten seconds through **Undo** on the toast. Starting one creates no conversation until the first message, and moves nothing on the canvas. Home closes what is open and never discards the thread. |
+| **Bar** | The only persistent chrome: home, **New thread**, catch-up, live model status, **Customize**, and settings. **New thread** shows its words above 720px and is named *Start a new thread* at every width; it is switched off with the reason *This thread is already new.* when there is nothing to leave, asks — *A reply is still coming. Stop it and start a new thread?* — only while a reply is in flight, and otherwise gives the thread back for ten seconds through **Undo** on the toast. Starting one creates no conversation until the first message, and moves nothing on the canvas. Home starts a new thread (clears the transcript, closes any open surface, returns to the empty stage), with the same mid-stream confirmation and ten-second Undo as the New thread control. |
 | **Customize** | The one place to manage connectors. It replaces the conversation while open (the bar stays, so leaving is one gesture) and shows three bands: what is installed, read from the same `connectors.json` the CLI uses; a handful of curated picks as non-gating examples; and the marketplace, populated from the trusted vendor registry so a listing can be added by id. Capability areas filter the shelf, a listing that needs a token names its environment variable and stores nothing, a listing that cannot be installed says why, and an unreachable marketplace is reported rather than shown as an empty list. A studio with nothing installed suggests a connector when one would help; dismissing the suggestion keeps it dismissed. |
-| **Rail** | Above the conversation, and only once the thread has produced something: `Landscape · N`, `Job map · N`, `Evidence · N`, `What I know · N`. Every item is derived from the canvas and the memory, so the strip is a record of the work rather than a fixed menu. |
-| **Lens** | A view docks to the right of the thread on wide screens and becomes a full-height sheet on narrow ones. The transcript and the composer stay on screen and stay usable; `Esc`, **Close**, or the rail chip closes it. The header names the detail and, when a real step backs it, its place in the job above the title — *Step 2 of 4 • Locate* — with **Expand**/restore and **Close** beside it; the width the person last chose comes back on the next open. Closing puts focus back on the chip that opened the lens, so `Esc` never drops the caret into the composer behind it — that only happens when nothing else is open. Every lens ends in one sentence that re-enters the conversation — *Ask which to chase*, *Walk me through the job*, *Weigh the evidence* — so leaving a view is never a return to a menu. Settings and catch-up use the same lens. In the Records lens a row is a button: it opens that one record below the tables with every field the store holds, its id behind **Copy id**, and each parent that exists as a filter that narrows the tables without leaving the lens. Where the store knows nothing it says so — `—` for an absent value, `unscored` for an outcome with no score, and the plain line *This record stores only the fields above — no author and no timestamp.* |
+| **Settings** | Five named sections behind a left-hand index — **Model**, **Connections**, **Data**, **Updates**, **About** — not one long scroll. The index is the only door to a section, and the open one is marked and remembered per browser, so reopening Settings lands where you left off; an id that is no longer a section falls back to Model. The blocks are the ones that used to sit in one column: Model holds the endpoint, key, and model; Connections holds the studio bridge, the service status rows, the capabilities table, the connector list, and the preset catalog; Data holds your context, your name, and the actions that start fresh or sync the canvas; Updates holds the update row, the tour replay, and the install prompt; About holds the build facts, the diagnostics export, and the essay about how the studio works. Each service's status is stated once, and a section is never hidden because the sidecar is down — Connections says what still works without it. |
+| **Rail** | Above the conversation, and only once the thread has produced something: `Records · N`, `Where to focus · N`, `Steps in the job · N`, `Who this is for · N`, `What customers said · N`, `What I know · N`. The names are the plain-language destinations from #637; the panel ids, the slash commands and the older search keywords stay as they were, so nothing a person already learned stops working. Every item is derived from the canvas and the memory, so the strip is a record of the work rather than a fixed menu. |
+| **Lens** | A view docks to the right of the thread on wide screens and becomes a full-height sheet on narrow ones. The transcript and the composer stay on screen and stay usable; `Esc`, **Close**, or the rail chip closes it. Its header says where you are — the conversation's name, then the lens (*Pricing research › Where to focus*) — and lists the lens's siblings as a chip row with the same counts the rail shows, the open one marked current, so switching lenses never means hunting the rail. The header also names the detail and, when a real step backs it, its place in the job above the title — *Step 2 of 4 • Locate* — with **Expand**/restore and **Close** beside it; the width the person last chose comes back on the next open. Closing puts focus back on the chip that opened the lens, so `Esc` never drops the caret into the composer behind it — that only happens when nothing else is open. Every lens ends in one sentence that re-enters the conversation — *Ask which to chase*, *Walk me through the job*, *Weigh the evidence* — so leaving a view is never a return to a menu. Settings and catch-up use the same lens. In the Records lens a row is a button: it opens that one record below the tables with every field the store holds, its id behind **Copy id**, and each parent that exists as a filter that narrows the tables without leaving the lens. Where the store knows nothing it says so — `—` for an absent value, `unscored` for an outcome with no score, and the plain line *This record stores only the fields above — no author and no timestamp.* |
 
-Replies render Markdown (headings, lists, emphasis, inline and fenced code).
+Replies render Markdown (headings, lists, emphasis, inline and fenced code;
+fenced code blocks carry a header with the language and a copy control).
 While a turn has produced no text yet, an activity line names the phase (*Waking
 the model*, *Opening your studio tools*, *Thinking*) with a shimmer and an
 elapsed hint; the phase is announced once to assistive technology, and the reply
@@ -92,6 +97,7 @@ handled in the SPA and never call the model, so they work when it is offline.
 | `/landscape`, `/jobmap`, `/segments`, `/evidence`, `/records`, `/dashboard`, `/settings` | Open that lens beside the conversation |
 | `/brief` | Open the decision brief — the document a review reads, ready to download or print |
 | `/impact`, `/capture` | Start the conversation that produces the card. `/capture` falls back to the offline form when no model answers. |
+| `/interview` | Import the attached transcript as an interview and its quotes |
 | `/status` | Model, MCP, context, and canvas status |
 
 Unknown commands produce a transcript notice pointing at `/help`.
@@ -213,6 +219,12 @@ Studio says so in one place and keeps going:
   in the browser: the conversation, the canvas, and memory are read and written
   in IndexedDB, and the deterministic assistant answers ODI questions, creates
   jobs, records and re-scores outcomes, and renders the board with no server at
+  all. While that board is the browser's — `canvas.source === "browser"`, the
+  one value `isBrowserCanvas` accepts, since the sidecar's own repository says
+  `local` and `provenance.kind` says *live* for both — the receipt for a job, a
+  step, an outcome, and the first-run context ends with **Saved in this
+  browser.** "Saved" alone would promise a server that is not there, and the
+  next machine would look like it lost their work.
   all.
 - A write falls back the same way a read does. Every canvas write the UI offers —
   job, step, outcome, score correction, and the evidence capture — goes through
@@ -319,7 +331,13 @@ nothing on screen can claim otherwise before the person has asked for something.
 - The **sidecar isn't running** strip is for the loss of a sidecar this session
   was talking to: the assistant paused and live data froze is only said when both
   are true. It offers **Recheck** and **Start the sidecar**, is dismissible for
-  the session, and clears itself the moment the sidecar answers.
+  the session, and clears itself the moment the sidecar answers. A studio that
+  never had one raises nothing.
+- **No model is not an error.** Without a model the studio still opens, still
+  reads and writes your canvas, and still answers — the turn is carried by the
+  browser and labelled for what it is. So no strip announces it: the capability
+  control is where you read what works here, and a blocked action explains itself
+  on the control you tried.
 - The canvas keeps showing the last thing it drew instead of going blank; a failed
   canvas is a failure panel with Retry, not an empty board. **Settings → About →
   Diagnostics** creates an opt-in, in-memory-only local bundle. It previews the
@@ -381,6 +399,25 @@ left untouched, and offers **Recheck the database** for after the person has
 restored a copy. It never offers to delete or overwrite anything — that decision
 belongs to the person.
 
+The backups themselves stay bounded: after each verified snapshot the oldest
+copies are pruned, keeping the newest `AGENTIC_ODI_BACKUP_KEEP` (default 14) plus
+the newest copy from each of the last seven days, so a daily habit cannot fill
+the disk the backups exist to protect.
+
+### When the browser is out of space
+
+A full disk is its own condition, not a generic failure. The browser refuses a
+write with a `QuotaExceededError` (Firefox says `NS_ERROR_DOM_QUOTA_REACHED`),
+which would otherwise surface as "something went wrong" and a retry that can
+never succeed. Instead the store catches it at the boundary, throws one
+`StorageFullError`, and pauses every later write before it reaches IndexedDB.
+Reads are untouched, so everything already captured stays on screen and stays
+exportable. One strip says **"This browser is out of space for this site. Your
+existing work is safe — export it, or free space and try again."** and its only
+action is **Export**, which downloads the whole workspace as one JSON file. The
+pause is never cleared by deleting a cache or by retrying on a timer; it clears
+when the person frees space or takes the work with them.
+
 ### What the canvas is made of
 
 Every canvas response carries its provenance: `live` when the sidecar read your
@@ -388,6 +425,8 @@ store, `empty` when it read your store and found nothing, and `seed` when it is
 showing the built-in demonstration because the MCP server could not be reached.
 The sidecar says this in the payload (`provenance.kind`, `provenance.reason`,
 and record counts); it never dresses the prototype up as your data.
+
+An empty canvas is one card, one sentence, and one Capture action: the lens shows no view switcher, export, share or filters until there is a record to act on.
 
 The studio repeats that label where a person can see it: the rail shows a
 **DEMO** or **OFFLINE** chip, the Opportunity Landscape shows a sample-data
@@ -441,6 +480,55 @@ number with nothing behind it says so rather than borrowing a measured claim's
 look. On the card the indicator is itself the control that reveals the linked
 quotes, through the same reveal path the **Evidence** button drives.
 
+#### A transcript becomes an interview
+
+The command line already turns a transcript file into an interview and its
+quotes. The thread reaches the same importer: attach a transcript, type
+`/interview`, and the composer's attachment goes to
+`POST /api/interviews/import` — never to a chat turn. The route calls the same
+shared importer `odi interviews import` calls, so the browser never re-sniffs
+the format; a `.vtt`, an `.srt`, and an extensionless paste land as the same
+interview the CLI would produce. The same WebVTT yields the same ordered quote
+text, speakers, and times whichever surface asked for it.
+
+The command reads the attachment's **full** text rather than the model's
+excerpt, because an interview must not be truncated. It refuses, with the reason
+in the thread, when nothing is attached, when more than one file is attached,
+when the file is an image, or when its text cannot be read. A malformed
+transcript is refused by the importer before anything is written, so a failure
+names the file and the parser's line and leaves no partial interview behind. A
+second `/interview` while the first is still importing cannot import twice.
+
+#### Provenance travels with the number
+
+An opportunity score nobody can trace is an opinion with a decimal point. Every
+outcome a person accepts from a candidate carries at least one `Evidence` row
+whose `content` is the quote **verbatim** — never paraphrased or summarised —
+with `source_kind: "interview"` and the interview title as `source_name`. The
+`raw` payload holds `{interview_id, quote_id}` so the row can point back at the
+sentence it came from.
+
+The outcome detail card and the landscape row show a **source count**, and that
+count is the length of `list_evidence(outcome_id=...)`, read live through
+`GET /api/outcomes/{id}/evidence`. It is never a stored counter: a
+denormalised count is a second truth that can drift from the records it claims
+to summarise. Opening the count lists each source with the quote beside it.
+
+Deleting an interview **keeps** the evidence. The quote text and the interview
+title stay readable, and only `raw["quote_id"]` is nulled, because the quote it
+named is gone; `raw["interview_id"]` stays as an unavailable historical id. The
+`INTERVIEW_DELETED` event records which evidence rows were changed
+(`cascaded_evidence_ids`), so a replay reproduces the nulled link rather than
+resurrecting it. A decision made from a quote must outlive the transcript, and
+the dangling link is the honest representation of that.
+
+The evidence row carries no speaker or date of its own. Once the interview is
+deleted those stay **visibly unknown**; the studio does not invent attribution
+from a record that is gone. The three states — no evidence, an unknown outcome,
+and a failed fetch — are distinct: an empty outcome says *nothing yet*, an
+unknown id is a not-found error, and a failed read says so without rendering as
+empty.
+
 ### The thread is the room
 
 Capture, scoring, simulation, and decisions are conversations. The storefront
@@ -473,6 +561,7 @@ without giving up the message model the sidecar already understands.
 | **Attachments** | Attach from the paperclip, by dropping files on the composer, or by pasting a screenshot. The composer describes accepted text-like files (`.md`, `.mdx`, `.json`, `.csv`, `.yaml`, `.yml`, `.log`, `text/*`), Word documents (`.docx`, at most 25 MB), PDFs (`.pdf`, at most 25 MB), and images (PNG/JPEG/WebP/GIF, at most 5 MB); a drop or paste of anything else is refused with the reason, and a legacy `.doc` is refused with the sentence that says to save it as `.docx` or `.txt`. A turn carries at most five attachments, counting text and images together; a sixth is refused, naming the file and the limit, before the turn is sent. Chips show a name, size, an image preview, and a remove control. A file that is accepted by name but whose bytes never become content — an interrupted read, a `.docx` that will not unpack, a `.pdf` whose text layer is missing or locked — is reported before the turn is sent: the chip keeps its name, says why (a scanned PDF names the missing text layer, an encrypted one names the password), and send stays disabled until that chip is removed, leaving the draft and every other attachment in place. Text is extracted in the browser — `.docx` through mammoth's raw-text reader, never its HTML converter, and `.pdf` through `pdfjs-dist`'s text layer, with each page marked `[page N]` — and the per-file limit is 20,000 characters: a text-like file longer than that is refused, not silently shortened, with the chip naming the file and the limit (a `.docx` or `.pdf` over the cap has its cut announced in the extracted text instead, a PDF dropping whole pages so no sentence stops mid-thought). Nothing is stored server-side. |
 | **Model** | The hint row's picker asks the sidecar (`POST /api/models`) which ids the configured backend serves, keeps the configured model selectable even when the backend omits it, and saves the choice through `saveSettings`, so Settings and the composer never disagree. An unreachable or empty backend is explained in the menu rather than shown as an empty list. |
 | **Branching** | **Edit** a user turn or **Regenerate** a reply and both versions are kept as siblings. **Alternative 2 of 3** with `‹`/`›` steps between them, and the visible branch is saved as the conversation's `head_id`, so a reload reopens the branch you were reading. |
+| **Resume** | The active conversation id is remembered in browser storage, the local IndexedDB fallback, and the sidecar's local SQLite preferences. Browser and Tauri clients using the same sidecar reopen that thread and its visible branch; if it was deleted, the Studio silently opens the latest conversation. |
 | **Suggestions** | The empty-stage pills are chosen from the canvas and handed to the runtime as suggestion prompts. |
 | **Focus** | Select a job, step, desired outcome, or evidence record and the turn carries *which* one — kind and id, never the words. The sidecar re-reads that record from its own store before the model hears a sentence about it, and adds nothing for an id it does not hold. The composer admits this with a quiet **Looking at: …** chip that opens the record when pressed and can be dismissed; it renders only when the canvas can name the selection, so it cannot claim a record that is not there. |
 | **Generative UI** | A validated `UiNode` travels as an assistant-ui **data part** (`data-odi-surface`) and renders through the same `UiRenderer`. The catalog stays ours and server-validated. |
@@ -484,77 +573,15 @@ without giving up the message model the sidecar already understands.
 #### What the runtime gives us, and what we did not take
 
 The full coverage ledger — every assistant-ui capability and its one honest
-state — is authored in [The assistant-ui ledger](assistant-ui-ledger.md),
-and `scripts/docs_index.py --check` fails if this projection drifts from it. Whatfollows is everything a person can use today (Adopted) plus what is used
-narrower than the library offers (Partial). A row is Adopted only when a test
-proves a person can use it, the named file exists, and the Delivered column
-cites the issue or PR that landed it.
+state — lives in `docs/assistant-ui-ledger/` ([The assistant-ui ledger](assistant-ui-ledger.md)),
+and this projection is generated from those files at site build time (or via
+`uv run python scripts/assistant_ui_ledger.py --projection`). What follows is
+everything a person can use today (Adopted) plus what is used narrower than the
+library offers (Partial). A row is Adopted only when a test proves a person can
+use it, the named file exists, and the Delivered column cites the issue or PR
+that landed it.
 
-<!-- BEGIN GENERATED: living-studio-projection -->
-| Capability | Status | What it means here | Delivered |
-|---|---|---|---|
-| `useExternalStoreRuntime` | Adopted | The bridge itself: the sidecar's store, presented as a thread. | #238 |
-| `AssistantRuntimeProvider` | Adopted | One provider, whole app. | #238 |
-| `convertMessage` (`toThreadMessageLike`) | Adopted | The only mapping between `ChatMessage`/`ChatPart` and runtime messages. | #238 |
-| `isRunning` | Adopted | Driven by `streaming`. | #238 |
-| `setMessages` (branch switch) | Adopted | `switchBranch` swaps the visible path; the sidecar persists `head_id`. | #238 |
-| `onNew` | Adopted | `sendMessage`. | #238 |
-| `onEdit` | Adopted | `editFrom`. | #238 |
-| `onReload` (regenerate) | Adopted | `regenerateFrom`. | #238 |
-| `onCancel` | Adopted | `stopStreaming`. | #238 |
-| `onRespondToToolApproval` | Adopted | `respondToApproval`, the write gate. | #238 |
-| `adapters.attachments` | Adopted | Text refused above 20k chars (not shortened, #652), images at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. | #238 |
-| runtime `suggestions` | Adopted | `suggestionsFor`, computed from canvas state. | #238 |
-| `ExternalThreadBranchAdapter` (`getBranches`, `switchToBranch`) | Partial | Branching works through `setMessages` and `head_id`; the dedicated adapter is unused, so the runtime infers branches from parent ids. | — |
-| `queue` adapter | Adopted | Keeps a follow-up while a reply runs. | #410 |
-| `groupPartByType` / `GroupedParts` | Partial | The fallback fired: the turn's work groups through `GroupedParts` (see the message table), but with our own `workGrouping`. `groupPartByType` keys by part type or tool name alone, so a pending approval — a `tool-call` part — would be folded into the row. | — |
-| `ThreadPrimitive.Root` | Adopted | The transcript's shell. | #238 |
-| `ThreadPrimitive.Viewport` | Adopted | Scrolling; the jump-to-latest affordance reads its `isAtBottom`. | #238 |
-| `ThreadPrimitive.Messages` | Adopted | The message map. | #238 |
-| `ThreadPrimitive.Suggestion` / `.Suggestions` | Partial | The data (`suggestions`) is adopted; the pills are hand-rolled because they carry the artifact-preview copy. Adopting the primitives would drop that copy; `SuggestionByIndex` is not an option since the list is computed from canvas state. | — |
-| `MessagePrimitive.Parts` | Adopted | With the `components` map. | #238 |
-| `MessagePrimitive.Attachments` | Adopted | User turns show what was sent. | #238 |
-| `MessagePrimitive.Root` | Adopted | Every turn — user, assistant, and notice — renders its root through the primitive, which supplies the hover state the action bar reads and the top anchor. The `article`, the classes, the assistant avatar, and `aria-busy` ride on it unchanged. | #994 |
-| `MessagePrimitive.Quote` | Adopted | Renders the quoted passage on a sent turn. | #435 |
-| `MessagePrimitive.GroupedParts` | Adopted | The reasoning and tool calls of one run fold into a single disclosure; `indicator="never"` keeps the activity line and caret where the `components` map put them. | #392 |
-| `MessagePartPrimitive.Text` / `.Image` / `.File` | Partial | Rendered through the `components` map (custom `TextPart`, `FilePart`) rather than the bare primitives, which cannot show claim chips or extraction state. | — |
-| `thread` Element | Partial | The frame is copied in: the thread root, the scrolling viewport, and the viewport footer the composer docks into, so the empty stage and a running thread share one layout (#993). The Element's message, composer, attachment, markdown, reasoning, and tool-group sections are not taken — `Conversation`/`parts.tsx`, `ThreadComposer`, and `Markdown.tsx` own those, and the arrival count, branch picker, and part renderers are product concerns the Element would not carry. The copy's provenance header and `vendor.lock.json` entry record exactly what was dropped. | — |
-| `button` Element | Adopted | The one copy-in. Carries a provenance header and an entry in `vendor.lock.json`; the class-merger import is local. | #383 |
-| `ComposerPrimitive.Root` / `.Input` / `.Send` / `.Cancel` | Adopted | The composer's skeleton. | #238 |
-| `ComposerPrimitive.AddAttachment` / `.Attachments` | Adopted | Bounded by `apps/studio/src/assistant/attachments.ts`. | #238 |
-| `ComposerPrimitive.AttachmentDropzone` | Partial | Dropping works: the composer has its own `onDragOver`/`onDrop` with the same accept rules as `attachmentRejection`. Adopting the primitive would only relocate the same logic. | — |
-| `ComposerPrimitive.Queue` | Adopted | Renders the pending lane. | #410 |
-| `ComposerPrimitive.Quote` / `.QuoteText` / `.QuoteDismiss` | Adopted | Shows and clears the quote before send. | #435 |
-| `ComposerPrimitive.Dictate` / `.StopDictation` / `.DictationTranscript` | Adopted | Dictation, hidden where unsupported. | #433 |
-| `ComposerPrimitive.TriggerPopover` (and its `Root`/`Items`/`Item`/`Categories`/`CategoryItem`/`Back`) | Partial | `@` names a canvas record and `/` runs the existing commands. Categories are not used because both sources are flat. | — |
-| `composer.quote` / `composer.queue` / `composer.dictation` / `composer.submission` / `composer.inTransit` | Partial | `quote` and `dictation` are read today; `queue` arrives with #410, and `submission`/`inTransit` matter to that issue's honesty: a sent message the thread does not show yet must not look lost. | — |
-| `ActionBarPrimitive.Root` / `.Copy` / `.Edit` / `.Reload` | Adopted | The reply's own controls. | #238 |
-| `ActionBarPrimitive.Speak` / `.StopSpeaking` | Adopted | Read a reply aloud, and **Stop reading** while it speaks. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken; a streaming reply is never spoken and speech is never persisted. | #432 |
-| `ActionBarPrimitive.ExportMarkdown` | Partial | Whole-conversation Markdown export exists and also serialises generated surfaces. Adopting the primitive for one reply would produce a second, weaker export format. | — |
-| `BranchPickerPrimitive.Root` / `.Previous` / `.Next` / `.Count` / `.Number` | Adopted | Exposed only when `branchCount > 1`. Branching, editing, and regenerating round-trip through the sidecar's `head_id`. | #238 |
-| Attachment adapter (`AttachmentAdapter`) | Adopted | Text extraction refused above 20k chars (not shortened, #652), images capped at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained. | #238 |
-| Drop and paste | Adopted | The composer follows the same accept rules as the input. | #238 |
-| `AttachmentPrimitive.Root` / `.Name` / `.Remove` / `unstable_Thumb` | Partial | The composer chip composes the primitive inside `ComposerPrimitive.Attachments`, which scopes each chip to its own attachment; the extraction state, the refusal reason and the size ride inside `Root` as children, so the primitive shows more than a name. The sent-turn chip in `parts.tsx` still writes its own `attachment-chip` markup, so this is a partial slice of #859. | — |
-| `createMessageQueue(driver)` | Adopted | `driver.run(message, {steer})`, optional `driver.cancel`. | #410 |
-| `MessageQueueController` | Adopted | `notifyBusy` / `notifyIdle` / `notifyCancelled` / `hold` / `release` / `clear` / `subscribe` — the cancel pause is why we must not hand-roll. | #410 |
-| `QueueItemPrimitive.Text` / `.Steer` / `.Remove` | Adopted | One lane above the composer. | #410 |
-| Pending-call strip | Adopted | The running and awaiting-approval calls, below the last message. A summary, never a queue: no speculative "up next" rows. | #390 |
-| `SelectionToolbarPrimitive.Root` / `.Quote` | Adopted | Quote on select, inside one message. | #435 |
-| `data-aui-quote-selectable="false"` | Adopted | Marks tool traces, approval cards, and generated surfaces as non-prose; inline claim chips stay selectable. | #435 |
-| `QuoteInfo` (`{ text, messageId }`) / `useMessageQuote` | Adopted | The quote persists in `metadata.custom.quote` and renders on the sent turn. | #435 |
-| Structured turn failure | Adopted | `metadata.custom.error` / `retryText`, rendered by `FailurePanel`. | #129 |
-| `unstable_useMessageStallDetection` | Adopted | Speaks only when output stops moving. | #431 |
-| `useAuiState` | Adopted | Read across the transcript and composer. | #238 |
-| `useAui` | Adopted | Imperative actions. | #238 |
-| `AuiIf` | Adopted | The conditional idiom in use. | #238 |
-| `unstable_useMentionAdapter` / `unstable_useSlashCommandAdapter` | Partial | Slash commands use the adapter helper with the existing `STUDIO_COMMANDS`; mentions use a canvas-specific `TriggerAdapter` for domain ordering and `@id` formatting. The general mention helper is not used. | — |
-| `unstable_useComposerInputHistory` | Adopted | ArrowUp recall. | #430 |
-| `useThreadViewport` (viewport state) | Adopted | `isAtBottom` / `scrollToBottom` drive the jump-to-latest affordance; the arrival count lives in `arrivalCount.ts`. | #245 |
-| Tool approval gate | Adopted | Plus the sidecar approval registry; a pending write blocks the turn. | #238 |
-| Tool result rendering | Adopted | `tools: { Fallback: ToolPart }`. | #238 |
-| `Tools` / `DataRenderers` / `useAssistantDataUI` | Partial | We use the `components.data.by_name` map for the validated ODI catalog and claims. The client-level `DataRenderers` scope would be a second registration path for the same thing. | — |
-| ODI surfaces as `data` parts | Adopted | Validated by a catalog manifest and rendered through the same `UiRenderer`. | #55 |
-<!-- END GENERATED: living-studio-projection -->
+<!-- BUILD_TIME: living-studio-projection -->
 
 #### Where the bridge lives
 
@@ -572,7 +599,9 @@ cites the issue or PR that landed it.
 | `apps/studio/src/components/chat/workGrouping.ts` | Which parts of a reply are one run of work — the thinking and the answered calls together, a pending approval never folded in. Pure over the runtime's parts, so it needs no browser to test. |
 | `apps/studio/src/components/chat/ThreadComposer.tsx` | `ComposerPrimitive` plus the slash palette, connector chips, attachment drop/paste, and attachment-format/size guidance. |
 | `apps/studio/src/components/chat/ModelPicker.tsx` | The composer's model listbox: opens the sidecar's `/api/models`, keeps the configured id selectable, and saves through Settings. |
+| `apps/studio/src/components/settings/sections.ts` | The five named Settings sections as data — id, label, blurb — plus the storage that remembers the open one. |
 | `apps/studio/src/components/settings/SavedField.tsx` | A field that saves when it is left, states **Saved** in its section, and refuses an unusable value beside itself with the reason. |
+| `apps/studio/src/components/settings/sections.ts` | The five named Settings sections as data — id, label, blurb — plus the storage that remembers the open one. |
 | `apps/studio/src/components/settings/sections/` | One module per Settings section — Context, Data, Model, Studio bridge, Updates, About, Install — each reading its own source and reporting its own loading and error state. |
 | `apps/studio/src/components/settings/validation.ts` | What Settings accepts before it writes: a full http(s) URL, and a non-empty model name. |
 
@@ -665,7 +694,25 @@ Conversations are stored beside the memory. On launch the SPA asks
 turns, and continues with the same `conversation_id` on the next message. **New
 conversation** starts a fresh one without touching the memory; **Forget
 everything** removes both. The composer stays usable while the restore is in
-flight, and a restore failure simply leaves the room empty.
+flight, the hero is held back until boot has looked, so a reload with a stored
+thread never paints home first, and a restore failure leaves the room empty with
+one quiet line saying the thread could not be reopened.
+
+### Scheduled work says what happened
+
+The canvas can record background work to run on a schedule, and the schedule
+panel lists each item with the outcome of its last run. A run that fails is
+recorded as failed — never as completed — with the exception's type and message,
+a consecutive-attempt count, and the time of the next attempt. The first failure
+retries in two minutes, the second in four, and the delay is capped at thirty
+minutes. After three consecutive failures the item stops being scheduled and is
+marked **needs attention**, so a permanent failure does not retry forever. A run
+that succeeds resets the counter and clears the error.
+
+All of the timing arithmetic lives in `packages/core` (`run_scheduled_work`,
+`retry_delay_minutes`); the panel only formats the values the record carries. A
+turn with no outcome yet shows no run line rather than a plausible-looking
+default.
 
 The history list is also where a thread gets its name. **Rename** on any row swaps
 the row into a field holding the current name: Enter or leaving the field commits
@@ -676,7 +723,8 @@ name is not a reason to move the person off the reply they were reading.
 
 ### Printing and export
 
-The bar's overflow menu has **Export → Markdown**. The file labels every
+The bar has one **Export as Markdown** button (⌘⇧E / Ctrl+Shift+E), inert with
+nothing to export. The file labels every
 speaker, keeps the prose as Markdown, and writes each agent-composed surface as
 a fenced JSON block, so a thread can be pasted into a doc or a ticket without
 the reader needing the Studio. A reply that arrived with claims keeps them: each
@@ -684,6 +732,12 @@ sentence carries the distinction the transcript drew beside it — *Hypothesis*,
 *Uncited*, or `Source · record name, record id` — the claim markers themselves
 never print outside code, and the labels state what the turn read when it was
 written rather than promising that the record is still there.
+
+**The records lens exports itself.** Its **Export CSV** button writes `records.csv`
+with the same sections, labels, and column order the lens shows on screen, so the
+store opens in a spreadsheet instead of a screenshot. An outcome with no score exports
+the same `Not scored` label the lens prints, never a number, and the button is
+disabled while the store is empty. Export only — nothing here reads a file back in.
 
 **Diagnostics are separate from conversation export.** Settings → About →
 Diagnostics builds a local, opt-in bundle, then shows the exact pretty-printed
@@ -699,7 +753,9 @@ It still exports while the sidecar is stopped; nothing is uploaded.
 Printing (`Cmd`/`Ctrl`+`P`) lays the open conversation out for A4: the bar,
 rail, composer, and floating chrome are hidden, the palette switches to paper,
 and cards stay whole instead of splitting across sheets. An open lens prints
-below the thread instead of being clipped off-screen.
+below the thread instead of being clipped off-screen. The records lens prints as
+tables: section headings and column headers repeat on every sheet, a row is never
+split across one, and **Export CSV** and the "showing first 200" notice are dropped.
 
 ### Sharing one artifact
 
@@ -800,8 +856,21 @@ link it did not make, and the sheet says when a link cannot be revoked.
 
 The copilot does not only talk. When a surface carries the evidence better than a
 paragraph, the agent renders one **inline in the conversation**: a scored
+outcome, a ranked opportunity board, the factual review case for a job, a
+two-outcome comparison, the outcome roadmap derived from recorded decisions, a
+before/after simulation of a bet, a customer quote with its lineage, the
+eight-stage job map, the theme tree with
+what each branch holds and its top score, an opportunity thesis, a decision record, the review of a past decision, a tracked bet, or a segment profile, a scoring pass, or the candidate review queue with each
+proposal beside the sentence it came from.
+Three properties keep this safe and cheap to extend:
+
+- **The catalog is closed and owned by the SPA.**
+  `apps/studio/src/ui/catalog.ts` declares nine primitives and fourteen cards, their
 outcome, a ranked opportunity board, a before/after simulation of a bet, a
-customer quote with its lineage, the eight-stage job map, an opportunity thesis,
+customer quote with its lineage, the eight-stage job map, the theme tree with
+what each branch holds and its top score, an opportunity thesis,
+a decision record, an outcome-based segment, the strategy it implies, or the
+candidate review queue with each proposal beside the sentence it came from.
 a decision record, an outcome-based segment, the strategy it implies, or a
 finding with the number and the step behind it.
 Three properties keep this safe and cheap to extend:
@@ -836,10 +905,117 @@ A surface is one node tree, streamed as one event:
 }
 ```
 
+The decision-review card closes the loop: a recorded decision re-examined against
+today's numbers, one row per chosen outcome, each reading improved, degraded, no
+change, no evidence, or orphaned. A missing measurement is `no evidence`, never
+`no change`; an outcome that no longer exists is `orphaned`, never a crash. It is
+the same projection `odi review show` renders.
+
+The decision memo is the one-page case assembled on read from what is already
+recorded: the decision, why now, the evidence with its citations, the options
+rejected and why, what the chosen outcome is worth, how we will know it worked,
+and what we still do not know. It writes nothing and invokes no model; a section
+with nothing to say is omitted with a one-line reason, never placeholder prose
+and never a zero. It is the same projection `odi decide memo` renders and the
+MCP `render_memo` tool returns.
+
+The memo can leave the app: `odi decide memo --format html --out memo.html`
+writes a standalone, printable document that inlines its own paper CSS, escapes
+hostile text and carries the export time and the store's schema version.
+`--narrate` adds one labelled framing paragraph through the same narrator the
+brief uses, with the same numeral guarantee; the default export stays
+byte-identical to the factual memo. The `decision_memo` card shows the same
+markdown and offers one keyboard-reachable download action, so a memo that was
+read can also be signed.
+
+The stakeholder message is that memo cut to a pasteable length: what we found,
+what we are doing, what it is worth, the largest unknown, and a link, within a
+channel's word budget. The largest unknown is never dropped for length, and
+nothing is sent — it is the same projection `odi decide message` renders and the
+MCP `render_stakeholder_message` tool returns.
+
+The bet card is a recorded expectation: the hypothesis, the outcome it targets,
+the baseline captured at creation, the target, and the date to look. The baseline
+is stored at creation and never recomputed from the live score, so the starting
+point cannot drift.
+
+The segment-profile card is the strategy view: a segment's members, how many are
+measured, and the underserved and overserved halves kept separate. An empty
+segment reports zeroed counts; a segment with no scored outcome reports its ratio
+as `not measured`, never `0`, and says why. It is the same projection
+`odi segments profile` renders.
+
+The roadmap card is the decision artifact, drawn: one row per outcome a
+recorded decision chose, grouped by the quarter of its decision date, each row
+naming its statement, baseline, target, and decision id. It is the same
+derivation `odi roadmap show` renders, so the doc and the card cannot disagree
+about a period. It always shows how many outcomes it left out and why — a
+baseline nobody measured reads `not measured`, never `0`.
+
 The opportunity thesis is the intent-first card: one opportunity with its
 importance, satisfaction, the gap in plain words, the thesis itself, and the
 smallest next move. It is the shape the agent reaches for when the PM is deciding
 what to chase, rather than when they are inspecting a single score.
+
+The scoring pass is the one card that writes. `odi score` walks twenty outcomes
+at the keyboard; the `batch-scoring` card walks the same working set, in the same
+ranked order, with the customer's sentence beside the number. It calls the same
+`POST /outcomes/score-batch` endpoint, one item per write, so a click and a
+keypress reach the same store and the same 1–10 bounds. Progress advances only
+after the server reports a result: a refused write leaves the person on the same
+outcome with the reason beside it, and `Undo` replays the previous pair through
+the same endpoint — a prior `null`/`null` restores a truly unscored outcome
+rather than writing a zero. This is the deliberate exception to "cards are views,
+never actors": scoring is direct manipulation, and it is the same act the CLI
+already performs.
+
+An outcome score carries its sample and method: `score_method` is `estimate`,
+`survey`, or `import`, and `importance_n` / `satisfaction_n` hold how many people
+stand behind each dimension when known. Omitted counts stay unknown — the CLI and
+the opportunity landscape render them as `est.`, never `n=0`, and show both
+counts (`n=40/12 (survey)`) when the dimensions differ. An `estimate` claiming a
+count above one is rejected before the write.
+
+A recorded sample below the advisory threshold (`MIN_MEANINGFUL_N = 20`) is
+flagged, not hidden. One shared read decides it — `evaluation.n_advisory` in the
+core and `nAdvisory` in `lib/odi.ts` — so the CLI footer, the `desired-outcomes
+get` `advisory` line and the landscape's `n<20` chip word the warning
+identically: the count, the dimension that triggered it (the smaller of the two),
+and the threshold. The advisory is a statement about the data, never a verdict on
+the score, so the row still renders and still ranks; an estimate or an unknown
+count produces no advisory rather than a fabricated `n=0`.
+
+Each accepted score change is also recorded as a `ScoreSnapshot` in the same
+append-only event log, so a score's history replays with the store. The sidecar
+exposes it at `GET /api/outcomes/{outcome_id}/history`; `ScoreSnapshot` is
+exported from `types.ts` and read through `fetchOutcomeHistory`. A snapshot
+carries the score and its sample/method companions plus an optional `note`
+(max 500 chars) recording why the number was given. A rejected mutation writes
+no snapshot, so the history never shows a change that did not happen. The
+selected outcome's detail card reads this history and shows the most recent
+reason as a `note` line; the list cards do not, so a board does not issue one
+request per outcome.
+
+The signed change across that history is exposed separately at
+`GET /api/outcomes/{outcome_id}/delta` (`since` optional), so the history list
+keeps one shape across the local and MCP backends. The response carries the
+per-dimension and opportunity differences plus a `direction` (`up`/`down`/
+`flat`) taken from the opportunity sign — a consumer never infers an
+"improvement" from a bare number. A missing dimension stays `null`, not `0`.
+
+The alternatives inventory records what a customer uses today for each Job — a
+product, a service, a workaround, a manual process, or `nothing` — and rates each
+against an outcome with the customer's own `adequacy` (1–10). The sidecar exposes
+`GET /api/alternatives` (optionally `?job_id=`), `GET /api/alternatives/{id}`,
+`POST /api/alternatives`, `DELETE /api/alternatives/{id}`, plus the per-outcome
+link reads and writes at `GET /api/outcomes/{id}/alternatives`,
+`POST /api/outcomes/{id}/alternatives`, `DELETE /api/outcomes/{id}/alternatives/{alternative_id}`
+and `GET /api/outcomes/{id}/existing-solution`. `Alternative`, `AlternativeLink`,
+`ExistingSolution` and `OutcomeAlternative` are exported from `types.ts` and read
+through `fetchAlternatives` / `linkAlternative`. The `existing-solution` read
+returns the explicit three-state result `yes | linked_nothing | no_link_at_all`,
+so the outcome detail can distinguish "we asked and there is nothing" from "we
+have not asked" without inferring a solution from a score.
 
 The segment card is the answer to "who is this for?": the people, the job they
 are doing, the step their outcomes cluster on, and the verdict those outcomes
@@ -970,9 +1146,14 @@ Releases are published by `.github/workflows/tauri-release.yml`. It starts when
 a GitHub release is **published**, and on a `v*` tag push for hand-cut tags.
 The published release is what matters: release-please creates releases through
 the API, which never emits a tag-push event, so a tag-only trigger would leave
-every release without binaries. A `verify` job fails the release unless
-`latest.json` advertises the release version and carries a signed artifact for
-Linux, Windows, and both macOS architectures.
+every release without binaries. Once the build has attached the bundles, a
+`manifest` job runs `scripts/release_manifest.py write`: it discovers each
+platform's bundle among the attached assets, copies that bundle's `.sig` into
+the manifest's `signature` verbatim, signs `latest.json` with the project key,
+and attaches both. A `verify` job then fails the release unless `latest.json`
+advertises the release version (cross-checked against
+`.release-please-manifest.json`), carries a signed artifact for Linux, Windows,
+and both macOS architectures, and every advertised URL resolves.
 
 `release-please` bumps the desktop app version from `extra-files`
 (`apps/studio/package.json`, `apps/studio/src-tauri/tauri.conf.json`, and

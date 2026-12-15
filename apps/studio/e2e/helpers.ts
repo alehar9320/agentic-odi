@@ -43,24 +43,39 @@ const READY_TIMEOUT_MS = 15_000;
 const SUGGESTION_SETTLE_MS = 2_000;
 
 /**
- * Open the Studio with the first-run wizard and the setup conversation out of
- * the way.
+ * Open the Studio with the first-run wizard, guided tour, and setup
+ * conversation out of the way, and the desktop navigation drawer open.
  *
- * The wizard is a full-screen modal that auto-opens on a fresh browser, and
- * the setup conversation replaces the chat until the Studio has a context.
- * Neither is what these tests are about, and both would hide the surfaces
- * under test, so they are switched off the way a QA engineer would: the
- * wizard through its documented query flag, the setup conversation through the
- * same `localStorage` key `closeSetup()` writes.
+ * The wizard is a full-screen modal that auto-opens on a fresh browser, the
+ * guided tour auto-starts after 450ms when uncompleted, the setup conversation
+ * replaces the chat until the Studio has a context, and the desktop drawer
+ * defaults to collapsed on a fresh browser. None of those are what general
+ * workspace/a11y tests are about, and they would hide or block the surfaces
+ * under test, so they are switched off or seeded the way a QA engineer would:
+ * the tours through their documented query flags and storage key, the setup
+ * conversation through `studio.setupDismissed`, and the drawer through
+ * `studio.layout.leftDrawerOpen`.
  *
  * A fresh studio with no connectors also offers one in a modal. That is real
  * product behavior, so it is dismissed the way a user would.
+ *
+ * `keepFirstRunDoor` leaves the stage's "start with you and your team" offer
+ * standing, for a test that has to finish the context wizard itself. The
+ * `firstRunWizard:off` flag still applies, so nothing auto-opens over it.
  */
-export async function openStudio(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    window.localStorage.setItem("studio.setupDismissed", "1");
-  });
-  await page.goto("/?flags=firstRunWizard:off");
+export async function openStudio(
+  page: Page,
+  options: { keepFirstRunDoor?: boolean } = {},
+): Promise<void> {
+  const dismissSetup = !options.keepFirstRunDoor;
+  await page.addInitScript((dismiss) => {
+    if (dismiss) {
+      window.localStorage.setItem("studio.setupDismissed", "1");
+    }
+    window.localStorage.setItem("studio.layout.leftDrawerOpen", "true");
+    window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
+  }, dismissSetup);
+  await page.goto("/?flags=firstRunWizard:off,guidedTour:off");
   await waitForStudioReady(page);
 }
 
@@ -128,6 +143,17 @@ export async function dismissConnectorSuggestion(page: Page): Promise<void> {
   if (!offered) {
     return;
   }
+  // The guided tour auto-starts shortly after first paint when no dialog is
+  // present yet, so an offer that renders later opens underneath the tour
+  // overlay, whose stage intercepts the click on "Not now" until the test
+  // times out. The tour allows closing (`allowClose`), so dismiss it the
+  // way a person would — Escape — before answering the offer. Specs that
+  // go through `openStudio` have the tour switched off and never see it.
+  const overlay = page.locator(".driver-overlay").first();
+  if (await overlay.isVisible()) {
+    await page.keyboard.press("Escape");
+    await expect(overlay).toBeHidden({ timeout: 5_000 });
+  }
   await suggestion.getByRole("button", { name: "Not now" }).click();
   await expect(suggestion).toBeHidden();
 }
@@ -181,12 +207,23 @@ export function banners(page: Page) {
     .filter({ has: page.getByRole("button") });
 }
 
+/** Run one composer command, e.g. `/capture`, from the command palette. */
+export async function runCommand(page: Page, command: string): Promise<void> {
+  const composer = page.getByRole("textbox", { name: COMPOSER });
+  await composer.fill(command);
+  await composer.press("Enter");
+}
+
 /**
- * The offline notice, which offers the by-hand routes when no model is
- * reachable.
+ * Open the Capture-by-hand panel from the composer's command palette.
+ *
+ * The strip that used to offer this button was deleted with #507: a studio with
+ * no model is working, not failing, so a supported state raises no notice. The
+ * palette is the door that exists on an empty repository, where the rail does
+ * not render yet.
  */
-export function offlineNotice(page: Page) {
-  return banners(page).filter({ hasText: "Working by hand" });
+export async function openCapture(page: Page): Promise<void> {
+  await runCommand(page, "/capture");
 }
 
 /** Send a message through the composer and wait for the reply to land. */

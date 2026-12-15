@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 
 import pytest
 from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -15,6 +17,7 @@ from agentic_odi_core.models import (
     CustomerValue,
     Direction,
     Evidence,
+    Interview,
     Job,
     Link,
     Outcome,
@@ -27,6 +30,7 @@ from agentic_odi_core.models import (
     Strategy,
     StrategyKind,
 )
+from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 
@@ -180,6 +184,80 @@ def test_snapshot_ignores_unknown_event_types(tmp_path) -> None:
     reloaded = SQLiteRepository(db_path)
 
     assert reloaded.list_jobs() == []
+
+
+def test_unknown_event_types_are_logged_once_per_type(tmp_path, caplog) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.store.append("SOMETHING_ELSE", {"id": "x"})
+    repo.store.append("SOMETHING_ELSE", {"id": "y"})
+    repo.store.append("FUTURE_THING", {"id": "z"})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    warnings = [
+        record for record in caplog.records if record.name == "agentic_odi_core.sqlite_repository"
+    ]
+    assert len(warnings) == 2
+    assert "SOMETHING_ELSE" in warnings[0].getMessage()
+    assert "FUTURE_THING" in warnings[1].getMessage()
+    assert reloaded.list_jobs() == []
+
+
+def test_funnel_events_replay_silently_without_warnings(tmp_path, caplog) -> None:
+    # FUNNEL_EVENT and FUNNEL_RESET are known non-entity types: replay ignores
+    # them by design (the funnel reader reads them from the store), so neither
+    # may warn -- `stats reset` writes FUNNEL_RESET, and a warning there would
+    # land in that command's output.
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.store.append("FUNNEL_EVENT", {"name": "job_created"})
+    repo.store.append("FUNNEL_RESET", {})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    assert not [r for r in caplog.records if "FUNNEL_" in r.getMessage()]
+    assert reloaded.list_jobs() == []
+
+
+def test_an_invalid_replayed_update_warns_once_and_keeps_the_old_row(tmp_path, caplog) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.add_job(Job(id="j1", name="Original"))
+    repo.store.append("JOB_UPDATED", {"id": "j1", "updates": {"name": 123}})
+    repo.store.append("JOB_UPDATED", {"id": "j1", "updates": {"name": 456}})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    warnings = [
+        record for record in caplog.records if record.name == "agentic_odi_core.sqlite_repository"
+    ]
+    assert len(warnings) == 1
+    assert "Job" in warnings[0].getMessage()
+    assert "j1" in warnings[0].getMessage()
+    job = reloaded.get_job("j1")
+    assert job is not None
+    assert job.name == "Original"
+
+
+def test_an_update_for_a_missing_entity_warns_once(tmp_path, caplog) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.store.append("JOB_UPDATED", {"id": "ghost", "updates": {"name": "Ghost"}})
+    repo.store.append("JOB_UPDATED", {"id": "ghost", "updates": {"name": "Ghost2"}})
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reloaded = SQLiteRepository(db_path)
+
+    warnings = [
+        record for record in caplog.records if record.name == "agentic_odi_core.sqlite_repository"
+    ]
+    assert len(warnings) == 1
+    assert "ghost" in warnings[0].getMessage()
+    assert reloaded.get_job("ghost") is None
 
 
 def test_closing_the_store_prevents_further_reads(tmp_path) -> None:
@@ -589,6 +667,92 @@ def test_signals_survive_a_reload_from_the_event_log(tmp_path) -> None:
     assert reopened.dismiss_signal("missing") is None
 
 
+def _write_legacy_outcome(db_path: str, outcome_id: str = "legacy-1") -> None:
+    """Append an OUTCOME_CREATED payload shaped before the method field existed."""
+    repo = SQLiteRepository(db_path)
+    repo.add_job(Job(id="job-1", name="Onboard customers"))
+    repo.store.append(
+        "OUTCOME_CREATED",
+        {
+            "id": outcome_id,
+            "job_id": "job-1",
+            "step_id": None,
+            "statement": "Minimize time",
+            "importance": 8.0,
+            "satisfaction": 6.0,
+            "opportunity_score": 10.0,
+        },
+    )
+    repo.close()
+
+
+def _method_backfill_events(db_path: str) -> list[dict]:
+    repo = SQLiteRepository(db_path)
+    events = [dict(e) for e in repo.store.get_stream() if e["type"] == "OUTCOME_METHOD_BACKFILLED"]
+    repo.close()
+    return events
+
+
+def test_legacy_outcome_reads_back_as_an_estimate(tmp_path) -> None:
+    db_path = str(tmp_path / "odi.db")
+    _write_legacy_outcome(db_path)
+
+    repo = SQLiteRepository(db_path)
+    outcome = repo.get_outcome("legacy-1")
+    assert outcome is not None
+    assert outcome.score_method == "estimate"
+    assert outcome.importance_n is None
+    assert outcome.satisfaction_n is None
+    repo.close()
+
+
+def test_method_backfill_is_idempotent_across_restarts(tmp_path) -> None:
+    db_path = str(tmp_path / "odi.db")
+    _write_legacy_outcome(db_path)
+
+    # Constructing twice must not append a second backfill event.
+    assert len(_method_backfill_events(db_path)) == 1
+    assert len(_method_backfill_events(db_path)) == 1
+
+
+def test_method_backfill_does_not_touch_a_new_row(tmp_path) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.add_job(Job(id="job-1", name="Onboard customers"))
+    repo.add_outcome(
+        Outcome(
+            id="new-1",
+            job_id="job-1",
+            statement="Minimize time",
+            importance=8.0,
+            satisfaction=6.0,
+            score_method="survey",
+            importance_n=40,
+            satisfaction_n=40,
+        )
+    )
+    repo.close()
+
+    assert _method_backfill_events(db_path) == []
+    reopened = SQLiteRepository(db_path)
+    reopened_outcome = reopened.get_outcome("new-1")
+    assert reopened_outcome is not None
+    assert reopened_outcome.score_method == "survey"
+    reopened.close()
+
+
+def test_method_backfill_preserves_the_original_score(tmp_path) -> None:
+    db_path = str(tmp_path / "odi.db")
+    _write_legacy_outcome(db_path)
+
+    repo = SQLiteRepository(db_path)
+    reloaded = repo.get_outcome("legacy-1")
+    assert reloaded is not None
+    assert (reloaded.importance, reloaded.satisfaction) == (8.0, 6.0)
+    assert reloaded.opportunity_score == 10.0
+    repo.close()
+
+
 def _segment(id: str = "seg-1", confidence: float = 0.75) -> Segment:
     return Segment(
         id=id,
@@ -723,16 +887,16 @@ def test_last_event_id_is_the_rowid_of_the_event_just_appended(tmp_path) -> None
 def _link(
     link_id: str = "link-1",
     *,
-    source_id: str = "outcome-1",
-    target_id: str = "evidence-1",
+    source_id: str = "evidence-1",
+    target_id: str = "outcome-1",
 ) -> Link:
     return Link(
         id=link_id,
-        source_type="outcome",
+        source_type="evidence",
         source_id=source_id,
-        target_type="evidence",
+        target_type="outcome",
         target_id=target_id,
-        relationship_type=RelationshipType.evidence_for,
+        relationship_type=RelationshipType.EVIDENCE_FOR,
     )
 
 
@@ -742,7 +906,7 @@ def test_add_get_and_list_a_link_round_trips(tmp_path) -> None:
 
     assert repo.add_link(link) == link
     assert repo.get_link("link-1") == link
-    assert [item.id for item in repo.list_links(source_id="outcome-1")] == ["link-1"]
+    assert [item.id for item in repo.list_links(source_id="evidence-1")] == ["link-1"]
     repo.close()
 
 
@@ -851,3 +1015,119 @@ def test_candidates_survive_a_reload_from_the_event_log(tmp_path) -> None:
     assert restored.evidence_ids == ["e-1"]
     assert [candidate.id for candidate in reopened.list_candidates()] == ["cand-1"]
     assert reopened.get_candidate("missing") is None
+
+
+def test_transaction_rolls_back_events_and_restores_the_projection(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path=db)
+    repo.add_job(Job(id="job-1", name="Onboard customers"))
+
+    with pytest.raises(RuntimeError):
+        with repo.transaction():
+            repo.add_job(Job(id="job-2", name="Onboard partners"))
+            raise RuntimeError("the second write failed")
+
+    assert repo.get_job("job-2") is None
+    assert [job.id for job in repo.list_jobs()] == ["job-1"]
+    reopened = SQLiteRepository(db_path=db)
+    assert [job.id for job in reopened.list_jobs()] == ["job-1"]
+
+
+def test_nested_transactions_do_not_deadlock_and_roll_back_cleanly(tmp_path) -> None:
+    repo = SQLiteRepository(db_path=str(tmp_path / "odi.db"))
+
+    with repo.transaction():
+        repo.add_job(Job(id="job-1", name="Onboard customers"))
+        with pytest.raises(RuntimeError):
+            with repo.transaction():
+                repo.add_job(Job(id="job-2", name="Onboard partners"))
+                raise RuntimeError("the nested write failed")
+        repo.add_job(Job(id="job-3", name="Onboard suppliers"))
+
+    assert [job.id for job in repo.list_jobs()] == ["job-1", "job-3"]
+
+
+def test_clear_inside_transaction_rolls_back_on_error(tmp_path) -> None:
+    db = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path=db)
+    repo.add_job(Job(id="job-1", name="Onboard customers"))
+
+    with pytest.raises(RuntimeError):
+        with repo.transaction():
+            repo.clear()
+            assert repo.list_jobs() == []
+            raise RuntimeError("abort clear")
+
+    assert repo.store.conn.in_transaction is False
+    assert [job.id for job in repo.list_jobs()] == ["job-1"]
+    reopened = SQLiteRepository(db_path=db)
+    assert [job.id for job in reopened.list_jobs()] == ["job-1"]
+
+
+def test_in_memory_transaction_rolls_back_in_place_mutations_and_logs_only_class(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo = InMemoryRepository()
+    signal = Signal(
+        id="sig-1",
+        kind=SignalKind.OUTCOME_SCORED,
+        title="Outcome scored",
+        subject_kind="outcome",
+        subject_id="out-1",
+        fingerprint="fp-1",
+    )
+    repo.add_signal(signal)
+    repo.add_interview(
+        Interview(
+            id="int-1", job_id="job-1", title="Customer call", participant_label="Participant 1"
+        )
+    )
+    repo.add_evidence(
+        Evidence(
+            id="ev-1",
+            source_kind="interview",
+            source_name="call",
+            name="quote",
+            content="took too long",
+            raw={"interview_id": "int-1", "quote_id": "q-1"},
+        )
+    )
+    caplog.set_level(logging.WARNING, logger="agentic_odi_core.repository")
+
+    with pytest.raises(OdiValidationError):
+        with repo.transaction():
+            repo.mark_signal_read("sig-1")
+            repo.dismiss_signal("sig-1")
+            repo.delete_interview("int-1")
+            raise OdiValidationError("respondent 'alice@example.com' already answered")
+
+    restored_signal = repo.get_signal("sig-1")
+    assert restored_signal is not None
+    assert restored_signal.read_at is None
+    assert restored_signal.dismissed_at is None
+    assert repo.get_interview("int-1") is not None
+    restored_evidence = repo.get_evidence("ev-1")
+    assert restored_evidence is not None
+    assert restored_evidence.raw["quote_id"] == "q-1"
+    assert len(caplog.records) == 1
+    assert "ValidationError" in caplog.records[0].getMessage()
+    assert "alice@example.com" not in caplog.records[0].getMessage()
+    assert caplog.records[0].exc_info is None
+
+
+def test_sqlite_transaction_rollback_logs_only_class_without_message(
+    tmp_path, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo = SQLiteRepository(db_path=str(tmp_path / "odi.db"))
+    caplog.set_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository")
+
+    with pytest.raises(OdiValidationError):
+        with repo.transaction():
+            repo.add_job(Job(id="job-1", name="Onboard customers"))
+            raise OdiValidationError("respondent 'alice@example.com' already answered")
+
+    assert repo.list_jobs() == []
+    assert len(caplog.records) == 1
+    assert "ValidationError" in caplog.records[0].getMessage()
+    assert "alice@example.com" not in caplog.records[0].getMessage()
+    assert caplog.records[0].exc_info is None

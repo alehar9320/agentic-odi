@@ -1,13 +1,11 @@
 /**
  * `@` mentions: the canvas, as something the keyboard can name.
  *
- * The popover is fed from records the store already holds, never from a list
+ * The palette is fed from records the store already holds, never from a list
  * this module invents. A record without an id cannot be named — inserting
  * `@undefined` would tell the agent about something that does not exist — so it
  * is left out rather than guessed at.
  */
-
-import type { DirectiveFormatter, TriggerItem } from "@assistant-ui/react";
 
 import { formatOpportunityScore } from "../lib/odi";
 import type { CanvasData, Evidence, Outcome, Step } from "../types";
@@ -24,7 +22,7 @@ export interface MentionItem {
   hint: string;
 }
 
-/** Past this many candidates the popover narrows with the query instead. */
+/** Past this many candidates the palette narrows with the query instead. */
 export const MAX_MENTIONS = 50;
 
 /** Kind order, also the tie-break when two records are equally recent. */
@@ -39,6 +37,30 @@ const KIND_LABEL: Record<MentionKind, string> = {
 
 function trimmed(value: string | null | undefined): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/** The query after an `@` at the end of the draft, or null when no mention is being typed. */
+export function mentionDraft(value: string): string | null {
+  const match = /(?:^|\s)@([A-Za-z0-9_-]*)$/.exec(value);
+  return match ? (match[1] ?? "") : null;
+}
+
+/** Serialize a chosen record as its literal stored id. */
+export function formatMention(id: string): string {
+  return `@${id}`;
+}
+
+/**
+ * Replace the mention token at the end of the draft with `@<id>` and a
+ * trailing space, keeping any text before it.
+ */
+export function insertMentionDraft(value: string, id: string): string {
+  const match = /(^|\s)@[A-Za-z0-9_-]*$/.exec(value);
+  if (!match) {
+    return `${value}${value && !/\s$/.test(value) ? " " : ""}${formatMention(id)} `;
+  }
+  const tokenStart = value.length - match[0].length + (match[1]?.length ?? 0);
+  return `${value.slice(0, tokenStart)}${formatMention(id)} `;
 }
 
 function jobNames(canvas: CanvasData): Map<string, string> {
@@ -85,7 +107,7 @@ interface Candidate extends MentionItem {
 }
 
 /**
- * Every record the canvas can name, ordered for the popover.
+ * Every record the canvas can name, ordered for the palette.
  *
  * With a query the order is exact id match, then label starts-with, then
  * everything else; without one it is recency. Ties fall back to recency, then
@@ -145,7 +167,13 @@ export function toMentionItems(canvas: CanvasData | null | undefined, query = ""
     return 2;
   };
 
-  return candidates
+  const matched = needle
+    ? candidates.filter((candidate) =>
+        `${candidate.id} ${candidate.label} ${candidate.hint}`.toLowerCase().includes(needle),
+      )
+    : candidates;
+
+  return matched
     .sort((a, b) => {
       const byScore = score(a) - score(b);
       if (byScore !== 0) {
@@ -160,17 +188,3 @@ export function toMentionItems(canvas: CanvasData | null | undefined, query = ""
     .slice(0, MAX_MENTIONS)
     .map(({ id, kind, label, hint }) => ({ id, kind, label, hint }));
 }
-
-/**
- * Serialize a chosen mention as the literal `@<id>`.
- *
- * The id, never the statement: a statement is long, and inserting it would put
- * words in the person's mouth that they did not type. The agent resolves the id
- * or says it does not know it — the client never invents a record.
- */
-export const mentionFormatter: DirectiveFormatter = {
-  serialize: (item: TriggerItem) => `@${item.id}`,
-  // The Studio sends the typed text as-is, so nothing is ever re-parsed into a
-  // chip: everything is literal.
-  parse: (text: string) => (text ? [{ kind: "text", text }] : []),
-};

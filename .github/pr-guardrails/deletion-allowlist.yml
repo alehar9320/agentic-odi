@@ -44,3 +44,26 @@
     pointers) with no URL in .gitmodules; they break `actions/checkout`
     submodule auth cleanup during CI. PR #1101 removes them and gitignores
     `.qoder/` to prevent recurrence.
+- path: "apps/studio/src/updater/UpdateBanner.tsx"
+  issue: 1410
+  reason: >-
+    Replaced by the quiet ShellBar UpdateIndicator and unified transient corner
+    toast in BannerBridge in PR #1410.
+- path: "apps/studio/src/updater/UpdateBanner.test.tsx"
+  issue: 1410
+  reason: >-
+    Tests for UpdateBanner.tsx, replaced by UpdateIndicator.test.tsx and
+    BannerBridge.test.tsx in PR #1410.
+- path: "docs/superpowers/specs/*"
+  issue: 13
+  reason: >-
+    ADR-0013: purge historical ephemeral AI design specs from git. The one
+    referenced architecture critique moved to
+    docs/architecture/architecture-critique-2026-10-31.md; new working specs
+    stay local and untracked under .superpowers/.
+- path: "docs/superpowers/plans/*"
+  issue: 13
+  reason: >-
+    ADR-0013: purge historical ephemeral AI implementation plans from git.
+    Source code, tests, PR descriptions, and ADRs are the durable record;
+    working plans stay local and untracked under .superpowers/.

@@ -47,6 +47,8 @@ agreeing.
 | Package | Licence | Declared in | Why the alley needs it |
 |---|---|---|---|
 | `@assistant-ui/react` | MIT | dependencies | the `ThreadPrimitive` the copied `thread` Element is built over |
+| `@assistant-ui/react-markdown` | MIT | dependencies | `CodeHeaderProps` type imported by the copied `code-header` component |
+| `@ui-sdk/core` | Apache-2.0 | dependencies | `layer.css` and `web.css` imported by `index.css` for ui-sdk cascade layer and default component styles |
 | `class-variance-authority` | MIT | devDependencies | the variant table the copied button is built from |
 | `clsx` | MIT | devDependencies | the class merger under `lib/utils.ts`, which every copy calls |
 | `lucide-react` | ISC | dependencies | `GripVerticalIcon` and `XIcon`, the glyphs the resizable handle and the sheet close button render |
