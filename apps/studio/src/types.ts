@@ -1193,3 +1193,14 @@ export interface SegmentProfile {
   measured_ratio: number | null;
   gaps: string[];
 }
+
+/**
+ * The sidecar's own liveness answer. `ok` says the process answered; `degraded`
+ * names the one thing that is wrong when it answered with a problem, which is
+ * not the same as being down.
+ */
+export interface SidecarLiveness {
+  ok: boolean;
+  degraded: { reason: string } | null;
+  checked_at: number;
+}
