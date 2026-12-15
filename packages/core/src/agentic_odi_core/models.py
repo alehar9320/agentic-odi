@@ -173,6 +173,48 @@ def confidence_weighted_inputs(
     )
 
 
+def explain_opportunity_score(
+    importance: float | None, satisfaction: float | None
+) -> dict[str, Any]:
+    """Explain how an opportunity score is computed.
+
+    Returns the algebra behind the number: the two inputs, the gap between
+    them, the score, and the threshold it is measured against. ``None`` for
+    either input is reported as an absent input, never as a zero.
+    """
+    inputs_present = importance is not None and satisfaction is not None
+    gap: float | None = None
+    score: float | None = None
+    if importance is not None and satisfaction is not None:
+        gap = round(max(importance - satisfaction, 0.0), 4)
+        if importance > satisfaction:
+            score = round(2.0 * importance - satisfaction, 4)
+        else:
+            score = float(importance)
+    return {
+        "importance": importance,
+        "satisfaction": satisfaction,
+        "gap": gap,
+        "score": score,
+        "threshold": 10.0,
+        "underserved": bool(score is not None and score > 10.0),
+        "min_score": 1.0,
+        "max_score": 19.0,
+        "inputs_present": inputs_present,
+        "method": "importance + max(importance - satisfaction, 0)",
+    }
+
+
+def is_scored(outcome: Outcome) -> bool:
+    """Whether an outcome has a score at all: both importance and satisfaction recorded.
+
+    One definition for the whole library — the search's confidence facet, the score band, the
+    landscape and a theme's rollup all count *measured* with this, so two numbers that happen to
+    agree today cannot stop agreeing tomorrow.
+    """
+    return outcome.importance is not None and outcome.satisfaction is not None
+
+
 JOB_NAME_PATTERN = r"^[A-Za-z0-9 _-]+$"
 JOB_NAME_MIN_LENGTH = 3
 JOB_NAME_MAX_LENGTH = 64
@@ -283,7 +325,7 @@ class ClaimCheck(BaseModel):
     @computed_field
     @property
     def verified(self) -> bool:
-        return bool(self.answers)
+        return any(answer.strip() for answer in self.answers)
 
 
 class Outcome(BaseModel):
@@ -402,6 +444,10 @@ class Outcome(BaseModel):
     study_id: str | None = Field(
         None,
         description="The Study wave this outcome was measured in, or None for a row that predates studies",
+    )
+    theme_ids: list[str] = Field(
+        default_factory=list,
+        description="The themes this outcome is filed under; empty until one is assigned",
     )
 
 
@@ -1173,6 +1219,47 @@ class CandidateSolution(BaseModel):
         default_factory=list, description="Evidence that supports the hypothesis"
     )
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+THEME_DEPTH = 2
+"""How many levels a theme tree may hold: a parent and the themes filed under it.
+
+One number for both directions through the tree. The service refuses a third level with it, and
+the rollup stops its walk at it, so the write that forbids deep nesting and the read that counts
+a branch cannot drift apart."""
+
+
+class Theme(BaseModel):
+    """A named branch of the outcome library — one level of a shallow tree.
+
+    A theme groups outcomes by what they are about, so a library of 150 stays
+    navigable. The tree is two levels at most: a theme either stands alone or
+    hangs under one parent, and a child of a child is refused. The parent
+    itself lives in the store, so "same scope, one level deep" is the service's
+    check; the model owns the one cycle it can see from inside a single row — a
+    theme cannot be its own parent.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    job_id: str | None = Field(
+        None,
+        description=(
+            "The Job this theme organizes, or None for a workspace-wide theme that outcomes "
+            "of any job may join"
+        ),
+    )
+    parent_id: str | None = Field(None, description="The theme one level above this one, if any")
+    name: str = Field(..., min_length=1, description="Short human label for the theme")
+    description: str | None = Field(
+        None, description="What belongs under this theme, in the researcher's words"
+    )
+    ordinal: int = Field(0, ge=0, description="Display order among its siblings")
+
+    @model_validator(mode="after")
+    def _is_not_its_own_parent(self) -> Theme:
+        if self.parent_id is not None and self.parent_id == self.id:
+            raise ValueError("A theme cannot be its own parent")
+        return self
 
 
 class SignalKind(str, Enum):

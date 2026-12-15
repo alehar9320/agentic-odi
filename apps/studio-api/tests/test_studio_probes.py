@@ -143,12 +143,22 @@ def test_check_llm_health_reports_offline_without_connecting(monkeypatch) -> Non
     assert message == probes.OFFLINE_MESSAGE
 
 
+class _AsyncFakeOpenAI:
+    """The async-context-manager protocol the real SDK client implements."""
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        return None
+
+
 def test_check_llm_health_reports_success(monkeypatch) -> None:
     class _Models:
         async def list(self) -> list[Any]:
             return []
 
-    class _FakeOpenAI:
+    class _FakeOpenAI(_AsyncFakeOpenAI):
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
 
@@ -166,7 +176,7 @@ def test_check_llm_health_reports_connection_errors(monkeypatch) -> None:
         async def list(self) -> list[Any]:
             raise RuntimeError("connection refused")
 
-    class _FakeOpenAI:
+    class _FakeOpenAI(_AsyncFakeOpenAI):
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
 
@@ -197,7 +207,7 @@ def test_list_models_returns_sorted_unique_ids(monkeypatch) -> None:
         async def list(self) -> Any:
             return type("Page", (), {"data": [_Model("b"), _Model("a"), _Model("b"), _Model("")]})()
 
-    class _FakeOpenAI:
+    class _FakeOpenAI(_AsyncFakeOpenAI):
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
 
@@ -215,7 +225,7 @@ def test_list_models_explains_why_a_provider_cannot_answer(monkeypatch) -> None:
         async def list(self) -> Any:
             raise RuntimeError("connection refused")
 
-    class _FakeOpenAI:
+    class _FakeOpenAI(_AsyncFakeOpenAI):
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
 
@@ -277,15 +287,9 @@ def test_probe_checked_at_is_wall_clock_not_monotonic(monkeypatch) -> None:
         async def list(self) -> Any:
             return []
 
-    class _FakeOpenAI:
+    class _FakeOpenAI(_AsyncFakeOpenAI):
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc: Any) -> None:
-            return None
 
     monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
@@ -297,6 +301,29 @@ def test_probe_checked_at_is_wall_clock_not_monotonic(monkeypatch) -> None:
 
     checked_at = datetime.fromisoformat(result["checked_at"])
     assert before <= checked_at <= after
+
+
+def test_probes_close_the_openai_client(monkeypatch) -> None:
+    closed: list[bool] = []
+
+    class _Models:
+        async def list(self) -> Any:
+            return type("Page", (), {"data": []})()
+
+    class _FakeOpenAI(_AsyncFakeOpenAI):
+        def __init__(self, **kwargs: Any) -> None:
+            self.models = _Models()
+
+        async def __aexit__(self, *exc: Any) -> None:
+            closed.append(True)
+
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
+
+    asyncio.run(probes.list_models("http://llm", "key"))
+    asyncio.run(probes.check_llm_health("http://llm", "key", "model"))
+
+    assert closed == [True, True]
 
 
 def test_defaults_read_environment(monkeypatch) -> None:
