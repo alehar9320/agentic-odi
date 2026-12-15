@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 
 from agentic_odi_cli.cli import app
+from agentic_odi_core.services import ODIService
+from agentic_odi_core.sqlite_repository import SQLiteRepository
 from typer.testing import CliRunner
 
 
@@ -168,6 +170,42 @@ def test_top_json_exposes_the_advisory_payload(tmp_path):
     assert thin_entry["advisory"]["threshold"] == 20
     measured_entry = payload["measured"][0]
     assert measured_entry["advisory"] is None
+
+
+def test_top_limit_applies_after_global_ranking_across_jobs(tmp_path):
+    db = str(tmp_path / "odi.db")
+    svc = ODIService(SQLiteRepository(db_path=db))
+    stmt = "Minimize the time it takes to onboard a customer when they sign up"
+    job1 = svc.add_job("Job alpha")
+    job2 = svc.add_job("Job beta")
+    svc.add_outcome(
+        job1.id,
+        stmt,
+        importance=5.0,
+        satisfaction=5.0,
+        importance_n=30,
+        satisfaction_n=30,
+        score_method="survey",
+    )
+    high = svc.add_outcome(
+        job2.id,
+        stmt,
+        importance=10.0,
+        satisfaction=1.0,
+        importance_n=30,
+        satisfaction_n=30,
+        score_method="survey",
+    )
+    runner = CliRunner()
+
+    limited = runner.invoke(app, ["--db", db, "top", "--limit", "1", "--json"])
+    assert limited.exit_code == 0, limited.output
+    assert [entry["id"] for entry in json.loads(limited.output)["measured"]] == [high.id]
+
+    full = runner.invoke(app, ["--db", db, "top", "--limit", "10", "--json"])
+    assert full.exit_code == 0, full.output
+    scores = [entry["opportunity_score"] for entry in json.loads(full.output)["measured"]]
+    assert scores == [19.0, 5.0]
 
 
 def test_coverage_counts_every_outcome(tmp_path):

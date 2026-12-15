@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 
 import "../../styles/theme.css";
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import { SettingsProvider } from "../../state/settings/SettingsContext";
 import { LeftDrawer } from "./LeftDrawer";
 
 // The build table would otherwise name this `StudioBar.visual` after the file;
@@ -60,7 +61,8 @@ vi.mock("../../updater", () => ({
 it("shows the labelled control over a saved thread", async () => {
   stub.studio.streaming = false;
   const screen = await render(
-    <StudioRuntimeProvider>
+    <SettingsProvider>
+      <StudioRuntimeProvider>
       <LeftDrawer
         open
         isMobile={false}
@@ -68,8 +70,9 @@ it("shows the labelled control over a saved thread", async () => {
         onHome={vi.fn()}
         onNew={vi.fn()}
         onChangelog={vi.fn()}
-      />
-    </StudioRuntimeProvider>,
+        />
+      </StudioRuntimeProvider>
+    </SettingsProvider>,
   );
 
   await expect.element(screen.getByRole("button", { name: "Start a new thread" })).toBeVisible();
@@ -81,7 +84,8 @@ it("asks before discarding a reply, and hangs below the control that opened it",
   stub.studio.streaming = true;
   const onNew = vi.fn();
   const screen = await render(
-    <StudioRuntimeProvider>
+    <SettingsProvider>
+      <StudioRuntimeProvider>
       <LeftDrawer
         open
         isMobile={false}
@@ -89,8 +93,9 @@ it("asks before discarding a reply, and hangs below the control that opened it",
         onHome={vi.fn()}
         onNew={onNew}
         onChangelog={vi.fn()}
-      />
-    </StudioRuntimeProvider>,
+        />
+      </StudioRuntimeProvider>
+    </SettingsProvider>,
   );
 
   const control = screen.getByRole("button", { name: "Start a new thread" });

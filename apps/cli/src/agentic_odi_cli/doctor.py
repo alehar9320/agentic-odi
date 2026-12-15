@@ -111,8 +111,11 @@ def _redact(text: str) -> str:
 
 
 def _redact_userinfo(text: str) -> str:
-    parts = urllib.parse.urlsplit(text)
-    if parts.scheme and parts.netloc and "@" in parts.netloc:
+    try:
+        parts = urllib.parse.urlsplit(text)
+    except ValueError:
+        parts = None
+    if parts is not None and parts.scheme and parts.netloc and "@" in parts.netloc:
         netloc = parts.netloc.rsplit("@", 1)[1]
         return urllib.parse.urlunsplit(
             (parts.scheme, f"***@{netloc}", parts.path, parts.query, parts.fragment)
@@ -160,6 +163,22 @@ def _scrub_param_pairs(text: str) -> str:
     return "&".join(segments)
 
 
+def _scrub_malformed_url_secrets(raw: str) -> str:
+    """Scrub secret query/fragment params when ``urlsplit`` rejects the authority."""
+    q_idx = raw.find("?")
+    f_idx = raw.find("#")
+    if f_idx != -1 and (q_idx == -1 or f_idx < q_idx):
+        return f"{raw[:f_idx]}#{_scrub_param_pairs(raw[f_idx + 1 :])}"
+    if q_idx != -1:
+        prefix = raw[:q_idx]
+        if f_idx != -1:
+            query = raw[q_idx + 1 : f_idx]
+            fragment = raw[f_idx + 1 :]
+            return f"{prefix}?{_scrub_param_pairs(query)}#{_scrub_param_pairs(fragment)}"
+        return f"{prefix}?{_scrub_param_pairs(raw[q_idx + 1 :])}"
+    return raw
+
+
 def _redact_url_secrets(text: str) -> str:
     """Scrub secret query/fragment params from every http(s) URL in the text."""
 
@@ -169,7 +188,10 @@ def _redact_url_secrets(text: str) -> str:
         while raw and raw[-1] in ".,;:!?)":
             trailing = raw[-1] + trailing
             raw = raw[:-1]
-        parts = urllib.parse.urlsplit(raw)
+        try:
+            parts = urllib.parse.urlsplit(raw)
+        except ValueError:
+            return _scrub_malformed_url_secrets(raw) + trailing
         if not parts.query and "=" not in parts.fragment:
             return match.group(0)
         cleaned = urllib.parse.urlunsplit(
@@ -236,9 +258,10 @@ def _get(url: str, timeout: float) -> tuple[bool, Any]:
     except httpx.HTTPError as exc:
         return False, f"{type(exc).__name__}: {exc}"
     try:
-        return True, response.json()
+        payload: Any = response.json()
     except ValueError:
-        return True, response.text
+        payload = response.text
+    return response.status_code < 400, payload
 
 
 def _post(url: str, body: dict[str, Any], timeout: float) -> tuple[bool, Any]:
@@ -247,21 +270,25 @@ def _post(url: str, body: dict[str, Any], timeout: float) -> tuple[bool, Any]:
     except httpx.HTTPError as exc:
         return False, f"{type(exc).__name__}: {exc}"
     try:
-        return True, response.json()
+        payload: Any = response.json()
     except ValueError:
-        return True, response.text
+        payload = response.text
+    return response.status_code < 400, payload
 
 
 def _url_port(url: str) -> int | None:
-    parts = urllib.parse.urlsplit(url)
     try:
+        parts = urllib.parse.urlsplit(url)
         return parts.port or (443 if parts.scheme == "https" else 80)
     except ValueError:
         return None
 
 
 def _url_host(url: str) -> str | None:
-    return urllib.parse.urlsplit(url).hostname
+    try:
+        return urllib.parse.urlsplit(url).hostname
+    except ValueError:
+        return None
 
 
 @dataclass
