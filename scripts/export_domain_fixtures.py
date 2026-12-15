@@ -191,6 +191,65 @@ def schedule_fixture() -> dict[str, Any]:
         }
     )
 
+    # Standard cron: N/step strides from N to the field maximum.
+    cases.append(
+        {
+            "name": "cron step fields stride from their start",
+            "items": [
+                _item("step-due", "5/15 * * * *", next_run_at=NOW - timedelta(hours=1)),
+                _item("range-step-due", "5-50/15 * * * *", next_run_at=NOW - timedelta(hours=1)),
+                _item("step-not-due", "*/15 * * * *", next_run_at=NOW + timedelta(minutes=5)),
+            ],
+        }
+    )
+
+    # ISO-shaped strings that do not parse are refused, not treated as cron.
+    cases.append(
+        {
+            "name": "invalid ISO timestamps are refused",
+            "items": [
+                _item("bad-iso-date", "2026-13-45"),
+                _item("bad-iso-time", "2026-13-45T99:99:99"),
+                _item("bad-iso-word", "not-a-dateTfoo"),
+            ],
+        }
+    )
+
+    # A past one-shot cannot be rescheduled.
+    cases.append(
+        {
+            "name": "past ISO one-shot is refused",
+            "items": [_item("past-iso", "2026-02-01T00:00:00Z")],
+        }
+    )
+
+    # Future ISO timestamps are one-shots; date-only and basic forms are UTC.
+    cases.append(
+        {
+            "name": "future ISO date-only is a one-shot",
+            "items": [
+                _item("future-date", "2026-06-01"),
+                _item("future-basic-date", "20260601"),
+                _item("future-basic-time", "20260601T100000"),
+                _item("future-offset", "2026-06-01T10:00:00+02"),
+            ],
+        }
+    )
+
+    # Relative delays that overflow Python's datetime are refused; a large but
+    # valid delay still computes.
+    cases.append(
+        {
+            "name": "relative overflow is refused and large valid delays compute",
+            "items": [
+                _item("overflow-component", "+999999999999d"),
+                _item("overflow-sum", "+500000000d500000000d"),
+                _item("overflow-datetime", "+10000000d"),
+                _item("large-valid", "+10000000000s"),
+            ],
+        }
+    )
+
     for case in cases:
         now = NOW
         due_ids = [item["id"] for item in case["items"] if _is_due(item, now)]

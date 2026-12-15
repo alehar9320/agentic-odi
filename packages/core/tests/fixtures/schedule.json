@@ -213,6 +213,189 @@
         "unstamped-cron-not-due": "2026-03-01T13:00:00+00:00",
         "unstamped-never-run-not-due": "2026-03-01T13:00:00+00:00"
       }
+    },
+    {
+      "name": "cron step fields stride from their start",
+      "items": [
+        {
+          "id": "step-due",
+          "name": "step-due",
+          "schedule_expression": "5/15 * * * *",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T11:00:00+00:00",
+          "last_run_at": null
+        },
+        {
+          "id": "range-step-due",
+          "name": "range-step-due",
+          "schedule_expression": "5-50/15 * * * *",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T11:00:00+00:00",
+          "last_run_at": null
+        },
+        {
+          "id": "step-not-due",
+          "name": "step-not-due",
+          "schedule_expression": "*/15 * * * *",
+          "status": "scheduled",
+          "next_run_at": "2026-03-01T12:05:00+00:00",
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [
+        "step-due",
+        "range-step-due"
+      ],
+      "expected_next_run": {
+        "step-due": "2026-03-01T12:05:00+00:00",
+        "range-step-due": "2026-03-01T12:05:00+00:00",
+        "step-not-due": "2026-03-01T12:15:00+00:00"
+      }
+    },
+    {
+      "name": "invalid ISO timestamps are refused",
+      "items": [
+        {
+          "id": "bad-iso-date",
+          "name": "bad-iso-date",
+          "schedule_expression": "2026-13-45",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        },
+        {
+          "id": "bad-iso-time",
+          "name": "bad-iso-time",
+          "schedule_expression": "2026-13-45T99:99:99",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        },
+        {
+          "id": "bad-iso-word",
+          "name": "bad-iso-word",
+          "schedule_expression": "not-a-dateTfoo",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [],
+      "expected_next_run": {
+        "bad-iso-date": null,
+        "bad-iso-time": null,
+        "bad-iso-word": null
+      }
+    },
+    {
+      "name": "past ISO one-shot is refused",
+      "items": [
+        {
+          "id": "past-iso",
+          "name": "past-iso",
+          "schedule_expression": "2026-02-01T00:00:00Z",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [],
+      "expected_next_run": {
+        "past-iso": null
+      }
+    },
+    {
+      "name": "future ISO date-only is a one-shot",
+      "items": [
+        {
+          "id": "future-date",
+          "name": "future-date",
+          "schedule_expression": "2026-06-01",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        },
+        {
+          "id": "future-basic-date",
+          "name": "future-basic-date",
+          "schedule_expression": "20260601",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        },
+        {
+          "id": "future-basic-time",
+          "name": "future-basic-time",
+          "schedule_expression": "20260601T100000",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        },
+        {
+          "id": "future-offset",
+          "name": "future-offset",
+          "schedule_expression": "2026-06-01T10:00:00+02",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [],
+      "expected_next_run": {
+        "future-date": "2026-06-01T00:00:00+00:00",
+        "future-basic-date": "2026-06-01T00:00:00+00:00",
+        "future-basic-time": "2026-06-01T10:00:00+00:00",
+        "future-offset": "2026-06-01T08:00:00+00:00"
+      }
+    },
+    {
+      "name": "relative overflow is refused and large valid delays compute",
+      "items": [
+        {
+          "id": "overflow-component",
+          "name": "overflow-component",
+          "schedule_expression": "+999999999999d",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        },
+        {
+          "id": "overflow-sum",
+          "name": "overflow-sum",
+          "schedule_expression": "+500000000d500000000d",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        },
+        {
+          "id": "overflow-datetime",
+          "name": "overflow-datetime",
+          "schedule_expression": "+10000000d",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        },
+        {
+          "id": "large-valid",
+          "name": "large-valid",
+          "schedule_expression": "+10000000000s",
+          "status": "scheduled",
+          "next_run_at": null,
+          "last_run_at": null
+        }
+      ],
+      "now": "2026-03-01T12:00:00+00:00",
+      "expected_due_ids": [],
+      "expected_next_run": {
+        "overflow-component": null,
+        "overflow-sum": null,
+        "overflow-datetime": null,
+        "large-valid": "2343-01-20T05:46:40+00:00"
+      }
     }
   ]
 }

@@ -42,6 +42,11 @@ describe("the shared schedule fixture", () => {
       "completed one-shot has no next run",
       "mixed board selects only due items in input order",
       "no stamped next run falls back to the expression",
+      "cron step fields stride from their start",
+      "invalid ISO timestamps are refused",
+      "past ISO one-shot is refused",
+      "future ISO date-only is a one-shot",
+      "relative overflow is refused and large valid delays compute",
     ]);
   });
 
@@ -89,7 +94,7 @@ describe("isDue", () => {
   });
 
   it("never runs a terminal item, however overdue", () => {
-    for (const status of ["completed", "failed", "cancelled"]) {
+    for (const status of ["completed", "failed", "cancelled"] as const) {
       expect(isDue({ ...base, status }, now)).toBe(false);
     }
   });
@@ -106,5 +111,21 @@ describe("computeNextRun", () => {
   it("refuses a past one-shot, as the sidecar does", () => {
     expect(() => computeNextRun("2026-02-01T00:00:00Z", now)).toThrow(/in the past/);
     expect(nextRun({ ...({} as ScheduledItem), schedule_expression: "2026-02-01T00:00:00Z", status: "scheduled" }, now)).toBeNull();
+  });
+
+  it("strides a single-value step field to the field maximum", () => {
+    expect(computeNextRun("5/15 * * * *", now).toISOString()).toBe(
+      "2026-03-01T12:05:00.000Z",
+    );
+  });
+
+  it("refuses invalid ISO-shaped strings instead of treating them as cron", () => {
+    expect(() => computeNextRun("2026-13-45", now)).toThrow(/ISO-8601/);
+    expect(() => computeNextRun("not-a-dateTfoo", now)).toThrow(/ISO-8601/);
+  });
+
+  it("refuses relative delays that overflow the sidecar's datetime", () => {
+    expect(() => computeNextRun("+999999999999d", now)).toThrow(/out of range/);
+    expect(() => computeNextRun("+10000000d", now)).toThrow(/out of range/);
   });
 });

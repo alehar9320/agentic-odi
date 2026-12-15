@@ -1,3 +1,5 @@
+import type { ScheduledWork } from "../types";
+
 /**
  * Due-time calculation for scheduled work, in the browser.
  *
@@ -13,14 +15,10 @@
  * test can pin it and a catch-up run is never computed from a stale instant.
  */
 
-export interface ScheduledItem {
-  id: string;
-  name?: string;
-  schedule_expression: string;
-  status: string;
-  next_run_at?: string | null;
-  last_run_at?: string | null;
-}
+export type ScheduledItem = Pick<
+  ScheduledWork,
+  "id" | "schedule_expression" | "status" | "next_run_at" | "last_run_at"
+>;
 
 /** A finished item never runs again. Mirrors `ScheduledWorkStatus`'s terminal members. */
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
@@ -36,15 +34,23 @@ const CRON_ALIASES: Record<string, string> = {
 };
 
 const RELATIVE_UNITS: Record<string, number> = {
-  s: 1_000,
-  m: 60_000,
-  h: 3_600_000,
-  d: 86_400_000,
-  w: 604_800_000,
+  s: 1 / 86_400,
+  m: 1 / 1_440,
+  h: 1 / 24,
+  d: 1,
+  w: 7,
 };
 
+const MS_PER_DAY = 86_400_000;
 const MINUTE = 60_000;
-const MAX_SEARCH_MS = 366 * 86_400_000;
+const MAX_SEARCH_MS = 366 * MS_PER_DAY;
+const MAX_TIMEDELTA_DAYS = 999_999_999;
+
+function parseFieldNumber(text: string): number {
+  const trimmed = text.trim();
+  if (!/^[+-]?\d+$/.test(trimmed)) throw new Error("invalid cron field");
+  return Number(trimmed);
+}
 
 function parseField(field: string, lo: number, hi: number): Set<number> {
   const values = new Set<number>();
@@ -53,26 +59,30 @@ function parseField(field: string, lo: number, hi: number): Set<number> {
     if (!part) throw new Error("empty cron field");
     let step = 1;
     let base = part;
-    if (part.includes("/")) {
-      const [head, stepText] = part.split("/", 1) as [string, string];
-      base = head;
+    const slash = part.indexOf("/");
+    const hasStep = slash >= 0;
+    if (hasStep) {
+      base = part.slice(0, slash);
+      const stepText = part.slice(slash + 1).trim();
+      if (!/^[+-]?\d+$/.test(stepText)) throw new Error("invalid step");
       step = Number(stepText);
-      if (!Number.isInteger(step) || step <= 0) throw new Error("invalid step");
+      if (step <= 0) throw new Error("invalid step");
     }
     let start: number;
     let end: number;
     if (base === "*") {
       start = lo;
       end = hi;
-    } else if (base.includes("-")) {
-      const [a, b] = base.split("-", 2) as [string, string];
-      start = Number(a);
-      end = Number(b);
     } else {
-      start = Number(base);
-      end = start;
+      const dash = base.indexOf("-");
+      if (dash >= 0) {
+        start = parseFieldNumber(base.slice(0, dash));
+        end = parseFieldNumber(base.slice(dash + 1));
+      } else {
+        start = parseFieldNumber(base);
+        end = hasStep ? hi : start;
+      }
     }
-    if (!Number.isInteger(start) || !Number.isInteger(end)) throw new Error("invalid cron field");
     if (start < lo || end > hi || start > end) throw new Error("cron field out of range");
     for (let v = start; v <= end; v += step) values.add(v);
   }
@@ -113,7 +123,7 @@ function cronMatches(at: Date, cron: Cron): boolean {
 
 function parseRelative(expression: string): number {
   const body = expression.slice(1);
-  let total = 0;
+  let totalDays = 0;
   let digits = "";
   for (const ch of body) {
     if (ch >= "0" && ch <= "9") {
@@ -122,20 +132,43 @@ function parseRelative(expression: string): number {
     }
     const unit = RELATIVE_UNITS[ch];
     if (unit === undefined || !digits) throw new Error("invalid relative schedule expression");
-    total += Number(digits) * unit;
+    const days = Number(digits) * unit;
+    if (!Number.isFinite(days) || totalDays + days > MAX_TIMEDELTA_DAYS) {
+      throw new Error("relative schedule expression out of range");
+    }
+    totalDays += days;
     digits = "";
   }
-  if (digits || total === 0) throw new Error("invalid relative schedule expression");
-  return total;
+  if (digits || totalDays === 0) throw new Error("invalid relative schedule expression");
+  return totalDays * MS_PER_DAY;
 }
 
 /** Naive timestamps are UTC, as Python's `datetime.fromisoformat` plus our `replace` assumes. */
-function parseIso(expression: string): Date {
+function normalizeIso(text: string): string | null {
+  const basic = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(.*))?$/.exec(text);
+  if (basic) {
+    const [, year, month, day, hour, minute, second, rest] = basic;
+    return hour
+      ? `${year}-${month}-${day}T${hour}:${minute}:${second}${rest ?? ""}`
+      : `${year}-${month}-${day}`;
+  }
+  return /^\d{4}-\d{2}-\d{2}(?:[T ].*)?$/.test(text) ? text : null;
+}
+
+function parseIso(expression: string): Date | null {
   const text = expression.replace("Z", "+00:00");
-  const hasZone = /(?:[+-]\d{2}:\d{2}|Z)$/.test(text);
-  const at = new Date(hasZone ? text : `${text}Z`);
-  if (Number.isNaN(at.getTime())) throw new Error("invalid ISO timestamp");
-  return at;
+  const normalized = normalizeIso(text);
+  if (!normalized) return null;
+  const hasTime = /[T ]/.test(normalized);
+  const zoned = hasTime ? normalized.replace(/([+-]\d{2})$/, "$1:00") : normalized;
+  const hasZone = hasTime && /(?:[+-]\d{2}:?\d{2}|[+-]\d{2}|Z)$/.test(zoned);
+  const at = new Date(hasZone ? zoned : `${zoned}Z`);
+  return Number.isNaN(at.getTime()) ? null : at;
+}
+
+/** Mirrors core's `_looks_like_iso`: a date/timestamp attempt is never cron. */
+function looksLikeIso(expression: string): boolean {
+  return expression.includes("T") || /^\d{4}-\d{2}-\d{2}/.test(expression);
 }
 
 /**
@@ -148,14 +181,22 @@ export function computeNextRun(expression: string, now: Date): Date {
   const aliased = CRON_ALIASES[trimmed] ?? trimmed;
 
   if (aliased.startsWith("+")) {
-    return new Date(now.getTime() + parseRelative(aliased));
+    const at = new Date(now.getTime() + parseRelative(aliased));
+    if (Number.isNaN(at.getTime()) || at.getUTCFullYear() > 9999 || at.getUTCFullYear() < 1) {
+      throw new Error(`relative schedule expression out of range: ${aliased}`);
+    }
+    return at;
   }
 
-  // An ISO timestamp is a one-shot; anything else is treated as cron.
-  if (/^\d{4}-\d{2}-\d{2}/.test(aliased)) {
-    const at = parseIso(aliased);
-    if (at.getTime() <= now.getTime()) throw new Error("schedule time is in the past");
-    return at;
+  // An ISO timestamp is a one-shot. Only a parse failure may fall through to
+  // cron; a parsed timestamp decides here, so a past time keeps its own error.
+  const iso = parseIso(aliased);
+  if (iso) {
+    if (iso.getTime() <= now.getTime()) throw new Error("schedule time is in the past");
+    return iso;
+  }
+  if (looksLikeIso(aliased)) {
+    throw new Error(`invalid ISO-8601 timestamp: ${aliased}`);
   }
 
   const cron = parseCron(aliased);

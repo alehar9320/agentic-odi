@@ -23,6 +23,11 @@ def test_every_case_names_its_due_items_and_next_runs() -> None:
         "completed one-shot has no next run",
         "mixed board selects only due items in input order",
         "no stamped next run falls back to the expression",
+        "cron step fields stride from their start",
+        "invalid ISO timestamps are refused",
+        "past ISO one-shot is refused",
+        "future ISO date-only is a one-shot",
+        "relative overflow is refused and large valid delays compute",
     ]
     for case in cases:
         item_ids = [item["id"] for item in case["items"]]
