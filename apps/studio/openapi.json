@@ -1,6 +1,54 @@
 {
   "components": {
     "schemas": {
+      "AcceptSegmentCandidateRequest": {
+        "description": "Accept a suggested candidate, matched by its stable fingerprint.",
+        "properties": {
+          "criterion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criterion"
+          },
+          "fingerprint": {
+            "minLength": 1,
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "job_id",
+          "fingerprint"
+        ],
+        "title": "AcceptSegmentCandidateRequest",
+        "type": "object"
+      },
       "AddAlternativeRequest": {
         "properties": {
           "job_id": {
@@ -327,6 +375,62 @@
         "title": "AddOutcomeRequest",
         "type": "object"
       },
+      "AddSegmentRequest": {
+        "description": "Create a segment from its member outcomes.",
+        "properties": {
+          "criterion": {
+            "minLength": 1,
+            "title": "Criterion",
+            "type": "string"
+          },
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/SegmentOrigin",
+            "default": "manual"
+          },
+          "outcome_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Outcome Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "job_id",
+          "name",
+          "criterion",
+          "outcome_ids"
+        ],
+        "title": "AddSegmentRequest",
+        "type": "object"
+      },
       "AddStepRequest": {
         "properties": {
           "allow_empty_job_map": {
@@ -368,6 +472,35 @@
           "order"
         ],
         "title": "AddStepRequest",
+        "type": "object"
+      },
+      "AdvanceBetRequest": {
+        "description": "Advance a bet. The bet is named by the path, so it is not in the body.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BetStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "AdvanceBetRequest",
         "type": "object"
       },
       "ApprovalDecisionRequest": {
@@ -501,6 +634,51 @@
           "name"
         ],
         "title": "AttachmentRef",
+        "type": "object"
+      },
+      "BetStatus": {
+        "description": "A bet's lifecycle. ``measured`` and ``abandoned`` are terminal.",
+        "enum": [
+          "planned",
+          "running",
+          "measured",
+          "abandoned"
+        ],
+        "title": "BetStatus",
+        "type": "string"
+      },
+      "Body_import_outcomes_api_api_outcomes_import_post": {
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "sheet": {
+            "default": "",
+            "title": "Sheet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "job_id"
+        ],
+        "title": "Body_import_outcomes_api_api_outcomes_import_post",
         "type": "object"
       },
       "BriefResponse": {
@@ -717,6 +895,7 @@
             "items": {
               "$ref": "#/components/schemas/AttachmentRef"
             },
+            "maxItems": 5,
             "title": "Attachments",
             "type": "array"
           },
@@ -763,6 +942,7 @@
             "items": {
               "$ref": "#/components/schemas/ChatMessage"
             },
+            "maxItems": 1000,
             "title": "Messages",
             "type": "array"
           },
@@ -792,6 +972,56 @@
           "mcp_url"
         ],
         "title": "ChatRequest",
+        "type": "object"
+      },
+      "ChooseStrategyRequest": {
+        "description": "Record a strategy for a segment.",
+        "properties": {
+          "chosen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen At"
+          },
+          "expected_effect": {
+            "minLength": 1,
+            "title": "Expected Effect",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StrategyKind"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "rationale": {
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "rejected": {
+            "description": "The paths this one beat: [{\"kind\": \"disruptive\", \"why\": \"...\"}]",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rejected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "rationale",
+          "expected_effect"
+        ],
+        "title": "ChooseStrategyRequest",
         "type": "object"
       },
       "ClaimCheck": {
@@ -1005,6 +1235,40 @@
         "title": "ConversationModel",
         "type": "object"
       },
+      "ConversationPreferenceResponse": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "title": "ConversationPreferenceResponse",
+        "type": "object"
+      },
+      "ConversationPreferenceUpdate": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "title": "ConversationPreferenceUpdate",
+        "type": "object"
+      },
       "ConversationResponse": {
         "properties": {
           "conversation": {
@@ -1182,6 +1446,113 @@
         "title": "CustomerValue",
         "type": "object"
       },
+      "DecideCandidateRequest": {
+        "description": "One reviewer decision on a candidate.\n\n``status`` is ``accepted``, ``rejected`` or ``merged``. Accepting requires\nthe importance and satisfaction the outcome contract needs; rejecting\nrequires a nonblank ``reason``; merging requires the accepted outcome id in\n``merged_into``. Omitting ``status`` edits the statement only.",
+        "properties": {
+          "importance": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "merged_into": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Into"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "satisfaction": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "rejected",
+                  "merged"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          }
+        },
+        "title": "DecideCandidateRequest",
+        "type": "object"
+      },
+      "DecisionConfidence": {
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "title": "DecisionConfidence",
+        "type": "string"
+      },
       "Direction": {
         "enum": [
           "minimize",
@@ -1252,6 +1623,189 @@
           "message"
         ],
         "title": "HealthStatus",
+        "type": "object"
+      },
+      "ImportInterviewRequest": {
+        "description": "One transcript handed to the shared importer from the thread.\n\nThe composer already holds the attachment's text, so the route takes text\nplus metadata rather than a multipart upload — a second upload path would\ndouble the refusal surface. ``filename`` and ``format`` are the metadata the\nshared importer already accepts: the filename drives extension detection and\nnames the refusal, and ``format`` overrides detection for an extensionless\nfile. ``participant`` and ``role`` map onto the importer's\n``participant_label`` and ``participant_role``.",
+        "properties": {
+          "conducted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conducted At"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "participant": {
+            "default": "Participant",
+            "minLength": 1,
+            "title": "Participant",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "title"
+        ],
+        "title": "ImportInterviewRequest",
+        "type": "object"
+      },
+      "ImportInterviewResponse": {
+        "description": "The interview the shared importer created, and its quote count.",
+        "properties": {
+          "interview": {
+            "$ref": "#/components/schemas/Interview"
+          },
+          "quote_count": {
+            "title": "Quote Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interview",
+          "quote_count"
+        ],
+        "title": "ImportInterviewResponse",
+        "type": "object"
+      },
+      "Interview": {
+        "description": "A research conversation: who took part, when, and the job it informs.\n\n``participant_label`` is a free-text label, never a real name, email, or\ncompany. The quote rows are the unit of work; there is no raw-transcript\nfield, because a filesystem/BLOB store would be a second record of truth.",
+        "properties": {
+          "conducted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO-8601 date/time the interview was conducted",
+            "title": "Conducted At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Job this interview informs",
+            "title": "Job Id"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Researcher notes about the interview",
+            "title": "Notes"
+          },
+          "participant_label": {
+            "description": "Free-text label such as 'Ana' or 'Participant 3', never a real name",
+            "title": "Participant Label",
+            "type": "string"
+          },
+          "participant_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The participant's role, if known",
+            "title": "Participant Role"
+          },
+          "source_kind": {
+            "default": "manual",
+            "description": "Where the transcript came from, e.g. manual",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "title": {
+            "description": "Short human-readable title for the interview",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "participant_label"
+        ],
+        "title": "Interview",
         "type": "object"
       },
       "JobStage": {
@@ -2033,6 +2587,28 @@
         "title": "OkResponse",
         "type": "object"
       },
+      "OutcomeEvidenceResponse": {
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Result",
+            "type": "array"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "OutcomeEvidenceResponse",
+        "type": "object"
+      },
       "PromoteEvidenceRequest": {
         "description": "Turn a captured record into a Job or a Desired Outcome.",
         "properties": {
@@ -2158,6 +2734,170 @@
         "title": "ProposeStrategyRequest",
         "type": "object"
       },
+      "RecordBetRequest": {
+        "description": "Record a bet: a hypothesis with its baseline captured at creation.",
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "decision_id": {
+            "minLength": 1,
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "hypothesis": {
+            "minLength": 1,
+            "title": "Hypothesis",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "measure_by": {
+            "minLength": 1,
+            "title": "Measure By",
+            "type": "string"
+          },
+          "outcome_id": {
+            "minLength": 1,
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "number"
+          }
+        },
+        "required": [
+          "decision_id",
+          "outcome_id",
+          "hypothesis",
+          "target",
+          "measure_by"
+        ],
+        "title": "RecordBetRequest",
+        "type": "object"
+      },
+      "RecordDecisionRequest": {
+        "description": "Record a decision, optionally naming the one it supersedes.",
+        "properties": {
+          "chosen_outcome_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Chosen Outcome Ids",
+            "type": "array"
+          },
+          "claim_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "$ref": "#/components/schemas/DecisionConfidence",
+            "default": "medium"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "minLength": 1,
+            "title": "Decided By",
+            "type": "string"
+          },
+          "importance": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "rationale": {
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedOptionRequest"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "satisfaction": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes"
+          }
+        },
+        "required": [
+          "job_id",
+          "chosen_outcome_ids",
+          "rationale",
+          "decided_by"
+        ],
+        "title": "RecordDecisionRequest",
+        "type": "object"
+      },
       "RejectProposalRequest": {
         "description": "Reject a proposal.",
         "properties": {
@@ -2168,6 +2908,97 @@
           }
         },
         "title": "RejectProposalRequest",
+        "type": "object"
+      },
+      "RejectedOptionRequest": {
+        "description": "One option a decision considered and turned down, with its reason.",
+        "properties": {
+          "outcome_id": {
+            "minLength": 1,
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome_id"
+        ],
+        "title": "RejectedOptionRequest",
+        "type": "object"
+      },
+      "RenderMemoRequest": {
+        "description": "Assemble the decision memo from what is already recorded.",
+        "properties": {
+          "decision_id": {
+            "minLength": 1,
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "format": {
+            "default": "md",
+            "enum": [
+              "md",
+              "html"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id"
+        ],
+        "title": "RenderMemoRequest",
+        "type": "object"
+      },
+      "ReviewDecisionRequest": {
+        "description": "Re-examine a past decision against today's numbers.",
+        "properties": {
+          "decision_id": {
+            "minLength": 1,
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "today": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today"
+          }
+        },
+        "required": [
+          "decision_id"
+        ],
+        "title": "ReviewDecisionRequest",
         "type": "object"
       },
       "SaveConfigRequest": {
@@ -2246,6 +3077,225 @@
           "schedule_expression"
         ],
         "title": "ScheduleWorkRequest",
+        "type": "object"
+      },
+      "ScoreItem": {
+        "description": "One outcome's scores in a batch pass.\n\n``importance`` and ``satisfaction`` are optional so a truly unscored\noutcome — one whose pair is absent, not zero — can be restored to that\nstate. ``None`` means \"no score\", never a hidden default. ``why`` is the\noptional note the scorer leaves with the number; it is not stored on the\noutcome, but the endpoint echoes it back on the item result so a caller can\ncorrelate a decision with the row that produced it.",
+        "properties": {
+          "importance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "outcome_id": {
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "satisfaction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "outcome_id"
+        ],
+        "title": "ScoreItem",
+        "type": "object"
+      },
+      "SearchGroupOut": {
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHitOut"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "SearchGroupOut",
+        "type": "object"
+      },
+      "SearchHitOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "snippet",
+          "score"
+        ],
+        "title": "SearchHitOut",
+        "type": "object"
+      },
+      "SearchResponseOut": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SearchGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchResponseOut",
+        "type": "object"
+      },
+      "SegmentOrigin": {
+        "description": "Where a segment came from: typed by hand, or accepted from a suggestion.",
+        "enum": [
+          "manual",
+          "candidate"
+        ],
+        "title": "SegmentOrigin",
+        "type": "string"
+      },
+      "SetOutcomeValueRequest": {
+        "description": "Record what an opportunity is worth, with its unit and its basis.\n\n``estimate=None`` clears the value and its companions. A ``market`` or\n``pilot`` basis requires a ``source`` — enforced by the model, mirrored here.",
+        "properties": {
+          "basis": {
+            "default": "estimate",
+            "enum": [
+              "estimate",
+              "market",
+              "pilot"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "n": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "currency",
+                  "users",
+                  "accounts",
+                  "hours"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "title": "SetOutcomeValueRequest",
         "type": "object"
       },
       "SettingsResponse": {
@@ -2578,6 +3628,16 @@
         "title": "StoreObservationUpdateRequest",
         "type": "object"
       },
+      "StrategyKind": {
+        "description": "Stage 6's three strategic paths.",
+        "enum": [
+          "differentiated",
+          "disruptive",
+          "new_market"
+        ],
+        "title": "StrategyKind",
+        "type": "string"
+      },
       "StudioBrief": {
         "description": "The user's context, captured during first-run onboarding.",
         "properties": {
@@ -2618,6 +3678,206 @@
           }
         },
         "title": "StudioBrief",
+        "type": "object"
+      },
+      "Theme": {
+        "description": "A named branch of the outcome library — one level of a shallow tree.\n\nA theme groups outcomes by what they are about, so a library of 150 stays\nnavigable. The tree is two levels at most: a theme either stands alone or\nhangs under one parent, and a child of a child is refused. The parent\nitself lives in the store, so \"same scope, one level deep\" is the service's\ncheck; the model owns the one cycle it can see from inside a single row — a\ntheme cannot be its own parent.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What belongs under this theme, in the researcher's words",
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Job this theme organizes, or None for a workspace-wide theme that outcomes of any job may join",
+            "title": "Job Id"
+          },
+          "name": {
+            "description": "Short human label for the theme",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "ordinal": {
+            "default": 0,
+            "description": "Display order among its siblings",
+            "minimum": 0.0,
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The theme one level above this one, if any",
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "Theme",
+        "type": "object"
+      },
+      "ThesisEnvelope": {
+        "description": "One saved bet; ``None`` when the backend has no sidecar to write to.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThesisResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ThesisEnvelope",
+        "type": "object"
+      },
+      "ThesisListEnvelope": {
+        "description": "The bets saved against outcomes, newest first.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/ThesisResponse"
+            },
+            "title": "Result",
+            "type": "array"
+          }
+        },
+        "title": "ThesisListEnvelope",
+        "type": "object"
+      },
+      "ThesisRequest": {
+        "description": "A bet on one outcome.\n\nThe job and the scores come from the outcome the server looks up, so a\nnumber in this body is ignored: a browser cannot claim a score the store does\nnot hold. ``created_at`` is the idempotency key used when a thesis that lived\nin a browser is posted again.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "outcome_id": {
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "rationale": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "statement": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome_id",
+          "statement"
+        ],
+        "title": "ThesisRequest",
+        "type": "object"
+      },
+      "ThesisResponse": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "importance": {
+            "title": "Importance",
+            "type": "number"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "opportunity_score": {
+            "title": "Opportunity Score",
+            "type": "number"
+          },
+          "outcome_id": {
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "satisfaction": {
+            "title": "Satisfaction",
+            "type": "number"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "outcome_id",
+          "job_id",
+          "statement",
+          "rationale",
+          "importance",
+          "satisfaction",
+          "opportunity_score",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ThesisResponse",
         "type": "object"
       },
       "TraceabilityReportResponse": {
@@ -2915,6 +4175,17 @@
       },
       "UpdateOutcomeRequest": {
         "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
           "importance": {
             "anyOf": [
               {
@@ -2946,7 +4217,6 @@
           "note": {
             "anyOf": [
               {
-                "maxLength": 500,
                 "type": "string"
               },
               {
@@ -3082,6 +4352,96 @@
         "title": "V2MOM",
         "type": "object"
       },
+      "V2MOMRequest": {
+        "description": "The four lists and the statement, bounded like every other stored text.\n\n``MAX_TEXT`` in ``studio/memory.py`` is the bound the sidecar applies to\nfree text; an unbounded body is a body-size bug, so the contract names it.",
+        "properties": {
+          "measures": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "methods": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "obstacles": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Obstacles",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "vision": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Vision",
+            "type": "string"
+          }
+        },
+        "title": "V2MOMRequest",
+        "type": "object"
+      },
+      "V2MOMResponse": {
+        "properties": {
+          "measures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "obstacles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Obstacles",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "vision": {
+            "title": "Vision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vision",
+          "values",
+          "methods",
+          "obstacles",
+          "measures"
+        ],
+        "title": "V2MOMResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -3156,6 +4516,28 @@
           "satisfaction"
         ],
         "title": "ValueMetric",
+        "type": "object"
+      },
+      "VisionEnvelope": {
+        "description": "One vision, or ``None`` before anyone has named it.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/V2MOMResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "VisionEnvelope",
         "type": "object"
       }
     }
@@ -3556,6 +4938,180 @@
         "summary": "Resolve Approval"
       }
     },
+    "/api/bets": {
+      "get": {
+        "operationId": "get_bets_api_bets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "decision_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Bets Api Bets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Bets"
+      },
+      "post": {
+        "description": "Record a bet, capturing its baseline at creation.",
+        "operationId": "post_bet_api_bets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordBetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Bet Api Bets Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Bet"
+      }
+    },
+    "/api/bets/{bet_id}/advance": {
+      "post": {
+        "description": "Move a bet to a new status, refusing an illegal transition.",
+        "operationId": "post_bet_advance_api_bets__bet_id__advance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bet_id",
+            "required": true,
+            "schema": {
+              "title": "Bet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvanceBetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Bet Advance Api Bets  Bet Id  Advance Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Bet Advance"
+      }
+    },
     "/api/brief": {
       "get": {
         "operationId": "get_brief_api_brief_get",
@@ -3608,6 +5164,222 @@
           }
         },
         "summary": "Put Brief"
+      }
+    },
+    "/api/candidates": {
+      "get": {
+        "description": "List proposed candidates, filtered by interview and/or status.",
+        "operationId": "get_candidates_api_candidates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "interview_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interview Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Candidates Api Candidates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Candidates"
+      }
+    },
+    "/api/candidates/duplicates": {
+      "get": {
+        "description": "Suggest groups of proposed candidates that look like the same need.\n\nRead-only: nothing is written and nothing is merged. A match is a\nsuggestion; a person picks the target and merges the rest into it.",
+        "operationId": "get_duplicate_candidates_api_candidates_duplicates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "interview_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interview Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "threshold",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Threshold"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Duplicate Candidates Api Candidates Duplicates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Duplicate Candidates"
+      }
+    },
+    "/api/candidates/{candidate_id}": {
+      "patch": {
+        "description": "Accept, reject, merge, or edit one candidate without losing its evidence.\n\n``{\"status\": \"accepted\"}`` needs the outcome's importance and satisfaction;\n``{\"status\": \"rejected\"}`` needs a nonblank reason; ``{\"status\": \"merged\"}``\nneeds the accepted outcome id in ``merged_into``; omitting ``status`` edits\nthe statement only.",
+        "operationId": "patch_candidate_api_candidates__candidate_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideCandidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Patch Candidate Api Candidates  Candidate Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Candidate"
       }
     },
     "/api/canvas": {
@@ -3731,6 +5503,65 @@
           }
         },
         "summary": "Post Chat"
+      }
+    },
+    "/api/compare": {
+      "get": {
+        "description": "Align two or three outcomes on shared axes, one row per metric.\n\nThe ids are taken explicitly and in order, so the surface cannot compare a\ndifferent set than the one the user saw. A missing metric renders the\nliteral ``not measured``; a real recorded ``0`` stays ``0``.",
+        "operationId": "get_compare_api_compare_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "outcome_ids",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Outcome Ids",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Compare Api Compare Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Compare"
       }
     },
     "/api/config": {
@@ -4462,6 +6293,266 @@
         "summary": "Get Data Status"
       }
     },
+    "/api/decisions": {
+      "get": {
+        "description": "The decision history for a job, oldest first, superseded entries kept.",
+        "operationId": "get_decisions_api_decisions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Decisions Api Decisions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Decisions"
+      },
+      "post": {
+        "description": "Record a decision, optionally superseding an earlier one.\n\nThe transport is all this adds: the service validates the rationale, the\nchosen and rejected ids, and the supersession, so the CLI and this route\ncannot disagree about what a valid decision is.",
+        "operationId": "post_decision_api_decisions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Decision Api Decisions Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Decision"
+      }
+    },
+    "/api/decisions/memo": {
+      "post": {
+        "description": "Assemble the decision memo from what is already recorded.\n\nA read-only projection: it writes nothing and invokes no provider. Every\nsection is a projection of rows that already exist; a missing one is omitted\nwith a one-line reason, never placeholder prose and never a zero.\n\n``format=html`` returns the same facts as a standalone, printable document\nthat carries the supplied timestamp and the store's schema version, so the\nStudio's download action and the CLI export share one projection.",
+        "operationId": "post_decision_memo_api_decisions_memo_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderMemoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Decision Memo Api Decisions Memo Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Decision Memo"
+      }
+    },
+    "/api/decisions/review": {
+      "post": {
+        "description": "Re-examine a past decision against today's numbers.\n\nA read-only projection: it writes nothing, not even a review record. Each\nchosen outcome is improved, degraded, no change, no evidence, or orphaned.\n``today`` is supplied so the elapsed-days figure is reproducible.",
+        "operationId": "post_decision_review_api_decisions_review_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Decision Review Api Decisions Review Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Decision Review"
+      }
+    },
+    "/api/decisions/{decision_id}/message": {
+      "get": {
+        "description": "Cut the decision's memo to a short, pasteable stakeholder message.\n\nA read-only projection: it writes nothing and sends nothing. The largest\nunknown is never dropped for length; a budget that cannot fit it is a 422,\nnot a silently caveat-free message.",
+        "operationId": "get_decision_message_api_decisions__decision_id__message_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "title": "Decision Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "slack",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "link",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Link"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Mcp Url",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Decision Message Api Decisions  Decision Id  Message Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Decision Message"
+      }
+    },
     "/api/diagnostics": {
       "get": {
         "description": "Return diagnostic metadata only; never return database paths or records.",
@@ -4873,6 +6964,45 @@
         "summary": "Post Mcp Health"
       }
     },
+    "/api/interviews/import": {
+      "post": {
+        "description": "Import a transcript the thread handed over as one interview.\n\nThis is the same shared importer ``odi interviews import`` calls — the\nbrowser never re-sniffs the format. A refusal names the file and the reason\nthe parser gave, and because the parse runs before any write, a refusal\nleaves no partial interview. The route returns the created interview and its\nquote count so the thread can show what landed.",
+        "operationId": "import_interview_api_interviews_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportInterviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportInterviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Interview"
+      }
+    },
     "/api/jobs": {
       "get": {
         "operationId": "get_jobs_api_jobs_get",
@@ -5119,6 +7249,48 @@
           }
         },
         "summary": "Patch Job"
+      }
+    },
+    "/api/jobs/{job_id}/segment-candidates": {
+      "get": {
+        "description": "Propose segment candidates from the scores. Writes nothing.",
+        "operationId": "get_segment_candidates_api_jobs__job_id__segment_candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Segment Candidates Api Jobs  Job Id  Segment Candidates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Segment Candidates"
       }
     },
     "/api/llm/chat": {
@@ -5777,6 +7949,339 @@
         "summary": "Post Outcome"
       }
     },
+    "/api/outcomes/import": {
+      "post": {
+        "description": "Import a spreadsheet of desired Outcomes into one Job.\n\nThe body is ``ImportReport``'s own dictionary — ``created`` with a line number\nand an outcome id per row, ``refused`` with the service's own sentence per bad\nrow, the theme names that matched nothing or matched two, the columns read and\nignored, and ``aborted`` when the server stopped answering — so the Studio\nshows what the terminal shows. A bad row is a 200 with a reason; a bad request\n(no file, an unknown job, a name that is not a spreadsheet this build can read)\nis the 422 or 404 or 400 every other outcome route gives.\n\nThe uploaded file's name picks the reader, the same way the terminal's does, so\na ``.xlsx`` needs no extra field; ``sheet`` names the tab when the workbook\nholds rows in more than one and refuses to guess.",
+        "operationId": "import_outcomes_api_api_outcomes_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_outcomes_api_api_outcomes_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Import Outcomes Api Api Outcomes Import Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Outcomes Api"
+      }
+    },
+    "/api/outcomes/score-batch": {
+      "post": {
+        "description": "Score many outcomes in one request, one result per item.\n\nEach item is applied on its own, through the same\n:meth:`ODIService.update_outcome` the single-outcome route uses, so the\n1–10 bounds and the opportunity recompute cannot be bypassed. A bad row\nfails only itself: the rest of the batch still lands, and every item comes\nback with ``ok`` and either the updated ``outcome`` or the ``error`` that\nrefused it. This is the pass behind ``odi score`` and the Studio's\n``batch-scoring`` card, so one keypress and one click reach the same store.",
+        "operationId": "score_batch_api_outcomes_score_batch_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/ScoreItem"
+                },
+                "title": "Body",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Score Batch Api Outcomes Score Batch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Score Batch"
+      }
+    },
+    "/api/outcomes/search": {
+      "get": {
+        "description": "Narrow the library the way the terminal does, and get the same answer.\n\nThe body is the contract's own ``{items, total, facets}``, so a query spelled\nthe same here and in ``agentic-odi desired-outcomes search`` returns identical\nids, totals, and facet counts. ``job_id`` is optional on purpose: searching\nacross every job is a request, not a missing parameter. ``include_children``\nlets each named theme stand for the themes filed under it too, which is the\nsame subtree the theme's rollup counts.",
+        "operationId": "search_outcomes_api_api_outcomes_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Text"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stage"
+            }
+          },
+          {
+            "in": "query",
+            "name": "theme_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Theme Ids"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confidence",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confidence"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tags",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tags"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Score"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Score"
+            }
+          },
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_children",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Children",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "opportunity_score",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Search Outcomes Api Api Outcomes Search Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Outcomes Api"
+      }
+    },
     "/api/outcomes/{outcome_id}": {
       "delete": {
         "operationId": "delete_outcome_api_outcomes__outcome_id__delete",
@@ -6185,7 +8690,7 @@
     },
     "/api/outcomes/{outcome_id}/delta": {
       "get": {
-        "description": "Return the signed change across an outcome's snapshots (B6.1).\n\n``since`` chooses the baseline (the last snapshot at or before it; the\nearliest when omitted). ``direction`` is the product's sign rule, so a\nconsumer never invents an \"improvement\" from a bare number.",
+        "description": "Return the signed change across an outcome's snapshots (B6.1).\n\n``since`` chooses the baseline (the last snapshot at or before it; the\nearliest when omitted). ``direction`` is the product's sign rule, so a\nconsumer never invents an \"improvement\" from a bare number. An outcome\nwith no recorded history has no delta: ``null``, never a fabricated zero.",
         "operationId": "get_outcome_delta_api_outcomes__outcome_id__delta_get",
         "parameters": [
           {
@@ -6235,9 +8740,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Outcome Delta Api Outcomes  Outcome Id  Delta Get",
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Outcome Delta Api Outcomes  Outcome Id  Delta Get"
                 }
               }
             },
@@ -6255,6 +8767,62 @@
           }
         },
         "summary": "Get Outcome Delta"
+      }
+    },
+    "/api/outcomes/{outcome_id}/evidence": {
+      "get": {
+        "description": "The verbatim evidence behind one outcome, read from ``list_evidence``.\n\nThe count a surface shows is the length of this list, never a stored\ncounter, so a second truth cannot drift from the first. An unknown outcome\nis a not-found error, distinct from an outcome that simply has no evidence.",
+        "operationId": "get_outcome_evidence_api_outcomes__outcome_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutcomeEvidenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Outcome Evidence"
       }
     },
     "/api/outcomes/{outcome_id}/existing-solution": {
@@ -6488,6 +9056,58 @@
         "summary": "Get Outcome Interval"
       }
     },
+    "/api/outcomes/{outcome_id}/value": {
+      "patch": {
+        "description": "Record what an opportunity is worth, with its unit and its basis (W1).\n\nA separate route, not a patch field, because setting a value is a distinct\nact from editing a statement and the basis rules differ. A market or pilot\nbasis without a source is refused by the service, so the API and CLI agree.",
+        "operationId": "set_outcome_value_api_outcomes__outcome_id__value_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outcome_id",
+            "required": true,
+            "schema": {
+              "title": "Outcome Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOutcomeValueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Outcome Value Api Outcomes  Outcome Id  Value Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Outcome Value"
+      }
+    },
     "/api/proposals": {
       "get": {
         "description": "List outcome proposals, optionally filtered by status.",
@@ -6678,6 +9298,90 @@
           }
         },
         "summary": "Reject Proposal Api"
+      }
+    },
+    "/api/roadmap": {
+      "get": {
+        "description": "The derived outcome roadmap for a job, from its recorded decisions.\n\nA view over the decision log, not a store: entries are grouped by the\nquarter of the decision date in UTC. Undecided outcomes are excluded and\ncounted, and a baseline nobody measured renders ``not measured`` — never\n``0``. ``today`` pins the window so a caller's view is reproducible.",
+        "operationId": "get_roadmap_api_roadmap_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "horizon",
+            "required": false,
+            "schema": {
+              "default": 4,
+              "title": "Horizon",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "today",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Today"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Roadmap Api Roadmap Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Roadmap"
       }
     },
     "/api/schedule": {
@@ -6912,6 +9616,88 @@
         "summary": "Post Trigger Scheduled Work"
       }
     },
+    "/api/search": {
+      "get": {
+        "operationId": "search_artifacts_api_search_get",
+        "parameters": [
+          {
+            "description": "Case-insensitive substring to match against every stored artifact.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "Case-insensitive substring to match against every stored artifact.",
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Artifacts"
+      }
+    },
+    "/api/segment-candidates/accept": {
+      "post": {
+        "description": "Accept a suggested candidate into a segment.",
+        "operationId": "post_accept_segment_candidate_api_segment_candidates_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptSegmentCandidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Accept Segment Candidate Api Segment Candidates Accept Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Accept Segment Candidate"
+      }
+    },
     "/api/segments": {
       "get": {
         "description": "Stage 5's segments, same records under both backends.\n\nEmpty until the agent has run ``segment_market``: a segment is derived from\nscored outcomes, never typed in.",
@@ -6978,6 +9764,324 @@
           }
         },
         "summary": "Get Segments"
+      },
+      "post": {
+        "description": "Create a segment from its member outcomes.",
+        "operationId": "post_segment_api_segments_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSegmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Segment Api Segments Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Segment"
+      }
+    },
+    "/api/segments/{segment_id}": {
+      "delete": {
+        "description": "Delete a segment. Outcomes are never touched.",
+        "operationId": "delete_segment_api_segments__segment_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Segment Api Segments  Segment Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Segment"
+      },
+      "get": {
+        "operationId": "get_segment_api_segments__segment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Segment Api Segments  Segment Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Segment"
+      }
+    },
+    "/api/segments/{segment_id}/profile": {
+      "get": {
+        "description": "Read a segment's servability: underserved vs overserved, kept separate.",
+        "operationId": "get_segment_profile_api_segments__segment_id__profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Segment Profile Api Segments  Segment Id  Profile Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Segment Profile"
+      }
+    },
+    "/api/segments/{segment_id}/strategy": {
+      "post": {
+        "description": "Record a strategy for a segment, refusing one its data does not support.",
+        "operationId": "post_strategy_api_segments__segment_id__strategy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseStrategyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Strategy Api Segments  Segment Id  Strategy Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Strategy"
+      }
+    },
+    "/api/session/conversation": {
+      "get": {
+        "description": "Return the active thread remembered by this local Studio sidecar.",
+        "operationId": "get_active_conversation_api_session_conversation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPreferenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Active Conversation"
+      },
+      "put": {
+        "description": "Remember or clear the active thread for clients of this sidecar.",
+        "operationId": "put_active_conversation_api_session_conversation_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationPreferenceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPreferenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Active Conversation"
       }
     },
     "/api/settings": {
@@ -7718,6 +10822,73 @@
         "summary": "Patch Step"
       }
     },
+    "/api/strategies": {
+      "get": {
+        "operationId": "get_strategies_api_strategies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "segment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Segment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Strategies Api Strategies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Strategies"
+      }
+    },
     "/api/strategy": {
       "get": {
         "description": "The recorded strategy and the paths it beat, or ``null`` before Stage 6.",
@@ -7883,6 +11054,166 @@
         "summary": "Get Studies"
       }
     },
+    "/api/themes": {
+      "get": {
+        "description": "M2's theme tree, same records under both backends.\n\nEmpty until the agent has run ``add_theme``: a theme names groups of\noutcomes, it is never typed into the canvas.",
+        "operationId": "get_themes_api_themes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Theme"
+                  },
+                  "title": "Response Get Themes Api Themes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Themes"
+      }
+    },
+    "/api/theses": {
+      "get": {
+        "operationId": "list_theses_api_theses_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThesisListEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Theses"
+      },
+      "post": {
+        "operationId": "create_thesis_api_theses_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThesisRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThesisEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Thesis"
+      }
+    },
+    "/api/theses/{thesis_id}": {
+      "delete": {
+        "operationId": "delete_thesis_api_theses__thesis_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thesis_id",
+            "required": true,
+            "schema": {
+              "title": "Thesis Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Thesis"
+      }
+    },
     "/api/traceability": {
       "get": {
         "description": "Orphans, unfunded objectives, and links the vision dropped.\n\nRead-only. With no objectives defined the report carries\n``objectives_defined: false`` and a message, not three empty sections that\nwould read as a clean bill of health.",
@@ -7928,6 +11259,60 @@
           }
         },
         "summary": "Get Traceability"
+      }
+    },
+    "/api/vision": {
+      "get": {
+        "operationId": "get_vision_api_vision_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Vision"
+      },
+      "put": {
+        "operationId": "put_vision_api_vision_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2MOMRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Vision"
       }
     },
     "/capabilities": {
