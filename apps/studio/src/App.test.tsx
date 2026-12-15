@@ -1070,7 +1070,7 @@ describe("the peek drawer", () => {
     // on it rather than on the composer behind it.
     expect(drawer).toHaveFocus();
     // It overlays the lens: the grid underneath keeps its width.
-    expect(document.querySelector(".lens")).not.toBeNull();
+    expect(document.getElementById("studio-workspace-stage")).not.toBeNull();
   });
 
   it("closes on the first Escape and leaves the lens open", async () => {
@@ -1084,7 +1084,7 @@ describe("the peek drawer", () => {
       expect(screen.queryByRole("region", { name: /Peek detail/i })).toBeNull(),
     );
     // Only the drawer closed: the first Escape belongs to it, not to the lens.
-    expect(document.querySelector(".lens")).not.toBeNull();
+    expect(document.getElementById("studio-workspace-stage")).not.toBeNull();
   });
 });
 
