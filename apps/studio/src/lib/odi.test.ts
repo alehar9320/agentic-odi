@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -106,6 +106,19 @@ describe("the shared scoring fixture", () => {
     }).toThrow();
   });
 });
+interface OpportunityScoreRow {
+  importance: number;
+  satisfaction: number;
+  score: number;
+  underserved: boolean;
+}
+
+// Vitest runs with the studio package as its working directory.
+const SHARED_FIXTURE = join(
+  process.cwd(),
+  "../../packages/core/tests/fixtures/opportunity_scores.json",
+);
+const SHARED_ROWS = JSON.parse(readFileSync(SHARED_FIXTURE, "utf8")) as OpportunityScoreRow[];
 
 describe("opportunityScore", () => {
   it("computes importance + max(importance - satisfaction, 0)", () => {
@@ -143,6 +156,17 @@ describe("scoreMismatch", () => {
   it("never mismatches an unscored outcome", () => {
     expect(scoreMismatch(null, 8.6, 4.9)).toBe(false);
     expect(scoreMismatch(undefined, 8.6, 4.9)).toBe(false);
+  });
+});
+
+describe("opportunityScore against packages/core's fixture", () => {
+  it("explains every committed row the same way Python does", () => {
+    expect(SHARED_ROWS).toHaveLength(5);
+    for (const row of SHARED_ROWS) {
+      const score = opportunityScore(row.importance, row.satisfaction);
+      expect(score, `${row.importance}/${row.satisfaction}`).toBeCloseTo(row.score, 5);
+      expect(isUnderserved(score), `${row.importance}/${row.satisfaction}`).toBe(row.underserved);
+    }
   });
 });
 

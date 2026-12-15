@@ -69,6 +69,8 @@ class ToolName(str, Enum):
     GET_DECISION = "get_decision"
     LIST_DECISIONS = "list_decisions"
     REVIEW_DECISION = "review_decision"
+    RENDER_MEMO = "render_memo"
+    RENDER_STAKEHOLDER_MESSAGE = "render_stakeholder_message"
     GET_OUTCOME_HISTORY = "get_outcome_history"
     GET_OUTCOME_DELTA = "get_outcome_delta"
     GET_OUTCOME_INTERVAL = "get_outcome_interval"
@@ -94,6 +96,7 @@ class ToolName(str, Enum):
     EVALUATE_OUTCOME = "evaluate_outcome"
     GET_ODI_SCHEMA = "get_odi_schema"
     COMPUTE_OPPORTUNITY = "compute_opportunity"
+    EXPLAIN_OPPORTUNITY = "explain_opportunity"
     GET_FRAMEWORK_GUIDELINES = "get_odi_framework_guidelines"
     GET_CAPABILITIES = "get_capabilities"
     GET_CAPABILITIES_MANIFEST = "get_capabilities_manifest"
@@ -133,6 +136,15 @@ class ToolName(str, Enum):
     LINKS_REMOVE = "links_remove"
     LINKS_TRAVERSE = "links_traverse"
     LINKS_SUGGEST = "links_suggest"
+    ADD_THEME = "add_theme"
+    RENAME_THEME = "rename_theme"
+    DELETE_THEME = "delete_theme"
+    LIST_THEMES = "list_themes"
+    GET_THEME_ROLLUP = "get_theme_rollup"
+    LIST_THEME_ROLLUPS = "list_theme_rollups"
+    ASSIGN_THEME = "assign_theme"
+    UNASSIGN_THEME = "unassign_theme"
+    SEARCH_OUTCOMES = "search_outcomes"
 
 
 class ToolEffect(str, Enum):
@@ -159,9 +171,11 @@ class ToolSpec:
 def _derive_effect(name: str) -> ToolEffect:
     """Derive a tool's effect from its name.
 
-    get_*/list_*/suggest_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    get_*/list_*/suggest_*/render_* → READ, delete_* → DESTRUCTIVE, everything else → WRITE.
+    A renderer projects what is already recorded and writes nothing, so it is
+    read-only by the same rule that governs a getter.
     """
-    if name.startswith(("get_", "list_", "suggest_")):
+    if name.startswith(("get_", "list_", "suggest_", "render_")):
         return ToolEffect.READ
     if name.startswith("delete_"):
         return ToolEffect.DESTRUCTIVE
@@ -829,6 +843,38 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         returns="The measured/thin/none sections with per-outcome score, band, sample and method.",
         stage="4",
     ),
+    ToolName.RENDER_MEMO.value: ToolSpec(
+        name="render_memo",
+        summary=(
+            "Assemble the decision memo from what is already recorded: the "
+            "decision, why now, the evidence with citations, the rejected "
+            "options, the value, the success criteria and bet, and the holes."
+        ),
+        effect=ToolEffect.READ,
+        arguments=("decision_id",),
+        required=("decision_id",),
+        returns=(
+            "The rendered memo markdown. A missing section is omitted with a "
+            "one-line reason; no number is invented and none is rendered as zero."
+        ),
+        stage="6",
+    ),
+    ToolName.RENDER_STAKEHOLDER_MESSAGE.value: ToolSpec(
+        name="render_stakeholder_message",
+        summary=(
+            "Cut a decision's memo to a short, pasteable stakeholder message "
+            "within a channel's word budget: what we found, what we are doing, "
+            "what it is worth, the largest unknown, and a link."
+        ),
+        effect=ToolEffect.READ,
+        arguments=("decision_id", "channel", "link"),
+        required=("decision_id",),
+        returns=(
+            "The message body and word count. The largest unknown is never "
+            "dropped; a budget that cannot fit it fails rather than omitting it."
+        ),
+        stage="6",
+    ),
     ToolName.GET_OUTCOME_HISTORY.value: ToolSpec(
         name="get_outcome_history",
         summary="Every recorded score snapshot for an outcome, oldest first.",
@@ -1040,6 +1086,15 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         arguments=("importance", "satisfaction"),
         required=("importance", "satisfaction"),
         returns="The opportunity score as a float.",
+        stage="4",
+    ),
+    ToolName.EXPLAIN_OPPORTUNITY.value: ToolSpec(
+        name="explain_opportunity",
+        summary="Explain how an ODI opportunity score is computed.",
+        effect=ToolEffect.READ,
+        arguments=("importance", "satisfaction"),
+        required=("importance", "satisfaction"),
+        returns="Explanation dict.",
         stage="4",
     ),
     ToolName.GET_FRAMEWORK_GUIDELINES.value: ToolSpec(
@@ -1405,6 +1460,110 @@ TOOL_SPECS: dict[str, ToolSpec] = {
             "confidence, reason}. Pairs already linked in either direction are "
             "excluded, and nothing below confidence 0.35 is returned."
         ),
+    ),
+    ToolName.ADD_THEME.value: ToolSpec(
+        name="add_theme",
+        summary="Name a group of related desired outcomes, optionally under a parent theme.",
+        effect=_derive_effect("add_theme"),
+        arguments=("name", "job_id", "parent_id", "description", "ordinal"),
+        required=("name",),
+        returns="The created Theme.",
+        stage="2",
+    ),
+    ToolName.RENAME_THEME.value: ToolSpec(
+        name="rename_theme",
+        summary="Rename a theme, edit its description or ordinal, or move it under another parent.",
+        effect=_derive_effect("rename_theme"),
+        arguments=("theme_id", "name", "description", "ordinal", "parent_id"),
+        required=("theme_id",),
+        returns="The updated Theme.",
+        stage="2",
+    ),
+    ToolName.DELETE_THEME.value: ToolSpec(
+        name="delete_theme",
+        summary="Delete a theme; its children move up and outcomes keep their other memberships.",
+        effect=_derive_effect("delete_theme"),
+        arguments=("theme_id",),
+        required=("theme_id",),
+        returns="The deleted theme id, its name, and the children it reparented.",
+        stage="2",
+    ),
+    ToolName.LIST_THEMES.value: ToolSpec(
+        name="list_themes",
+        summary="List themes for a job, plus workspace themes that span jobs.",
+        effect=_derive_effect("list_themes"),
+        arguments=("job_id",),
+        returns="A list of Themes.",
+        stage="2",
+    ),
+    ToolName.GET_THEME_ROLLUP.value: ToolSpec(
+        name="get_theme_rollup",
+        summary="Count what a theme and the themes filed under it hold, as one set of outcomes.",
+        effect=_derive_effect("get_theme_rollup"),
+        arguments=("theme_id",),
+        required=("theme_id",),
+        returns=(
+            "The rollup: theme_id, name, parent_id, outcomes, measured, top_opportunity and "
+            "top_statement. The two top fields are null when nothing in the branch is scored, "
+            "never a zero."
+        ),
+        stage="2",
+    ),
+    ToolName.LIST_THEME_ROLLUPS.value: ToolSpec(
+        name="list_theme_rollups",
+        summary="Roll up every theme in scope, each parent before the themes under it.",
+        effect=_derive_effect("list_theme_rollups"),
+        arguments=("job_id",),
+        returns="A list of rollups in tree order, one per theme, with the same fields as one read.",
+        stage="2",
+    ),
+    ToolName.ASSIGN_THEME.value: ToolSpec(
+        name="assign_theme",
+        summary="File outcomes under a theme; the whole call is refused if any outcome is unknown.",
+        effect=_derive_effect("assign_theme"),
+        arguments=("outcome_ids", "theme_id"),
+        required=("outcome_ids", "theme_id"),
+        returns="The updated Outcomes.",
+        stage="2",
+    ),
+    ToolName.UNASSIGN_THEME.value: ToolSpec(
+        name="unassign_theme",
+        summary="Remove a theme from outcomes; their other memberships stay.",
+        effect=_derive_effect("unassign_theme"),
+        arguments=("outcome_ids", "theme_id"),
+        required=("outcome_ids", "theme_id"),
+        returns="The updated Outcomes.",
+        stage="2",
+    ),
+    ToolName.SEARCH_OUTCOMES.value: ToolSpec(
+        name="search_outcomes",
+        summary=(
+            "Narrow the outcome library by text, stage, theme, confidence, and score band; "
+            "include_children widens each selected theme to the themes under it."
+        ),
+        #: A search writes nothing; the read effect must be stated because no
+        #: get_/list_ prefix would infer it, same as evaluate_outcome.
+        effect=ToolEffect.READ,
+        arguments=(
+            "text",
+            "stage",
+            "theme_ids",
+            "confidence",
+            "tags",
+            "min_score",
+            "max_score",
+            "job_id",
+            "sort",
+            "include_children",
+            "limit",
+            "offset",
+        ),
+        returns=(
+            "Items, the pre-pagination total, and facet counts for the current filters. The "
+            "theme facet stays each theme's own counts, so a subtree search and its facet answer "
+            "two different questions on purpose."
+        ),
+        stage="2",
     ),
 }
 
