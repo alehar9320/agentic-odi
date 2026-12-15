@@ -163,7 +163,10 @@ function parseIso(expression: string): Date | null {
   const zoned = hasTime ? normalized.replace(/([+-]\d{2})$/, "$1:00") : normalized;
   const hasZone = hasTime && /(?:[+-]\d{2}:?\d{2}|[+-]\d{2}|Z)$/.test(zoned);
   const at = new Date(hasZone ? zoned : `${zoned}Z`);
-  return Number.isNaN(at.getTime()) ? null : at;
+  if (Number.isNaN(at.getTime()) || at.getUTCFullYear() > 9999 || at.getUTCFullYear() < 1) {
+    return null;
+  }
+  return at;
 }
 
 /** Mirrors core's `_looks_like_iso`: a date/timestamp attempt is never cron. */
