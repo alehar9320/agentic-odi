@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { openDB } from "idb";
 
+import { StorageFullError } from "../errors";
 import { IndexedDbLocalStore } from "./indexedDbStore";
 import {
   BACKFILL_IDENTITY,
@@ -138,6 +139,13 @@ describe("IndexedDbLocalStore", () => {
     await store.setConversationHead("c-1", "m-1");
     const again = await store.conversationTree("c-1");
     expect(again.head_id).toBe("m-1");
+
+    // A name is not a branch: the visible turn survives the rename.
+    const renamed = await store.renameConversation("c-1", "Activation model");
+    expect(renamed.title).toBe("Activation model");
+    expect(renamed.head_id).toBe("m-1");
+    expect((await store.getConversation("c-1"))?.title).toBe("Activation model");
+    await expect(store.renameConversation("c-1", "  ")).rejects.toThrow(/name/i);
     store.close();
   });
 
@@ -270,6 +278,55 @@ describe("IndexedDbLocalStore", () => {
     const history = await second.listScoreSnapshots("o-1");
     expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
     second.close();
+  });
+
+  it("keeps the stored work when a restore is refused partway through the refill", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "j-keep",
+      name: "Job A",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+
+    //: The clears and the refill share one transaction, so a refused write
+    //: aborts both: the clears roll back instead of leaving an empty workspace.
+    const put = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(function (this: IDBObjectStore) {
+        this.transaction.abort();
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      });
+    const incoming = {
+      version: 1,
+      jobs: [
+        {
+          id: "j-new",
+          name: "Job B",
+          description: "",
+          seq: 1,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [],
+      turns: [],
+    };
+
+    await expect(store.restore(incoming)).rejects.toBeInstanceOf(StorageFullError);
+    put.mockRestore();
+    //: The abort is settled on the task queue, after the rejection is seen.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const jobs = await store.listJobs();
+    expect(jobs.map((job) => job.id)).toEqual(["j-keep"]);
+    store.close();
   });
 
   it("migrates a seeded v1 database to the current version with every row and the schema intact", async () => {
