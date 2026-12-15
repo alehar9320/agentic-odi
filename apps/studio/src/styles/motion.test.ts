@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import recordsCss from "./records.css?raw";
 import themeCss from "./theme.css?raw";
 
 /**
@@ -110,5 +111,71 @@ describe("motion scale", () => {
 
   it("pauses ambient orb animations once the thread leaves the empty state", () => {
     expect(themeCss).toMatch(/\.chat:not\(\.chat--empty\)\s+\.chat__aura-orb\s*\{[^}]*animation-play-state:\s*paused/s);
+  });
+});
+
+/**
+ * The micro-delight set: tactile presses, hover lifts and small celebration
+ * pops. Each one is finite and reads the motion tokens, so the reduced-motion
+ * collapse above stops them all with no second media query.
+ */
+describe("micro-delight motion", () => {
+  it("gives buttons and chips a tactile press", () => {
+    expect(themeCss).toMatch(
+      /\.icon-button:active:not\(:disabled\)[^{]*\{[^}]*transform:\s*translateY\(1px\)\s*scale\(0\.97\)/s,
+    );
+    expect(themeCss).toMatch(/\.rail__chip:active\s*\{[^}]*transform:\s*translateY\(1px\)\s*scale\(0\.96\)/s);
+  });
+
+  it("lets the send button launch on hover and squish on press", () => {
+    expect(themeCss).toMatch(
+      /\.composer__send:hover:not\(:disabled\)\s*\{[^}]*translateY\(-2px\)\s*scale\(1\.05\)/s,
+    );
+    expect(themeCss).toMatch(
+      /\.composer__send:active:not\(:disabled\)\s*\{[^}]*translateY\(0\)\s*scale\(0\.88\)/s,
+    );
+  });
+
+  it("defines only finite keyframes for the micro-delight pops", () => {
+    for (const name of [
+      "check-pop",
+      "banner-mark-pop",
+      "status-dot-breathe",
+      "status-dot-pop",
+      "rail-count-pop",
+      "matrix-node-pop",
+      "segmented-pop",
+    ]) {
+      expect(themeCss, `missing @keyframes ${name}`).toContain(`@keyframes ${name}`);
+    }
+    for (const name of [
+      "score-formula-cross",
+      "score-verdict-pop",
+      "score-saved-pop",
+    ]) {
+      expect(recordsCss, `missing @keyframes ${name}`).toContain(`@keyframes ${name}`);
+    }
+    // No micro-delight animation may loop: only the allowlisted indicators do.
+    expect(themeCss).not.toMatch(/\.status-dot\.is-busy\s*\{[^}]*infinite/s);
+    expect(themeCss).toMatch(/\.status-dot\.is-busy\s*\{[^}]*var\(--motion-loop\)[^;]*\s2;/s);
+  });
+
+  it("pops the opportunity point and the chosen segment with the spring easing", () => {
+    expect(themeCss).toMatch(
+      /\.matrix-node--selected\s*\{[^}]*scale\(1\.08\)[^}]*matrix-node-pop/s,
+    );
+    expect(themeCss).toMatch(
+      /\.matrix-node:hover,\s*\n\.matrix-node:focus-visible\s*\{[^}]*scale\(1\.12\)/s,
+    );
+    expect(themeCss).toMatch(
+      /\.profile-segmented__btn\[aria-pressed="true"\]\s*\{[^}]*segmented-pop/s,
+    );
+  });
+
+  it("gives changed rail counts and copied actions their own one-shot pop", () => {
+    expect(themeCss).toMatch(/\.rail__count\s*\{[^}]*animation:\s*rail-count-pop/s);
+    expect(themeCss).toMatch(
+      /\.quiet-action\[data-copied="true"\]\s+svg\s*\{[^}]*animation:\s*check-pop/s,
+    );
   });
 });

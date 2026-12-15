@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 
+import { SparkIcon } from "../icons";
+
 import {
   formatOpportunityScore,
   opportunityScore,
@@ -47,6 +49,9 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
   const [satisfaction, setSatisfaction] = useState(stored.satisfaction);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Bumped on each landed save so the stored value replays its confirmation
+  // pop even when the same score is saved twice in one session.
+  const [savedCount, setSavedCount] = useState(0);
 
   const computed = useMemo(
     () => opportunityScore(importance, satisfaction),
@@ -80,6 +85,7 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
         satisfaction,
         score: result.opportunity_score ?? null,
       });
+      setSavedCount((count) => count + 1);
     } catch (error) {
       setSaveError((error as Error).message || "Could not save scores");
     } finally {
@@ -160,17 +166,26 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
           </div>
         </div>
 
-        <p className="score-popover__formula" data-testid="score-formula">
+        <p
+          className={`score-popover__formula${underserved ? " is-underserved" : ""}`}
+          data-testid="score-formula"
+        >
           {importance.toFixed(1)} + {gap.toFixed(1)} = <b>{formatOpportunityScore(computed)}</b>
         </p>
-        <p className="score-popover__verdict">
-          {underserved
-            ? `Underserved — above ${UNDERSERVED_THRESHOLD}`
-            : `Served — ${UNDERSERVED_THRESHOLD} or below`}
+        <p className={`score-popover__verdict${underserved ? " is-underserved" : ""}`}>
+          {underserved ? <SparkIcon size={12} className="score-popover__spark" /> : null}
+          <span>
+            {underserved
+              ? `Underserved — above ${UNDERSERVED_THRESHOLD}`
+              : `Served — ${UNDERSERVED_THRESHOLD} or below`}
+          </span>
         </p>
 
         <p className="score-popover__stored">
-          Stored score <b>{formatOpportunityScore(stored.score)}</b>
+          Stored score{" "}
+          <b key={savedCount} className={savedCount > 0 ? "is-fresh" : undefined}>
+            {formatOpportunityScore(stored.score)}
+          </b>
         </p>
 
         {mismatch && (

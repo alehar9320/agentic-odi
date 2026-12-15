@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   fetchExistingSolution,
@@ -19,7 +19,7 @@ import {
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import type { ExistingSolution, Evidence, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
-import { CopyIcon } from "../icons";
+import { CheckIcon, CopyIcon } from "../icons";
 import { DetailBlock } from "../workspace/DetailBlock";
 import { ScorePopover } from "./ScorePopover";
 
@@ -53,6 +53,18 @@ export function OutcomeCard({
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
   const [evidenceError, setEvidenceError] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The copy button keeps its confirmation in place for a beat: a green check
+  // that pops in, so the action feels answered before the toast fades.
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current !== null) {
+        clearTimeout(copiedTimer.current);
+      }
+    };
+  }, []);
   // The score panel is the one place the arithmetic and its two inputs are seen
   // together, so the card opens it rather than growing a second edit surface.
   const [scorePopoverOpen, setScorePopoverOpen] = useState(startEditing);
@@ -339,6 +351,7 @@ export function OutcomeCard({
           className="quiet-action"
           aria-label="Copy outcome statement"
           title="Copy the statement"
+          data-copied={copied ? "true" : undefined}
           onClick={() => {
             if (!navigator.clipboard) {
               pushToast("error", "Could not copy the statement.");
@@ -346,11 +359,21 @@ export function OutcomeCard({
             }
             void navigator.clipboard
               .writeText(statement)
-              .then(() => pushToast("success", "Copied"))
+              .then(() => {
+                pushToast("success", "Copied");
+                setCopied(true);
+                if (copiedTimer.current !== null) {
+                  clearTimeout(copiedTimer.current);
+                }
+                copiedTimer.current = setTimeout(() => {
+                  copiedTimer.current = null;
+                  setCopied(false);
+                }, 1800);
+              })
               .catch(() => pushToast("error", "Could not copy the statement."));
           }}
         >
-          <CopyIcon size={14} /> Copy
+          {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} {copied ? "Copied" : "Copy"}
         </button>
         <button
           type="button"

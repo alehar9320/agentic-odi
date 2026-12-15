@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OutcomeCard } from "./OutcomeCard";
@@ -67,6 +67,34 @@ describe("OutcomeCard copy", () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(outcome.statement));
     expect(harness.state.pushToast).toHaveBeenCalledWith("success", "Copied");
+  });
+
+  it("swaps in a green check and returns after the confirmation beat", async () => {
+    vi.useFakeTimers();
+    try {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+
+      render(<OutcomeCard outcome={outcome} />);
+      const button = screen.getByRole("button", { name: "Copy outcome statement" });
+      await act(async () => {
+        fireEvent.click(button);
+      });
+
+      expect(button).toHaveAttribute("data-copied", "true");
+      expect(button).toHaveTextContent("Copied");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1800);
+      });
+      expect(button).not.toHaveAttribute("data-copied");
+      expect(button).toHaveTextContent("Copy");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the evidence count read from the store, not a stored counter", async () => {
