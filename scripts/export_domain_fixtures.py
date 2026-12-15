@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Generate the golden fixtures that pin the browser ports of core behaviour.
 
 The Studio runs without a sidecar, so its TypeScript reimplementation of a core
@@ -8,19 +9,19 @@ committed fixture drifts from a regeneration.
 
 Usage::
 
-    uv run python scripts/export_domain_fixtures.py promote          # print
-    uv run python scripts/export_domain_fixtures.py promote --write  # write
-    uv run python scripts/export_domain_fixtures.py all --write
+    uv run python scripts/export_domain_fixtures.py promote [--check]
 
-Later web-first slices (#1290 signals, #1296 schedule) add a subcommand to this
-same script rather than a second generator.
+``--check`` fails when the committed fixture is not what the core service
+produces; the drift test in ``tests/scripts/test_export_domain_fixtures.py``
+runs it in CI. Later web-first slices (#1290 signals, #1296 schedule) add a
+``GENERATORS`` entry to this same script rather than a second generator.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Callable
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +30,7 @@ from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import ODIService
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES_DIR = ROOT / "packages" / "core" / "tests" / "fixtures"
-PROMOTE_FIXTURE_PATH = FIXTURES_DIR / "promote-evidence.json"
+FIXTURES = ROOT / "packages" / "core" / "tests" / "fixtures"
 
 JOB_NAME = "Renewals are manual"
 STATEMENT = "Minimize the time to complete a renewal when the contract ends"
@@ -180,33 +180,43 @@ def build_promote_fixture() -> list[dict[str, Any]]:
     return fixture
 
 
-GENERATORS: dict[str, tuple[Callable[[], Any], Path]] = {
-    "promote": (build_promote_fixture, PROMOTE_FIXTURE_PATH),
-}
+def render_promote() -> str:
+    return json.dumps(build_promote_fixture(), indent=2, sort_keys=False) + "\n"
 
 
-def render(payload: Any) -> str:
-    return json.dumps(payload, indent=2, sort_keys=False) + "\n"
+# The CLI is a positional domain, matching #1363's schedule generator, so the
+# two branches merge by adding one GENERATORS entry and one test group.
+GENERATORS = {"promote": ("promote-evidence.json", render_promote)}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=[*GENERATORS, "all"])
+    parser.add_argument("domain", choices=sorted(GENERATORS))
     parser.add_argument(
-        "--write", action="store_true", help="Write the fixture instead of printing it."
+        "--check",
+        action="store_true",
+        help="Fail when the committed fixture is not what core produces.",
     )
     args = parser.parse_args(argv)
 
-    names = list(GENERATORS) if args.command == "all" else [args.command]
-    for name in names:
-        build, path = GENERATORS[name]
-        text = render(build())
-        if args.write:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-            print(f"wrote {path.relative_to(ROOT)}")
-        else:
-            print(text)
+    filename, render = GENERATORS[args.domain]
+    target = FIXTURES / filename
+    generated = render()
+
+    if args.check:
+        current = target.read_text(encoding="utf-8") if target.exists() else ""
+        if current != generated:
+            print(
+                f"{target.relative_to(ROOT)} is stale; run "
+                f"`uv run python scripts/export_domain_fixtures.py {args.domain}`",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(generated, encoding="utf-8")
+    print(f"wrote {target.relative_to(ROOT)}")
     return 0
 
 

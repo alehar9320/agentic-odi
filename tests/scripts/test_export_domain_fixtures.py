@@ -4,26 +4,23 @@ The fixture is the contract the Studio's local ``promoteEvidence`` port is
 checked against, so it can only be trusted while it is generated, not typed.
 Regenerate it with::
 
-    uv run python scripts/export_domain_fixtures.py promote --write
+    uv run python scripts/export_domain_fixtures.py promote
 """
 
 from __future__ import annotations
 
 import json
 
+import export_domain_fixtures
 import pytest
 
-import scripts.export_domain_fixtures as fixtures
 
-
-def test_committed_promote_fixture_matches_a_fresh_run() -> None:
-    committed = json.loads(fixtures.PROMOTE_FIXTURE_PATH.read_text(encoding="utf-8"))
-
-    assert committed == fixtures.build_promote_fixture()
+def test_committed_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["promote", "--check"]) == 0
 
 
 def test_promote_fixture_covers_every_behaviour_the_port_must_reproduce() -> None:
-    cases = {entry["case"] for entry in fixtures.build_promote_fixture()}
+    cases = {entry["case"] for entry in export_domain_fixtures.build_promote_fixture()}
 
     assert {
         "job_from_payload_name",
@@ -43,7 +40,7 @@ def test_promote_fixture_covers_every_behaviour_the_port_must_reproduce() -> Non
 
 
 def test_every_case_records_either_a_result_or_a_named_refusal() -> None:
-    for entry in fixtures.build_promote_fixture():
+    for entry in export_domain_fixtures.build_promote_fixture():
         expected = entry["expected"]
         assert ("error" in expected) != ("kind" in expected), entry["case"]
         if "error" in expected:
@@ -52,8 +49,18 @@ def test_every_case_records_either_a_result_or_a_named_refusal() -> None:
 
 @pytest.mark.parametrize("confidence", ["claimed", "verified"])
 def test_outcome_inputs_are_discounted_by_confidence(confidence: str) -> None:
-    entries = {entry["case"]: entry["expected"] for entry in fixtures.build_promote_fixture()}
+    entries = {
+        entry["case"]: entry["expected"] for entry in export_domain_fixtures.build_promote_fixture()
+    }
     claimed = entries[f"outcome_{confidence}_confidence"]
 
     assert claimed["importance"] <= 8.0
     assert claimed["satisfaction"] <= 3.0
+
+
+def test_the_fixture_on_disk_is_the_one_core_renders() -> None:
+    path = export_domain_fixtures.FIXTURES / "promote-evidence.json"
+    assert (
+        json.loads(path.read_text(encoding="utf-8"))
+        == export_domain_fixtures.build_promote_fixture()
+    )
