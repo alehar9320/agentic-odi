@@ -146,6 +146,76 @@ def test_provider_raises_when_the_registry_errors() -> None:
         provider.search("acme", 10)
 
 
+def test_provider_raises_unavailable_for_a_non_object_payload() -> None:
+    fetch = _fetcher({"registry.modelcontextprotocol.io": []})
+    provider = OfficialRegistryProvider(fetcher=fetch)
+
+    with pytest.raises(MarketplaceUnavailable):
+        provider.search("acme", 10)
+
+
+def test_provider_raises_unavailable_for_a_non_list_servers() -> None:
+    fetch = _fetcher({"registry.modelcontextprotocol.io": {"servers": None}})
+    provider = OfficialRegistryProvider(fetcher=fetch)
+
+    with pytest.raises(MarketplaceUnavailable):
+        provider.search("acme", 10)
+
+
+def test_provider_skips_malformed_records_and_keeps_valid_listings() -> None:
+    string_repo_record = {
+        "server": {
+            "name": "com.acme/stringrepo",
+            "title": 123,
+            "repository": "https://example.com/repo",
+            "websiteUrl": 123,
+            "remotes": [{"type": "streamable-http", "url": "https://mcp.acme.example/stringrepo"}],
+        }
+    }
+    fetch = _fetcher(
+        {"registry.modelcontextprotocol.io": {"servers": ["bad", HTTP_RECORD, string_repo_record]}}
+    )
+    provider = OfficialRegistryProvider(fetcher=fetch)
+
+    listings = provider.search("acme", 10)
+
+    assert [item.name for item in listings] == ["com.acme/thing", "com.acme/stringrepo"]
+    assert listings[1].title is None
+    assert listings[1].repository is None
+    assert listings[1].docs is None
+
+
+def test_service_falls_back_to_presets_on_a_malformed_payload() -> None:
+    fetch = _fetcher({"registry.modelcontextprotocol.io": []})
+    service = MarketplaceService(
+        provider=OfficialRegistryProvider(fetcher=fetch),
+        trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")),
+    )
+
+    listings, from_cache = service.search("acme", 5)
+
+    assert from_cache is True
+    assert listings
+    assert all(item.source == "preset" for item in listings)
+
+
+def test_trust_index_load_raises_unavailable_for_a_non_object_payload() -> None:
+    fetch = _fetcher({"hub.docker.com": []})
+
+    with pytest.raises(MarketplaceUnavailable):
+        DockerTrustIndex(fetcher=fetch).load()
+    assert DockerTrustIndex(fetcher=fetch).lookup("thing") is None
+
+
+def test_cache_read_treats_a_corrupt_fetched_at_as_a_miss(tmp_path) -> None:
+    cache = MarketplaceCache(tmp_path / "marketplace.json")
+    cache.path.write_text(json.dumps({"fetched_at": "soon", "listings": []}), encoding="utf-8")
+    assert cache.read() is None
+
+    cache.path.write_text(json.dumps({"fetched_at": [], "listings": []}), encoding="utf-8")
+    assert cache.read() is None
+
+
 def test_docker_trust_index_marks_verified_and_counts_pulls() -> None:
     fetch = _fetcher(
         {
@@ -224,6 +294,13 @@ def test_featured_ranks_recommended_presets_first() -> None:
     assert len(listings) == 4
     assert listings[0].is_recommended is True
     assert all(item.source == "preset" for item in listings)
+
+
+def test_featured_negative_limit_returns_nothing() -> None:
+    service = MarketplaceService(trust=DockerTrustIndex(fetcher=lambda url, timeout: (500, b"{}")))
+
+    assert service.featured(-1)[0] == []
+    assert service.featured(-14)[0] == []
 
 
 def test_resolve_finds_a_preset_listing() -> None:

@@ -176,14 +176,22 @@ def defaults() -> dict[str, str]:
 
 
 def is_endpoint_reachable(url: str, timeout: float = 0.3) -> bool:
-    """Quick socket check to verify a port is open without hanging on HTTP reads."""
+    """Quick socket check to verify a port is open without hanging on HTTP reads.
+
+    A URL without an http(s) scheme or a hostname is unreachable by
+    definition: guessing localhost would probe a machine the caller never
+    named, and malformed ports must fail soft, not crash the caller.
+    """
     try:
         parsed = urlparse(url)
-        host = parsed.hostname or "localhost"
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        scheme = parsed.scheme.lower()
+        host = parsed.hostname
+        if scheme not in ("http", "https") or not host:
+            return False
+        port = parsed.port or (443 if scheme == "https" else 80)
         with socket.create_connection((host, port), timeout=timeout):
             return True
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 
@@ -209,6 +217,9 @@ def classify_llm_error(exc: Exception) -> tuple[str, str]:
         return "connection_error", OFFLINE_MESSAGE
 
     lower = message.lower()
+    if "missing credentials" in lower:
+        _LOGGER.debug("model credentials missing: %s", message)
+        return "auth", "No API key was provided. Add one in Settings."
     connection_indicators = [
         "connection error",
         "connection aborted",
@@ -235,9 +246,9 @@ async def list_models(base_url: str, api_key: str) -> tuple[list[str], str | Non
     if not is_endpoint_reachable(base_url, timeout=0.4):
         return [], OFFLINE_MESSAGE
 
-    client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=2.0)
     try:
-        page = await asyncio.wait_for(client.models.list(), timeout=2.0)
+        async with AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=2.0) as client:
+            page = await asyncio.wait_for(client.models.list(), timeout=2.0)
     except Exception as exc:  # noqa: BLE001 - a probe reports a failure, it never raises
         log.warning("model listing failed (base_url=%s, error=%s)", base_url, type(exc).__name__)
         status, detail = classify_llm_error(exc)
@@ -257,10 +268,10 @@ async def _probe_llm_health(base_url: str, api_key: str, model_name: str) -> tup
     if not is_endpoint_reachable(base_url, timeout=0.3):
         return False, OFFLINE_MESSAGE
 
-    client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=1.2)
     try:
-        await asyncio.wait_for(client.models.list(), timeout=1.2)
-        return True, "LLM backend is reachable."
+        async with AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=1.2) as client:
+            await asyncio.wait_for(client.models.list(), timeout=1.2)
+            return True, "LLM backend is reachable."
     except Exception as exc:  # noqa: BLE001 - a probe reports a failure, it never raises
         log.warning("LLM health probe failed (base_url=%s, error=%s)", base_url, type(exc).__name__)
         status, detail = classify_llm_error(exc)
@@ -313,7 +324,9 @@ async def probe_llm_health(
                     }
 
     healthy, message = await _probe_llm_health(base_url, api_key, model_name)
-    result = ProbeResult(healthy=healthy, message=message, checked_at=_iso_utc(t))
+    # checked_at is a calendar instant: stamp it from the wall clock, never
+    # from the monotonic value used above for TTL ageing.
+    result = ProbeResult(healthy=healthy, message=message, checked_at=_iso_utc(time.time()))
 
     with _PROBE_CACHE_LOCK:
         _PROBE_CACHE[key] = (t, result)
