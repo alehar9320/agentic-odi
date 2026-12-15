@@ -33,24 +33,26 @@ function Frame({ children }: { children: ReactNode }) {
 // One Chromatic snapshot per test. Four states prove every severity, both docks,
 // the multi-action layout, and the overflow affordance without spending the free
 // plan's snapshot budget.
-it("renders a critical top strip", async () => {
+it("renders a critical top strip with its actions", async () => {
   const screen = await render(
     <Frame>
-      <BannerStack banners={[banner("write-rejected")]} />
+      <BannerStack banners={[banner("sidecar-down")]} />
     </Frame>,
   );
 
-  await expect.element(screen.getByText(/write was rejected/i)).toBeVisible();
+  await expect.element(screen.getByText(/sidecar isn't running/i)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Recheck" })).toBeVisible();
 });
 
-it("renders an informational top strip", async () => {
+it("renders the storage strip with its one way out", async () => {
   const screen = await render(
     <Frame>
-      <BannerStack banners={[banner("offline")]} />
+      <BannerStack banners={[banner("storage-full")]} />
     </Frame>,
   );
 
-  await expect.element(screen.getByText(/you're offline/i)).toBeVisible();
+  await expect.element(screen.getByText(/out of space for this site/i)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Export" })).toBeVisible();
 });
 
 it("stacks corner toasts for success, info, and error", async () => {
@@ -73,7 +75,7 @@ it("stacks corner toasts for success, info, and error", async () => {
 it("collapses the excess into an overflow count", async () => {
   const screen = await render(
     <Frame>
-      <BannerStack banners={[banner("write-rejected")]} overflow={4} />
+      <BannerStack banners={[banner("sidecar-down")]} overflow={4} />
     </Frame>,
   );
 

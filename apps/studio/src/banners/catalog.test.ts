@@ -4,6 +4,7 @@ import { BANNER_CATALOG, resolveSpec, severityWeight } from "./catalog";
 import type { BannerKind } from "./types";
 
 const ALL_KINDS: BannerKind[] = [
+  "sidecar-down",
   "offline",
   "app-update-ready",
   "update-available",
@@ -38,6 +39,23 @@ describe("BANNER_CATALOG", () => {
     expect(entry.dock).toBe("top");
     expect(entry.dismissible).toBe(true);
   });
+
+  it("treats the sidecar being down as a critical, persistent, top strip", () => {
+    const entry = BANNER_CATALOG["sidecar-down"];
+    expect(entry.severity).toBe("critical");
+    expect(entry.life).toBe("persistent");
+    expect(entry.dock).toBe("top");
+    expect(entry.dismissible).toBe(true);
+  });
+
+  it("has no banner for a supported state", () => {
+    // A studio with no model chosen is the product working: the turn is carried
+    // by the browser and labelled for what it is. The strip that said otherwise
+    // is gone (#507); this fails if it comes back. `sidecar-down` is not the
+    // same thing — it reports the loss of a sidecar this session was using.
+    expect(Object.keys(BANNER_CATALOG)).not.toContain("model-offline");
+  });
+
   it("names what still works when the browser is offline, without claiming sync", () => {
     const entry = BANNER_CATALOG["offline"];
     expect(entry.severity).toBe("info");
@@ -92,7 +110,7 @@ describe("severityWeight", () => {
 
 describe("resolveSpec", () => {
   it("fills the defaults from the kind", () => {
-    const resolved = resolveSpec({ kind: "write-rejected" });
+    const resolved = resolveSpec({ kind: "sidecar-down" });
     expect(resolved.severity).toBe("critical");
     expect(resolved.life).toBe("persistent");
     expect(resolved.dock).toBe("top");

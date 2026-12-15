@@ -110,13 +110,12 @@ test.describe("the workspace", () => {
     await expect(settings.getByLabel("MCP server URL")).toBeVisible();
   });
 
-  test("names the missing model without announcing an outage", async ({ page }) => {
+  test("does not announce a missing model as an outage", async ({ page }) => {
     await openStudio(page);
 
-    // No model is reachable during the test run, so the bar says so — and that
-    // is a supported state, not an outage. #507 removed the strip that used to
-    // announce it, and this is the line that fails if it comes back.
+    // No model is reachable during the test run, and that is a supported state:
+    // the bar says which mode the studio is in, and nothing above it apologises.
     await expect(page.getByRole("button", { name: /Model status: Local mode/i })).toBeVisible();
-    await expect(page.locator(".banner").filter({ hasText: "Working by hand" })).toHaveCount(0);
+    await expect(page.locator(".banner")).toHaveCount(0);
   });
 });

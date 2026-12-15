@@ -4,6 +4,9 @@
  * One entry per kind, and a new banner is an entry here plus a `raise()` call —
  * never a new component and never a new CSS class. This file is the single
  * source of truth for a banner's severity, life, dock, and default copy.
+ *
+ * A state the studio supports without notice has no entry here: a studio with no
+ * model chosen is the product working, so it never gets a strip (#507).
  */
 
 import type { Banner, BannerDefaults, BannerKind, BannerSeverity, BannerSpec } from "./types";
@@ -12,6 +15,18 @@ import type { Banner, BannerDefaults, BannerKind, BannerSeverity, BannerSpec } f
 export const DEFAULT_DURATION_MS = 6000;
 
 export const BANNER_CATALOG: Record<BannerKind, BannerDefaults> = {
+  "sidecar-down": {
+    severity: "critical",
+    life: "persistent",
+    dock: "top",
+    title: "The studio sidecar isn't running.",
+    body: "The assistant is paused and live data is frozen until it comes back.",
+    dismissible: true,
+    actions: [
+      { label: "Recheck", action: "recheck-sidecar", tone: "ghost" },
+      { label: "Start the sidecar", action: "open-setup", tone: "ghost" },
+    ],
+  },
   "offline": {
     severity: "info",
     life: "persistent",

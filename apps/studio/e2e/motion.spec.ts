@@ -1,7 +1,6 @@
 import { expect, test } from "./fixtures";
-import type { Page } from "@playwright/test";
 
-import { openStudio } from "./helpers";
+import { banners, openStudio } from "./helpers";
 
 /**
  * The motion budget, proven in a browser (issue #336).
@@ -12,29 +11,17 @@ import { openStudio } from "./helpers";
  * preference. This spec reads `getComputedStyle` on real elements with reduced
  * motion emulated, which is the claim the budget makes.
  */
-/**
- * The offline banner, which is the studio's most animated surface.
- *
- * It replaces this spec's earlier "Working by hand" strip: #507 removed that
- * notice because a browser-only studio is a supported state, not an outage. The
- * `offline` banner is still raised when the browser loses its network, and it is
- * persistent and top-docked, so it measures the same thing.
- */
-async function offlineBanner(page: Page) {
-  await page.evaluate(() => {
-    Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
-    window.dispatchEvent(new Event("offline"));
-  });
-  return page.locator(".banner").filter({ hasText: /offline/i });
-}
 test.describe("motion budget", () => {
   test("reduced motion collapses transitions and leaves nothing looping", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openStudio(page);
 
     // A banner is the studio's most animated surface — it enters and, before
-    // this change, its downloading mark throbbed forever.
-    const banner = await offlineBanner(page);
+    // this change, its downloading mark throbbed forever. Losing the network is
+    // the banner a browser run can raise on demand (#507 deleted the strip that
+    // used to say a studio had no model).
+    await page.context().setOffline(true);
+    const banner = banners(page).filter({ hasText: /you're offline/i });
     await expect(banner).toBeVisible();
 
     const bannerMotion = await banner.evaluate((node) => {
@@ -68,7 +55,8 @@ test.describe("motion budget", () => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await openStudio(page);
 
-    const banner = await offlineBanner(page);
+    await page.context().setOffline(true);
+    const banner = banners(page).filter({ hasText: /you're offline/i });
     await expect(banner).toBeVisible();
     const animated = await banner.evaluate(
       (node) => parseFloat(getComputedStyle(node).animationDuration) > 0,

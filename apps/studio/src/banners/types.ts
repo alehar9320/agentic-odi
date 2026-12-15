@@ -18,6 +18,7 @@ export type BannerLife = "persistent" | "transient";
 export type BannerDock = "top" | "corner";
 
 export type BannerKind =
+  | "sidecar-down"
   | "offline"
   | "app-update-ready"
   | "update-available"
@@ -31,6 +32,8 @@ export type BannerKind =
 
 /** A studio action a banner button can invoke directly. */
 export type BannerActionId =
+  | "recheck-sidecar"
+  | "open-setup"
   | "install-update"
   | "restart"
   | "export-workspace"

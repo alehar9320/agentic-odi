@@ -207,18 +207,23 @@ export function banners(page: Page) {
     .filter({ has: page.getByRole("button") });
 }
 
-/**
- * Run a slash command from the composer, the way a person does.
- *
- * The by-hand routes into capture and the job map used to have buttons in the
- * "Working by hand" strip. #507 deleted that strip — a browser-only studio is a
- * supported state, not an outage — so the slash command is now the entry point
- * with no model reachable, and this helper is how the suite takes it.
- */
+/** Run one composer command, e.g. `/capture`, from the command palette. */
 export async function runCommand(page: Page, command: string): Promise<void> {
   const composer = page.getByRole("textbox", { name: COMPOSER });
   await composer.fill(command);
   await composer.press("Enter");
+}
+
+/**
+ * Open the Capture-by-hand panel from the composer's command palette.
+ *
+ * The strip that used to offer this button was deleted with #507: a studio with
+ * no model is working, not failing, so a supported state raises no notice. The
+ * palette is the door that exists on an empty repository, where the rail does
+ * not render yet.
+ */
+export async function openCapture(page: Page): Promise<void> {
+  await runCommand(page, "/capture");
 }
 
 /** Send a message through the composer and wait for the reply to land. */

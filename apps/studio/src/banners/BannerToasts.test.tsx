@@ -19,6 +19,8 @@ vi.mock("../state/notices/NoticesContext", () => ({
   useNoticesActions: () => ({
     pushToast: vi.fn(),
     dismissToast: vi.fn(),
+    setDismissedSidecarNotice: vi.fn(),
+    dismissedSidecarNotice: false,
   }),
 }));
 

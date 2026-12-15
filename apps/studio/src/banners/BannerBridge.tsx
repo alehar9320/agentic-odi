@@ -15,7 +15,7 @@ import type { BannerActionId } from "./types";
  * The store knows nothing about the studio; this component is the one place
  * that reads studio state and turns conditions into banners. Because it also
  * clears a banner when its condition goes away, a stale warning cannot linger —
- * the offline strip disappears the moment the connection answers.
+ * the sidecar strip disappears the moment the sidecar answers.
  *
  * Adding a state-driven banner is a line here, not a new component.
  */
@@ -48,10 +48,6 @@ export function BannerBridge() {
     }
   }, [appUpdate.ready, appUpdate.dismissed, streaming, raise, resolve]);
 
-  // A missing sidecar or model is a supported state, not an outage: the
-  // browser-only studio works by design (#507), so nothing here announces it.
-  // The capability control (#509) is where a person reads what works on
-  // request, and the offline strip below still names the one real outage.
   useEffect(() => {
     const view = desktopSnapshot ? bannerView(desktopSnapshot) : null;
     if (view?.kind === "ready" && !streaming) {
@@ -99,9 +95,9 @@ export function BannerBridge() {
 
 /**
  * Turns a banner button into a studio call, and a dismissal into a durable
- * choice. An imperative action (exporting the workspace) resolves here; anything
- * else is sent as the user's next message, so the agent keeps one authority and
- * one audit trail.
+ * choice. Imperative actions (recheck, open a panel) resolve here; anything else
+ * is sent as the user's next message, so the agent keeps one authority and one
+ * audit trail.
  */
 export function useBannerActionDispatcher(): {
   onIntent: (intent: string) => void;
@@ -110,10 +106,16 @@ export function useBannerActionDispatcher(): {
 } {
   const { dismiss } = useBanner();
   const updateService = useUpdateServiceOptional();
-  const { exportWorkspace, ask } = useStudio();
+  const { recheckConnections, openSetup, exportWorkspace, ask } = useStudio();
 
   function onAction(action: BannerActionId) {
     switch (action) {
+      case "recheck-sidecar":
+        void recheckConnections();
+        break;
+      case "open-setup":
+        openSetup();
+        break;
       case "export-workspace":
         // The one way out of a full disk: take the work with you. Nothing is
         // cleared, and no write is retried.
@@ -131,7 +133,7 @@ export function useBannerActionDispatcher(): {
     }
   }
 
-  function onDismiss(id: string) {
+function onDismiss(id: string) {
     // The update offer is once per page: dismissing it must not bring it back on
     // the next render, and it must never loop.
     if (id === "app-update-ready") {

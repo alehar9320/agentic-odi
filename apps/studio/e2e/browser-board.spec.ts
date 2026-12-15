@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { COMPOSER, lens, openStudio, resetRepository, runCommand } from "./helpers";
+import { COMPOSER, lens, openCapture, openStudio, resetRepository } from "./helpers";
 
 /**
  * The receipt that names the store.
@@ -129,9 +129,7 @@ async function finishTheContextWizard(page: Page): Promise<string> {
 
 /** The first minute, end to end: a job and an outcome, captured by hand. */
 async function captureJobAndOutcome(page: Page): Promise<{ job: string; outcome: string }> {
-  // #507: the supported-state strip is gone, so capture opens from the
-  // composer command — the entry point a person uses with no model.
-  await runCommand(page, "/capture");
+  await openCapture(page);
   const panel = page.getByRole("complementary", { name: "Add what you heard" });
   await expect(panel).toBeVisible();
 

@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { banners, lens, openStudio, runCommand } from "./helpers";
+import { banners, lens, openCapture, openStudio, runCommand } from "./helpers";
 
 /**
  * The Studio against its MCP passthrough backend.
@@ -37,7 +37,7 @@ test.describe("the Studio on the MCP backend", () => {
 
     // The job picker is rendered from the canvas. Only a canvas hydrated
     // from the MCP server knows about this job; the seed fallback does not.
-    await runCommand(page, "/capture");
+    await openCapture(page);
     const panel = page.getByRole("complementary", { name: "Add what you heard" });
     await expect(panel.getByLabel("Job", { exact: true })).toContainText(JOB_NAME);
   });
@@ -45,7 +45,7 @@ test.describe("the Studio on the MCP backend", () => {
   test("records an outcome through the MCP server", async ({ page, request }) => {
     await openStudio(page);
 
-    await runCommand(page, "/capture");
+    await openCapture(page);
     const panel = page.getByRole("complementary", { name: "Add what you heard" });
     await expect(panel).toBeVisible();
 

@@ -454,6 +454,8 @@ export interface StudioContextValue {
   migrationError: StudioError | null;
   /** Retry migrating the captured legacy key to the sidecar's write-only store. */
   retryLegacyMigration: () => Promise<void>;
+  /** Whether the user has dismissed this session's sidecar-down notice. */
+  dismissedSidecarNotice: boolean;
   /**
    * True once a local write was refused for lack of space. The studio stops
    * offering writes, keeps the work it already has, and offers Export as the
@@ -464,6 +466,7 @@ export interface StudioContextValue {
   exportWorkspace: () => Promise<void>;
   /** Probe again now, e.g. after the user started the sidecar. */
   recheckConnections: () => Promise<void>;
+  dismissSidecarNotice: () => void;
   /** Probe the sidecar, MCP server, and model. Optionally against unsaved config. */
   checkConnections: (override?: Partial<StudioConfig>) => Promise<ConnectionReport>;
   /** Measure the same three connections for one panel, without changing what the studio believes. */
@@ -693,6 +696,13 @@ export interface StudioContextValue {
   /** The evidence record a citation chip asked the Evidence lens to show. */
   focusedEvidenceId: string | null;
   focusEvidence: (evidenceId: string) => void;
+  /** The observation the search box asked the memory lens to show. */
+  focusedObservationId: string | null;
+  focusObservation: (observationId: string) => void;
+  /** Whether the one search box is on screen. */
+  searchOpen: boolean;
+  openSearch: () => void;
+  closeSearch: () => void;
 }
 
 /**
@@ -831,7 +841,12 @@ function loadTheses(): Thesis[] {
 
 function StudioProviderInner({ children }: { children: ReactNode }) {
   const { settings, saveSettings: persistSettings } = useSettings();
-  const { pushToast, dismissToast } = useNoticesActions();
+  const {
+    pushToast,
+    dismissToast,
+    setDismissedSidecarNotice,
+    dismissedSidecarNotice,
+  } = useNoticesActions();
   const [displayName, setDisplayNameState] = useState<string>(loadDisplayName);
   const [userProfile, setUserProfile] = useState<UserProfile>(loadUserProfile);
   const [settingsSectionRequest, setSettingsSectionRequest] = useState<{
@@ -995,6 +1010,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [customizeOpen, setCustomizeOpen] = useState(
     initialRoute.name === "customize" || initialRoute.name === "customizeListing",
   );
+  const [focusedObservationId, setFocusedObservationId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [customizeTarget, setCustomizeTarget] = useState<CustomizeTarget | null>(null);
   const [marketplace, setMarketplace] = useState<MarketplaceSearch | null>(null);
   const [marketplaceError, setMarketplaceError] = useState<StudioError | null>(null);
@@ -1721,9 +1738,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       } else {
         setLlmHealth((previous) => (previous.healthy === true ? llm : previous));
       }
+      if (sidecar) {
+        setDismissedSidecarNotice(false);
+      }
       return report;
     },
-    [],
+    [setDismissedSidecarNotice],
   );
 
   /**
@@ -1829,6 +1849,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     idleProbeRef.current = null;
     handle?.cancel();
   }, []);
+
+  const dismissSidecarNotice = useCallback(() => {
+    setDismissedSidecarNotice(true);
+  }, [setDismissedSidecarNotice]);
 
   /**
    * The in-flight canvas read, shared by every concurrent caller (#505).
@@ -2235,6 +2259,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [conversationId, navigateTo, openPanel],
   );
+
+  /**
+   * A search hit opens the record it names, focused in the lens that owns it.
+   * The Evidence lens scrolls to its row; memory gets the same one-shot focus so
+   * a hit is never just "opened" and left for the person to find again.
+   */
+  const focusObservation = useCallback(
+    (observationId: string) => {
+      setFocusedObservationId(observationId);
+      openPanel("memory");
+    },
+    [openPanel],
+  );
+
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   /**
    * Where the chip's promise came from: open the lens holding the record the
@@ -3138,6 +3178,19 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    */
   const deleteConversation = useCallback(
     async (targetId: string) => {
+      const wasOpen = targetId === conversationId;
+      if (wasOpen) {
+        // Stop the reply before the delete is asked for, not after it answers:
+        // a turn that arrives while the sidecar is deleting would be appended
+        // to a conversation that is about to be gone.
+        openRequestIdRef.current += 1;
+        abortRef.current?.abort();
+        abortRef.current = null;
+        turnQueueRef.current?.clear();
+        setStreaming(false);
+        setThinkingPhase(null);
+        setOfflineReplyFor(null);
+      }
       try {
         await apiDeleteConversation(targetId);
       } catch (error) {
@@ -3146,14 +3199,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("error", "I couldn't delete that conversation.");
         return false;
       }
-      if (targetId === conversationId) {
-        openRequestIdRef.current += 1;
-        abortRef.current?.abort();
-        abortRef.current = null;
-        turnQueueRef.current?.clear();
-        setStreaming(false);
-        setThinkingPhase(null);
-        setOfflineReplyFor(null);
+      if (wasOpen) {
         setToolActivity([]);
         setMessages([]);
         setConversationId(null);
@@ -3642,8 +3688,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       migrationError,
       recheckBoot,
       retryLegacyMigration,
+      dismissedSidecarNotice,
       storageFull,
       exportWorkspace,
+      dismissSidecarNotice,
       recheckConnections,
       checkConnections,
       surveyConnections,
@@ -3744,6 +3792,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       drawerOpen: regions.drawerOpen,
       toggleDrawer: regions.toggleDrawer,
       collapsed: regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     }),
     [
       settings,
@@ -3772,8 +3825,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       migrationError,
       recheckBoot,
       retryLegacyMigration,
+      dismissedSidecarNotice,
       storageFull,
       exportWorkspace,
+      dismissSidecarNotice,
       recheckConnections,
       checkConnections,
       surveyConnections,
@@ -3887,6 +3942,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       regions.drawerOpen,
       regions.toggleDrawer,
       regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     ],
   );
 
