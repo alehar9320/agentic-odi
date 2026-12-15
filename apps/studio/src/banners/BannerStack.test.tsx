@@ -100,7 +100,7 @@ describe("BannerStack", () => {
   it("shows how many banners are hidden behind the cap", () => {
     render(
       <BannerStack
-        banners={[banner(), banner({ id: "model-offline", kind: "model-offline" })]}
+        banners={[banner(), banner({ id: "offline", kind: "offline" })]}
         overflow={2}
         onDismiss={() => {}}
         onIntent={() => {}}
