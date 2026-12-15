@@ -337,7 +337,7 @@
 }
 
 .score-popover__verdict {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--space-1);
   margin: 0;
@@ -366,9 +366,9 @@
   display: inline-block;
 }
 
-/* A landed save flashes the stored value green once. */
+/* A landed save flashes the stored value green once, then rests at the
+   ordinary muted stored reading. */
 .score-popover__stored b.is-fresh {
-  color: var(--green);
   animation: score-saved-pop var(--motion-slow) var(--ease-spring);
 }
 
@@ -408,7 +408,7 @@
 }
 
 @keyframes score-saved-pop {
-  0% { transform: scale(0.86); }
-  45% { transform: scale(1.18); }
-  100% { transform: scale(1); }
+  0% { transform: scale(0.86); color: var(--green); }
+  45% { transform: scale(1.18); color: var(--green); }
+  100% { transform: scale(1); color: var(--muted); }
 }

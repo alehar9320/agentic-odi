@@ -373,7 +373,7 @@ export function OutcomeCard({
               .catch(() => pushToast("error", "Could not copy the statement."));
           }}
         >
-          {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} {copied ? "Copied" : "Copy"}
+          {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} Copy
         </button>
         <button
           type="button"

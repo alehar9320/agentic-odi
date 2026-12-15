@@ -85,13 +85,15 @@ describe("OutcomeCard copy", () => {
       });
 
       expect(button).toHaveAttribute("data-copied", "true");
-      expect(button).toHaveTextContent("Copied");
+      expect(button).toHaveTextContent("Copy");
+      expect(button.querySelector('path[d="m5 13 4.5 4.5L19 7"]')).not.toBeNull();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1800);
       });
       expect(button).not.toHaveAttribute("data-copied");
       expect(button).toHaveTextContent("Copy");
+      expect(button.querySelector('path[d="m5 13 4.5 4.5L19 7"]')).toBeNull();
     } finally {
       vi.useRealTimers();
     }
