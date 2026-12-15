@@ -570,7 +570,11 @@ describe("ThreadComposer @ mentions (#426)", () => {
     fireEvent.change(input, { target: { value: "Check @" } });
     const listbox = screen.getByRole("listbox", { name: "Mention a studio record" });
     expect(listbox).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /JOB-1/ })).toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-controls", listbox.id);
+    expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      screen.getByRole("option", { name: /JOB-1/ }).id,
+    );
     expect(screen.getByRole("option", { name: /OUT-1/ })).toBeInTheDocument();
   });
 
@@ -580,6 +584,10 @@ describe("ThreadComposer @ mentions (#426)", () => {
 
     fireEvent.change(input, { target: { value: "Review @" } });
     fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      screen.getByRole("option", { name: /STEP-1/ }).id,
+    );
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(sendMessage).not.toHaveBeenCalled();

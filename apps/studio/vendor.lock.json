@@ -17,7 +17,7 @@
       "licence": "MIT",
       "upstreamIssue": "assistant-ui, registry item composer-trigger-popover",
       "integrity": "sha256-5fb14a2b4873f0e908921285b1c376f2bc20ad8be05464cb52bf419d259ea505",
-      "localEdits": "replaced shadcn/Tailwind popover utility classes and lucide-react icons with Studio .aui-composer-trigger-popover classes and inline glyphs, and removed render-time ref warning so React Compiler ESLint stays clean"
+      "localEdits": "kept only the directive popover with flat items and an @ glyph; dropped categories, back, loading, action mode and icon map; replaced shadcn/Tailwind utility classes with Studio .aui-composer-trigger-popover classes"
     },
     "components/assistant/conversation-search.tsx": {
       "source": "https://r.assistant-ui.com/elements-conversation-search.json",
@@ -35,7 +35,7 @@
       "licence": "MIT",
       "upstreamIssue": "assistant-ui, registry item elements-directive-text",
       "integrity": "sha256-d519c538ca5319749fad7af84831dcd5f5b00c4640ae3a8d848888ae88086b14",
-      "localEdits": "inlined directive-text component export alongside createDirectiveText factory, adapted chip Tailwind classes to .aui-directive-chip, and added renderText/isMention options so the message keeps its markdown around a chip and an unknown id stays plain text"
+      "localEdits": "kept only DirectiveTextPart with explicit formatter, renderText and isMention props; uses the Studio .aui-directive-chip badge and drops unused icon, factory and default formatter code"
     },
     "components/assistant/draft-restore.tsx": {
       "source": "https://r.assistant-ui.com/elements-draft-restore.json",
@@ -62,7 +62,7 @@
       "licence": "MIT",
       "upstreamIssue": "assistant-ui, registry item badge",
       "integrity": "sha256-1391fa746525405e94f873f4f4da59316e98d15abf180da21aee3935c071ac2a",
-      "localEdits": "adapted Tailwind color classes to Studio .aui-badge classes using existing theme tokens"
+      "localEdits": "kept only the span with Studio .aui-badge classes; dropped unused variants, asChild, cva and radix Slot imports"
     },
     "components/ui/button.tsx": {
       "source": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",

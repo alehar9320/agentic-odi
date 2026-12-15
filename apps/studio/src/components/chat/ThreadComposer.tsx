@@ -16,16 +16,7 @@ import {
   useAuiEvent,
   useAuiState,
 } from "@assistant-ui/react";
-import {
-  lazy,
-  Suspense,
-  type ComponentPropsWithRef,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ComponentPropsWithRef, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import {
   ATTACHMENT_ACCEPT,
@@ -57,6 +48,7 @@ import {
 } from "./composerParts";
 import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
+import { MentionPopover } from "./MentionPopover";
 import { ModelPicker } from "./ModelPicker";
 import { resolveComposerVisualState, selectComposerRuntimeState } from "./composerState";
 
@@ -148,10 +140,6 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
     </div>
   );
 }
-
-const MentionPopover = lazy(() =>
-  import("./MentionPopover").then((module) => ({ default: module.MentionPopover })),
-);
 
 function ComposerBody({
   onCommand,
@@ -384,11 +372,7 @@ function ComposerBody({
         onHover={setHighlight}
         onChoose={choose}
       />
-      {text !== "" ? (
-        <Suspense fallback={null}>
-          <MentionPopover />
-        </Suspense>
-      ) : null}
+      {text !== "" ? <MentionPopover /> : null}
       <ConnectorChips />
       <ContextChip />
       <DraftRestoreBanner />
@@ -451,6 +435,9 @@ function ComposerBody({
             aria-autocomplete="list"
             aria-haspopup="listbox"
             aria-controls={open ? paletteId : undefined}
+            // The library's trigger-popover ARIA is empty when closed and
+            // names the popover listbox and active option when open.
+            {...triggerAria}
             onKeyDown={onKeyDown}
             // This composer owns pasting: the library's built-in handler would
             // preventDefault whenever the clipboard carries a file, which is the

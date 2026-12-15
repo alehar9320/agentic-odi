@@ -14,6 +14,7 @@ import { readActions } from "./actions";
 import { ActionRow, MeterBar, ScorePill, StatValue, type NodeProps } from "./primitives";
 import { num, str, type Tone } from "./props";
 import { Markdown } from "../components/chat/Markdown";
+import { downloadMarkdown } from "../lib/export";
 
 /* ------------------------------------------------------------------ */
 /* Shared readers                                                      */
@@ -425,6 +426,81 @@ export function JobMap({ node }: NodeProps) {
 }
 
 /* ------------------------------------------------------------------ */
+/* theme-tree                                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The branch's best score, or the reason it has none. A theme that holds nothing and a theme
+ * whose outcomes were never scored are two different sayings, and neither is a zero: an
+ * unmeasured branch is not evidence of low opportunity.
+ */
+function rollupTop(theme: Record<string, unknown>): string {
+  const top = theme.top_opportunity;
+  if (typeof top === "number" && Number.isFinite(top)) {
+    return formatOpportunityScore(top);
+  }
+  if (!num(theme, "outcomes", 0)) {
+    return "no outcomes yet";
+  }
+  if (!num(theme, "measured", 0)) {
+    return "nothing measured yet";
+  }
+  return "no top recorded";
+}
+
+export function ThemeTree({ node }: NodeProps) {
+  const title = str(node.props, "title");
+  const rows = recordList(node.props.themes).map((theme) => ({
+    id: str(theme, "theme_id", "—"),
+    name: str(theme, "name"),
+    isChild: typeof theme.parent_id === "string" && theme.parent_id !== "",
+    outcomes: num(theme, "outcomes", 0),
+    measured: num(theme, "measured", 0),
+    top: rollupTop(theme),
+    statement: str(theme, "top_statement"),
+  }));
+
+  return (
+    <article className="ui-card ui-card--board" aria-label={title || "Theme tree"}>
+      {title ? <h4 className="ui-card__title">{title}</h4> : null}
+
+      <div className="ui-table-wrap">
+        <table className="ui-table">
+          <thead>
+            <tr>
+              <th scope="col">Theme</th>
+              <th scope="col">Outcomes</th>
+              <th scope="col">Measured</th>
+              <th scope="col">Top opportunity</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr
+                className={row.isChild ? "ui-themmtree__row--child" : undefined}
+                key={`${row.id}-${index}`}
+              >
+                <td>{row.name}</td>
+                <td>{row.outcomes}</td>
+                <td>{row.measured}</td>
+                <td>
+                  {row.top}
+                  {row.statement ? (
+                    <span className="ui-table__statement">{row.statement}</span>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <ActionRow actions={readActions(node.props)} />
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* decision-record                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -468,6 +544,75 @@ export function DecisionRecord({ node }: NodeProps) {
           </dd>
         </div>
       </dl>
+
+      <ActionRow actions={readActions(node.props)} />
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* decision-memo                                                       */
+/* ------------------------------------------------------------------ */
+
+export function DecisionMemo({ node }: NodeProps) {
+  const title = str(node.props, "title");
+  const markdown = str(node.props, "markdown");
+  const html = str(node.props, "html");
+  const source = str(node.props, "source");
+  const generatedAt = str(node.props, "generated_at");
+  const schemaVersion =
+    typeof node.props.schema_version === "number" ? node.props.schema_version : null;
+  const drafted = node.props.drafted === true;
+  const fallback = html ? "decision-memo.html" : "decision-memo.md";
+  const filename = str(node.props, "filename") || fallback;
+  const downloadBody = html || markdown;
+
+  const meta: string[] = [];
+  if (source) {
+    meta.push(`Source: ${source}`);
+  }
+  if (generatedAt) {
+    meta.push(`Generated ${generatedAt}`);
+  }
+  if (schemaVersion != null) {
+    meta.push(`Schema v${schemaVersion}`);
+  }
+
+  return (
+    <article className="ui-card ui-card--memo" aria-label={title || "Decision memo"}>
+      <header className="ui-card__head">
+        <span className="ui-card__id">Decision memo</span>
+        {drafted ? <ScorePill tone="info">Includes drafted framing</ScorePill> : null}
+      </header>
+
+      {title ? <h4 className="ui-card__title">{title}</h4> : null}
+
+      {meta.length > 0 ? <p className="ui-memo__meta">{meta.join(" · ")}</p> : null}
+
+      {markdown ? (
+        <div className="ui-memo__body">
+          <Markdown source={markdown} />
+        </div>
+      ) : (
+        <p className="ui-memo__empty">Nothing to export yet — no memo was assembled.</p>
+      )}
+
+      <div className="ui-memo__actions">
+        <button
+          type="button"
+          className="ui-action ui-action--primary"
+          disabled={!downloadBody}
+          onClick={() =>
+            downloadMarkdown(
+              downloadBody,
+              filename,
+              html ? "text/html;charset=utf-8" : "text/markdown;charset=utf-8",
+            )
+          }
+        >
+          Download memo
+        </button>
+      </div>
 
       <ActionRow actions={readActions(node.props)} />
     </article>

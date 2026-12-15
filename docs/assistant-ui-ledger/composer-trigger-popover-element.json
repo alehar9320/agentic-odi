@@ -4,5 +4,5 @@
   "status": "Adopted",
   "file": "apps/studio/src/vendor/components/assistant/composer-trigger-popover.tsx",
   "delivered": "#426",
-  "notes": "Vendored `@` mention popover surface wired inside `ThreadComposer.tsx` over `ComposerPrimitive.TriggerPopover`."
+  "notes": "Minimal vendored `@` mention popover (directive mode, flat items) wired inside `ThreadComposer.tsx` over `ComposerPrimitive.TriggerPopover`."
 }

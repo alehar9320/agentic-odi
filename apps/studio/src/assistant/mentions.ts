@@ -21,9 +21,9 @@ import type { CanvasData } from "../types";
 
 export const MAX_MENTION_ITEMS = 50;
 
-export type MentionKind = "job" | "step" | "outcome" | "evidence";
+type MentionKind = "job" | "step" | "outcome" | "evidence";
 
-export interface MentionCandidate {
+interface MentionCandidate {
   id: string;
   kind: MentionKind;
   label: string;
@@ -163,19 +163,18 @@ export function toMentionItems(
   return matched.slice(0, MAX_MENTION_ITEMS).map(({ item }) => item);
 }
 
+function toTriggerItems(items: readonly MentionCandidate[]) {
+  return items.map((item) => ({
+    id: item.id,
+    type: item.kind,
+    label: item.label,
+    ...(item.hint ? { description: item.hint } : {}),
+  }));
+}
+
 /** Builds a `TriggerPopover` adapter + `@<id>` directive config over `canvas`. */
 export function useCanvasMentionAdapter(canvas: CanvasData | null | undefined) {
-  const items = useMemo(
-    () =>
-      allMentionCandidates(canvas).map((item) => ({
-        id: item.id,
-        type: item.kind,
-        label: item.label,
-        ...(item.hint ? { description: item.hint } : {}),
-        metadata: { icon: item.kind },
-      })),
-    [canvas],
-  );
+  const items = useMemo(() => toTriggerItems(toMentionItems(canvas)), [canvas]);
 
   const base = unstable_useMentionAdapter({
     items,
@@ -187,14 +186,7 @@ export function useCanvasMentionAdapter(canvas: CanvasData | null | undefined) {
     () => ({
       categories: base.adapter.categories,
       categoryItems: base.adapter.categoryItems,
-      search: (query) =>
-        toMentionItems(canvas, query).map((item) => ({
-          id: item.id,
-          type: item.kind,
-          label: item.label,
-          ...(item.hint ? { description: item.hint } : {}),
-          metadata: { icon: item.kind },
-        })),
+      search: (query) => toTriggerItems(toMentionItems(canvas, query)),
     }),
     [base.adapter, canvas],
   );

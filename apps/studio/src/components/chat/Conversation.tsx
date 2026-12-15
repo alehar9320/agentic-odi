@@ -355,10 +355,8 @@ const UserMentionText = lazy(async () => {
     <DirectiveTextPart
       text={text}
       formatter={MENTION_DIRECTIVE_FORMATTER}
-      options={{
-        renderText: InlineMarkdown,
-        isMention: (segment) => known.includes(segment.id),
-      }}
+      renderText={InlineMarkdown}
+      isMention={(segment) => known.includes(segment.id)}
     />
   );
   return { default: MentionText };

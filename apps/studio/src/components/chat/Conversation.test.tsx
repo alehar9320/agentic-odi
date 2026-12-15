@@ -937,6 +937,7 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     });
     expect(chip).toHaveAttribute("data-directive-id", "OUT-1");
     expect(chip).toHaveTextContent("@OUT-1");
+    expect(chip).toHaveAttribute("aria-label", "Mention @OUT-1");
 
     const bubble = container.querySelector(".message--user .message__bubble") as HTMLElement;
     // The text around a chip keeps its markdown, and an id the canvas does not
