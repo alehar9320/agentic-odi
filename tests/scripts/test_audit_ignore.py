@@ -21,6 +21,7 @@ from scripts.audit_ignore import (
     MAX_DAYS,
     Entry,
     load,
+    main,
     parse_ledger,
     unignored_npm_advisories,
     validate,
@@ -182,3 +183,48 @@ def test_a_critical_advisory_is_blocking() -> None:
     report = _npm_report("bad", "critical", "GHSA-crit-ical-0001")
 
     assert unignored_npm_advisories(report, []) == ["bad: GHSA-crit-ical-0001"]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        '{"error": {"code": "EAI", "summary": "npm failed"}}',
+        "{}",
+        '{"advisories": {}}',
+        "[]",
+        '"text"',
+    ],
+    ids=[
+        "error-payload",
+        "empty-object",
+        "old-advisories-format",
+        "top-level-list",
+        "top-level-string",
+    ],
+)
+def test_an_unusable_npm_report_fails_closed(report: str) -> None:
+    with pytest.raises(ValueError, match="vulnerabilities"):
+        unignored_npm_advisories(report, [])
+
+
+def test_an_empty_vulnerabilities_object_is_a_clean_report() -> None:
+    assert unignored_npm_advisories('{"vulnerabilities": {}}', []) == []
+
+
+def test_main_fails_closed_on_an_unusable_npm_report(tmp_path: Path, capsys) -> None:
+    report = tmp_path / "npm.json"
+    report.write_text('{"error": {"code": "EAI", "summary": "npm failed"}}', encoding="utf-8")
+
+    assert main(["--npm-json", str(report)]) == 1
+
+    captured = capsys.readouterr()
+    assert "unusable npm audit report" in captured.err
+    assert "OK:" not in captured.out
+
+
+def test_main_passes_a_clean_npm_report(tmp_path: Path, capsys) -> None:
+    report = tmp_path / "npm.json"
+    report.write_text('{"vulnerabilities": {}}', encoding="utf-8")
+
+    assert main(["--npm-json", str(report)]) == 0
+    assert "OK:" in capsys.readouterr().out
