@@ -1,0 +1,8 @@
+{
+  "capability": "`threads.item().generateTitle()`",
+  "group": "thread-list",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Needs a model adapter the Studio does not have, and the sidecar already derives a title from the first turn. A client-side title would be a second authority."
+}

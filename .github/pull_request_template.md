@@ -1,6 +1,8 @@
 ## Summary
 
-<!-- What changed, and why. One or two sentences is enough. -->
+<!-- What changed, and why. One or two sentences is enough.
+     For non-trivial design rationale, summarize it here (or in a collapsible
+     <details> block / linked issue) instead of committing spec or plan files. -->
 
 ## What a person experiences
 
@@ -8,7 +10,11 @@
 
 ## What changed
 
+<!-- Registers touched: none | generated (<script>) -->
+
 <!-- The behavior, files, or commands a reviewer should look at. -->
+
+- Registers touched: none | generated (<script>)
 
 ## How this was verified
 
@@ -16,6 +22,7 @@
      not tell a reviewer what was covered. -->
 
 - [ ] Tests pass and docs are updated for behavior, command, or link changes.
+- [ ] Product screenshots posted to this PR by the `pr-screenshots` CI job.
 - [ ] If this changes the Studio or Worker, I checked `/` on the Cloudflare preview.
 - [ ] If this changes `/api/*` or Worker behavior, I checked the expected response with and without `SIDECAR_URL`.
 

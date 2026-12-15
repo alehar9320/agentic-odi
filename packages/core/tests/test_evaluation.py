@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from agentic_odi_core.evaluation import evaluate_outcome_statement, outcome_rubric
 
 WELL_FORMED = "Minimize the time it takes to onboard a customer when they sign up"
@@ -34,6 +35,21 @@ def test_a_solution_framed_statement_is_flagged() -> None:
     assert "Minimize" in issues
     assert "context" in issues.lower()
     assert result["suggestions"]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "Minimize the time it takes to review the dashboard, when a customer signs up.",
+        "Minimize the time it takes to review the dashboards when a customer signs up.",
+        "Minimize the time it takes to use dashboard-driven workflows when a customer signs up.",
+    ],
+)
+def test_solution_nouns_are_detected_despite_punctuation_and_plurals(statement) -> None:
+    result = evaluate_outcome_statement(statement)
+
+    checks = {check["id"]: check for check in result["checks"]}
+    assert checks["solution_nouns"]["ok"] is False
 
 
 def test_a_vague_statement_is_flagged_with_the_term_to_replace() -> None:
@@ -87,6 +103,27 @@ def test_a_missing_direction_is_reported() -> None:
     assert any("'Minimize' or 'Maximize'" in issue for issue in result["issues"])
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "Maximizefoo the number of users who activate when they sign up.",
+        "Minimizex the time to publish when a plugin is ready.",
+        "Minimizer the time to publish when a plugin is ready.",
+    ],
+)
+def test_a_glued_direction_prefix_is_not_a_direction(statement: str) -> None:
+    result = evaluate_outcome_statement(statement)
+
+    assert result["direction"] is None
+    assert any("'Minimize' or 'Maximize'" in issue for issue in result["issues"])
+
+
+def test_a_punctuated_direction_word_still_counts() -> None:
+    result = evaluate_outcome_statement("Minimize: the time to publish when a plugin is ready.")
+
+    assert result["direction"] == "minimize"
+
+
 def test_a_missing_object_of_control_is_reported() -> None:
     result = evaluate_outcome_statement("Minimize onboarding time when a customer signs up")
 
@@ -107,6 +144,13 @@ def test_blank_input_reports_every_missing_part() -> None:
     assert result["valid"] is False
     assert len(result["issues"]) == 5
     assert result["statement"] == ""
+
+
+def test_outcome_rubric_is_exported_from_the_package_root() -> None:
+    """The rubric is part of the public interface, not an internal helper."""
+    import agentic_odi_core
+
+    assert agentic_odi_core.outcome_rubric is outcome_rubric
 
 
 def test_outcome_rubric_returns_all_eight_rules() -> None:

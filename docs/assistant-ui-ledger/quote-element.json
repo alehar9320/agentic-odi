@@ -1,0 +1,8 @@
+{
+  "capability": "`quote` Element",
+  "group": "copy-in-elements",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The quote Element. Our quote renders through `MessagePrimitive.Quote` in `quote.tsx` and persists in turn metadata. Vendor question: does the Element persist, or only display?"
+}

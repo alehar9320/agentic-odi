@@ -1,11 +1,17 @@
 [project]
 name = "agentic-odi-core"
-version = "0.15.0"
-description = "Core domain models, services, and repositories for Agentic ODI."
+version = "0.16.0"
+description = "Core domain models, services, and repositories for Agentic ODI; includes candidate proposal extraction and review, plus Stage 6 candidate solutions linked to the outcomes they serve."
 requires-python = ">=3.10"
 dependencies = [
     "pydantic",
 ]
+
+[project.optional-dependencies]
+# Reading an .xlsx is optional: the core package is imported by the MCP server, the
+# sidecar, the CLI and every test, and a spreadsheet library in that path is a
+# dependency nobody asked for until they hand over a workbook.
+xlsx = ["openpyxl>=3.1"]
 
 [build-system]
 requires = ["hatchling"]
