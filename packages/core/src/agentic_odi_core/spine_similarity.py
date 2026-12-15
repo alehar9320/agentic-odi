@@ -22,6 +22,7 @@ into one idempotency key.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 
@@ -82,18 +83,25 @@ STOPWORDS: frozenset[str] = frozenset(
     }
 )
 
-#: Marker used when a statement has no comparable content at all, so an
-#: all-stopword statement still gets a distinct, stable key.
+#: Marker prefix used when a statement has no comparable content at all.
+#: The returned value suffixes a digest of the folded input, so distinct
+#: punctuation/symbol-only statements still get distinct, stable keys while
+#: identical inputs dedupe.
 EMPTY_NORMALISED = "\x00empty"
 
 _PUNCTUATION = re.compile(r"[^\w\s]", re.UNICODE)
 _WHITESPACE = re.compile(r"\s+", re.UNICODE)
 
 
+def _fold(text: str) -> str:
+    """Lowercase, NFKC-normalise, collapse whitespace; punctuation is kept."""
+    folded = unicodedata.normalize("NFKC", text).lower()
+    return _WHITESPACE.sub(" ", folded).strip()
+
+
 def _strip_punctuation(text: str) -> str:
     """Lowercase, NFKC-normalise, drop punctuation/symbols, collapse whitespace."""
-    folded = unicodedata.normalize("NFKC", text).lower()
-    without_punctuation = _PUNCTUATION.sub(" ", folded)
+    without_punctuation = _PUNCTUATION.sub(" ", _fold(text))
     return _WHITESPACE.sub(" ", without_punctuation).strip()
 
 
@@ -101,14 +109,16 @@ def normalise(text: str) -> str:
     """Return the comparison form of ``text``.
 
     Lowercase, punctuation-free, stopword-free, single-spaced. An input that
-    has no content after punctuation removal returns :data:`EMPTY_NORMALISED`;
-    an input whose words are all stopwords falls back to its punctuation-stripped
-    text, so ``"the time"`` and ``"the cost"`` stay distinct even though both
-    lose their stopwords.
+    has no content after punctuation removal returns :data:`EMPTY_NORMALISED`
+    suffixed with a digest of its folded form, so distinct punctuation-only
+    statements stay distinct; an input whose words are all stopwords falls back
+    to its punctuation-stripped text, so ``"the time"`` and ``"the cost"`` stay
+    distinct even though both lose their stopwords.
     """
     stripped = _strip_punctuation(text)
     if not stripped:
-        return EMPTY_NORMALISED
+        digest = hashlib.sha256(_fold(text).encode("utf-8")).hexdigest()
+        return f"{EMPTY_NORMALISED}:{digest}"
     words = [word for word in stripped.split(" ") if word and word not in STOPWORDS]
     if words:
         return " ".join(words)
