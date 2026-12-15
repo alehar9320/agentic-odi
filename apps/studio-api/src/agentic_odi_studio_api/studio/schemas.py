@@ -186,6 +186,15 @@ class ReviewDecisionRequest(BaseModel):
     mcp_url: str = ""
 
 
+class RenderMemoRequest(BaseModel):
+    """Assemble the decision memo from what is already recorded."""
+
+    decision_id: str = Field(min_length=1)
+    format: Literal["md", "html"] = "md"
+    generated_at: str | None = None
+    mcp_url: str = ""
+
+
 class RecordBetRequest(BaseModel):
     """Record a bet: a hypothesis with its baseline captured at creation."""
 
@@ -540,6 +549,27 @@ class MarketplaceSearchResponse(BaseModel):
     types: list[dict[str, object]] = Field(default_factory=list)
 
 
+class SearchHitOut(BaseModel):
+    kind: str
+    id: str
+    label: str
+    snippet: str
+    score: int
+
+
+class SearchGroupOut(BaseModel):
+    kind: str
+    label: str
+    hits: list[SearchHitOut] = Field(default_factory=list)
+
+
+class SearchResponseOut(BaseModel):
+    query: str
+    groups: list[SearchGroupOut] = Field(default_factory=list)
+    total: int = 0
+    truncated: bool = False
+
+
 class ConnectorOperationResponse(BaseModel):
     ok: bool
     name: str
@@ -618,6 +648,14 @@ class ConversationListResponse(BaseModel):
 
 class ConversationResponse(BaseModel):
     conversation: ConversationModel
+
+
+class ConversationPreferenceUpdate(BaseModel):
+    conversation_id: str | None = None
+
+
+class ConversationPreferenceResponse(BaseModel):
+    conversation_id: str | None = None
 
 
 class ClaimCitationOut(BaseModel):

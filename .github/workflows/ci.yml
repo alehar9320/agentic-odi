@@ -72,6 +72,44 @@ jobs:
       - name: Verify the coverage map is up to date
         run: uv run python scripts/coverage_map.py --check
 
+      # macOS and Windows checkouts are case-insensitive: two tracked paths whose
+      # names differ only by case collapse into one there, so `tsc` fails on the
+      # Tauri release runners (TS1149/TS1261/TS2305) while this Linux job stays green.
+      - name: Verify no case-only path collisions
+        run: |
+          python3 - <<'PY'
+          import collections
+          import os
+          import subprocess
+          import sys
+
+          files = subprocess.check_output(["git", "ls-files"]).decode().splitlines()
+          full_groups = collections.defaultdict(list)
+          stem_groups = collections.defaultdict(list)
+          for path in files:
+              full_groups[path.lower()].append(path)
+              directory, name = os.path.split(path)
+              stem, _ext = os.path.splitext(name)
+              stem_groups[(directory.lower(), stem.lower())].append((stem, path))
+
+          collisions = {
+              tuple(sorted(members))
+              for members in full_groups.values()
+              if len(members) > 1
+          }
+          collisions.update(
+              tuple(sorted(p for _, p in members))
+              for members in stem_groups.values()
+              if len({stem for stem, _ in members}) > 1
+          )
+          if collisions:
+              print("case-only path collisions (ambiguous on case-insensitive filesystems):")
+              for group in sorted(collisions):
+                  print("  " + "  <->  ".join(group))
+              sys.exit(1)
+          print("OK: no case-only path collisions")
+          PY
+
   typecheck:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -136,13 +174,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "lts/*"
           cache: npm
           cache-dependency-path: apps/studio/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           toolchain: stable
 
@@ -462,7 +500,7 @@ jobs:
         working-directory: apps/studio
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "lts/*"
           cache: npm
@@ -520,7 +558,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "lts/*"
           cache: npm
@@ -583,7 +621,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "lts/*"
           cache: npm
@@ -768,7 +806,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "lts/*"
           cache: npm
@@ -826,7 +864,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
             libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           toolchain: stable
           components: rustfmt, clippy
@@ -856,13 +894,13 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
             libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "lts/*"
           cache: npm
           cache-dependency-path: apps/studio/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           toolchain: stable
 
@@ -927,13 +965,13 @@ jobs:
             libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
             libfuse2 xvfb
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "lts/*"
           cache: npm
           cache-dependency-path: apps/studio/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           toolchain: stable
 

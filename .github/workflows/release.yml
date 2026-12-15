@@ -191,7 +191,7 @@ jobs:
           path: checksums-${{ matrix.target }}.txt
           if-no-files-found: error
       - name: Upload assets
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ needs.resolve.outputs.tag }}
           files: |
@@ -216,7 +216,7 @@ jobs:
           echo "checksums.txt"
           cat checksums.txt
       - name: Upload checksums.txt
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ needs.resolve.outputs.tag }}
           files: checksums.txt
@@ -232,7 +232,7 @@ jobs:
         with:
           ref: ${{ needs.resolve.outputs.tag }}
       - name: Upload install scripts
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ needs.resolve.outputs.tag }}
           files: |
