@@ -55,6 +55,7 @@ import type {
   Thesis,
   V2MOM,
   Study,
+  Theme,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
@@ -1052,6 +1053,14 @@ export async function fetchStudies(mcpUrl: string, jobId?: string): Promise<Stud
   return getJson<Study[]>(`/api/studies?${params.toString()}`);
 }
 
+export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme[]> {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  if (jobId) {
+    params.set("job_id", jobId);
+  }
+  return getJson<Theme[]>(`/api/themes?${params.toString()}`);
+}
+
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
 export async function fetchStrategy(mcpUrl: string): Promise<Strategy | null> {
   const params = new URLSearchParams({ mcp_url: mcpUrl });
@@ -1312,6 +1321,30 @@ export async function fetchConversation(conversationId: string): Promise<Convers
         })),
         head_id: tree.head_id,
       };
+    },
+  );
+}
+
+/** The active thread remembered by the sidecar, or this browser's IndexedDB BFF. */
+export async function fetchActiveConversationId(): Promise<string | null> {
+  const result = await withLocal(
+    () => getJson<{ conversation_id: string | null }>("/api/session/conversation"),
+    async (bff) => ({
+      conversation_id: await bff.store.getPreference("active_conversation_id"),
+    }),
+  );
+  return result.conversation_id;
+}
+
+/** Remember the active thread for all clients using this sidecar. */
+export async function setActiveConversationId(conversationId: string | null): Promise<void> {
+  await withLocal(
+    () => sendJson<{ conversation_id: string | null }>("PUT", "/api/session/conversation", {
+      conversation_id: conversationId,
+    }),
+    async (bff) => {
+      await bff.store.setPreference("active_conversation_id", conversationId);
+      return { conversation_id: conversationId };
     },
   );
 }
