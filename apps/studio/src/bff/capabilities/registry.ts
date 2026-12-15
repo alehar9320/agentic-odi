@@ -13,6 +13,7 @@ import {
   isEndpointConfiguredForSettings,
   isPrivateHost,
 } from "../../lib/modelEndpoint";
+import { storagePersisted } from "../storageFacts";
 import type { StudioConfig } from "../../types";
 import { browserModelProbe } from "./browserModel";
 import { CAPABILITY_CATALOG, type CapabilityId, type CapabilityStatus } from "./catalog";
@@ -40,6 +41,76 @@ export interface CapabilityProbe {
     settings: StudioConfig,
   ): Promise<{ ok: boolean; status?: CapabilityStatus; reason?: string; unproven?: boolean }>;
 }
+
+/** Which store the BFF actually opened, told to the registry at construction. */
+export type LocalEngine = "indexeddb" | "memory";
+
+/** The memory-fallback sentence: shown on the capability rows and the receipts. */
+export const LOCAL_SESSION_ONLY_REASON =
+  "This session only — this browser cannot keep your work after the tab closes. Export before closing.";
+
+/** The durable-but-unpromised sentence: kept, but only until the browser needs room. */
+export const LOCAL_EVICTION_REASON =
+  "This browser may clear this site's data under storage pressure.";
+
+const localStatuses: Record<CapabilityId, Capability> = {
+  "local-data": {
+    id: "local-data",
+    label: "Local canvas data",
+    description: "Jobs, steps, and outcomes stored in your browser.",
+    status: "available",
+  },
+  "local-memory": {
+    id: "local-memory",
+    label: "Local memory and conversations",
+    description: "Observations, conversation history, and context stored locally.",
+    status: "available",
+  },
+  "deterministic-assistant": {
+    id: "deterministic-assistant",
+    label: "Deterministic assistant",
+    description: "Answers about your canvas and updates it without a model.",
+    status: "available",
+  },
+  "browser-model": {
+    id: "browser-model",
+    label: "Browser built-in model",
+    description: "Uses the browser's built-in large language model when present.",
+    status: "unavailable",
+  },
+  "endpoint-model": {
+    id: "endpoint-model",
+    label: "Configured",
+    description: "Calls the model endpoint you configured in Settings directly.",
+    status: "unavailable",
+  },
+  "sidecar-llm": {
+    id: "sidecar-llm",
+    label: "Sidecar model proxy",
+    description: "Streams model responses through the local Python sidecar.",
+    status: "unavailable",
+  },
+  "sidecar-connectors": {
+    id: "sidecar-connectors",
+    label: "Sidecar connectors",
+    description: "Adds third-party data sources through the sidecar.",
+    status: "unavailable",
+  },
+  "sidecar-mcp": {
+    id: "sidecar-mcp",
+    label: "Sidecar MCP",
+    description: "Runs MCP servers through the sidecar.",
+    status: "unavailable",
+  },
+  "sidecar-import": {
+    id: "sidecar-import",
+    label: "Sidecar import",
+    description: "Imports canvas data and memory from a reachable sidecar.",
+    status: "unavailable",
+  },
+};
+
+import { browserLlmRouter } from "../chat/localRouter";
 
 /** Probe a same-origin sidecar route. In the browser this is the Worker
  * origin; in Tauri it is the local sidecar at 127.0.0.1:8100. When
@@ -123,6 +194,8 @@ export class CapabilityRegistry {
   private configuredEndpoint: string | null = null;
   /** An endpoint origin this page's own policy refused, once observed. */
   private blockedOrigin: string | null = null;
+  /** The engine behind the local rows, once the BFF names it; null until then. */
+  private localEngine: LocalEngine | null = null;
   private readonly hostPolicyListeners = new Set<(origin: string | null) => void>();
 
   private readonly probes: CapabilityProbe[] = [
@@ -220,35 +293,37 @@ export class CapabilityRegistry {
         return { id: probe.id, status, ...(reason ? { reason } : {}) };
       }),
     );
-
     const byId = new Map<CapabilityId, { status: CapabilityStatus; reason?: string }>(
       results.map((result) => [result.id, result]),
     );
 
     // Every row takes its label, description, and group from the catalog, so a
     // change to the catalog moves the Worker and the SPA together. The status
-    // *source* is the id: the four `sidecar-*` rows come from their probes, the
+    // source is the id: the four `sidecar-*` rows come from their probes, the
     // two model probes answer for themselves, and the local rows are always
-    // available. No id list is kept beside the catalog.
-    const known = CAPABILITY_CATALOG.map((definition): Capability => {
-      const probed = byId.get(definition.id);
-      if (probed) {
+    // available — corrected by withLocalFacts for the store that actually
+    // opened (memory fallback / eviction risk), as on main. No id list is
+    // kept beside the catalog.
+    const known = await Promise.all(
+      CAPABILITY_CATALOG.map(async (definition): Promise<Capability> => {
+        const probed = byId.get(definition.id);
+        if (probed) {
+          return {
+            ...definition,
+            status: probed.status,
+            ...(probed.reason ? { reason: probed.reason } : {}),
+          };
+        }
+        if (definition.group === "local") {
+          return this.withLocalFacts({ ...definition, status: "available" });
+        }
         return {
           ...definition,
-          status: probed.status,
-          ...(probed.reason ? { reason: probed.reason } : {}),
+          status: "unavailable",
+          reason: "No probe reports this capability yet.",
         };
-      }
-      if (definition.group === "local") {
-        return { ...definition, status: "available" };
-      }
-      return {
-        ...definition,
-        status: "unavailable",
-        reason: "No probe reports this capability yet.",
-      };
-    });
-
+      }),
+    );
     const blockedOrigin = this.blockedOrigin ?? (await this.preflightOrigin(settings));
     if (blockedOrigin === null) {
       return known;
@@ -264,6 +339,34 @@ export class CapabilityRegistry {
           }
         : capability,
     );
+  }
+
+  /**
+   * Record which store the BFF opened (#519). The BFF owns both the store and
+   * this registry singleton, so it names the engine at construction; until it
+   * does, the local rows keep their static answers rather than guessing.
+   */
+  setLocalEngine(engine: LocalEngine | null): void {
+    this.localEngine = engine;
+  }
+
+  /**
+   * One local row, corrected for the store that actually opened. The static
+   * manifest claims "available" sight unseen; a memory fallback (private
+   * browsing, a refused IndexedDB) keeps nothing after the tab closes, so it
+   * reads "unknown" with that said plainly. "unknown" blocks nothing —
+   * `capabilityGate` stops only at "unavailable" — so writes keep working
+   * while the receipt repeats where they live. A durable store the browser
+   * has not promised to keep stays available, with the eviction risk named.
+   */
+  private async withLocalFacts(base: Capability): Promise<Capability> {
+    if (this.localEngine === "memory") {
+      return { ...base, status: "unknown", reason: LOCAL_SESSION_ONLY_REASON };
+    }
+    if (this.localEngine === "indexeddb" && (await storagePersisted()) === false) {
+      return { ...base, reason: LOCAL_EVICTION_REASON };
+    }
+    return base;
   }
 
   /** The origin this page's policy refused, while it is still the configured

@@ -143,12 +143,22 @@ def test_check_llm_health_reports_offline_without_connecting(monkeypatch) -> Non
     assert message == probes.OFFLINE_MESSAGE
 
 
+class _AsyncFakeOpenAI:
+    """The async-context-manager protocol the real SDK client implements."""
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        return None
+
+
 def test_check_llm_health_reports_success(monkeypatch) -> None:
     class _Models:
         async def list(self) -> list[Any]:
             return []
 
-    class _FakeOpenAI:
+    class _FakeOpenAI(_AsyncFakeOpenAI):
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
 
@@ -166,7 +176,7 @@ def test_check_llm_health_reports_connection_errors(monkeypatch) -> None:
         async def list(self) -> list[Any]:
             raise RuntimeError("connection refused")
 
-    class _FakeOpenAI:
+    class _FakeOpenAI(_AsyncFakeOpenAI):
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
 
@@ -197,7 +207,7 @@ def test_list_models_returns_sorted_unique_ids(monkeypatch) -> None:
         async def list(self) -> Any:
             return type("Page", (), {"data": [_Model("b"), _Model("a"), _Model("b"), _Model("")]})()
 
-    class _FakeOpenAI:
+    class _FakeOpenAI(_AsyncFakeOpenAI):
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
 
@@ -215,7 +225,7 @@ def test_list_models_explains_why_a_provider_cannot_answer(monkeypatch) -> None:
         async def list(self) -> Any:
             raise RuntimeError("connection refused")
 
-    class _FakeOpenAI:
+    class _FakeOpenAI(_AsyncFakeOpenAI):
         def __init__(self, **kwargs: Any) -> None:
             self.models = _Models()
 
@@ -226,6 +236,94 @@ def test_list_models_explains_why_a_provider_cannot_answer(monkeypatch) -> None:
 
     assert models == []
     assert message == f"connection_error: {probes.OFFLINE_MESSAGE}"
+
+
+def test_list_models_and_health_never_raise_on_an_empty_api_key(monkeypatch) -> None:
+    # The real SDK refuses an empty key at construction; the probes' contract
+    # is to report that, never raise it through the route or the chat gate.
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+
+    models, message = asyncio.run(probes.list_models("http://llm/v1", ""))
+
+    assert models == []
+    assert message is not None and message.startswith("auth:")
+
+    healthy, health_message = asyncio.run(probes.check_llm_health("http://llm/v1", "", "model"))
+
+    assert healthy is False
+    assert health_message.startswith("auth:")
+
+
+def test_probe_client_construction_failure_is_reported_not_raised(monkeypatch) -> None:
+    class _RaisingOpenAI:
+        def __init__(self, **kwargs: Any) -> None:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _RaisingOpenAI)
+
+    models, message = asyncio.run(probes.list_models("http://llm", "key"))
+    healthy, health_message = asyncio.run(probes.check_llm_health("http://llm", "key", "model"))
+
+    assert (models, message) == ([], "error: boom")
+    assert (healthy, health_message) == (False, "error: boom")
+
+
+def test_classify_llm_error_treats_missing_credentials_as_auth() -> None:
+    from openai import OpenAIError
+
+    status, _detail = probes.classify_llm_error(
+        OpenAIError("Missing credentials. Please pass an `api_key`")
+    )
+
+    assert status == "auth"
+
+
+def test_probe_checked_at_is_wall_clock_not_monotonic(monkeypatch) -> None:
+    from datetime import datetime, timezone
+
+    class _Models:
+        async def list(self) -> Any:
+            return []
+
+    class _FakeOpenAI(_AsyncFakeOpenAI):
+        def __init__(self, **kwargs: Any) -> None:
+            self.models = _Models()
+
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
+    probes.invalidate_probe_cache()
+
+    before = datetime.now(timezone.utc)
+    result = asyncio.run(probes.probe_llm_health("http://llm", "key", "model", now=lambda: 12345.6))
+    after = datetime.now(timezone.utc)
+
+    checked_at = datetime.fromisoformat(result["checked_at"])
+    assert before <= checked_at <= after
+
+
+def test_probes_close_the_openai_client(monkeypatch) -> None:
+    closed: list[bool] = []
+
+    class _Models:
+        async def list(self) -> Any:
+            return type("Page", (), {"data": []})()
+
+    class _FakeOpenAI(_AsyncFakeOpenAI):
+        def __init__(self, **kwargs: Any) -> None:
+            self.models = _Models()
+
+        async def __aexit__(self, *exc: Any) -> None:
+            closed.append(True)
+
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
+
+    asyncio.run(probes.list_models("http://llm", "key"))
+    asyncio.run(probes.check_llm_health("http://llm", "key", "model"))
+
+    assert closed == [True, True]
 
 
 def test_defaults_read_environment(monkeypatch) -> None:
