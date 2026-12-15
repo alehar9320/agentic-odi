@@ -696,6 +696,13 @@ export interface StudioContextValue {
   /** The evidence record a citation chip asked the Evidence lens to show. */
   focusedEvidenceId: string | null;
   focusEvidence: (evidenceId: string) => void;
+  /** The observation the search box asked the memory lens to show. */
+  focusedObservationId: string | null;
+  focusObservation: (observationId: string) => void;
+  /** Whether the one search box is on screen. */
+  searchOpen: boolean;
+  openSearch: () => void;
+  closeSearch: () => void;
 }
 
 /**
@@ -1003,6 +1010,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [customizeOpen, setCustomizeOpen] = useState(
     initialRoute.name === "customize" || initialRoute.name === "customizeListing",
   );
+  const [focusedObservationId, setFocusedObservationId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [customizeTarget, setCustomizeTarget] = useState<CustomizeTarget | null>(null);
   const [marketplace, setMarketplace] = useState<MarketplaceSearch | null>(null);
   const [marketplaceError, setMarketplaceError] = useState<StudioError | null>(null);
@@ -2252,6 +2261,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
   /**
+   * A search hit opens the record it names, focused in the lens that owns it.
+   * The Evidence lens scrolls to its row; memory gets the same one-shot focus so
+   * a hit is never just "opened" and left for the person to find again.
+   */
+  const focusObservation = useCallback(
+    (observationId: string) => {
+      setFocusedObservationId(observationId);
+      openPanel("memory");
+    },
+    [openPanel],
+  );
+
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
+
+  /**
    * Where the chip's promise came from: open the lens holding the record the
    * agent was told about, so the person can go read it instead of taking the
    * composer's word for it.
@@ -3153,6 +3178,19 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    */
   const deleteConversation = useCallback(
     async (targetId: string) => {
+      const wasOpen = targetId === conversationId;
+      if (wasOpen) {
+        // Stop the reply before the delete is asked for, not after it answers:
+        // a turn that arrives while the sidecar is deleting would be appended
+        // to a conversation that is about to be gone.
+        openRequestIdRef.current += 1;
+        abortRef.current?.abort();
+        abortRef.current = null;
+        turnQueueRef.current?.clear();
+        setStreaming(false);
+        setThinkingPhase(null);
+        setOfflineReplyFor(null);
+      }
       try {
         await apiDeleteConversation(targetId);
       } catch (error) {
@@ -3161,14 +3199,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("error", "I couldn't delete that conversation.");
         return false;
       }
-      if (targetId === conversationId) {
-        openRequestIdRef.current += 1;
-        abortRef.current?.abort();
-        abortRef.current = null;
-        turnQueueRef.current?.clear();
-        setStreaming(false);
-        setThinkingPhase(null);
-        setOfflineReplyFor(null);
+      if (wasOpen) {
         setToolActivity([]);
         setMessages([]);
         setConversationId(null);
@@ -3761,6 +3792,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       drawerOpen: regions.drawerOpen,
       toggleDrawer: regions.toggleDrawer,
       collapsed: regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     }),
     [
       settings,
@@ -3906,6 +3942,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       regions.drawerOpen,
       regions.toggleDrawer,
       regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     ],
   );
 
