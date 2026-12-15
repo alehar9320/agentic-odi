@@ -217,3 +217,39 @@ def test_sync_client_redirect_policy_matches_urllib(
                 client.request(method, "https://api.example.test/start", content=b'{"q": 1}')
             # The redirect target never receives the request (or its body).
             assert seen == [(method, b'{"q": 1}')]
+
+
+@pytest.mark.asyncio
+async def test_env_proxy_is_preserved_for_default_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.internal:8443")
+
+    async with new_http_client() as default_client:
+        assert any("https://" in str(pattern.pattern) for pattern in default_client.client._mounts)
+
+    async with ConnectorHTTPClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200))
+    ) as mocked:
+        assert mocked.client._mounts == {}
+
+
+@pytest.mark.asyncio
+async def test_async_read_bytes_rejects_a_post_307_without_sending_body() -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(307, headers={"Location": "https://elsewhere.test/target"})
+
+    async with ConnectorHTTPClient(transport=httpx.MockTransport(handler), retries=0) as client:
+        with pytest.raises(httpx.HTTPStatusError, match="307"):
+            await client.read_bytes(
+                "POST",
+                "https://api.example.test/start",
+                max_bytes=100,
+                content=b'{"q": 1}',
+            )
+
+    assert len(calls) == 1
+    assert calls[0].content == b'{"q": 1}'

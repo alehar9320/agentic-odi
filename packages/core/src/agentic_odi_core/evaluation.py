@@ -25,6 +25,11 @@ from agentic_odi_core.models import ClaimCheck, Outcome, compute_opportunity_sco
 
 OpportunitySegment = Literal["underserved", "appropriate", "overserved", "unscored"]
 
+#: How defensible a value estimate is. ``sized`` has a number and a real basis;
+#: ``thin`` has a number but rests on one person's guess; ``unsized`` has no
+#: number at all. A one-person guess is never presented as a measured value.
+ValueSize = Literal["sized", "thin", "unsized"]
+
 # Above 10 is underserved, exactly 10 is appropriately served, and below 10 is overserved.
 UNDERSERVED_SCORE = 10.0
 
@@ -45,6 +50,12 @@ _SOLUTION_NOUNS = (
     "integration",
     "report",
     "toggle",
+)
+# Word-boundary patterns (mirroring _find_unit_of_measure): punctuation,
+# plurals, and hyphenated compounds must not defeat the noun check the way
+# a space-surrounded substring match did.
+_SOLUTION_NOUN_PATTERNS = tuple(
+    re.compile(rf"\b{re.escape(noun)}(?:s|es)?\b") for noun in _SOLUTION_NOUNS
 )
 _VAGUE_TERMS = ("better", "improve", "optimize", "faster", "easier")
 _MIN_WORDS = 6
@@ -267,6 +278,31 @@ def advisory_for(
     )
 
 
+def classify_value(outcome: Any) -> ValueSize:
+    """How defensible an outcome's value estimate is (W1/ALH-64).
+
+    Mirrors :func:`classify_confidence` so a one-person guess is never presented
+    as a measured value:
+
+    * ``unsized`` — no ``value_estimate``. Nothing to show; the brief omits the
+      section rather than printing a zero.
+    * ``thin`` — an estimate that rests on a single person's guess: ``value_n``
+      absent or one, with an ``estimate`` basis. A lone judgement is a hypothesis,
+      not a measurement.
+    * ``sized`` — a number with a defensible basis: a market/pilot source, or a
+      sample of more than one person.
+    """
+    if getattr(outcome, "value_estimate", None) is None:
+        return "unsized"
+    basis = getattr(outcome, "value_basis", "estimate")
+    sample = getattr(outcome, "value_n", None)
+    if basis in ("market", "pilot"):
+        return "sized"
+    if sample is not None and sample > 1:
+        return "sized"
+    return "thin"
+
+
 def _find_unit_of_measure(text: str) -> str | None:
     lowered = text.lower()
     units = (
@@ -430,7 +466,11 @@ def evaluate_outcome_statement(statement: str) -> dict[str, Any]:
         checks.append({"id": "vague_terms", "ok": True, "message": "", "fix": ""})
 
     # Rule 8: solution nouns
-    solution_found = [noun for noun in _SOLUTION_NOUNS if f" {noun} " in padded]
+    solution_found = [
+        noun
+        for noun, pattern in zip(_SOLUTION_NOUNS, _SOLUTION_NOUN_PATTERNS, strict=True)
+        if pattern.search(lowered)
+    ]
     if solution_found:
         issues.append(
             f"Statement names a solution ({', '.join(solution_found)}), not a customer problem."
@@ -626,6 +666,13 @@ def assert_asked_before_scoring(
             "three or four of them and let the person answer before any number appears."
         )
     for answer in check.answers:
+        if not answer.strip():
+            # "" is a substring of every turn; without this guard a blank
+            # recorded answer would be "heard" everywhere and pass.
+            raise ScoreBeforeQuestionsError(
+                "A recorded answer is blank; record the words the person "
+                "actually said before the score."
+            )
         # Hearing is token containment, not substring containment: a blank
         # answer is a substring of everything, and "yes" hides inside
         # "Yesterday" -- neither was ever said. Verbatim phrases still match

@@ -30,9 +30,11 @@ gh pr view <n> --comments
 gh api "repos/{owner}/{repo}/pulls/<n>/files?per_page=100" --paginate --jq '.[].filename'
 ```
 
-Find the spec: the issue linked in the body, or a `docs/superpowers/plans/` or
-`specs/` entry. No spec anywhere is itself the first defect — state that in the
-body instead of inventing one.
+Find the spec: the issue linked in the body, the PR description itself, or a
+local untracked note under `.superpowers/`. No spec anywhere is itself the first
+defect — state that in the body instead of inventing one. If the PR diff commits
+files under `docs/superpowers/specs/`, `docs/superpowers/plans/`, or
+`.superpowers/`, remove them from the branch (see `docs/architecture/adr/0013-ephemeral-specs-stay-out-of-git.md`).
 
 Review comments are claims to verify, not gates to clear: turn each into a
 defect — file, line, expected, actual — fix the still-valid ones, and account

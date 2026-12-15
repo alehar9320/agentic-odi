@@ -24,10 +24,13 @@ import math
 import os
 import random
 import urllib.request
+import zlib
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
+
+from agentic_odi_connectors.models import validate_http_url
 
 DEFAULT_POOL_SIZE = 10
 DEFAULT_TIMEOUT = 30.0
@@ -124,6 +127,99 @@ def _transport_error_is_replayable(exc: httpx.TransportError, *, idempotent: boo
     return idempotent or isinstance(exc, PRE_SEND_TRANSPORT_ERRORS)
 
 
+#: Headers stripped on cross-origin redirects so credentials never leak to
+#: a different origin.
+SENSITIVE_REDIRECT_HEADERS = ("authorization", "cookie", "proxy-authorization", "x-api-key")
+
+
+def _url_origin(url: httpx.URL) -> tuple[str, str, int] | None:
+    """(scheme, host, effective port) for http(s) URLs, else ``None``."""
+    scheme = url.scheme.lower()
+    host = url.host.lower()
+    if scheme not in ("http", "https") or not host:
+        return None
+    port = url.port
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (scheme, host, port)
+
+
+async def _decompress_bounded(
+    response: httpx.Response,
+    *,
+    encoding: str,
+    url: str,
+    max_bytes: int,
+) -> bytes:
+    """Decompress a ``gzip`` or ``deflate`` stream without exceeding ``max_bytes``."""
+    if encoding == "gzip":
+        decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
+        raw_deflate_fallback = False
+    else:
+        decompressor = zlib.decompressobj()
+        raw_deflate_fallback = True
+
+    body = bytearray()
+    first_chunk = True
+    async for raw_chunk in response.aiter_raw():
+        if not raw_chunk:
+            continue
+        remaining = (max_bytes + 1) - len(body)
+        try:
+            decoded = decompressor.decompress(raw_chunk, max_length=remaining)
+        except zlib.error as exc:
+            if first_chunk and raw_deflate_fallback:
+                decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
+                try:
+                    decoded = decompressor.decompress(raw_chunk, max_length=remaining)
+                except zlib.error as inner_exc:
+                    raise httpx.DecodingError(str(inner_exc)) from inner_exc
+            else:
+                raise httpx.DecodingError(str(exc)) from exc
+        first_chunk = False
+        if len(body) + len(decoded) > max_bytes:
+            raise ValueError(f"response from {url} exceeds {max_bytes} bytes")
+        body.extend(decoded)
+
+    remaining = (max_bytes + 1) - len(body)
+    try:
+        flushed = decompressor.flush(remaining)
+    except zlib.error as exc:
+        raise httpx.DecodingError(str(exc)) from exc
+    if len(body) + len(flushed) > max_bytes:
+        raise ValueError(f"response from {url} exceeds {max_bytes} bytes")
+    body.extend(flushed)
+    return bytes(body)
+
+
+async def _read_bounded_response(response: httpx.Response, *, url: str, max_bytes: int) -> bytes:
+    """Read and decode a streamed response while bounding allocated bytes."""
+    if max_bytes < 0:
+        raise ValueError(f"max_bytes must be non-negative, got {max_bytes}")
+    if hasattr(response, "_content"):
+        # Eager test responses (e.g. httpx.Response(200, content=...)) already
+        # hold decoded bytes in ``_content`` and mark the raw stream consumed.
+        content = response._content
+        if len(content) > max_bytes:
+            raise ValueError(f"response from {url} exceeds {max_bytes} bytes")
+        return bytes(content)
+
+    encoding_header = response.headers.get("content-encoding", "")
+    encodings = [part.strip().lower() for part in encoding_header.split(",") if part.strip()]
+    if not encodings or encodings == ["identity"]:
+        body = bytearray()
+        async for chunk in response.aiter_raw():
+            if len(body) + len(chunk) > max_bytes:
+                raise ValueError(f"response from {url} exceeds {max_bytes} bytes")
+            body.extend(chunk)
+        return bytes(body)
+    if encodings == ["gzip"]:
+        return await _decompress_bounded(response, encoding="gzip", url=url, max_bytes=max_bytes)
+    if encodings == ["deflate"]:
+        return await _decompress_bounded(response, encoding="deflate", url=url, max_bytes=max_bytes)
+    raise ValueError(f"unsupported Content-Encoding {encoding_header!r} from {url}")
+
+
 class ConnectorHTTPClient:
     """An ``httpx.AsyncClient`` with a configured pool, timeout, and retries.
 
@@ -144,21 +240,18 @@ class ConnectorHTTPClient:
         self.timeout = timeout
         self.retries = retries
         self._sleep: Sleep = sleep if sleep is not None else asyncio.sleep
-        # ``_request`` owns every retry so the budget is spent once. If the
-        # transport retried too, each connection failure would be retried
-        # ``retries`` times by httpcore and then ``retries`` more times here,
-        # spending ``(retries + 1) ** 2`` attempts instead of ``retries + 1``.
+        # Leave ``transport=None`` when no test transport is injected so httpx
+        # preserves HTTP_PROXY / HTTPS_PROXY environment proxy discovery.
+        # ``_request`` / ``read_bytes`` own every retry; httpx's default
+        # AsyncHTTPTransport uses ``retries=0`` so attempts are never squared.
+        limits = httpx.Limits(
+            max_connections=pool_size,
+            max_keepalive_connections=pool_size,
+        )
         self.client = httpx.AsyncClient(
             timeout=httpx.Timeout(timeout),
-            transport=transport
-            if transport is not None
-            else httpx.AsyncHTTPTransport(
-                retries=0,
-                limits=httpx.Limits(
-                    max_connections=pool_size,
-                    max_keepalive_connections=pool_size,
-                ),
-            ),
+            limits=limits,
+            transport=transport,
         )
 
     async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
@@ -204,6 +297,85 @@ class ConnectorHTTPClient:
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
         return await self._request("POST", url, **kwargs)
 
+    async def read_bytes(
+        self,
+        method: str,
+        url: str,
+        *,
+        max_bytes: int,
+        follow_redirects: bool = True,
+        **kwargs: Any,
+    ) -> tuple[int, bytes]:
+        """Send one request and return its status and body.
+
+        The body is streamed and abandoned as soon as it exceeds ``max_bytes``,
+        including bounded decompression for ``gzip`` and ``deflate``, so an
+        endpoint that never ends or sends a compressed bomb cannot exhaust
+        memory. Retries follow the same budget and rules as :meth:`_request`,
+        covering eligible transport errors during both header send and body
+        iteration. When ``follow_redirects`` is true, HTTP(S) redirects are
+        followed with per-hop scheme validation and cross-origin credential
+        stripping.
+        """
+        replayable = _body_is_replayable(kwargs.get("content")) and _body_is_replayable(
+            kwargs.get("data")
+        )
+        validate_http_url(url)
+        request = self.client.build_request(method, url, **kwargs)
+        validate_http_url(str(request.url))
+        attempt = 0
+        redirects = 0
+        while True:
+            idempotent = request.method.upper() in IDEMPOTENT_METHODS
+            response: httpx.Response | None = None
+            retry_delay: float | None = None
+            try:
+                response = await self.client.send(request, stream=True)
+                if replayable and response.status_code in RETRY_STATUSES and attempt < self.retries:
+                    header_delay = _retry_after_seconds(response)
+                    retry_delay = (
+                        header_delay if header_delay is not None else _backoff_delay(attempt)
+                    )
+                elif follow_redirects and response.next_request is not None:
+                    if not _redirect_allowed(request.method, response.status_code):
+                        raise httpx.HTTPStatusError(
+                            f"Refusing to follow {response.status_code} redirect for "
+                            f"{request.method} request to {request.url}",
+                            request=request,
+                            response=response,
+                        )
+                    next_request = response.next_request
+                    if redirects >= self.client.max_redirects:
+                        raise httpx.TooManyRedirects(
+                            "Exceeded maximum allowed redirects.", request=request
+                        )
+                    validate_http_url(str(next_request.url))
+                    if _url_origin(next_request.url) != _url_origin(request.url):
+                        for header in SENSITIVE_REDIRECT_HEADERS:
+                            next_request.headers.pop(header, None)
+                    request = next_request
+                    redirects += 1
+                    continue
+                else:
+                    body = await _read_bounded_response(
+                        response, url=str(request.url), max_bytes=max_bytes
+                    )
+                    return response.status_code, body
+            except httpx.TransportError as exc:
+                if (
+                    not replayable
+                    or not _transport_error_is_replayable(exc, idempotent=idempotent)
+                    or attempt >= self.retries
+                ):
+                    raise
+                retry_delay = _backoff_delay(attempt)
+            finally:
+                if response is not None:
+                    await response.aclose()
+
+            await self._sleep(retry_delay)
+            attempt += 1
+
     async def aclose(self) -> None:
         await self.client.aclose()
 
@@ -228,6 +400,14 @@ def new_http_client() -> ConnectorHTTPClient:
     )
 
 
+def _redirect_allowed(method: str, status: int) -> bool:
+    """Whether ``urllib`` would have followed this method/status redirect."""
+    upper = method.upper()
+    return (status in (301, 302, 303, 307, 308) and upper in ("GET", "HEAD")) or (
+        status in (301, 302, 303) and upper == "POST"
+    )
+
+
 def _reject_incompatible_redirect(response: httpx.Response) -> None:
     """Refuse redirects the ``urllib`` fetchers this replaces refused.
 
@@ -238,17 +418,14 @@ def _reject_incompatible_redirect(response: httpx.Response) -> None:
     """
     if not response.has_redirect_location:
         return
-    method = response.request.method
-    status = response.status_code
-    allowed = (status in (301, 302, 303, 307, 308) and method in ("GET", "HEAD")) or (
-        status in (301, 302, 303) and method == "POST"
+    if _redirect_allowed(response.request.method, response.status_code):
+        return
+    raise httpx.HTTPStatusError(
+        f"Refusing to follow {response.status_code} redirect for {response.request.method} "
+        f"request to {response.request.url}",
+        request=response.request,
+        response=response,
     )
-    if not allowed:
-        raise httpx.HTTPStatusError(
-            f"Refusing to follow {status} redirect for {method} request to {response.request.url}",
-            request=response.request,
-            response=response,
-        )
 
 
 def _proxy_mounts(retries: int, limits: httpx.Limits) -> dict[str, httpx.BaseTransport]:
@@ -290,9 +467,8 @@ def _proxy_mounts(retries: int, limits: httpx.Limits) -> dict[str, httpx.BaseTra
 def new_sync_http_client(*, transport: httpx.BaseTransport | None = None) -> httpx.Client:
     """Build a synchronous client from the same environment variables.
 
-    The sync twin of :func:`new_http_client` for the fetch paths whose
-    callers are synchronous (the REST puller and the marketplace
-    fetcher). Same factory contract: the caller owns the client and
+    The sync twin of :func:`new_http_client` for synchronous fetch paths
+    (the marketplace fetcher). Same factory contract: the caller owns the client and
     closes it — ``with new_sync_http_client() as client:`` — and
     redirects are followed, as the ``urllib`` fetchers this replaces
     followed them (see :func:`_reject_incompatible_redirect` for the
