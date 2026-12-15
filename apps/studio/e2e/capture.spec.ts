@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { banners, lens, offlineNotice, openStudio, rail } from "./helpers";
+import { banners, lens, openCapture, openStudio, rail } from "./helpers";
 
 /**
  * Capturing an outcome by hand is the promise the Studio makes when no model
@@ -14,8 +14,9 @@ test.describe("capturing an outcome", () => {
   test("records an outcome and shows it in the landscape", async ({ page }) => {
     await openStudio(page);
 
-    // The offline notice offers a way into the capture panel.
-    await offlineNotice(page).getByRole("button", { name: "Capture an outcome" }).click();
+    // The palette opens the capture panel; nothing apologises for the missing
+    // model on the way in.
+    await openCapture(page);
 
     const panel = lens(page, "Add what you heard");
     await expect(panel).toBeVisible();
@@ -41,7 +42,7 @@ test.describe("capturing an outcome", () => {
 
   test("recomputes the opportunity score as the sliders move", async ({ page }) => {
     await openStudio(page);
-    await offlineNotice(page).getByRole("button", { name: "Capture an outcome" }).click();
+    await openCapture(page);
 
     const panel = lens(page, "Add what you heard");
     // The preview sentence is the panel's own readout: "Opportunity 13.5
@@ -63,7 +64,7 @@ test.describe("capturing an outcome", () => {
 
   test("marks a low-importance outcome as appropriately served", async ({ page }) => {
     await openStudio(page);
-    await offlineNotice(page).getByRole("button", { name: "Capture an outcome" }).click();
+    await openCapture(page);
 
     const panel = lens(page, "Add what you heard");
     await panel.getByLabel(/^Importance/).fill("4");
@@ -76,7 +77,7 @@ test.describe("capturing an outcome", () => {
 
   test("will not record an outcome without a statement", async ({ page }) => {
     await openStudio(page);
-    await offlineNotice(page).getByRole("button", { name: "Capture an outcome" }).click();
+    await openCapture(page);
 
     const panel = lens(page, "Add what you heard");
     // An outcome always belongs to a job, so the repository starts empty here.

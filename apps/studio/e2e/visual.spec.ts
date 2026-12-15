@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
-import { lens, openStudio, rail } from "./helpers";
+import { lens, openCapture, openStudio, rail } from "./helpers";
 import { MULTI_JOB, RECORD_JOB, seedCanvas } from "./visual/fixtures";
 
 /**
@@ -89,11 +89,7 @@ test.describe("the visual harness", () => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
         await openStudio(page);
-        await page
-          .locator(".banner")
-          .filter({ hasText: "Working by hand" })
-          .getByRole("button", { name: "Capture an outcome" })
-          .click();
+        await openCapture(page);
 
         await expect(
           lens(page, "Add what you heard"),

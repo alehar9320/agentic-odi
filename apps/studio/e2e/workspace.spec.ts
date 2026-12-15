@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { lens, offlineNotice, openStudio, rail, seedOutcomes } from "./helpers";
+import { lens, openStudio, rail, seedOutcomes } from "./helpers";
 
 /**
  * The Studio is a single surface with views that open beside the
@@ -110,11 +110,12 @@ test.describe("the workspace", () => {
     await expect(settings.getByLabel("MCP server URL")).toBeVisible();
   });
 
-  test("says so when no model is reachable", async ({ page }) => {
+  test("does not announce a missing model as an outage", async ({ page }) => {
     await openStudio(page);
 
-    // No model is reachable during the test run, so the bar says so.
+    // No model is reachable during the test run, and that is a supported state:
+    // the bar says which mode the studio is in, and nothing above it apologises.
     await expect(page.getByRole("button", { name: /Model status: Local mode/i })).toBeVisible();
-    await expect(offlineNotice(page)).toBeVisible();
+    await expect(page.locator(".banner")).toHaveCount(0);
   });
 });

@@ -19,6 +19,7 @@ import { LeftDrawer } from "./components/layout/LeftDrawer";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
+import { SearchBox } from "./components/search/SearchBox";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
 const WorkspaceStage = lazy(() =>
   import("./components/workspace/WorkspaceStage").then((m) => ({ default: m.WorkspaceStage })),
@@ -416,6 +417,7 @@ function StudioShell() {
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <ConnectorSuggestionModal />
+      <SearchBox />
     </div>
   );
 }

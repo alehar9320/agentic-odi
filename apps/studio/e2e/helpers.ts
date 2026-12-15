@@ -58,13 +58,23 @@ const SUGGESTION_SETTLE_MS = 2_000;
  *
  * A fresh studio with no connectors also offers one in a modal. That is real
  * product behavior, so it is dismissed the way a user would.
+ *
+ * `keepFirstRunDoor` leaves the stage's "start with you and your team" offer
+ * standing, for a test that has to finish the context wizard itself. The
+ * `firstRunWizard:off` flag still applies, so nothing auto-opens over it.
  */
-export async function openStudio(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    window.localStorage.setItem("studio.setupDismissed", "1");
+export async function openStudio(
+  page: Page,
+  options: { keepFirstRunDoor?: boolean } = {},
+): Promise<void> {
+  const dismissSetup = !options.keepFirstRunDoor;
+  await page.addInitScript((dismiss) => {
+    if (dismiss) {
+      window.localStorage.setItem("studio.setupDismissed", "1");
+    }
     window.localStorage.setItem("studio.layout.leftDrawerOpen", "true");
     window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
-  });
+  }, dismissSetup);
   await page.goto("/?flags=firstRunWizard:off,guidedTour:off");
   await waitForStudioReady(page);
 }
@@ -203,12 +213,23 @@ export function banners(page: Page) {
     .filter({ has: page.getByRole("button") });
 }
 
+/** Run one composer command, e.g. `/capture`, from the command palette. */
+export async function runCommand(page: Page, command: string): Promise<void> {
+  const composer = page.getByRole("textbox", { name: COMPOSER });
+  await composer.fill(command);
+  await composer.press("Enter");
+}
+
 /**
- * The offline notice, which offers the by-hand routes when no model is
- * reachable.
+ * Open the Capture-by-hand panel from the composer's command palette.
+ *
+ * The strip that used to offer this button was deleted with #507: a studio with
+ * no model is working, not failing, so a supported state raises no notice. The
+ * palette is the door that exists on an empty repository, where the rail does
+ * not render yet.
  */
-export function offlineNotice(page: Page) {
-  return banners(page).filter({ hasText: "Working by hand" });
+export async function openCapture(page: Page): Promise<void> {
+  await runCommand(page, "/capture");
 }
 
 /** Send a message through the composer and wait for the reply to land. */

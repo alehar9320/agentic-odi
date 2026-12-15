@@ -46,13 +46,42 @@ NON_SENSITIVE_KEYS = frozenset(
 )
 
 
+def _canonical_key(key: str) -> str:
+    """Lowercase alphanumeric-only form: `x-api-key` and `apiKey` both collapse.
+
+    Separators (`-`, `_`, spaces, dots) carry no meaning in a key name, so
+    they are dropped before matching; camelCase collapses because
+    lowercasing removes the boundary that mattered.
+    """
+    return "".join(ch for ch in key.lower() if "a" <= ch <= "z" or "0" <= ch <= "9")
+
+
+_NON_SENSITIVE_CANONICAL = frozenset(_canonical_key(name) for name in NON_SENSITIVE_KEYS)
+_SENSITIVE_CANONICAL = frozenset(_canonical_key(name) for name in SENSITIVE_KEYS)
+
+#: Substrings of the canonical form that mark a key as carrying a secret or
+#: a customer's words, whatever spelling or separator the caller used.
+_SENSITIVE_MARKERS = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "apikey",
+    "credential",
+    "authorization",
+    "bearer",
+    "quote",
+    "transcript",
+)
+
+
 def _is_sensitive(key: str) -> bool:
-    lowered = key.lower()
-    if lowered in NON_SENSITIVE_KEYS:
+    canonical = _canonical_key(key)
+    if canonical in _NON_SENSITIVE_CANONICAL:
         return False
-    if lowered in SENSITIVE_KEYS:
+    if canonical in _SENSITIVE_CANONICAL:
         return True
-    return any(marker in lowered for marker in ("token", "secret", "password", "api_key"))
+    return any(marker in canonical for marker in _SENSITIVE_MARKERS)
 
 
 #: Recurse no deeper than this. A cycle cannot enter through JSON, but a caller
