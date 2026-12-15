@@ -4,6 +4,9 @@
  * One entry per kind, and a new banner is an entry here plus a `raise()` call —
  * never a new component and never a new CSS class. This file is the single
  * source of truth for a banner's severity, life, dock, and default copy.
+ *
+ * A state the studio supports without notice has no entry here: a studio with no
+ * model chosen is the product working, so it never gets a strip (#507).
  */
 
 import type { Banner, BannerDefaults, BannerKind, BannerSeverity, BannerSpec } from "./types";
@@ -24,19 +27,6 @@ export const BANNER_CATALOG: Record<BannerKind, BannerDefaults> = {
       { label: "Start the sidecar", action: "open-setup", tone: "ghost" },
     ],
   },
-  "model-offline": {
-    severity: "warning",
-    life: "persistent",
-    dock: "top",
-    title: "Working by hand.",
-    body: "No model is reachable, so the assistant is paused. Every change still writes to your ODI repository.",
-    dismissible: false,
-    actions: [
-      { label: "Capture an outcome", action: "open-capture", tone: "ghost" },
-      { label: "Map the job", action: "open-jobmap", tone: "ghost" },
-      { label: "Set your context", action: "open-setup", tone: "ghost" },
-    ],
-  },
   "offline": {
     severity: "info",
     life: "persistent",
@@ -47,28 +37,31 @@ export const BANNER_CATALOG: Record<BannerKind, BannerDefaults> = {
   },
   "app-update-ready": {
     severity: "info",
-    life: "persistent",
-    dock: "top",
-    title: "A new version of the Studio is ready.",
-    body: "Reload to use it. Your conversation is saved on this device.",
+    life: "transient",
+    dock: "corner",
+    durationMs: 8_000,
+    title: "Update ready",
+    body: "Refresh when you're ready.",
     dismissible: true,
-    actions: [{ label: "Reload for the new version", action: "reload-app", tone: "primary" }],
+    actions: [{ label: "Refresh", action: "reload-app", tone: "primary" }],
   },
   "update-available": {
     severity: "info",
-    life: "persistent",
-    dock: "top",
-    title: "An update is ready to download.",
-    body: "A newer version of the desktop build is available.",
+    life: "transient",
+    dock: "corner",
+    durationMs: 8_000,
+    title: "Update available",
+    body: "A newer version of Studio is available.",
     dismissible: true,
     actions: [{ label: "Install", action: "install-update", tone: "primary" }],
   },
   "update-ready": {
-    severity: "success",
-    life: "persistent",
-    dock: "top",
-    title: "Update installed.",
-    body: "Restart to finish the update.",
+    severity: "info",
+    life: "transient",
+    dock: "corner",
+    durationMs: 8_000,
+    title: "Update ready",
+    body: "Restart to apply, or it will update next time you open Studio.",
     dismissible: true,
     actions: [{ label: "Restart", action: "restart", tone: "primary" }],
   },
@@ -78,6 +71,23 @@ export const BANNER_CATALOG: Record<BannerKind, BannerDefaults> = {
     dock: "top",
     title: "That write was rejected.",
     body: "The change was not saved. Nothing was written to your ODI repository.",
+    dismissible: true,
+  },
+  "storage-full": {
+    severity: "critical",
+    life: "persistent",
+    dock: "top",
+    title: "This browser is out of space for this site.",
+    body: "Your existing work is safe — export it, or free space and try again.",
+    dismissible: true,
+    actions: [{ label: "Export", action: "export-workspace", tone: "primary" }],
+  },
+  "model-key-unsaved": {
+    severity: "warning",
+    life: "persistent",
+    dock: "top",
+    title: "Your saved API key could not be moved to the sidecar.",
+    body: "The key is still on this device and nothing was lost. Retry once the sidecar is running.",
     dismissible: true,
   },
   info: {

@@ -470,3 +470,21 @@ def test_repl_sends_nudge_when_llm_not_connected() -> None:
     # The messages list should be unchanged (nudge doesn't add to history)
     assert len(session.messages) == 1
     assert session.messages[0]["role"] == "system"
+
+
+def test_run_chat_refreshes_journey_state_after_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def fake_load(backend: Any) -> None:
+        calls.append("load")
+        return None
+
+    monkeypatch.setattr("agentic_odi_cli.chat_autocomplete.load_journey_state", fake_load)
+    _install(monkeypatch, streams=[_FakeStream([_chunk("hi")])], inputs=["hello", "/exit"])
+
+    exit_code = asyncio.run(chat._run_chat(_config()))
+
+    assert exit_code == 0
+    assert len(calls) == 2
