@@ -648,11 +648,7 @@ describe("LeftDrawer", () => {
   it("clicking Keyboard shortcuts in the Studio menu calls onShortcuts", async () => {
     const onShortcuts = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext() as never);
-    render(
-      <StudioRuntimeProvider>
-        <LeftDrawer open isMobile={false} onClose={() => {}} onHome={() => {}} onNew={() => {}} onChangelog={() => {}} onShortcuts={onShortcuts} />
-      </StudioRuntimeProvider>,
-    );
+    renderDrawer({ onShortcuts });
 
     const menu = await openStudioMenu();
     fireEvent.click(within(menu).getByRole("menuitem", { name: /keyboard shortcuts/i }));
