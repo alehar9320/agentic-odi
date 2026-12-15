@@ -47,6 +47,7 @@ import {
   fetchConfig,
   fetchConnectorCatalog,
   fetchConnectors,
+  fetchActiveConversationId,
   fetchConversationTree,
   fetchFeatured,
   fetchLatestConversation,
@@ -69,6 +70,7 @@ import {
   renameConversation as apiRenameConversation,
   scoreOutcomes as apiScoreOutcomes,
   setConversationHead as apiSetConversationHead,
+  setActiveConversationId as apiSetActiveConversationId,
   saveModelKey as apiSaveModelKey,
   streamChat,
   subscribeStorageFull,
@@ -88,6 +90,7 @@ import { getStudioBff } from "../bff";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
+import { LOCAL_BOARD_NOTE, isBrowserCanvas } from "../lib/canvasProvenance";
 import { isOnline } from "../lib/onlineStatus";
 import {
   PROBE_SETTINGS_DEBOUNCE_MS,
@@ -103,7 +106,9 @@ import {
 } from "./probeBreaker";
 import {
   clearSession,
+  loadConversationId,
   loadSession,
+  saveConversationId,
   saveSession,
   SESSION_SCHEMA_VERSION,
   type StudioSession,
@@ -412,6 +417,8 @@ export interface StudioContextValue {
   canvasState: CanvasState;
   /** The failure behind `canvasState.kind === "error"`, if any. */
   canvasError: StudioError | null;
+  /** True when the board lives in this browser and no server holds a copy. */
+  boardStoredLocally: boolean;
   refreshCanvas: () => Promise<void>;
   llmHealth: { healthy: boolean | null; message: string };
   /**
@@ -689,6 +696,13 @@ export interface StudioContextValue {
   /** The evidence record a citation chip asked the Evidence lens to show. */
   focusedEvidenceId: string | null;
   focusEvidence: (evidenceId: string) => void;
+  /** The observation the search box asked the memory lens to show. */
+  focusedObservationId: string | null;
+  focusObservation: (observationId: string) => void;
+  /** Whether the one search box is on screen. */
+  searchOpen: boolean;
+  openSearch: () => void;
+  closeSearch: () => void;
 }
 
 /**
@@ -853,6 +867,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     return cached ? { kind: "loading", data: cached } : { kind: "loading", data: null };
   });
   const [canvasCached, setCanvasCached] = useState(() => loadCanvasCache() !== null);
+  // Which store is keeping this board. On the hosted studio nothing else holds
+  // a copy, so a receipt that just says "saved" promises a server that isn't
+  // there — and a person who next opens the studio somewhere else reads it as
+  // their work going missing.
+  const boardStoredLocally = isBrowserCanvas(canvasState.data);
   const [llmHealth, setLlmHealth] = useState<{ healthy: boolean | null; message: string }>({
     healthy: null,
     message: "Health not checked yet.",
@@ -894,6 +913,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       ? currentRoute.threadId
       : null,
   );
+  const persistedConversation = useRef<string | null>(null);
+  useEffect(() => {
+    if (conversationId === persistedConversation.current) return;
+    persistedConversation.current = conversationId;
+    saveConversationId(conversationId);
+    void apiSetActiveConversationId(conversationId).catch(() => undefined);
+  }, [conversationId]);
   // Starts true: boot has not yet read the store. It settles to false once the
   // latest conversation has been looked for, whether or not one was found.
   const [threadRestoring, setThreadRestoring] = useState(true);
@@ -984,6 +1010,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [customizeOpen, setCustomizeOpen] = useState(
     initialRoute.name === "customize" || initialRoute.name === "customizeListing",
   );
+  const [focusedObservationId, setFocusedObservationId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [customizeTarget, setCustomizeTarget] = useState<CustomizeTarget | null>(null);
   const [marketplace, setMarketplace] = useState<MarketplaceSearch | null>(null);
   const [marketplaceError, setMarketplaceError] = useState<StudioError | null>(null);
@@ -1880,13 +1908,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     async (payload: Omit<AddStepPayload, "mcp_url">) => {
       try {
         const step = await apiAddStep({ ...payload, mcp_url: settings.mcp_url });
-        pushToast("success", receiptFor(step, "Step added to Job Map!"));
+        pushToast(
+          "success",
+          receiptFor(
+            step,
+            boardStoredLocally
+              ? `Step added to your board. ${LOCAL_BOARD_NOTE}`
+              : "Step added to Job Map!",
+          ),
+        );
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Error adding step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, boardStoredLocally],
   );
 
   const addOutcome = useCallback(
@@ -1896,20 +1932,36 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // transport failure does not travel up: the write is queued locally and
       // the receipt says where it lives.
       const outcome = await apiAddOutcome({ ...payload, mcp_url: settings.mcp_url });
-      pushToast("success", receiptFor(outcome, "Outcome captured successfully!"));
+      pushToast(
+        "success",
+        receiptFor(
+          outcome,
+          boardStoredLocally
+            ? `Outcome captured. ${LOCAL_BOARD_NOTE}`
+            : "Outcome captured successfully!",
+        ),
+      );
       await refreshCanvas();
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally],
   );
 
   const createJob = useCallback(
     async (payload: { name: string; description?: string }): Promise<string | null> => {
       const job = await apiCreateJob({ ...payload, mcp_url: settings.mcp_url });
-      pushToast("success", receiptFor(job, `Job created: ${payload.name}`));
+      pushToast(
+        "success",
+        receiptFor(
+          job,
+          boardStoredLocally
+            ? `Job created: ${payload.name}. ${LOCAL_BOARD_NOTE}`
+            : `Job created: ${payload.name}`,
+        ),
+      );
       await refreshCanvas();
       return job.id ?? null;
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally],
   );
 
   const updateJob = useCallback(
@@ -2161,6 +2213,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const clearFocus = useCallback(() => {
     setFocusedSubject(null);
     clearSession();
+    void apiSetActiveConversationId(null).catch(() => undefined);
   }, []);
 
   /**
@@ -2206,6 +2259,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [conversationId, navigateTo, openPanel],
   );
+
+  /**
+   * A search hit opens the record it names, focused in the lens that owns it.
+   * The Evidence lens scrolls to its row; memory gets the same one-shot focus so
+   * a hit is never just "opened" and left for the person to find again.
+   */
+  const focusObservation = useCallback(
+    (observationId: string) => {
+      setFocusedObservationId(observationId);
+      openPanel("memory");
+    },
+    [openPanel],
+  );
+
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   /**
    * Where the chip's promise came from: open the lens holding the record the
@@ -3109,6 +3178,19 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    */
   const deleteConversation = useCallback(
     async (targetId: string) => {
+      const wasOpen = targetId === conversationId;
+      if (wasOpen) {
+        // Stop the reply before the delete is asked for, not after it answers:
+        // a turn that arrives while the sidecar is deleting would be appended
+        // to a conversation that is about to be gone.
+        openRequestIdRef.current += 1;
+        abortRef.current?.abort();
+        abortRef.current = null;
+        turnQueueRef.current?.clear();
+        setStreaming(false);
+        setThinkingPhase(null);
+        setOfflineReplyFor(null);
+      }
       try {
         await apiDeleteConversation(targetId);
       } catch (error) {
@@ -3117,14 +3199,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         pushToast("error", "I couldn't delete that conversation.");
         return false;
       }
-      if (targetId === conversationId) {
-        openRequestIdRef.current += 1;
-        abortRef.current?.abort();
-        abortRef.current = null;
-        turnQueueRef.current?.clear();
-        setStreaming(false);
-        setThinkingPhase(null);
-        setOfflineReplyFor(null);
+      if (wasOpen) {
         setToolActivity([]);
         setMessages([]);
         setConversationId(null);
@@ -3216,6 +3291,33 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       void refreshCanvas();
       void refreshMemory();
       void refreshConversations();
+      let storedId = await fetchActiveConversationId().catch(() => null);
+      storedId ??= loadConversationId();
+      if (cancelled || restoreAbandoned.current) {
+        return;
+      }
+      if (storedId) {
+        try {
+          const tree = await fetchConversationTree(storedId);
+          if (cancelled || restoreAbandoned.current) {
+            return;
+          }
+          setConversationId(tree.conversation.id);
+          setMessages(turnsToMessages(tree.messages, tree.head_id));
+          saveConversationId(tree.conversation.id);
+          void apiSetActiveConversationId(tree.conversation.id).catch(() => undefined);
+          window.clearTimeout(restoreTimer);
+          setThreadRestoring(false);
+          return;
+        } catch {
+          // The preference can outlive its conversation after a data reset.
+          saveConversationId(null);
+          void apiSetActiveConversationId(null).catch(() => undefined);
+          if (cancelled || restoreAbandoned.current) {
+            return;
+          }
+        }
+      }
       const { conversation } = await fetchLatestConversation();
       if (cancelled || restoreAbandoned.current) {
         return;
@@ -3573,6 +3675,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      boardStoredLocally,
       llmHealth,
       probeRetry,
       models,
@@ -3689,9 +3792,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       drawerOpen: regions.drawerOpen,
       toggleDrawer: regions.toggleDrawer,
       collapsed: regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     }),
     [
       settings,
+      boardStoredLocally,
       saveSettings,
       displayName,
       setDisplayName,
@@ -3833,6 +3942,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       regions.drawerOpen,
       regions.toggleDrawer,
       regions.collapsed,
+      focusedObservationId,
+      focusObservation,
+      searchOpen,
+      openSearch,
+      closeSearch,
     ],
   );
 

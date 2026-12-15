@@ -13,6 +13,7 @@ import { beforeEach, describe, it, vi } from "vitest";
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { StudioRuntimeProvider } from "../assistant/StudioRuntime";
+import { SettingsProvider } from "../state/settings/SettingsContext";
 import { BriefLens } from "../components/brief/BriefLens";
 import { CatchUpFeed } from "../components/notifications/CatchUpFeed";
 import { JobMap } from "../components/canvas/JobMap";
@@ -24,6 +25,7 @@ import { LeftDrawer } from "../components/layout/LeftDrawer";
 import { ShellBar } from "../components/layout/ShellBar";
 import { SettingsPanel } from "../components/SettingsPanel";
 import { WorkspacePanel } from "../components/workspace/WorkspacePanel";
+import { SearchBox } from "../components/search/SearchBox";
 import { FirstRunWizard } from "../onboarding/FirstRunWizard";
 import { OnboardingProvider } from "../onboarding/OnboardingProvider";
 import { useOnboarding } from "../onboarding/context";
@@ -131,6 +133,13 @@ const state = vi.hoisted(() => ({
   probeRetry: { state: "closed", retryInMs: 0 },
   connectorSuggestions: [] as string[],
   dismissConnectorSuggestion: vi.fn(),
+  // Search (#539)
+  searchOpen: false,
+  openSearch: vi.fn(),
+  closeSearch: vi.fn(),
+  focusSubject: vi.fn(),
+  focusEvidence: vi.fn(),
+  focusObservation: vi.fn(),
 }));
 
 vi.mock("../state/StudioContext", () => ({
@@ -205,7 +214,9 @@ function Surface({ children }: { children: React.ReactNode }) {
 function renderWithUpdates(ui: React.ReactNode) {
   return render(
     <UpdateProvider service={updateService}>
-      <OnboardingProvider enabled={false}>{ui}</OnboardingProvider>
+      <OnboardingProvider enabled={false}>
+        <SettingsProvider>{ui}</SettingsProvider>
+      </OnboardingProvider>
     </UpdateProvider>,
   );
 }
@@ -431,7 +442,8 @@ describe("axe sweep", () => {
     rerender(
       <UpdateProvider service={updateService}>
         <OnboardingProvider enabled={false}>
-          <StudioRuntimeProvider>
+          <SettingsProvider>
+            <StudioRuntimeProvider>
             <div className="shell">
               <LeftDrawer
                 open
@@ -453,11 +465,50 @@ describe("axe sweep", () => {
                 </Surface>
               </div>
             </div>
-          </StudioRuntimeProvider>
+            </StudioRuntimeProvider>
+          </SettingsProvider>
         </OnboardingProvider>
       </UpdateProvider>,
     );
 
     await expectAccessible(container);
+  });
+
+  it("passes the search overlay with grouped hits", async () => {
+    state.canvas = { ...canvasData, source: "local" };
+    state.memory = [
+      {
+        id: "obs-1",
+        kind: "constraint",
+        category: "constraint",
+        text: "We cannot sync secrets until the quarter closes.",
+        data: {},
+        status: "confirmed",
+        confidence: 0.9,
+        source_turn: 1,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ];
+    state.searchOpen = true;
+
+    const { container } = renderWithUpdates(
+      <Surface>
+        <SearchBox />
+      </Surface>,
+    );
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search everything" }), {
+      target: { value: "secrets" },
+    });
+    // Let the 250 ms debounce settle so the grouped list is on screen.
+    await waitFor(() =>
+      expect(screen.getByRole("group", { name: "Desired outcomes" })).toBeInTheDocument(),
+    );
+
+    await expectAccessible(container);
+
+    state.searchOpen = false;
+    state.memory = [];
   });
 });

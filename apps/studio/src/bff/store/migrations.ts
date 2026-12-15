@@ -37,6 +37,7 @@ export interface IdentityBackfillState {
 
 export type MetaValue =
   | number
+  | string
   | DrainLease
   | IdentityBackfillState
   // The non-extractable wrapping key for browser-held secrets (#1285).

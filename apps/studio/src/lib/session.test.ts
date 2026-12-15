@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SESSION_KEY, SESSION_SCHEMA_VERSION, clearSession, loadSession, saveSession } from "./session";
+import { CONVERSATION_KEY, SESSION_KEY, SESSION_SCHEMA_VERSION, clearSession, loadConversationId, loadSession, saveConversationId, saveSession } from "./session";
 
 function installStorage(storage: Storage | null): () => void {
   const previous = Object.getOwnPropertyDescriptor(window, "localStorage");
@@ -102,9 +102,20 @@ describe("studio session", () => {
       outcome_id: null,
     });
 
+    saveConversationId("conversation-1");
+
     clearSession();
 
     expect(loadSession()).toBeNull();
+    expect(loadConversationId()).toBeNull();
+  });
+
+  it("round-trips the active conversation id and ignores blanks", () => {
+    saveConversationId(" conversation-1 ");
+    expect(loadConversationId()).toBe(" conversation-1 ");
+
+    localStorage.setItem(CONVERSATION_KEY, "  ");
+    expect(loadConversationId()).toBeNull();
   });
 
   describe("when storage is unavailable", () => {
