@@ -135,7 +135,7 @@ def migrate_legacy_config_files() -> list[Path]:
     for name in (BASELINE_FILE_NAME, LLM_PROFILE_FILE_NAME):
         source = legacy / name
         target = current / name
-        if not source.is_file() or target.exists():
+        if not source.is_file() or target.exists() or target.is_symlink():
             continue
         try:
             current.mkdir(parents=True, exist_ok=True)

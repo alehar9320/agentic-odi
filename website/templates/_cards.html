@@ -1,5 +1,5 @@
 {#
-  The fifteen ODI cards the agent may compose, rendered as the shipped catalog
+  The sixteen ODI cards the agent may compose, rendered as the shipped catalog
   The ten ODI cards the agent may compose, rendered as the shipped catalog
   renders them. These are the agent's closed catalog — a stable contract —
   not the Studio's canvas view names, which are in flux.
@@ -68,6 +68,38 @@
     </li>
     {% endfor %}
   </ol>
+</article>
+{% endmacro %}
+
+{% macro theme_tree(data) %}
+<article class="surface" data-surface="theme-tree">
+  <div class="surface__head">
+    <span class="surface__id">{{ data.title | default("Theme tree") }}</span>
+    <span class="pill">{{ data.themes | length }} themes</span>
+  </div>
+  <ul class="themmtree">
+    {% for row in data.themes %}
+    <li class="themmtree__row{% if row.get('parent_id') %} themmtree__row--child{% endif %}">
+      <span class="themmtree__name">{{ row.name }}</span>
+      <span class="themmtree__counts">
+        <span>{{ row.outcomes }} outcome{{ "" if row.outcomes == 1 else "s" }}</span>
+        <span aria-hidden="true">·</span>
+        <span>{{ row.measured }} measured</span>
+      </span>
+      <span class="themmtree__top">
+        {%- if row.top_opportunity is defined and row.top_opportunity is not none -%}
+          Top {{ row.top_opportunity }}
+        {%- elif not row.outcomes -%}
+          No outcomes yet
+        {%- elif not row.measured -%}
+          Nothing measured yet
+        {%- else -%}
+          No top recorded
+        {%- endif -%}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
 </article>
 {% endmacro %}
 
@@ -308,6 +340,26 @@
   has a macro above; anything unknown falls back to nothing rather than
   rendering a broken card.
 #}
+{% macro batch_scoring(data) %}
+<article class="surface" data-surface="batch-scoring">
+  <div class="surface__head">
+    <span class="surface__id">Scoring pass</span>
+    <span class="pill pill--accent">1 / {{ data.outcomes | length }}</span>
+  </div>
+  {% set first = data.outcomes[0] %}
+  <p class="surface__statement">{{ first.statement }}</p>
+  <div class="surface__scores">
+    <span>Importance {{ first.importance | default("—") }}</span>
+    <span aria-hidden="true">·</span>
+    <span>Satisfaction {{ first.satisfaction | default("—") }}</span>
+  </div>
+  {% if first.quote %}
+  <blockquote class="evidence__quote">{{ first.quote }}</blockquote>
+  {% endif %}
+  <p class="evidence__meta">One outcome at a time; progress moves only on a real write.</p>
+</article>
+{% endmacro %}
+
 {% macro candidate_queue(data) %}
 <article class="surface" data-surface="candidate-queue">
   <div class="surface__head">
@@ -341,10 +393,23 @@
 </article>
 {% endmacro %}
 
+{% macro decision_memo(data) %}
+<article class="surface" data-surface="decision-memo">
+  <div class="surface__head">
+    <span class="surface__id">Decision memo</span>
+    {% if data.schema_version %}<span class="pill pill--accent">Schema v{{ data.schema_version }}</span>{% endif %}
+  </div>
+  <p class="surface__statement">{{ data.title }}</p>
+  {% if data.source %}<p class="evidence__meta">Source: {{ data.source }}</p>{% endif %}
+  <p class="evidence__meta">A missing measurement is omitted with its reason, never rendered as zero.</p>
+</article>
+{% endmacro %}
+
 {% macro render_card(card) %}
   {% if card.type == "outcome-card" %}{{ outcome_card(card.data) }}
   {% elif card.type == "opportunity-board" %}{{ opportunity_board(card.data) }}
   {% elif card.type == "job-map" %}{{ job_map(card.data) }}
+  {% elif card.type == "theme-tree" %}{{ theme_tree(card.data) }}
   {% elif card.type == "impact-simulation" %}{{ impact_simulation(card.data) }}
   {% elif card.type == "evidence-quote" %}{{ evidence_quote(card.data) }}
   {% elif card.type == "opportunity-thesis" %}{{ opportunity_thesis(card.data) }}
@@ -359,5 +424,7 @@
   {% elif card.type == "segment-card" %}{{ segment_card(card.data) }}
   {% elif card.type == "candidate-queue" %}{{ candidate_queue(card.data) }}
   {% elif card.type == "finding-card" %}{{ finding_card(card.data) }}
+  {% elif card.type == "batch-scoring" %}{{ batch_scoring(card.data) }}
+  {% elif card.type == "decision-memo" %}{{ decision_memo(card.data) }}
   {% endif %}
 {% endmacro %}

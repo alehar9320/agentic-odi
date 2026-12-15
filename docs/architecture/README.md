@@ -126,7 +126,7 @@ a change.
 - `packages/connectors` also depends on no workspace package: it defines its own
   `EvidenceDraft` rather than importing `core`'s `Evidence`. Whether that
   separation is deliberate is an open question, recorded in
-  [the architecture critique](../superpowers/specs/2026-10-31-architecture-critique-design.md).
+  [the architecture critique](architecture-critique-2026-10-31.md).
 - Every runnable app may depend on `core`; none of them imports another app.
 - The React SPA only talks to `apps/studio-api` over `/api`; it never calls MCP or the LLM directly.
 - The SPA's conversation runtime is assistant-ui, bound to the Studio's own
@@ -147,12 +147,18 @@ persistence group, which may not call the service door":
 | Group | Modules | Rule |
 |---|---|---|
 | **domain** | `models.py`, `evaluation.py`, `autocomplete.py`, `mapping.py`, `corpus.py`, `transcript.py`, `extraction.py`, `similarity.py`, `schedule.py`, `traceability.py`, `freshness.py` | The vocabulary: what a job, an outcome, a segment, a score *is*. `autocomplete.py` predicts the next ODI sentence from the journey stage and the stored names, with no model call, so the Studio and CLI ghost text share one rule engine. `freshness.py` says whether a derived verdict was computed from the store's current revision, so a stale one never reads as today's answer. `extraction.py` proposes outcome candidates from one quote through a swappable extractor, and `similarity.py` is the normaliser both sides of that comparison use. `traceability.py` reads the links an outcome carries and reports the three failures — orphans, unfunded objectives, drift. May import domain and `errors.py`; must not import persistence, methodology, or the rest of contract. |
-| **persistence** | `repository.py`, `sqlite_repository.py`, `intent_store.py`, `events.py`, `funnel.py`, `factory.py`, `integrity.py`, `recovery.py`, `migrations.py`, `paths.py` | Stores what the other groups decide, and keeps the file it stores in readable — `integrity.py` gates a boot on a damaged store, `recovery.py` names the backup to restore, `migrations.py` is the numbered schema ledger both SQLite files run, `funnel.py` appends the five onboarding counters to the same log and reads them back, `paths.py` is the one place the two database files are resolved, so the CLI, the Studio sidecar, and the recovery helpers all agree on where they live. May import domain and `errors.py`; **must not import methodology** — the one rule a test enforces (`test_persistence_imports_no_methodology` in `tests/test_architecture.py`). |
-| **methodology** | `services.py`, `segmentation.py`, `strategy.py`, `router.py`, `messages.py`, `steve_jobs.py`, `brief.py`, `compare.py`, `decision_review.py`, `history.py`, `roadmap.py`, `segment_profile.py` | The ODI stages and the LLM path. `services.py` owns the service door every caller enters through; may import domain, persistence, and contract. |
+| **persistence** | `repository.py`, `sqlite_repository.py`, `intent_store.py`, `events.py`, `funnel.py`, `factory.py`, `integrity.py`, `recovery.py`, `migrations.py`, `paths.py`, `query.py`, `theme_tree.py` | Stores what the other groups decide, and keeps the file it stores in readable — `integrity.py` gates a boot on a damaged store, `recovery.py` names the backup to restore, `migrations.py` is the numbered schema ledger both SQLite files run, `funnel.py` appends the five onboarding counters to the same log and reads them back, `paths.py` is the one place the two database files are resolved, so the CLI, the Studio sidecar, and the recovery helpers all agree on where they live. `query.py` answers which outcomes match a filter and `theme_tree.py` how many a branch of the theme tree holds, both walking ids the store already has rather than a copy of its own. May import domain and `errors.py`; **must not import methodology** — the one rule a test enforces (`test_persistence_imports_no_methodology` in `tests/test_architecture.py`). |
+| **methodology** | `services.py`, `segmentation.py`, `strategy.py`, `router.py`, `messages.py`, `steve_jobs.py`, `brief.py`, `memo.py`, `compare.py`, `decision_review.py`, `history.py`, `roadmap.py`, `segment_profile.py`, `outcome_import.py` | The ODI stages and the LLM path. `services.py` owns the service door every caller enters through; `outcome_import.py` reads a spreadsheet and walks that door one row at a time, so it owns no store and no second set of rules. May import domain, persistence, and contract. |
 | **contract** | `contract.py`, `errors.py`, `remote.py`, `schema.py`, `connection.py`, `consent.py`, `logging.py`, `settings.py` | The MCP wire protocol, enforced against the live registry by `tests/contract/test_mcp_contract.py`. May be imported by anything; imports no persistence and no methodology. `logging.py` is the one logging configuration every entrypoint calls; it is here because anything may import it and it imports nothing from the package. `settings.py` declares every `AGENTIC_ODI_*` variable once, as a field with an alias, and fails fast on a value it cannot parse; `docs/reference/configuration.md` is its register. |
 
 `errors.py` is the exception hierarchy the whole package raises, so it is the one
 module any group may import.
+
+`packages/core` ships one optional extra, `xlsx`, and it buys exactly one thing: the workbook
+reader in `outcome_import.py`. `openpyxl` is imported inside `read_xlsx_rows` and nowhere else in
+the distribution, because a module-level import would make `agentic_odi_core` unimportable without
+a spreadsheet library — and no gate would notice, since the architecture test reads only each
+member's `[project] dependencies` block, where an extra is invisible.
 
 Two things this does not claim. It is not a package boundary — all four groups
 share the `agentic_odi_core` namespace, and moving a file is out of scope for the
@@ -185,10 +191,11 @@ module belongs to no group, which is how the table above would rot.
   data is only made durable and portable in format.
 - `build_repository()` chooses SQLite by default and `InMemoryRepository` when `AGENTIC_ODI_DB=:memory:`, which is what tests use.
 - `profile.py` reuses `paths.config_dir()`, which delegates to
-  `agentic_odi_core.settings.config_dir`: `~/.config/agentic-odi` (or
-  `%APPDATA%\agentic-odi` on Windows) is the only config directory, and a
+  `agentic_odi_core.settings.config_dir`: `$XDG_CONFIG_HOME/agentic-odi` when
+  set, otherwise `~/.config/agentic-odi` (or `%APPDATA%\agentic-odi` on
+  Windows), is the only config directory. On the first CLI profile read, a
   `baseline.json` or `llm_profile.json` left in the older `~/agentic-odi` is
-  moved there once on first read.
+  moved there once; a file already at the destination is never overwritten.
 - The CLI selects its backend with `--backend local|mcp` or `AGENTIC_ODI_BACKEND`.
 - The Studio API selects `local` (direct service calls) or `mcp` (passthrough) with `AGENTIC_ODI_BACKEND` or `create_app(backend=...)`.
 - The Studio keeps the last focused subject in `localStorage` under
@@ -280,13 +287,15 @@ Start here, then take the one that answers your question.
 - [Studio banners](banners.md)
 - [Testing](testing.md)
 - [Decisions (ADRs)](adr/README.md) — why the architecture looks the way it does
-- [Architecture critique, 2026-10-31](../superpowers/specs/2026-10-31-architecture-critique-design.md)
+- [Architecture critique, 2026-10-31](architecture-critique-2026-10-31.md)
   — an outside read of the whole system: what is sound, what is at risk, and what
   each finding costs to fix
 
 ## What this does not do
 
 This index describes the repository's architecture, not a deployment guide, an
-API reference, or a tutorial. It does not cover historical designs — those live
-under `docs/superpowers/` as a frozen record — and it does not promise
-capabilities that are still open issues; each document links its own gaps.
+API reference, or a tutorial. It does not cover per-change working plans or
+ephemeral specs — those stay local under `.superpowers/` (see [ADR 0013](adr/0013-ephemeral-specs-stay-out-of-git.md)),
+with durable context recorded in pull request descriptions, issues, and ADRs —
+and it does not promise capabilities that are still open issues; each document
+links its own gaps.

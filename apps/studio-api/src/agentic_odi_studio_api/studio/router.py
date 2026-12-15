@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import shutil
@@ -11,7 +12,7 @@ from datetime import date, datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Annotated, Any, NoReturn
 from urllib.parse import urlparse
 
 import httpx
@@ -23,11 +24,16 @@ from agentic_odi_connectors.registry import (
     DuplicateConnectorError,
 )
 from agentic_odi_core import (
+    SCHEMA_VERSION,
     V2MOM,
     CandidateNotFoundError,
     CandidateStatus,
+    ClaimCheck,
     DecisionNotFoundError,
     EvidenceNotFoundError,
+    ImportAbortedError,
+    ImportRow,
+    ImportTarget,
     InvalidOutcomeStatementError,
     JobNotFoundError,
     NoStrategyEvidenceError,
@@ -40,13 +46,21 @@ from agentic_odi_core import (
     QuoteNotFoundError,
     Rejection,
     SegmentNotFoundError,
+    ServiceImportTarget,
+    Step,
     StepNotFoundError,
+    Theme,
     ToolName,
     ValueOutOfRangeError,
     compute_opportunity_score,
     error_status,
+    format_for_name,
+    import_outcomes,
     invalid_strategy_request,
     manual_claim_check,
+    parse_outcome_table,
+    render_memo_html,
+    render_memo_markdown,
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
@@ -55,7 +69,7 @@ from agentic_odi_core.recovery import snapshot_database
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
 from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
 from starlette.background import BackgroundTask
@@ -114,10 +128,14 @@ from agentic_odi_studio_api.studio.schemas import (
     ConnectorListItem,
     ConnectorOperationResponse,
     ConversationListResponse,
+    ConversationPreferenceResponse,
+    ConversationPreferenceUpdate,
     ConversationResponse,
     ConversationTreeResponse,
     CreateJobRequest,
     DecideCandidateRequest,
+    ImportInterviewRequest,
+    ImportInterviewResponse,
     LatestConversationResponse,
     LinkAlternativeRequest,
     LinkOutcomeRequest,
@@ -143,10 +161,12 @@ from agentic_odi_studio_api.studio.schemas import (
     RecordBetRequest,
     RecordDecisionRequest,
     RejectProposalRequest,
+    RenderMemoRequest,
     ReviewDecisionRequest,
     SaveConfigRequest,
     ScheduleWorkRequest,
     ScoreItem,
+    SearchResponseOut,
     SetOutcomeValueRequest,
     SettingsResponse,
     SettingsUpdateRequest,
@@ -287,6 +307,27 @@ def _as_http_error(exc: Exception) -> StudioHTTPError:
             status_code=status,
         )
     return StudioHTTPError(StudioError(code=StudioErrorCode.INTERNAL, message=str(exc)))
+
+
+def _as_import_error(exc: Exception, display: str) -> StudioHTTPError:
+    """Name the file and the parser's reason for a refused transcript.
+
+    A malformed transcript is the user's input, not a server fault, so it maps
+    to a 422 the thread can render verbatim. Every refusal carries the supplied
+    filename (or ``stdin``) so the message points at the thing that failed.
+    """
+    from agentic_odi_core.transcript import TranscriptFormatError
+
+    if isinstance(exc, TranscriptFormatError):
+        return StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message=f"{display}: {exc}",
+                suggestion="Check the transcript's format, then attach it again.",
+            ),
+            status_code=422,
+        )
+    return _as_http_error(exc)
 
 
 def _payload_from_text(text: str) -> dict[str, Any]:
@@ -727,6 +768,27 @@ def featured_marketplace(
     )
 
 
+@router.get("/search", response_model=SearchResponseOut)
+def search_artifacts(
+    request: Request,
+    q: str = Query(
+        description="Case-insensitive substring to match against every stored artifact."
+    ),
+) -> SearchResponseOut:
+    # The local store only: there is no MCP search tool in the contract, and
+    # #538 scopes this route to ODIService.search (#539 owns the UI).
+    if not q.strip():
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message="q must not be empty",
+                suggestion="Pass a non-empty q, e.g. /api/search?q=secret.",
+            ),
+            status_code=400,
+        )
+    return SearchResponseOut(**_service(request).search(q))
+
+
 @router.get("/connectors")
 def list_connectors(request: Request) -> list[ConnectorListItem]:
     service = _connectors(request)
@@ -1111,6 +1173,90 @@ async def post_decision_review(body: ReviewDecisionRequest, request: Request) ->
             }
             for o in review.outcomes
         ],
+    }
+
+
+@router.post("/decisions/memo")
+async def post_decision_memo(body: RenderMemoRequest, request: Request) -> dict:
+    """Assemble the decision memo from what is already recorded.
+
+    A read-only projection: it writes nothing and invokes no provider. Every
+    section is a projection of rows that already exist; a missing one is omitted
+    with a one-line reason, never placeholder prose and never a zero.
+
+    ``format=html`` returns the same facts as a standalone, printable document
+    that carries the supplied timestamp and the store's schema version, so the
+    Studio's download action and the CLI export share one projection.
+    """
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(body.mcp_url),
+            ToolName.RENDER_MEMO.value,
+            {"decision_id": body.decision_id},
+        )
+        return {"decision_id": body.decision_id, "markdown": _payload_from_text(result)}
+    try:
+        memo = _service(request).build_memo(body.decision_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _as_http_error(exc) from exc
+    if body.format == "html":
+        document = render_memo_html(
+            memo,
+            source=f"decision {body.decision_id}",
+            generated_at=body.generated_at or datetime.now(timezone.utc).isoformat(),
+            schema_version=SCHEMA_VERSION,
+        )
+        return {
+            "decision_id": memo.decision_id,
+            "format": "html",
+            "markdown": render_memo_markdown(memo),
+            "html": document,
+            "filename": f"decision-{memo.decision_id}.html",
+            "schema_version": SCHEMA_VERSION,
+        }
+    return {
+        "decision_id": memo.decision_id,
+        "format": "md",
+        "markdown": render_memo_markdown(memo),
+        "filename": f"decision-{memo.decision_id}.md",
+        "schema_version": SCHEMA_VERSION,
+    }
+
+
+@router.get("/decisions/{decision_id}/message")
+async def get_decision_message(
+    decision_id: str,
+    request: Request,
+    channel: str = Query("slack"),
+    link: str | None = Query(None),
+    mcp_url: str = Query(""),
+) -> dict:
+    """Cut the decision's memo to a short, pasteable stakeholder message.
+
+    A read-only projection: it writes nothing and sends nothing. The largest
+    unknown is never dropped for length; a budget that cannot fit it is a 422,
+    not a silently caveat-free message.
+    """
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url),
+            ToolName.RENDER_STAKEHOLDER_MESSAGE.value,
+            {"decision_id": decision_id, "channel": channel, "link": link},
+        )
+        return _payload_from_text(result)
+    try:
+        message = _service(request).build_stakeholder_message(
+            decision_id, channel=channel, link=link
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _as_http_error(exc) from exc
+    return {
+        "decision_id": decision_id,
+        "channel": message.channel,
+        "subject": message.subject,
+        "body": message.body,
+        "word_count": message.word_count,
+        "dropped": list(message.dropped),
     }
 
 
@@ -1501,6 +1647,214 @@ async def get_strategies(
         logging.exception('@router.get("/strategies")')
         raise _as_http_error(exc) from exc
     return [s.model_dump(mode="json") for s in strategies]
+
+
+@router.get("/outcomes/search", response_model=dict[str, Any])
+async def search_outcomes_api(
+    request: Request,
+    text: str | None = Query(None),
+    stage: str | None = Query(None),
+    theme_ids: Annotated[list[str] | None, Query()] = None,
+    confidence: str | None = Query(None),
+    tags: Annotated[list[str] | None, Query()] = None,
+    min_score: float | None = Query(None),
+    max_score: float | None = Query(None),
+    job_id: str | None = Query(None),
+    include_children: bool = Query(False),
+    sort: str = Query("opportunity_score"),
+    limit: int | None = Query(None),
+    offset: int = Query(0),
+    mcp_url: str | None = Query(None),
+) -> dict[str, Any]:
+    """Narrow the library the way the terminal does, and get the same answer.
+
+    The body is the contract's own ``{items, total, facets}``, so a query spelled
+    the same here and in ``agentic-odi desired-outcomes search`` returns identical
+    ids, totals, and facet counts. ``job_id`` is optional on purpose: searching
+    across every job is a request, not a missing parameter. ``include_children``
+    lets each named theme stand for the themes filed under it too, which is the
+    same subtree the theme's rollup counts.
+    """
+    filters = {
+        "text": text,
+        "stage": stage,
+        "confidence": confidence,
+        "min_score": min_score,
+        "max_score": max_score,
+        "job_id": job_id,
+        "limit": limit,
+    }
+    arguments: dict[str, Any] = {key: value for key, value in filters.items() if value is not None}
+    if theme_ids:
+        arguments["theme_ids"] = list(theme_ids)
+    if tags:
+        arguments["tags"] = list(tags)
+    if include_children:
+        arguments["include_children"] = True
+    if sort != "opportunity_score":
+        arguments["sort"] = sort
+    if offset:
+        arguments["offset"] = offset
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.SEARCH_OUTCOMES.value, arguments
+        )
+        payload = _json_or_raw(result)
+        return payload if isinstance(payload, dict) else {}
+    try:
+        return _service(request).search_outcomes(**arguments)
+    except Exception as exc:  # noqa: BLE001
+        logging.exception('@router.get("/outcomes/search")')
+        raise _as_http_error(exc) from exc
+
+
+#: A server that stopped answering ends an import run; one that refused a row does not.
+_ABORT_CODES = {StudioErrorCode.MCP_UNREACHABLE, StudioErrorCode.LLM_UNREACHABLE}
+
+
+def _import_failure(error: StudioError) -> OdiError:
+    """Choose the loop's reaction to an MCP failure from the code the transport gave."""
+    if error.code in _ABORT_CODES or error.retryable:
+        return ImportAbortedError(error.message)
+    return OdiError(error.message)
+
+
+def _mcp_call(mcp_url: str, tool: str, arguments: dict[str, Any]) -> str:
+    """One MCP tool call from synchronous code: the same bridge the connector
+    health check uses, so the threadpool route needs no loop of its own."""
+    try:
+        return asyncio.run(call_mcp_tool(mcp_url, tool, arguments))
+    except StudioHTTPError as exc:
+        raise _import_failure(exc.error) from exc
+
+
+def _mcp_rows(mcp_url: str, tool: str, arguments: dict[str, Any]) -> list[Any]:
+    payload = _json_or_raw(_mcp_call(mcp_url, tool, arguments))
+    return payload if isinstance(payload, list) else []
+
+
+def _require_job_over_mcp(mcp_url: str, job_id: str) -> None:
+    """An unknown job is a mistake about the request, not about a row.
+
+    The run has no file to talk about yet, so it answers with the 404 every other
+    outcome route gives rather than a report holding one refusal.
+    """
+    payload = _payload_from_text(_mcp_call(mcp_url, ToolName.GET_JOB.value, {"job_id": job_id}))
+    if "id" not in payload:
+        raise JobNotFoundError(job_id)
+
+
+class McpImportTarget:
+    """The import loop's door to a remote MCP server.
+
+    The five calls are the tools an outcome already answers to — ``list_themes``,
+    ``get_job_map``, ``get_outcomes``, ``add_outcome``, ``assign_theme`` — so an
+    upload files exactly what the terminal files and no import-shaped tool enters
+    the contract. The claim-check bridge is the CLI's: a row carrying scores is
+    written with ``manual_claim_check``, because a spreadsheet is not an interview.
+    """
+
+    def __init__(self, mcp_url: str) -> None:
+        self.mcp_url = mcp_url
+
+    def themes(self, job_id: str) -> list[Theme]:
+        rows = _mcp_rows(self.mcp_url, ToolName.LIST_THEMES.value, {"job_id": job_id})
+        return [Theme.model_validate(row) for row in rows]
+
+    def steps(self, job_id: str) -> list[Step]:
+        rows = _mcp_rows(self.mcp_url, ToolName.GET_JOB_MAP.value, {"job_id": job_id})
+        return [Step.model_validate(row) for row in rows]
+
+    def existing_statements(self, job_id: str) -> list[str]:
+        rows = _mcp_rows(self.mcp_url, ToolName.GET_OUTCOMES.value, {"job_id": job_id})
+        return [str(row.get("statement", "")) for row in rows if isinstance(row, dict)]
+
+    def add_outcome(
+        self,
+        job_id: str,
+        row: ImportRow,
+        claim_check: ClaimCheck | None,
+        step_id: str | None,
+    ) -> str:
+        arguments: dict[str, Any] = {"job_id": job_id, "statement": row.statement}
+        if row.importance is not None:
+            arguments["importance"] = row.importance
+        if row.satisfaction is not None:
+            arguments["satisfaction"] = row.satisfaction
+        if step_id is not None:
+            arguments["step_id"] = step_id
+        if claim_check is not None:
+            arguments["claim_check"] = claim_check.model_dump(mode="json")
+        payload = _payload_from_text(_mcp_call(self.mcp_url, ToolName.ADD_OUTCOME.value, arguments))
+        return str(payload["id"])
+
+    def assign_theme(self, outcome_ids: list[str], theme_id: str) -> None:
+        _mcp_call(
+            self.mcp_url,
+            ToolName.ASSIGN_THEME.value,
+            {"outcome_ids": outcome_ids, "theme_id": theme_id},
+        )
+
+
+@router.post("/outcomes/import", response_model=dict[str, Any])
+def import_outcomes_api(
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    job_id: str = Form(...),
+    sheet: str = Form(""),
+    dry_run: bool = Form(False),
+    mcp_url: str = Form(""),
+) -> dict[str, Any]:
+    """Import a spreadsheet of desired Outcomes into one Job.
+
+    The body is ``ImportReport``'s own dictionary — ``created`` with a line number
+    and an outcome id per row, ``refused`` with the service's own sentence per bad
+    row, the theme names that matched nothing or matched two, the columns read and
+    ignored, and ``aborted`` when the server stopped answering — so the Studio
+    shows what the terminal shows. A bad row is a 200 with a reason; a bad request
+    (no file, an unknown job, a name that is not a spreadsheet this build can read)
+    is the 422 or 404 or 400 every other outcome route gives.
+
+    The uploaded file's name picks the reader, the same way the terminal's does, so
+    a ``.xlsx`` needs no extra field; ``sheet`` names the tab when the workbook
+    holds rows in more than one and refuses to guess.
+    """
+    try:
+        if _uses_mcp(request):
+            mcp_url = _require_mcp_url(mcp_url)
+            _require_job_over_mcp(mcp_url, job_id)
+            target: ImportTarget = McpImportTarget(mcp_url)
+        else:
+            if _service(request).get_job(job_id) is None:
+                raise JobNotFoundError(job_id)
+            target = ServiceImportTarget(_service(request))
+        #: The name is read before the bytes are: a file this build cannot open is a mistake
+        #: about the request, and no part of it can be a row's fault.
+        fmt = format_for_name(file.filename or "")
+        table = parse_outcome_table(file.file.read(), fmt=fmt, sheet=sheet or None)
+        report = import_outcomes(table, target, job_id=job_id, dry_run=dry_run)
+    except StudioHTTPError:
+        raise
+    except JobNotFoundError:
+        # Built from the request's own id, so the answer carries no
+        # exception text the store happened to raise with.
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.NOT_FOUND, message=f"Job not found: {job_id}"),
+            status_code=404,
+        ) from None
+    except OdiError as exc:
+        status = error_status(exc)
+        raise StudioHTTPError(
+            StudioError(code=code_for_status(status), message="Import failed."),
+            status_code=status,
+        ) from None
+    except Exception:  # noqa: BLE001
+        logging.exception('@router.post("/outcomes/import")')
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.INTERNAL, message="Import failed unexpectedly."),
+            status_code=500,
+        ) from None
+    return report.as_dict()
 
 
 @router.post("/jobs")
@@ -2021,6 +2375,29 @@ async def get_studies(
     return [
         study.model_dump(mode="json") for study in _service(request).list_studies(job_id=job_id)
     ]
+
+
+@router.get("/themes", response_model=list[Theme])
+async def get_themes(
+    request: Request,
+    job_id: str | None = Query(None),
+    mcp_url: str | None = Query(None),
+) -> list[dict[str, Any]]:
+    """M2's theme tree, same records under both backends.
+
+    Empty until the agent has run ``add_theme``: a theme names groups of
+    outcomes, it is never typed into the canvas.
+    """
+    if _uses_mcp(request):
+        arguments: dict[str, Any] = {}
+        if job_id:
+            arguments["job_id"] = job_id
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""), ToolName.LIST_THEMES.value, arguments
+        )
+        parsed = _json_or_raw(result)
+        return parsed if isinstance(parsed, list) else []
+    return [theme.model_dump(mode="json") for theme in _service(request).list_themes(job_id=job_id)]
 
 
 @router.get("/strategy", response_model=dict[str, Any] | None)
@@ -2579,6 +2956,80 @@ async def get_duplicate_candidates(
     return {"ok": True, "result": {"groups": groups}}
 
 
+@router.post("/interviews/import", response_model=ImportInterviewResponse)
+async def import_interview(
+    body: ImportInterviewRequest, request: Request
+) -> ImportInterviewResponse:
+    """Import a transcript the thread handed over as one interview.
+
+    This is the same shared importer ``odi interviews import`` calls — the
+    browser never re-sniffs the format. A refusal names the file and the reason
+    the parser gave, and because the parse runs before any write, a refusal
+    leaves no partial interview. The route returns the created interview and its
+    quote count so the thread can show what landed.
+    """
+    display = body.filename or "stdin"
+    # Only arguments the MCP tool declares: ``display_name`` is understood by
+    # the CLI's local backend alone, and fastmcp rejects it as unexpected.
+    arguments: dict[str, Any] = {
+        "text": body.text,
+        "title": body.title,
+        "participant_label": body.participant,
+    }
+    if body.filename is not None:
+        arguments["filename"] = body.filename
+    if body.format is not None:
+        arguments["format"] = body.format
+    if body.job_id is not None:
+        arguments["job_id"] = body.job_id
+    if body.role is not None:
+        arguments["participant_role"] = body.role
+    if body.conducted_at is not None:
+        arguments["conducted_at"] = body.conducted_at
+
+    if _uses_mcp(request):
+        try:
+            result = await call_mcp_tool(
+                _require_mcp_url(body.mcp_url), ToolName.IMPORT_TRANSCRIPT.value, arguments
+            )
+        except StudioHTTPError as exc:
+            # The tool's refusal names the parser's reason but never the file,
+            # and it arrives classified as a tool failure. A malformed
+            # transcript is the user's input, so map it to the same named 422
+            # the local path returns; an unreachable server keeps its status.
+            if exc.error.code not in (StudioErrorCode.MCP_TOOL_FAILED, StudioErrorCode.VALIDATION):
+                raise
+            detail = exc.error.message
+            detail = detail.removeprefix("The import_transcript tool failed: ")
+            detail = detail.removeprefix("Error: ")
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.VALIDATION,
+                    message=f"{display}: {detail}",
+                    suggestion="Check the transcript's format, then attach it again.",
+                ),
+                status_code=422,
+            ) from exc
+        return ImportInterviewResponse.model_validate(_payload_from_text(result))
+
+    service = _service(request)
+    try:
+        interview, quotes = service.import_transcript(
+            body.text,
+            title=body.title,
+            participant_label=body.participant,
+            filename=body.filename,
+            fmt=body.format,
+            job_id=body.job_id,
+            participant_role=body.role,
+            conducted_at=body.conducted_at,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logging.exception("transcript import failed for %s", display)
+        raise _as_import_error(exc, display) from exc
+    return ImportInterviewResponse(interview=interview, quote_count=len(quotes))
+
+
 @router.get("/memory/observations", response_model=ObservationListResponse)
 def list_observations(
     request: Request,
@@ -2688,7 +3139,7 @@ def post_settings(body: SettingsUpdateRequest, request: Request) -> SettingsResp
     """
     values = body.model_dump(exclude_unset=True)
     supplied_key = values.pop("api_key", None)
-    _settings(request).update(values)
+    cleaned: str | None = None
     if supplied_key is not None:
         cleaned = str(supplied_key).strip()
         if not cleaned:
@@ -2699,9 +3150,14 @@ def post_settings(body: SettingsUpdateRequest, request: Request) -> SettingsResp
                     suggestion="Type a key, or leave the field out to keep the stored one.",
                 )
             )
+    settings = _settings(request)
+    previous = settings.redacted()
+    settings.update(values)
+    if cleaned is not None:
         try:
             set_model_key(cleaned)
         except SecretStoreError:
+            settings.update(previous)
             # Fail closed: the key was not stored, so do not pretend it was.
             raise StudioHTTPError(
                 StudioError(
@@ -2807,6 +3263,23 @@ def latest_conversation(request: Request) -> LatestConversationResponse:
     )
 
 
+@router.get("/session/conversation", response_model=ConversationPreferenceResponse)
+def get_active_conversation(request: Request) -> ConversationPreferenceResponse:
+    """Return the active thread remembered by this local Studio sidecar."""
+    return ConversationPreferenceResponse(
+        conversation_id=_memory(request).get_preference("active_conversation_id")
+    )
+
+
+@router.put("/session/conversation", response_model=ConversationPreferenceResponse)
+def put_active_conversation(
+    body: ConversationPreferenceUpdate, request: Request
+) -> ConversationPreferenceResponse:
+    """Remember or clear the active thread for clients of this sidecar."""
+    _memory(request).set_preference("active_conversation_id", body.conversation_id)
+    return ConversationPreferenceResponse(conversation_id=body.conversation_id)
+
+
 @router.get("/conversations", response_model=ConversationListResponse)
 def list_conversations(request: Request) -> ConversationListResponse:
     """The history a switcher lists: at most 20 threads, most recent touch first.
@@ -2896,6 +3369,10 @@ def patch_conversation(
                 code=StudioErrorCode.NOT_FOUND,
                 message=f"Conversation {conversation_id} not found",
             )
+        ) from exc
+    except StudioMemoryError as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.VALIDATION, message=str(exc))
         ) from exc
     return ConversationResponse(conversation=conversation.to_dict())
 

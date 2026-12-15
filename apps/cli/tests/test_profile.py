@@ -568,6 +568,16 @@ def test_a_legacy_baseline_moves_into_an_explicit_xdg_root(monkeypatch, tmp_path
     assert moved == [target]
     assert target.exists()
     assert not (legacy / "baseline.json").exists()
+    assert profile.migrate_legacy_config_files() == []
+
+
+def test_migrating_with_no_legacy_profile_is_a_noop(monkeypatch, tmp_path):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "agentic-odi").mkdir()
+
+    assert profile.migrate_legacy_config_files() == []
+    assert not (tmp_path / ".config").exists()
 
 
 def test_the_cli_and_core_agree_on_the_windows_config_directory(monkeypatch, tmp_path):
