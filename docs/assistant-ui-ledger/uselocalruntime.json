@@ -1,0 +1,8 @@
+{
+  "capability": "`useLocalRuntime`",
+  "group": "runtime-store-and-adapters",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "A model adapter would be a second message store beside the sidecar's."
+}

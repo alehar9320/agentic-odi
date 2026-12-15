@@ -8,6 +8,7 @@ import {
   ATTACHMENT_READ_FAILURE,
   AttachmentReadError,
   MAX_ATTACHMENT_CHARS,
+  MAX_ATTACHMENTS,
   MAX_DOCUMENT_BYTES,
   MAX_IMAGE_BYTES,
   attachmentRejection,
@@ -27,6 +28,11 @@ function fileOf(name: string, type: string, size = 10): File {
 const docxFixture = (name: string): File =>
   new File([readFileSync(`src/assistant/extract/__fixtures__/${name}`)], name, {
     type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+
+const pdfFixture = (name: string): File =>
+  new File([readFileSync(`src/assistant/extract/__fixtures__/${name}`)], name, {
+    type: "application/pdf",
   });
 
 describe("attachmentRejection", () => {
@@ -67,16 +73,38 @@ describe("attachmentRejection", () => {
     );
     expect(rejection).toContain("huge.png");
     expect(rejection).toContain("5 MB");
+    expect(rejection).toContain("PNG");
   });
 
-  it("rejects a file the studio cannot read", () => {
-    expect(attachmentRejection(fileOf("deck.pdf", "application/pdf"))).toContain("deck.pdf");
+  it("rejects a file the studio cannot read with the types and limits that can", () => {
+    const rejection = attachmentRejection(fileOf("deck.pptx", ""));
+
+    expect(rejection).toContain("deck.pptx");
+    expect(rejection).toContain("Markdown");
+    // Every format the studio does read is named, including PDF (#698 D31).
+    expect(rejection).toContain("PDF");
+    expect(rejection).toContain("20,000 characters");
+    expect(rejection).toContain(".docx and PDF files up to 25 MB");
+    expect(rejection).toContain("5 MB");
+    expect(rejection).not.toBe("deck.pptx is not supported");
+  });
+
+  it("accepts a .pdf by name and by the PDF content type", () => {
+    expect(attachmentRejection(fileOf("deck.pdf", ""))).toBeNull();
+    expect(attachmentRejection(fileOf("deck", "application/pdf"))).toBeNull();
+  });
+
+  it("refuses a .pdf over the size limit before it is ever read", () => {
+    const rejection = attachmentRejection(fileOf("huge.pdf", "application/pdf", MAX_DOCUMENT_BYTES + 1));
+    expect(rejection).toContain("huge.pdf");
+    expect(rejection).toContain("25 MB");
   });
 
   it("rejects an image format the model cannot be sent", () => {
     const rejection = attachmentRejection(fileOf("chart.svg", "image/svg+xml"));
     expect(rejection).toContain("chart.svg");
     expect(rejection).toContain("PNG");
+    expect(rejection).toContain("5 MB");
   });
 });
 
@@ -102,6 +130,42 @@ describe("prepareAttachment", () => {
     await expect(prepareAttachment(docxFixture("legacy.doc"))).rejects.toBeInstanceOf(
       AttachmentReadError,
     );
+  });
+});
+
+describe("prepareAttachment with a PDF", () => {
+  it("gives a .pdf the same shape of record as a text file", async () => {
+    const text = await prepareAttachment(fileOf("notes.md", "text/markdown"));
+    const pdf = await prepareAttachment(pdfFixture("two-page.pdf"));
+    expect(Object.keys(pdf).sort()).toEqual(Object.keys(text).sort());
+    expect(pdf).toMatchObject({ name: "two-page.pdf" });
+    expect(pdf.text).toContain("[page 1]");
+    expect(pdf.text).toContain("The onboarding step takes far too long today.");
+  });
+
+  it("keeps whole pages and announces the cut in the extracted text", async () => {
+    const pdf = await prepareAttachment(pdfFixture("long.pdf"));
+    expect(pdf.text).toContain("[Truncated:");
+    expect(pdf.text).toMatch(/\[Truncated: \d+ pages were left out/);
+  });
+
+  it("refuses a PDF with no text layer with a sentence, not a blank attachment", async () => {
+    const failure = await prepareAttachment(pdfFixture("no-text-layer.pdf")).catch(
+      (error) => error,
+    );
+    expect(failure).toBeInstanceOf(AttachmentReadError);
+    expect((failure as AttachmentReadError).code).toBe("refused");
+    expect((failure as AttachmentReadError).message).toContain("no text layer");
+  });
+
+  it("hands the composer a failed chip carrying the PDF's own reason", async () => {
+    const states = await addedStates(createAttachmentAdapter(), pdfFixture("encrypted.pdf"));
+
+    expect(states).toHaveLength(1);
+    const status = states[0]!.status;
+    expect(status.type).toBe("incomplete");
+    expect(status).toMatchObject({ reason: "error" });
+    expect((status as { message?: string }).message).toContain("password");
   });
 });
 
@@ -249,5 +313,40 @@ describe("formatFileSize", () => {
 
   it("says nothing when there is no size to report", () => {
     expect(formatFileSize(0)).toBe("");
+  });
+});
+
+describe("adapter-level attachment guards (#859)", () => {
+  it("rejects an oversized image before yielding a chip", async () => {
+    const adapter = createAttachmentAdapter();
+    const oversized = fileOf("huge.png", "image/png", MAX_IMAGE_BYTES + 1);
+
+    await expect(addedStates(adapter, oversized)).rejects.toThrow(
+      /larger than the 5 MB limit for PNG, JPEG, WebP, and GIF images/,
+    );
+  });
+
+  it("rejects additions past MAX_ATTACHMENTS including concurrent in-flight adds", async () => {
+    let existing = MAX_ATTACHMENTS - 2;
+    const adapter = createAttachmentAdapter({
+      getAttachmentCount: () => existing,
+    });
+    const results = await Promise.allSettled([
+      addedStates(adapter, fileOf("a.md", "text/markdown")),
+      addedStates(adapter, fileOf("b.md", "text/markdown")),
+      addedStates(adapter, fileOf("c.md", "text/markdown")),
+    ]);
+
+    expect(results[0]?.status).toBe("fulfilled");
+    expect(results[1]?.status).toBe("fulfilled");
+    expect(results[2]?.status).toBe("rejected");
+    if (results[2]?.status === "rejected") {
+      expect(String(results[2].reason)).toContain(`exceeds the ${MAX_ATTACHMENTS}-file`);
+    }
+
+    existing = MAX_ATTACHMENTS;
+    await expect(addedStates(adapter, fileOf("d.md", "text/markdown"))).rejects.toThrow(
+      `d.md exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`,
+    );
   });
 });

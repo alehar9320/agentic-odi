@@ -1,3 +1,11 @@
+---
+title: Development
+blurb: Lint, types, and frontend checks.
+nav_group: Operate
+nav_order: 1
+slug: development
+---
+
 # Development
 
 Everything below mirrors what CI runs. Install the workspace first:
@@ -21,6 +29,47 @@ uv run --directory website mypy .
 uv run bandit -c pyproject.toml -r apps packages website/
 ```
 
+Bandit reads code patterns. It cannot say that a pinned version has a known
+advisory, so a separate `dependencies` CI job asks the advisory databases
+directly, for the Python runtime export, the Studio's npm packages, and the
+Tauri `Cargo.lock`. Run the same three commands locally:
+
+```bash
+uv export --all-packages --format requirements-txt --no-hashes --no-dev > /tmp/req.txt
+uvx pip-audit==2.7.3 -r /tmp/req.txt --skip-editable
+npm --prefix apps/studio audit --omit=dev --audit-level=high
+cargo audit --file apps/studio/src-tauri/Cargo.lock
+```
+
+The local `cargo audit` clones the live RustSec database. CI does not: the
+`dependencies` job checks the database out at the last commit before the current
+UTC midnight and audits with `--no-fetch`, so every run on the same day audits
+the same data and the audited commit appears in the log (#1325). To reproduce a
+CI result exactly, use the commit the failing run logged:
+
+```bash
+git clone --quiet https://github.com/RustSec/advisory-db.git /tmp/advisory-db
+git -C /tmp/advisory-db checkout --quiet <commit-from-the-ci-log>
+cargo audit --file apps/studio/src-tauri/Cargo.lock --db /tmp/advisory-db --no-fetch
+```
+
+An advisory the repository accepts rather than fixes is recorded in
+`security/audit-ignore.toml` with a reason and an `expires` date no more than 90
+days out; `scripts/audit_ignore.py` reads that ledger, builds the tools' ignore
+arguments, filters `npm audit` (which has no ignore flag), and fails the job when
+an entry is expired. Validate the ledger and preview the arguments with:
+
+```bash
+uv run python scripts/audit_ignore.py --check
+uv run python scripts/audit_ignore.py --pip-args
+uv run python scripts/audit_ignore.py --cargo-args
+```
+
+The audit is not part of `scripts/verify.py --changed`: it needs the lockfiles
+rather than the diff, and its result does not depend on which files a pull
+request touched. See
+[ADR 0008](architecture/adr/0008-dependency-advisories-are-a-gate.md).
+
 ## Documentation Checks
 
 `scripts/doc_check.py` keeps the living docs honest against the code:
@@ -29,21 +78,21 @@ uv run bandit -c pyproject.toml -r apps packages website/
 uv run python scripts/doc_check.py
 ```
 
-`docs/roadmap.md` is maintained by hand. No check requires a new capability to
-add a roadmap line, because a shared file every change had to edit conflicted
-with every other change.
+`docs/roadmap.md` is a pointer page, not a register. It keeps no shipped,
+in-flight, or queued lists of its own — those facts live in `CHANGELOG.md` and
+Releases, the open-pull-request list, and the `ready-for-dev` issue filter — so
+no capability change has to edit a roadmap file to land.
 
 It checks that documented CLI commands exist in the Typer tree, documented paths
 exist on disk, documented `/api` routes are served by the Studio router,
 documented `AGENTIC_ODI_*` variables are read somewhere, the README's Code
 Overview paths exist, and the assistant-ui ledger on its own page is internally honest:
-every Adopted row names a file that exists and cites a delivered issue or PR,
-the group counts match the tally, and the projection in
-[Living Studio](living-studio.md) matches the Adopted and Partial rows in it.
+every Adopted entry names a file that exists and cites a delivered issue or PR,
+and no Planned entry names a primitive already imported in `apps/studio/src/`.
 
 ## The assistant-ui ledger
 
-The coverage table has its own page, [The assistant-ui ledger](assistant-ui-ledger.md) — **52** of the library's 129 relevant capabilities deliver something a person can use, **20** more are carried by open issues, **26** wait on a named decision, and **31** are rejected with a reason. It moved off this page so the Development page stays inside its 100 KiB budget; `scripts/doc_check.py` still reads it there, and still fails if the projection in [Living Studio](living-studio.md) drifts from it.
+Each capability in [The assistant-ui ledger](assistant-ui-ledger.md) is stored in its own JSON file under `docs/assistant-ui-ledger/` so concurrent pull requests never conflict on a shared table or count block. Run `uv run python scripts/assistant_ui_ledger.py --score` for the live tally, `--render` for the full tables, or `--check` (also run by `scripts/doc_check.py`) to validate every entry. The coverage tables, score, and the projection in [Living Studio](living-studio.md) are generated at site build time rather than committed in git.
 
 ## Frontend & Desktop Checks (studio)
 
@@ -76,15 +125,46 @@ filename instead of running every test in a browser. Browser mode needs Chromium
 locally: `npx playwright install chromium`. See
 [Deployment](deployment.md) for the project setup and budget rules.
 
+### The cold-start bundle budget
+
+The first screen must not wait on everything the app can do, so the Vite build
+splits the assistant runtime, the markdown renderer, and the Tauri API out of the
+entry chunk with `build.rolldownOptions.output.codeSplitting` groups
+(`vite.config.ts`), and emits `dist/.vite/manifest.json` so the budget script can
+find the entry by role rather than by a hashed name.
+
+`scripts/check_bundle_budget.mjs` measures the entry chunk and every chunk a cold
+load pulls statically, and fails when the entry grows past the recorded baseline
+in `scripts/bundle-budget.json` plus a 20% tolerance. CI runs it right after
+`npm run build` in the `studio` job. After a deliberate change, re-record the
+baseline and say why in the pull request:
+
+```bash
+npm --prefix apps/studio run build
+node scripts/check_bundle_budget.mjs           # check
+node scripts/check_bundle_budget.mjs --update  # re-record the baseline
+```
+
 ### Copied components (`src/vendor`)
 
 Tailwind v4 styles `src/vendor/**` and nothing else (issue #385). The stylesheet
 imports the theme and utility layers with `source(none)` and then rescans that
 directory alone, so no product class is ever generated and Tailwind's
-document-wide reset stays out of the bundle. The product keeps rendering from
-`src/styles/theme.css`, which `src/main.tsx` imports first; vendor utilities land
-in `@layer utilities`, and an unlayered product rule always outranks a layered
-utility, so the two can never fight over the same element.
+document-wide reset stays out of the bundle. The product sheets live in a
+`product` layer, and `src/styles/entry.css` is the only file that states the order
+(issue #384): one `@layer theme, base, components, product, utilities;` line, then
+the product sheets imported `layer(product)`, then the vendor sheet as generated.
+An unlayered rule outranks every layered one, specificity included, so while
+`theme.css` was imported unlayered a copied component lost its own utilities to
+product element rules; with `product` declared below `utilities` the utility wins
+where one is actually used, and no product selector needs `!important`.
+`src/main.tsx` imports `entry.css` and no other stylesheet.
+
+Two guards hold the line, because the interesting part is a rule no jsdom run can
+see. `src/styles/entry.test.ts` reads the sources so the order stays declared in
+one place, and `src/vendor/layering.visual.test.tsx` measures computed styles in
+Chromium — jsdom resolves no cascade for `@layer`, so only a browser proves a
+utility actually outranks a product rule.
 
 `components.json` points the shadcn CLI at that stylesheet and at the `@/` alias,
 which resolves to `src/vendor/` in the Vite config and in both tsconfigs. A copied
@@ -102,65 +182,21 @@ import back at `@/lib/utils` after each add.
 `npm --prefix apps/studio test -- --run src/vendor` proves the scope by reading the
 compiled stylesheet.
 
+One product sheet is still unlayered: `src/onboarding/onboarding.css` is imported
+by the wizard chunk rather than by the entry, so it outranks utilities the way the
+theme used to. Nothing outside `src/vendor` renders a copied component today, which
+is why that is a note and not a bug — layer it the same way before placing one
+inside the wizard.
+
 ### Conversational UI coverage
 
 The agent-composed surfaces, first-minute guidance, and the product tour are
 covered at these levels. `ChatStage.test.tsx` covers the jump-to-latest control
 while following a streamed turn — the arrival count, the polite announcement, the
 return to the live end, and the keyboard path — and `arrivalCount.test.ts` holds
-the pure count arithmetic:
-
-| File | What it covers |
-|---|---|
-| `apps/studio/src/ui/protocol.test.ts` | Spec parsing: prop types, enums, ranges, required props, depth/node/size ceilings, unknown types |
-| `apps/studio/src/vendor/vendor.test.tsx` | Tailwind scope: a vendor utility is compiled, a product-only utility is not, no preflight reset, the copied button renders |
-| `apps/studio/src/ui/UiRenderer.test.tsx` | Card rendering, computed opportunity scores, action dispatch, per-node failure isolation, catalog/registry parity |
-| `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The segment board's members and basis (#559): each segment lists its member outcomes with their stored scores, the mean is over scored members only with "Not scored" for none, an inferred group is called a candidate, a missing member is dropped and counted, a member opens in the landscape by mouse and keyboard, and the empty state names the next step |
-| `apps/studio/src/assistant/convert.test.ts` | Every part mapping in both directions, unknown parts dropped, `content` preserved for history |
-| `apps/studio/src/api/studioApi.test.ts` | Chat request serialization: visible-path messages and attachment fields match the sidecar schema |
-| `apps/studio/src/diagnostics/` | Recursive secret/URL/path redaction, 256 KiB cap, opt-in memory-only capture, local-only metadata fetch, and accessible diagnostics preview/export |
-| `apps/studio-api/tests/test_studio_diagnostics.py` | Metadata-only diagnostics response, safe database basename/counts, integrity state, and absence of row contents/config |
-| `apps/studio-api/tests/test_boot_integrity.py` | A damaged store answers every data route with one `store_corrupt` body, health reports degraded, diagnostics and health stay reachable, the idle timer checkpoints and honors `AGENTIC_ODI_CHECKPOINT_SECONDS`, and a clean shutdown checkpoints and closes both stores |
-| `apps/studio-api/tests/test_studio_chat_stream.py` | Streaming chat, opt-in approval decisions for contract writes and unknown tools, and read-only/local-tool classification |
-| `apps/studio/src/components/chat/Conversation.test.tsx` | Prose and surfaces interleaved in the agent's order through the real runtime; card actions become messages; named alternative N of M and its switch; reasoning disclosure opens on request; the phase is announced and the reply is busy while streaming; failure retry |
-| `apps/studio/src/assistant/quote.test.ts`, `src/components/chat/SelectionToolbar.test.tsx` | Quoting a passage verbatim with its attribution, one copy only, and no toolbar until text is selected |
-| `apps/studio/src/components/chat/Composer.test.tsx` | Send, stop, the slash palette, keyboard focus, dropped and pasted attachments, refusal of unreadable files, and accessible attachment format/size limits in the runtime-bound composer |
-| `apps/studio/src/components/chat/StallNotice.test.tsx` | The eight-second silence line: appears only while a run is stalled, disappears when it settles, and announces once rather than on every tick |
-| `apps/studio/src/assistant/dictation.test.ts`, `src/components/chat/Dictation.test.tsx` | The speech-recognition support gate, the microphone starting a session, and the absence of the control where the API is missing |
-| `apps/studio/src/assistant/speech.test.ts`, `src/components/chat/Speech.test.tsx` | The speech support gate, speaking a settled reply, stopping on request and on Escape, and the absence of the control where the API is missing |
-| `apps/studio/src/components/chat/ThreadComposer.test.tsx` | Recall of previously sent messages with `ArrowUp`/`ArrowDown`, draft restoration, and the editing and sending keys it must not break |
-| `apps/studio/src/assistant/queue.test.ts`, `src/components/chat/QueueLane.test.tsx` | The follow-up lane (#410): enqueue preserves order, steer interrupts once, a cancel pauses instead of draining, a failed dispatch restores rather than drops; the lane rows read their text from parts and their Run-now and remove controls act on one item only |
-| `apps/studio/src/components/chat/ModelPicker.test.tsx` | Listing and marking the configured model, selection writes through `saveSettings`, arrow/Enter/Escape operation, an unreachable backend explained with a Settings path, one probe per backend |
-| `apps/studio/src/assistant/attachments.test.ts` | Acceptance by extension and type, the 5 MB image ceiling, and human-readable sizes |
-| `apps/studio/src/assistant/starterCopy.test.ts` | The first-run starter lint: situation-first titles, material-first prompts, a promised artifact, no quality adjectives, no claim literal, and the untouched returning-user swaps |
-| `apps/studio/src/components/chat/SuggestionPills.test.tsx` | A starter click sends its exported prompt verbatim, and a starter clicked while a reply streams enqueues instead of being dropped (#410) |
-| `apps/studio-api/tests/test_studio_models.py` | Model listing sorted and deduplicated, offline without connecting, failed probe returned as a message, `/api/models` response shape |
-| `apps/studio/src/state/StudioContext.test.tsx` | New, regenerate, and edit turns against a stubbed stream, the follow-up queue against a gated stream (#410), branch switching, approval answers |
-| `apps/studio-api/tests/test_studio_ui_spec.py` | Catalog validation and `render_ui` tool-schema generation |
-| `apps/studio-api/tests/test_studio_chat_ui.py` | `render_ui` interception, `ui` SSE events, and the correction fed back to the model |
-| `apps/studio-api/tests/test_studio_chat_stream.py` | Reasoning and source events, attachment prompt assembly, terminal-event invariants |
-| `apps/studio-api/tests/test_studio_chat_branches.py` | Turn ids and sibling branches: edit and regenerate produce a tree, not a rewrite |
-| `apps/studio-api/tests/test_studio_conversations.py` | Branch tree endpoint, `head_id` patch, legacy linear fallback, conversation list ordering and turn counts, citation round-trip, idempotent retry, count-mismatch drop |
-| `apps/studio-api/tests/test_studio_claims.py` | Claim parser: markers outside code, hypothesis tags, unknown ids downgraded, headings/questions/instructions exempt, list items, decimals, the three-record cap |
-| `apps/studio/src/assistant/claims.test.ts` | Marker hiding while a reply streams (including a split marker and literal code), block splitting, claim-to-sentence mapping, seeded counts |
-| `apps/studio/src/assistant/parts.test.tsx` | Claim chips open the record, hypothesis tag, uncited underline, missing record, sample chips, the no-citation banner, Escape |
-| `apps/studio-api/tests/test_studio_approvals.py` | Gate lifecycle: resolve, timeout, double resolve, unknown id |
-| `apps/studio/src/features/flags.test.ts` | Flag precedence (query → storage → env → default), value parsing, local overrides |
-| `apps/studio/src/onboarding/machine.test.ts` | Tour transitions, no forward motion without a goal, versioned storage, malformed records |
-| `apps/studio/src/onboarding/FirstRunWizard.test.tsx` | Never auto-opens, explicit open, full flow to a destination, skip/Escape, focus trap, resume, replay, inline model repair, flag off |
-| `apps/studio/src/test/a11y.test.tsx` | axe-core WCAG 2.1 A/AA sweep over every shipping surface, the decision brief included, with zero violations; contrast is scoped to the token audit and documented there |
-| `apps/studio/src/test/keyboard.test.tsx` | Shell landmarks and skip link, the tab path order (skip link → top bar → rail → transcript), and a project-wide AST scan for click handlers on non-controls |
-| `apps/studio/src/styles/theme.test.ts` | Palette contrast in both themes (4.5:1 text, 3:1 focus ring) and no custom property referenced without a definition |
-| `apps/studio/src/styles/bootShell.test.ts` | The inline shell in `index.html`: it sits inside `#root`, draws the bar/rail/stage, requests no font or image, stays under budget, keeps its literal colours in step with `theme.css`, and its inline script resolves a stored theme (or the media query) before React |
-| `apps/studio/src/lib/theme.test.ts` | `resolveTheme`: the stored choice wins, the media query answers when nothing is stored, and dark is the last resort |
-| `apps/studio/src/lib/boot.test.ts` | `removeBootShell` clears the shell on mount and is a no-op without one |
-| `apps/studio/e2e/first-paint.spec.ts` | Playwright: the shell paints the token colour with JavaScript off and the bundle blocked, a stored theme wins over the system, and the handover to React keeps the colour |
-| `apps/studio/src/lib/guidance.test.ts` | One hint at a time, context before evidence, silence before the first exchange, permanent dismissal, defensive storage |
-| `apps/studio/src/components/BootFailurePage.test.tsx` | The boot failure page names the file and the last backup, offers recheck, and never offers to delete or overwrite the store |
-| `apps/studio/src/App.test.tsx` | First-minute ordering: no tour or interview over the stage, tour on request, context hint after the first reply, job handoff, chosen surface opens, flag off in shell tests, and a complete introduction that saves the brief; a damaged store renders the boot failure page instead of the shell |
-| `apps/studio/src/lib/intro.test.ts` | Introduction turns, parsing under empty, very long, and multi-fact replies, the proposed defaults, draft storage, and one-shot migration |
-| `apps/studio/src/components/setup/IntroConversation.test.tsx` | Five turns, skip, Escape, in-place summary edits, and the accepted brief with role, team, and evidence |
-| `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | The summary card as one Chromatic snapshot |
+the pure count arithmetic. Every test file, with the one line it says about
+itself, is in [the test map](reference/test-map.md); it is generated from the
+files, so adding a test means writing a docstring, not editing a list here.
 
 ## Website Checks (GitHub Pages)
 
@@ -174,6 +210,14 @@ uv run --directory website pytest tests/
 
 The site is generated at CI time and never committed. CI runs `build_site.py` to
 produce `_site` and uploads it as the `website-site` artifact for review.
+
+Every page that uses the shared shell gets **its own social card**: `build_site.py`
+calls `make_og.render_card()` with the page's own `og:title`, the docs nav group it
+sits under, and the one number the page itself renders (the landing page's stat, the
+MCP reference's tool count). Nothing is invented - a page with no number of its own
+is drawn without one - and a page that ends up with no card fails the build with
+`MissingCardError`. The cards land in the build output under `og/`, never in git.
+`website/tests/test_og_pages.py` asserts the contract.
 
 The landing page's primary call to action points at the **sample workspace**,
 `website/sample/index.html`. Unlike the rest of the site it *is* committed, so
@@ -295,6 +339,92 @@ merge-state labels (`ready-for-merge`, `merge-conflict`) are owned by other
 workflows and are deliberately left alone. The workflow is silent: it updates
 labels only and never posts PR comments.
 
+### CI Label
+
+The [CI Label](../.github/workflows/ci-label.yml) workflow owns one label, and
+only one:
+
+| Label | Meaning |
+|---|---|
+| `ci-pending` | A check is still running and nothing else blocks the pull request, so CI is the only thing between it and a human review. |
+
+It is the complement of the merge-state pair below, not a second writer of it.
+`ready-for-merge` has exactly one owner — the
+[merge-conflict workflow](.github/workflows/label-merge-conflicts.yml), which
+derives it from `mergeStateStatus` when `CI` completes — because the AI-merge
+path reads that label (ADR 0009). Two workflows computing it from different
+facts would flap a gate a merge depends on.
+
+The label therefore moves one way:
+
+1. A pull request gets no label while it has no checks yet, is a draft, has
+   merge conflicts, has a failing, cancelled, or timed-out check, or has a
+   `CHANGES_REQUESTED` review.
+2. Once a check is unfinished and none of those block it, `ci-pending` is
+   applied.
+3. When no check is unfinished any more, `ci-pending` is removed. It is never
+   replaced by `ready-for-merge` here; the merge-conflict workflow owns that.
+
+It is driven by the events that change those facts: the pull-request events
+(`opened`, `synchronize`, `reopened`, `ready_for_review`,
+`converted_to_draft`), and `CI` and `PR guardrails` starting and finishing
+through `workflow_run`. `check_run` and `check_suite` cannot be that trigger:
+GitHub does not fire them for suites Actions created itself, so the label would
+be applied on a push and never removed. A six-hourly sweep re-derives the label
+on every open pull request, so a workflow outside that list finishing last
+cannot leave it behind. A fork pull request is skipped on its read-only
+`pull_request` event and labeled by its `workflow_run`, which carries the base
+repository's token.
+
+The workflow checks out `main`, not the pull request's head, and runs only this
+repository's `scripts/ci_label.py`: a job holding a write token never executes
+the code it is labelling. Event values reach the shell through `env:`, never
+through `${{ }}` interpolation inside a `run:` block, so a branch name cannot
+become a command. The logic is deterministic and pure:
+
+```bash
+python3 scripts/ci_label.py --managed          # list every managed label
+echo '{"is_draft":false,"mergeable":"MERGEABLE","base_ref_name":"main","reviews":[],"check_runs":[{"name":"lint","status":"IN_PROGRESS","conclusion":null}]}' | python3 scripts/ci_label.py
+```
+
+Both `CheckRun` entries (`status`/`conclusion`) and legacy `StatusContext`
+entries (`state`) are understood, so an old commit status cannot pin the label
+forever. Labels are managed idempotently: each run removes every managed label,
+then adds the ones the current state implies.
+
+### Merge-state labels
+
+The [merge-conflict workflow](.github/workflows/label-merge-conflicts.yml) owns
+the two labels a reviewer reads to know whether a pull request can land:
+
+| Label | Meaning |
+|---|---|
+| `merge-conflict` | The branch cannot merge into `main` as it stands. |
+| `ready-for-merge` | No conflict; the branch merges cleanly. |
+
+GitHub computes mergeability lazily and answers `UNKNOWN` for a moment after
+every push, so the workflow polls `mergeStateStatus` (up to ten times, six
+seconds apart) before it decides. A state that is still `UNKNOWN` after the
+retries leaves both labels untouched rather than guessing; a state that is
+neither `clean` nor `dirty` (for example `behind`) clears `merge-conflict`
+without claiming the PR is ready.
+
+### Which files actually conflict
+
+`scripts/doc_churn.py` ranks the files and top-level directories that appear in
+the most merged pull requests, which is the churn that produces conflicts. It
+is offline by default — it reads the saved fixtures payload — and shells out to
+`gh` only with `--live`:
+
+```bash
+uv run python scripts/doc_churn.py --since 30d            # offline fixtures
+uv run python scripts/doc_churn.py --since 30d --live     # the real history
+uv run python scripts/doc_churn.py --since 30d --live --json
+```
+
+A path repeated inside one pull request counts once: the number is how many
+pull requests touched a file, not how many file entries named it.
+
 ### Tiered Automated Triage (shift-left filtering)
 
 The same risk workflow runs a third job, **triage**, which decides whether a
@@ -325,19 +455,149 @@ executes pull request code.
 python3 scripts/pr_triage.py --labels labels.txt   # print the triage decision
 ```
 
+## AI merge trust and authorization labels
+
+Two labels work together to let an AI agent merge safe pull requests without
+human review:
+
+| Label | Meaning | Set by |
+|-------|---------|--------|
+| `ai-merge-safe` | The PR is non-disruptive and non-sensitive (AND-gated on risk, size, telemetry, sensitive areas, hygiene). | `pr-ai-merge.yml` |
+| `ai-merge-authorized` | CI is green and the PR carries `ai-merge-safe` + `ready-for-merge`; an AI agent may auto-merge it. | `pr-ai-authorize.yml` |
+
+### `ai-merge-safe` (labelling only — humans still merge)
+
+The [PR AI merge trust workflow](.github/workflows/pr-ai-merge.yml) applies
+`ai-merge-safe` only when every gate passes, and removes it when any gate
+fails. Deterministic — no LLM calls, no network beyond the GitHub API, no pull
+request code executed. Fork pull requests are skipped per-job.
+
+| Gate | Requirement |
+|------|-------------|
+| Low disruption | `safe to merge` (risk score ≤ 20) |
+| CI green, no conflicts | `ready-for-merge` |
+| Small enough | `size/XS` or `size/S` (< 250 lines changed) |
+| Clean telemetry | none of `breaking change`, `needs deep dive`, `telemetry invalid` |
+| Non-sensitive areas | no CI/infra/release path, no deleted protected file, no dependency change |
+| Hygiene | open, non-draft PR targeting `main` |
+
+```bash
+python3 scripts/pr_ai_merge.py --facts facts.json   # print the label or nothing
+python3 scripts/pr_ai_merge.py --managed            # list owned labels
+```
+
+### `ai-merge-authorized` (CI green → AI agent may auto-merge)
+
+The [PR AI merge authorize workflow](.github/workflows/pr-ai-authorize.yml)
+applies `ai-merge-authorized` only when the PR carries `ai-merge-safe`, the
+head commit's check suite is complete and green, `ready-for-merge` is present
+(no merge conflicts), and hygiene passes (open, non-draft, targets `main`). It
+is removed when any gate fails.
+
+"Green" is `compute_ci_state()` in `scripts/pr_ai_authorize.py`: `CI green` and
+`PR guardrails` must be successful, and every other GitHub Actions check run on
+the head commit must be green except the advisory browser suite (`End-to-end`),
+which `AGENTIC_ODI_E2E_BLOCKING=true` turns into a gate. The legacy combined
+commit status is deliberately not consulted — it carries only third-party
+statuses, so it reads `success` while CI is still queued. See
+[ADR 0009](architecture/adr/0009-ai-merge-gate-reads-the-check-suite.md).
+
+```bash
+python3 scripts/pr_ai_authorize.py --facts facts.json   # print the label or nothing
+python3 scripts/pr_ai_authorize.py --managed            # list owned labels
+```
+
+### Auto-merge (Phase 2)
+
+The [PR AI merge act workflow](.github/workflows/pr-ai-merge-act.yml) arms
+`gh pr merge --auto --squash` only on an open PR that carries
+`ai-merge-authorized`, `ai-merge-safe` and `ready-for-merge`, whose head commit
+passes the check-suite gate, and whose labels it has just re-read. The trigger
+is narrowed to the labels that can change the decision, so an unrelated label
+cannot arm a merge.
+
+Arming is a request, not a decision: every run can disarm. If a gate stops
+holding — the authorization or trust label is removed, a new push resets the
+checks, a human adds `do-not-merge` or `needs human review`, or the suite goes
+red — the workflow calls `gh pr merge --disable-auto` and says why in an
+idempotent `## AI merge act` comment that names the head commit it judged.
+
+### PR Ship (auto-merge train)
+
+See [PR Ship](pr-ship.md) for the deterministic diff-first high-risk policy, serial merge-train workflow (`../.github/workflows/pr-ship.yml`), and CLI (`scripts/pr_ship.py`).
+
+### Branch protection (enforced on `main`)
+
+A label is advisory; a status check is not. The `main-requires-ci-green`
+ruleset on `main` requires these checks with `strict_required_status_checks_policy: true`
+and the merge queue enabled, and nothing can bypass them:
+
+| Check / requirement | Purpose |
+|---------------------|---------|
+| `CI green` status check | Full CI matrix passes |
+| `PR guardrails` status check | Diff-shape, body-truth, and fabrication gates pass |
+
+The `protect-main` ruleset adds the branch-level rules: no deletion, no
+non-fast-forward push, and every change arrives through a pull request.
+
+A ruleset cannot require a *label* — its rule types are checks, reviews, and push
+rules, not labels — so `ai-merge-safe` is enforced one step later, by the merge
+path: gate 1 of `scripts/pr_ai_authorize.py` refuses `ai-merge-authorized`
+without it, and `pr-ai-merge-act.yml` arms auto-merge only on that label. A pull
+request can therefore satisfy both checks and still not be auto-merged; what stops
+it is the missing label and the `do-not-merge` / `needs human review` labels, not
+GitHub settings.
+
+The guardrail threshold is `max_behind: 10` in `.github/pr-guardrails/config.yml`.
+Rulesets are repository settings, not files, so this cannot be enforced from the
+checkout. `tests/test_adr_index.py` checks the names the documents claim against
+the job names in `.github/workflows/ci.yml` and
+`.github/workflows/pr-guardrails.yml`, so a renamed job fails on the pull request
+that renamed it. See [ADR 0012](architecture/adr/0012-require-current-branches-and-queue-merges.md)
+for the decision and the deferred `label gate` check.
+
 ## Testing
 
-Tests use **pytest** with **pytest-asyncio** (strict mode) and run entirely
-in-memory — no running server required. Tests live next to the package they
-cover, and every test runs from the repository root:
+See `.agents/workflows/test.md` for the test tiers. **Before opening a PR**, run the pre-PR tier:
+
+```bash
+uv run python scripts/verify.py --changed   # required CI checks the diff can drive (PR bar)
+uv run python scripts/verify.py --default   # adds repo-wide mypy, studio build, site build
+uv run python scripts/verify.py --full      # local matrix; e2e/Tauri/audit stay CI-only
+```
+
+Per-command ceiling is 300s; designed for a 10–30 minute agent budget. CI owns
+`--full`. The gate prints which tier covers each required CI job and why the
+rest are CI-only; `tests/scripts/test_verify_ci_parity.py` keeps that table
+equal to `ci-green.needs`. The PR body must list the tiers run and skipped.
+
+The full suite, one app, one package, or the cross-package contracts, when you
+want them by hand:
 
 ```bash
 uv run pytest                        # everything
+uv run pytest -n auto                # the same suite, across CPU workers
 uv run pytest apps/cli               # one app
 uv run pytest packages/core          # one package
 uv run pytest tests/contract         # cross-package contracts
 uv run pytest tests/scripts          # dev launcher
 ```
+
+`-n auto` is opt-in per invocation (pytest-xdist); it is not an `addopts`
+entry, so a plain `uv run pytest` still runs one worker. `auto` is one worker
+per visible CPU, which overstates a quota-limited container: `nproc` can
+report the host's cores while the cgroup allows a fraction of them. On a
+machine that shares its CPUs, or in such a container, name the count instead —
+`uv run pytest -n 4`, or `-n auto --maxprocesses 2` for a two-core quota. The
+suite is in-memory and each xdist worker is its own process, so the seven
+`conftest.py` files' module-level state and `monkeypatch` fixtures stay
+isolated. CI's `test` job runs with `-n auto` and keeps every `--cov*` flag;
+the measured serial and parallel wall clocks are in
+[the testing notes](architecture/testing.md#commands-reference).
+
+Tests use **pytest** with **pytest-asyncio** (strict mode) and run entirely
+in-memory — no running server required. Tests live next to the package they
+cover.
 
 The pre-PR procedure is not "run everything". It is the **default** tier in
 [`.agents/workflows/test.md`](../.agents/workflows/test.md): the fast tier,
@@ -393,9 +653,11 @@ response shapes, the sidecar's hydration of the canvas, and the first-run
 wizard's ordering relative to the rest of the app.
 
 ```bash
-npm --prefix apps/studio run build      # the sidecar serves apps/studio/dist
-npm --prefix apps/studio run test:e2e
-npm --prefix apps/studio run test:e2e:ui   # the Playwright UI
+npm --prefix apps/studio run build            # the sidecar serves apps/studio/dist
+npm --prefix apps/studio run test:e2e         # the product suite
+npm --prefix apps/studio run test:e2e:smoke   # the blocking @smoke subset
+npm --prefix apps/studio run test:e2e:visual  # the opt-in screenshot contract
+npm --prefix apps/studio run test:e2e:ui      # the Playwright UI
 ```
 
 The first run needs the browser once:
@@ -405,126 +667,86 @@ npx --prefix apps/studio playwright install chromium
 ```
 
 Playwright's `webServer` array starts the MCP server, the Studio sidecar, and
-a second sidecar on the MCP passthrough backend. Two projects run against
-them: `chromium` for the local backend (the product default) and
-`mcp-backend` for the passthrough.
+a second sidecar on the MCP passthrough backend. `chromium` (the local
+backend, the product default) and `mcp-backend` (the passthrough) make up
+`test:e2e`; a spec is collected by exactly one of them.
+
+A third project, `screenshots`, is added only when `PR_SCREENSHOTS=1` is set.
+It runs `e2e/pr-screenshots.spec.ts`, which writes one PNG per key screen into
+the `pr-screenshots` directory under `apps/studio` for human review. The
+default `test:e2e` run never sees it. The `pr-screenshots` workflow sets the
+variable, captures the screens against a live backend, pushes them to a
+per-PR `pr-screenshots/pr-<number>` branch (deleted when the PR closes), and
+embeds them inline in a single comment on the pull request. The job is advisory — `continue-on-error:
+true` and no membership in `ci-green`'s `needs` — so a screenshot failure
+cannot block a merge.
 
 Locators bind to what a user perceives — a role, a label, or visible text —
-never to a `data-testid`, of which the application has none. When a test
-needs data behind it, it seeds through the API rather than through the UI, so
-the test stays about the view it is actually checking.
+never to a `data-testid`, of which the application has none, and never to a CSS
+class. When a test needs data behind it, it seeds through the API rather than
+through the UI, so the test stays about the view it is actually checking.
 
-CI runs the suite in the `e2e` job. It is deliberately non-blocking: set the
-repository variable `AGENTIC_ODI_E2E` to `false` to skip it, and the
-`continue-on-error` on the job keeps a failure from turning CI red.
+Every spec imports `test` and `expect` from `e2e/fixtures.ts`. Its automatic
+fixture resets the shared studio — jobs, conversation memory, unread signals —
+before each test, so no spec inherits another's writes and the result does not
+depend on the order Playwright chose. A spec that imports from
+`@playwright/test` directly gets the shared state back.
 
-## Cold-open budget
+CI runs two browser jobs. `e2e-smoke` is **required** and runs the `@smoke`
+tagged subset with `--retries=0`. `e2e` runs the whole suite and stays advisory:
+set the repository variable `AGENTIC_ODI_E2E` to `false` to skip it, or
+`AGENTIC_ODI_E2E_BLOCKING` to `true` to make it block. Its summary lists every
+failure with its locator and call site, plus every test that passed only on
+retry.
 
-A study at scale must reach an interactive screen in under a second, or a PM
-batches their work instead of checking something. The reference study is 1,500
-outcomes over 30 jobs, each with a complete eight-step job map and one customer
-quote per outcome (3,270 events). It is generated deterministically by
-`agentic_odi_core.corpus.build_corpus`, so the number is comparable between runs
-and machines:
+`test:e2e:visual` is opt-in because the repository has committed no screenshot
+baselines yet; running it in the product lane made that lane permanently red.
 
-```bash
-uv run python scripts/gen_corpus.py --out /tmp/corpus.db
-```
+A flaky spec is fixed or parked, never left to retry: `e2e/quarantine.ts` +
+`// quarantined: #<issue> <YYYY-MM-DD>` in the spec, with
+`src/test/e2eQuarantine.test.ts` failing the entry after thirty days. See
+[Testing](architecture/testing.md#a-flaky-spec-is-fixed-or-parked-never-retried-indefinitely).
 
-The number is measured per segment, because the fix differs per segment, and the
-regression tests live with the segment they cover:
+## Performance & render budgets
 
-```bash
-uv run pytest packages/core -k perf --no-header -q
-npm --prefix apps/studio test -- --run src/components/canvas/opportunityLandscape.perf.test.tsx
-```
-
-**Reference environment:** AMD EPYC 9B14, 4 vCPU, 15 GiB RAM, Linux, Python
-3.13.15, `uv` 0.13.5, median of seven cold-open runs.
-
-| Segment | Before | After | Fix |
-|---|---|---|---|
-| Store open (`_load_snapshot` replay) | 32 ms | 27 ms | Unchanged; replay itself was never the bottleneck. |
-| Canvas assembly (`fetch_local_canvas`) | 1,146 ms | 23 ms | `_sync` now reads only events appended since the last apply (`get_stream(after_id=…)`) instead of re-parsing the whole log on every read. One assembly read 206,010 rows; it now reads 3,270. |
-| First interactive render (SPA matrix) | 590 ms | 162 ms | The landscape plots the 200 highest-opportunity outcomes above the fold and offers "Plot all"; 8,957 DOM nodes became 1,709. |
-
-Cold open, end to end, is store open plus assembly plus first render: **32 + 1,146
-+ 590 ≈ 1,768 ms before, 27 + 23 + 162 ≈ 212 ms after.**
-
-The Python bounds in `packages/core/tests/test_perf_cold_open.py` are deliberately
-loose (2 s per segment — roughly an order of magnitude over the reference number).
-A tight wall-clock bound on a shared runner fails on a busy box and gets deleted
-within a month. The deterministic guard is
-`test_perf_canvas_assembly_does_not_rescan_the_whole_log`: it counts rows read
-rather than seconds, and a return to the full rescan (206,010 rows) fails it on
-any machine.
-
-## Render budget
-
-The cold-open number above is one screen appearing. The second cost is a screen
-that re-renders while you use it, and that is what the Studio's state splits
-(#503, #504, #505) are for. Their precondition is a number, so
-`apps/studio/src/test/renderCounts.tsx` counts renders and
-`src/state/StudioContext.test.tsx` pins them.
-
-Four surfaces are instrumented — the composer, the opportunity landscape, the
-workbench rail, and the banner area — mounted inside the real provider stack.
-A counter rendered *beside* a context consumer cannot see that consumer re-render
-(React bails out below a provider whose children element is stable), so each
-surface is wrapped in a `Profiler` and the number is commits that included it.
-
-| Scenario | composer | landscape | rail | banners |
-|---|---|---|---|---|
-| Forty streamed deltas | 5 | 2 | 2 | 2 |
-| Twenty keystrokes in the composer | 40 | 0 | 0 | 0 |
-| One health poll turning unhealthy | 1 | 1 | 1 | 5 |
-
-Baseline recorded on 2026-11-05 at commit `c403ba17`.
-
-```bash
-npm --prefix apps/studio test -- --run src/state/StudioContext.test.tsx   # the budget
-npm --prefix apps/studio test -- --run src/test/renderCounts.test.tsx     # the harness
-```
-
-Two things make these numbers usable. They are **exact, not ceilings**: the split
-issues may only lower a row, and a rise — or a drop — fails with the surface
-named, so it has to be argued with and re-recorded in the same pull request. And
-the scenario starts only once the boot has gone quiet: the harness waits for the
-fetches the boot left in flight, because a health answer landing mid-typing
-otherwise measures the race instead of the interaction.
-
-The harness is imported by tests alone, and the shipped bundle is byte-identical
-to the baseline it was taken against (`index-BLu6eXb1.js`, 1,321.24 kB / 392.52 kB
-gzip; `index-BXj2fr1g.css`, 106.89 kB / 20.56 kB gzip). A wall-clock render
-budget is deliberately not asserted: it would fail on a busy runner for reasons
-unrelated to the code under review.
+See [Testing](architecture/testing.md#cold-open-budget) for the cold-open study budget (`test_perf_cold_open.py`) and Studio render budget (`StudioContext.test.tsx`).
 
 ## Test Coverage
 
-CI runs the suite on Python **3.10, 3.11, and 3.12** and uploads one combined
-`coverage.xml` from the 3.12 job to
-[Codecov](https://codecov.io/gh/alehar9320/agentic-odi).
+The `test` job is the authoritative Python gate. Pytest runs on Python **3.10,
+3.11, and 3.12** with coverage on, and pytest-cov enforces
+`[tool.coverage.report] fail_under` (89) from `pyproject.toml` — so a pull request that
+drops the combined number fails in a job that needs no secret, a fork's pull
+request included. Measured on 2026-11-21: **89.52%** (16,467 statements, 1,726
+missed), so the gate has little slack.
 
-The Codecov upload authenticates with the `CODECOV_TOKEN` repository secret and
-is non-blocking (`fail_ci_if_error: false`), so a Codecov outage or a fork PR
-without secrets cannot fail the test job. The badge at the top of the README
-tracks `main`, which is the baseline every PR is compared against:
-
-- **Project** status requires at least **90%** coverage (`target: 90%`) and
-  tolerates a 1% dip from `codecov.yml`.
-- **Patch** status is informational for now, so new code can land while the
-  suite catches up.
-
-Codecov itself never fails the build (`fail_ci_if_error: false`), so the same
-floor is enforced locally: `[tool.coverage.report] fail_under` in
-`pyproject.toml` makes any run with `--cov` fail below **89%** — the 90% target
-minus codecov's 1% tolerance. The current measurement is ~89.2%, so the gate has
-little slack; raise `fail_under` as coverage improves rather than lowering it to
+The floor is a ratchet. On every pull request, `scripts/coverage_floor.py`
+compares `fail_under` in `pyproject.toml` with the base branch and fails when the
+head value is lower. Raise `fail_under` as coverage improves; never lower it to
 unblock a change.
 
-To reproduce the report locally:
+[Codecov](https://codecov.io/gh/alehar9320/agentic-odi) stays the reporting
+surface, not the gate. The 3.12 job writes a per-distribution table to the job
+summary and uploads `coverage.xml` with the `CODECOV_TOKEN` secret under the
+`python` flag. A run without the secret (a fork, or Dependabot) skips the upload
+and says so in the log and the job summary instead of passing silently; an
+attempted upload that fails does fail the job (`fail_ci_if_error: true`).
+`codecov.yml` keeps a **90%** project target with a 1% dip — the same **89%**
+minimum pytest enforces — and scopes that status to the `python` flag, so the
+Studio's lower number cannot turn it red. Patch status is informational while
+new code lands.
+
+The Studio is gated separately. `npm run test:coverage` runs Vitest with the V8
+provider, writes `apps/studio/coverage/lcov.info`, and fails the `studio` job
+below statements **83%**, branches **75%**, functions **83%**, and lines **83%**.
+Measured on 2026-11-21: 83.3%, 75.9%, 83.5%, 83.4%. The lcov file is
+uploaded to Codecov under the `studio` flag, also non-blocking — the Vitest
+thresholds are what gate the merge.
+
+Reproduce both reports locally:
 
 ```bash
+# Python: the combined number CI sees
 uv run pytest \
   --cov=agentic_odi_cli \
   --cov=agentic_odi_connectors \
@@ -533,11 +755,14 @@ uv run pytest \
   --cov=agentic_odi_studio_api \
   --cov-report=term-missing \
   --cov-report=xml:coverage.xml
+
+# Studio
+npm --prefix apps/studio run test:coverage
 ```
 
 > [!NOTE]
-> Coverage is only collected for the Python packages. `apps/studio/` and test
-> directories are excluded in `codecov.yml`.
+> Codecov's project status covers the Python packages. `apps/studio/` reports
+> under its own flag, and test directories stay excluded in `codecov.yml`.
 
 ### Conventions
 
@@ -547,28 +772,86 @@ uv run pytest \
   `scripts/`).
 - Every async test is decorated with `@pytest.mark.asyncio`.
 - Use `Client(mcp)` directly (no HTTP server needed) for fast, isolated tests.
-- The MCP server's `reset_db` autouse fixture clears in-memory state before
-  each test.
+- The MCP server's `configured_server` autouse fixture names a fresh
+  `InMemoryRepository` before each test.
 
 ### Test Coverage Map
 
-| Area | What it covers |
-|---|---|
-| `packages/core/tests/` | Domain models, opportunity scoring, `ODIService`, repository implementations, SQLite persistence, schema, the deterministic study corpus, the onboarding funnel counters, and the per-segment cold-open budget |
-| `apps/mcp-server/tests/` | Full ODI workflow, entity parity, context tools, Customer Outcomes, evidence, tool errors, and HTTP transport startup |
-| `apps/studio-api/tests/` | Health, config, canvas, SSE chat, SPA fallback, MCP hydration, probes, step/outcome passthrough, and the funnel endpoints |
-| `apps/cli/tests/` | Backend selection, local/remote CRUD, chat, wizard, onboarding, updates, rendering, the funnel report, connectors, and startup performance |
-| `packages/connectors/tests/` | Catalog presets, registry persistence, factory, MCP and REST connectors, evidence mapping, and sink |
-| `tests/contract/` | Live MCP tool surface and CLI local-handler parity |
-| `tests/scripts/` | `scripts/dev.py` startup, port checks, signals, and shutdown; PR guardrails; documentation drift; the artifact structural rules and the renderer inventory gate |
-| `apps/studio/src/**/*.test.ts` | SPA units: ODI math, transport bridge, SSE parser, sidecar client |
-| `apps/studio/src/**/*.visual.test.tsx` | Component states captured for Chromatic visual review |
-| `apps/studio/e2e/` | Browser journeys against the real stack: the conversation, the first-run starters, capturing an outcome, the opportunity landscape, the workspace views, and the MCP passthrough backend |
-| `website/tests/` | Static site integrity, the sample workspace fixture and its no-network contract, every built page through the artifact rule set, OG art reproducibility, and README sync |
+Every test file and the source it exercises, generated from the test tree rather
+than maintained by hand, lives on the [test coverage map](test-coverage.md) page.
+`uv run python scripts/coverage_map.py --check` fails CI when that table drifts
+from the repository; `--write` regenerates it.
 
 > [!TIP]
 > Type `/test` in the AI assistant to have the agent run all tests and report the
 > results automatically.
+
+## Store schema version
+
+The SQLite event store records its file-format version in the database file
+itself — `PRAGMA user_version` — and moves forward through the numbered ledger in
+`packages/core/src/agentic_odi_core/migrations.py`:
+
+- `MIGRATIONS` — an ordered tuple of `Migration` steps. The step whose
+  `version` is `n` upgrades a store from `n - 1` to `n`. `odi.db` owns this
+  ledger; `studio.db` passes its own (`studio.memory.STUDIO_MIGRATIONS`) to the
+  same runner.
+- `CURRENT_VERSION` — `len(MIGRATIONS)`, the format this build opens.
+  `agentic_odi_core.intent_store.CURRENT_SCHEMA_VERSION` is the name the store
+  and `docs/integration.md` use.
+- `tests/scripts/test_migrations_registry.py` fails when the current version is
+  raised without a registered step, or when a version is skipped.
+
+`migrate()` runs on every open of `odi.db` and `studio.db`:
+
+- A store already at the target version is left untouched (no migration, no
+  version write).
+- A pre-ledger store reads as version `0`, so every step in the ladder runs
+  against it once.
+- The ladder runs **in order inside one transaction**, and the `user_version`
+  write happens in that same transaction: a step that raises rolls back its data
+  *and* schema changes together, so a half-migrated event log can never be left
+  behind.
+- A store written by a newer build is refused on open with
+  `SchemaVersionError` — a `StoreError`, so the HTTP mapping keeps it at 500 —
+  naming the stored version, the version this build supports, and `odi update`.
+  The refusal runs before the `journal_mode=WAL` pragma, so the file is left
+  byte-for-byte unchanged.
+
+A schema change is a **new numbered migration**, never an edit to a released one.
+An additive field that needs no data change must not raise the version.
+
+## Contract drift snapshot
+
+`tests/contract/test_contract_snapshot.py` pins three surfaces together so an
+accidental change fails CI instead of a customer: `contract.TOOL_SPECS`, the
+live FastMCP registry's input schemas, and `schema.odi_schema()`.
+
+When you make a **deliberate** change to any of those, regenerate the snapshot
+locally, then review the diff like code before committing:
+
+```bash
+uv run pytest tests/contract/test_contract_snapshot.py --inline-snapshot=fix
+```
+
+CI never accepts a snapshot automatically; drift fails the build. A newly
+accepted snapshot is not proof of backward compatibility — an intentional
+breaking change needs its own compatibility decision.
+
+## The ninety-second tour
+
+`docs/tour/README.md` and `docs/tour/tour.cast` are generated, never hand-edited.
+Regenerate them in one command after a change that affects the walkthrough:
+
+```bash
+uv run python scripts/tour.py
+```
+
+`scripts/tour.py` executes every command in `docs/tour/script.md` against a
+disposable store, so a command that no longer runs fails the build rather than
+rotting in prose. `tests/test_tour.py` fails if the committed artifacts differ
+from a fresh run, if the walkthrough exceeds the ninety-second budget, or if a
+documented command cannot be executed.
 
 ## Agent Session Tracking
 

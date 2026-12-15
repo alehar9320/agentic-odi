@@ -1,0 +1,8 @@
+{
+  "capability": "`createThreadRowsSelector` / `ThreadRow`",
+  "group": "runtime-store-and-adapters",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "Group the conversation list by day once #408 lands. Decide from real list lengths, not now."
+}
