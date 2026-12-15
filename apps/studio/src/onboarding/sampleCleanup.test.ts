@@ -185,7 +185,7 @@ describe("sample cleanup", () => {
       const plan = planSampleRemoval(mixedRecords);
       const kinds = plan.map((record) => record.kind);
 
-      // Evidence before step before outcome before job
+      // Evidence before outcome before step before job
       expect(kinds.indexOf("evidence")).toBeLessThan(kinds.indexOf("job"));
       expect(kinds.indexOf("outcome")).toBeLessThan(kinds.indexOf("job"));
       expect(kinds.indexOf("step")).toBeLessThan(kinds.indexOf("job"));

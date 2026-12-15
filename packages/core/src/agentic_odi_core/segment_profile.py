@@ -80,17 +80,23 @@ def build_segment_profile(
     silently dropped: an unresolvable id is a gap in the record, and pretending
     the segment shrank would hide it.
     """
-    scored = [outcome for outcome in members if outcome.opportunity_score is not None]
-    unscored = [outcome for outcome in members if outcome.opportunity_score is None]
+    scored: list[tuple[Outcome, OpportunitySegment]] = []
+    unscored: list[Outcome] = []
+    for outcome in members:
+        band = classify_opportunity(outcome.opportunity_score)
+        if band == "unscored":
+            unscored.append(outcome)
+        else:
+            scored.append((outcome, band))
 
     measured: list[ProfileEntry] = [
         ProfileEntry(
             outcome_id=outcome.id,
             statement=outcome.statement,
             score=outcome.opportunity_score,  # type: ignore[arg-type]
-            band=classify_opportunity(outcome.opportunity_score),
+            band=band,
         )
-        for outcome in scored
+        for outcome, band in scored
     ]
 
     underserved = [entry for entry in measured if entry.band == "underserved"]

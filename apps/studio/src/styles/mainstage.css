@@ -114,8 +114,8 @@
   gap: 12px;
   flex: none;
   padding: 8px 22px;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--indigo) 8%, transparent);
+  border-bottom: 1px solid var(--border, var(--line));
+  background: color-mix(in srgb, var(--primary, var(--accent)) 8%, transparent);
 }
 
 .mainstage__reference-info {
@@ -129,10 +129,10 @@
 .mainstage__reference-badge {
   flex: none;
   padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--indigo) 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary, var(--accent)) 40%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--indigo) 14%, transparent);
-  color: var(--indigo);
+  background: color-mix(in srgb, var(--primary, var(--accent)) 14%, transparent);
+  color: var(--primary, var(--accent));
   font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -146,19 +146,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
-  color: var(--text);
+  color: var(--foreground, var(--text));
 }
 
 .mainstage__reference-source {
   flex: none;
-  color: var(--indigo);
+  color: var(--primary, var(--accent));
   font-size: 0.8rem;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .mainstage__reference-source:hover {
-  color: var(--indigo-strong);
+  color: var(--primary, var(--accent-strong));
 }
 
 .mainstage__reference-actions {
