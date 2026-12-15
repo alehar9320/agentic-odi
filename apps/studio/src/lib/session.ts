@@ -13,6 +13,7 @@ export interface StudioSession {
 
 export const SESSION_SCHEMA_VERSION = 1;
 export const SESSION_KEY = "studio.session";
+export const CONVERSATION_KEY = "studio.session.conversation";
 
 function sessionStorage(): Storage | null {
   if (typeof window === "undefined") {
@@ -77,6 +78,36 @@ export function saveSession(session: StudioSession): void {
   }
 }
 
+/** The last active thread is a hint; the sidecar's preference is authoritative. */
+export function loadConversationId(): string | null {
+  const storage = sessionStorage();
+  if (!storage) {
+    return null;
+  }
+  try {
+    return asId(storage.getItem(CONVERSATION_KEY));
+  } catch {
+    // A denied browser store can still use the IndexedDB BFF preference.
+    return null;
+  }
+}
+
+export function saveConversationId(conversationId: string | null): void {
+  const storage = sessionStorage();
+  if (!storage) {
+    return;
+  }
+  try {
+    if (asId(conversationId)) {
+      storage.setItem(CONVERSATION_KEY, conversationId as string);
+    } else {
+      storage.removeItem(CONVERSATION_KEY);
+    }
+  } catch {
+    // The server or IndexedDB preference remains available when storage is denied.
+  }
+}
+
 export function clearSession(): void {
   const storage = sessionStorage();
   if (!storage) {
@@ -84,6 +115,7 @@ export function clearSession(): void {
   }
   try {
     storage.removeItem(SESSION_KEY);
+    storage.removeItem(CONVERSATION_KEY);
   } catch {
     // Storage denied or full: nothing to clear.
   }

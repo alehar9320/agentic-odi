@@ -331,6 +331,7 @@ def test_surfaces_section_shows_every_catalog_card():
         "job-map",
         "opportunity-thesis",
         "decision-record",
+        "batch-scoring",
         "candidate-queue",
     ):
         assert card in html
@@ -522,13 +523,12 @@ def test_page_weights_are_within_budget(page: str):
     # The page budget is a soft ceiling: individual pages are coverage records
     # (ledgers, entity docs, schema references), not decoration, so the ceiling
     # moves with legitimate content growth rather than trimming reference
-    # material. The Development page is now the long pole at ~191 KB: it carries
-    # the generated coverage map -- every test file and the source it exercises
-    # -- on top of its ledger. The MCP reference follows at ~142 KB, listing
-    # every tool's schema. Both are coverage records, not decoration, so the
-    # ceiling moves with legitimate growth rather than trimming either. The next
-    # growth should extract the coverage map into its own page, as the tool list
-    # should be, rather than raise this number again.
+    # material. The generated coverage map now has its own page, extracted when
+    # the Development page reached the ceiling; it is the long pole, and the MCP
+    # reference follows at ~142 KB, listing every tool's schema. Both are
+    # coverage records, not decoration, so the ceiling moves with legitimate
+    # growth rather than trimming either. The MCP tool list should still be
+    # extracted into its own page rather than raising this number again.
     assert size <= 200 * 1024, f"{page}: {size} bytes"
 
 
