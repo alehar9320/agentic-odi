@@ -64,6 +64,7 @@ export interface Outcome {
   interval_confidence_level?: number | null;
   interval_computed_at?: string | null;
   claim_check?: ClaimCheck | null;
+  theme_ids?: string[];
   evidence?: string;
   telemetry?: string;
   /** The V2MOM methods and measures this outcome advances. Empty means the outcome is unlinked. */
@@ -218,6 +219,15 @@ export interface Segment {
  * account of how the pass was run, when they have given it.
  */
 export type StudyStatus = "planned" | "fielding" | "closed";
+export interface Theme {
+  id: string;
+  job_id?: string | null;
+  parent_id?: string | null;
+  name: string;
+  description?: string | null;
+  ordinal: number;
+}
+
 
 export interface Study {
   id: string;
@@ -281,7 +291,11 @@ export interface CanvasData {
   /** Captured research records, in capture order until the user reorders them. */
   evidence?: Evidence[];
   scheduled_work?: ScheduledWork[];
-  source: "mcp" | "seed" | "local";
+  /**
+   * Who is keeping this board. `local` is the sidecar's own repository;
+   * `browser` is the store inside this tab, with nobody else holding a copy.
+   */
+  source: "mcp" | "seed" | "local" | "browser";
   /** Why the board is not what the server actually holds, when the sidecar knows. */
   warnings?: string[];
   provenance?: CanvasProvenance;
@@ -355,12 +369,20 @@ export interface ShareLink {
 
 export type StudioTheme = "light" | "dark";
 
+/**
+ * What the reader asked for, as opposed to what is painted. `undefined` and
+ * `"system"` behave the same way — follow the operating system — and the
+ * difference is kept because a person who chose *Follow the system* made a
+ * decision the Settings control must still show after a reload.
+ */
+export type StudioThemePreference = StudioTheme | "system";
+
 export interface StudioConfig {
   base_url: string;
   api_key: string;
   model_name: string;
   mcp_url: string;
-  theme?: StudioTheme;
+  theme?: StudioThemePreference;
 }
 
 export interface LlmHealth {
@@ -797,8 +819,72 @@ export interface ScoreSnapshot {
   opportunity_score?: number | null;
   importance_n?: number | null;
   satisfaction_n?: number | null;
-  method?: "estimate" | "survey" | "import";
+  score_method: "estimate" | "survey" | "import";
   note?: string | null;
+}
+
+/**
+ * One outcome's scores in a batch pass. ``importance`` and ``satisfaction`` are
+ * nullable so a truly unscored outcome — an absent pair, never a fabricated
+ * zero — can be restored to that state through the same endpoint.
+ */
+export interface ScoreOutcomePayload {
+  outcome_id: string;
+  importance: number | null;
+  satisfaction: number | null;
+  why?: string;
+}
+
+/** The updated outcome echoed back on a successful item. */
+export interface ScoredOutcome {
+  id?: string;
+  importance?: number | null;
+  satisfaction?: number | null;
+  opportunity_score?: number | null;
+}
+
+/** One item's result from ``POST /api/outcomes/score-batch``, correlated to its input. */
+export interface ScoreBatchItemResult {
+  outcome_id: string;
+  importance: number | null;
+  satisfaction: number | null;
+  ok: boolean;
+  why?: string;
+  outcome?: ScoredOutcome;
+  error?: string;
+}
+
+export interface ScoreBatchResponse {
+  ok: boolean;
+  results: ScoreBatchItemResult[];
+}
+
+/** The metadata the thread hands the shared importer for one attachment. */
+export interface ImportInterviewPayload {
+  text: string;
+  title: string;
+  participant: string;
+  role?: string;
+  job_id?: string;
+  /** Drives extension-based format detection and names any refusal. */
+  filename?: string;
+  /** Overrides detection for an extensionless file. */
+  format?: string;
+  conducted_at?: string;
+}
+
+/** The created interview and its quote count, as the importer returns it. */
+export interface ImportInterviewResult {
+  interview: {
+    id: string;
+    title: string;
+    participant_label: string;
+    job_id?: string | null;
+    participant_role?: string | null;
+    conducted_at?: string | null;
+    source_kind?: string;
+  };
+  quote_count: number;
 }
 
 export interface ConnectorPreset {
@@ -994,4 +1080,135 @@ export interface V2MOM {
   methods: string[];
   obstacles: string[];
   measures: string[];
+}
+
+
+export interface DecisionRejection {
+  outcome_id: string;
+  reason: string;
+}
+
+/** A recorded choice: what was chosen, what was rejected, and why. */
+
+
+export interface Decision {
+  id: string;
+  job_id: string;
+  chosen_outcome_ids: string[];
+  rejected: DecisionRejection[];
+  rationale: string;
+  decided_by: string;
+  decided_at: string;
+  confidence: "low" | "medium" | "high";
+  superseded_at?: string | null;
+  superseded_by?: string | null;
+}
+
+
+export type ScoreMethod = "estimate" | "survey" | "import";
+
+/** One accepted score state, captured on every score-mutating path (B6). */
+
+
+export interface OutcomeDelta {
+  importance: number | null;
+  satisfaction: number | null;
+  opportunity: number | null;
+  direction: "improved" | "degraded" | "no_evidence";
+}
+
+
+export type OutcomeReviewState =
+  | "improved"
+  | "degraded"
+  | "no change"
+  | "no_evidence"
+  | "orphaned";
+
+
+export interface OutcomeReview {
+  outcome_id: string;
+  statement: string | null;
+  state: OutcomeReviewState;
+  satisfaction_change: number | null;
+  importance_change: number | null;
+  opportunity_change: number | null;
+}
+
+/** A past decision re-examined against today's numbers (C8). */
+
+
+export interface DecisionReview {
+  decision_id: string;
+  job_id: string;
+  decided_at: string;
+  days_elapsed: number;
+  stale: boolean;
+  summary: string;
+  outcomes: OutcomeReview[];
+}
+
+
+export type BetStatus = "planned" | "running" | "measured" | "abandoned";
+
+/** A recorded expectation, with its baseline captured at creation (E1). */
+
+
+export interface Bet {
+  id: string;
+  decision_id: string;
+  outcome_id: string;
+  hypothesis: string;
+  baseline: number;
+  target: number;
+  measure_by: string;
+  status: BetStatus;
+  measured_at?: string | null;
+}
+
+
+export type OpportunityBand = "underserved" | "appropriate" | "overserved" | "unscored";
+
+/** One member of a segment profile, carrying its own measured band. */
+
+
+export interface SegmentOutcome {
+  outcome_id: string;
+  statement: string;
+  score: number | null;
+  band: OpportunityBand;
+}
+
+/**
+ * A segment's servability. ``measured_ratio`` is ``null`` when nothing is
+ * measured — never ``0`` — so "we did not look" cannot read as "we looked and
+ * found none". ``gaps`` names what is missing rather than hiding it.
+ */
+
+
+export interface SegmentProfile {
+  segment_id: string;
+  segment_name: string;
+  total_members: number;
+  measured_count: number;
+  unscored_count: number;
+  missing_count: number;
+  underserved_count: number;
+  appropriate_count: number;
+  overserved_count: number;
+  top_underserved: SegmentOutcome[];
+  top_overserved: SegmentOutcome[];
+  measured_ratio: number | null;
+  gaps: string[];
+}
+
+/**
+ * The sidecar's own liveness answer. `ok` says the process answered; `degraded`
+ * names the one thing that is wrong when it answered with a problem, which is
+ * not the same as being down.
+ */
+export interface SidecarLiveness {
+  ok: boolean;
+  degraded: { reason: string } | null;
+  checked_at: number;
 }
