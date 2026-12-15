@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { COMPOSER, lens, offlineNotice, openStudio, resetRepository } from "./helpers";
+import { COMPOSER, lens, openCapture, openStudio, resetRepository } from "./helpers";
 
 /**
  * The receipt that names the store.
@@ -129,7 +129,7 @@ async function finishTheContextWizard(page: Page): Promise<string> {
 
 /** The first minute, end to end: a job and an outcome, captured by hand. */
 async function captureJobAndOutcome(page: Page): Promise<{ job: string; outcome: string }> {
-  await offlineNotice(page).getByRole("button", { name: "Capture an outcome" }).click();
+  await openCapture(page);
   const panel = page.getByRole("complementary", { name: "Add what you heard" });
   await expect(panel).toBeVisible();
 
