@@ -30,6 +30,7 @@ from agentic_odi_core.models import (
     CustomerOutcome,
     Decision,
     DecisionRecord,
+    EntityType,
     Evidence,
     ExtractedCandidate,
     Interview,
@@ -586,7 +587,6 @@ class InMemoryRepository:
     def delete_job(self, job_id: str) -> bool:
         if job_id not in self.jobs:
             return False
-        link_before = self._link_snapshot()
         self._append_event()
         del self.jobs[job_id]
         deleted_steps = {k for k, v in self.steps.items() if v.job_id == job_id}
@@ -595,13 +595,9 @@ class InMemoryRepository:
         deleted_outcomes = {k for k, v in self.outcomes.items() if v.job_id == job_id}
         for key in deleted_outcomes:
             del self.outcomes[key]
-        deleted_customer_outcomes = {
-            k for k, v in self.customer_outcomes.items() if v.job_id == job_id
-        }
-        for key in deleted_customer_outcomes:
+        for key in [k for k, v in self.customer_outcomes.items() if v.job_id == job_id]:
             del self.customer_outcomes[key]
-        deleted_candidates = {k for k, v in self.extracted_candidates.items() if v.job_id == job_id}
-        for key in deleted_candidates:
+        for key in [k for k, v in self.extracted_candidates.items() if v.job_id == job_id]:
             del self.extracted_candidates[key]
         self._cascade_decisions()
         for key in [k for k, v in self.alternatives.items() if v.job_id == job_id]:
@@ -642,12 +638,9 @@ class InMemoryRepository:
             ]:
                 del self.outcome_candidates[candidate_key]
         self._drop_links_for_ids(
-            {job_id}
-            | deleted_steps
-            | deleted_outcomes
-            | deleted_customer_outcomes
-            | deleted_candidates
-            | self._cascaded_ids(link_before)
+            {(EntityType.JOB, job_id)}
+            | {(EntityType.STEP, key) for key in deleted_steps}
+            | {(EntityType.OUTCOME, key) for key in deleted_outcomes}
         )
         return True
 
@@ -682,21 +675,14 @@ class InMemoryRepository:
     def delete_step(self, step_id: str) -> bool:
         if step_id not in self.steps:
             return False
-        link_before = self._link_snapshot()
         self._append_event()
         del self.steps[step_id]
         deleted_outcomes = {k for k, v in self.outcomes.items() if v.step_id == step_id}
         for key in deleted_outcomes:
             del self.outcomes[key]
-        deleted_customer_outcomes = {
-            k for k, v in self.customer_outcomes.items() if v.step_id == step_id
-        }
-        for key in deleted_customer_outcomes:
+        for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
             del self.customer_outcomes[key]
-        deleted_candidates = {
-            k for k, v in self.extracted_candidates.items() if v.step_id == step_id
-        }
-        for key in deleted_candidates:
+        for key in [k for k, v in self.extracted_candidates.items() if v.step_id == step_id]:
             del self.extracted_candidates[key]
         self._cascade_decisions()
         for key in [
@@ -715,11 +701,7 @@ class InMemoryRepository:
                 self.evidence[key] = Evidence.model_validate(current)
         self._drop_orphan_survey_input_sets()
         self._drop_links_for_ids(
-            {step_id}
-            | deleted_outcomes
-            | deleted_customer_outcomes
-            | deleted_candidates
-            | self._cascaded_ids(link_before)
+            {(EntityType.STEP, step_id)} | {(EntityType.OUTCOME, key) for key in deleted_outcomes}
         )
         return True
 
@@ -788,7 +770,6 @@ class InMemoryRepository:
 
     def delete_outcome(self, outcome_id: str) -> bool:
         if outcome_id in self.outcomes:
-            link_before = self._link_snapshot()
             self._append_event()
             del self.outcomes[outcome_id]
             self.score_snapshots = [s for s in self.score_snapshots if s.outcome_id != outcome_id]
@@ -801,15 +782,12 @@ class InMemoryRepository:
                     current = ev.model_dump(exclude_unset=True)
                     current["outcome_id"] = None
                     self.evidence[key] = Evidence.model_validate(current)
-            deleted_candidates = {
+            for key in [
                 k for k, v in self.extracted_candidates.items() if v.outcome_id == outcome_id
-            }
-            for key in deleted_candidates:
+            ]:
                 del self.extracted_candidates[key]
             self._cascade_decisions()
-            self._drop_links_for_ids(
-                {outcome_id} | deleted_candidates | self._cascaded_ids(link_before)
-            )
+            self._drop_links_for_ids({(EntityType.OUTCOME, outcome_id)})
             return True
         return False
 
@@ -937,40 +915,21 @@ class InMemoryRepository:
         except PydanticValidationError as exc:
             raise ValidationError(str(exc)) from exc
 
-    def _drop_links_for_ids(self, deleted_ids: set[str]) -> None:
-        """Remove every link touching a deleted entity (#1420).
+    def _drop_links_for_ids(self, deleted_endpoints: set[tuple[EntityType, str]]) -> None:
+        """Remove every link touching a deleted typed entity endpoint (#1420).
 
-        A link whose job, step, outcome, decision, bet, or measurement is
-        gone must not survive as a dangling reference.
+        Matching both ``EntityType`` and ID avoids dropping an unrelated link
+        whose entity of a different type happens to share the same caller-chosen ID.
         """
-        if not deleted_ids:
+        if not deleted_endpoints:
             return
         for key in [
             k
             for k, link in self.links.items()
-            if link.source_id in deleted_ids or link.target_id in deleted_ids
+            if (link.source_type, link.source_id) in deleted_endpoints
+            or (link.target_type, link.target_id) in deleted_endpoints
         ]:
             del self.links[key]
-
-    def _link_snapshot(self) -> dict[str, set[str]]:
-        """Ids a delete may cascade, captured before it runs (#1420)."""
-        return {
-            "decisions": set(self.decisions),
-            "bets": set(self.bets),
-            "decision_records": set(self.decision_records),
-            "bet_records": set(self.bet_records),
-            "measurements": set(self.measurements),
-        }
-
-    def _cascaded_ids(self, before: dict[str, set[str]]) -> set[str]:
-        """Cascade-owned ids present in ``before`` but gone now."""
-        return (
-            (before["decisions"] - set(self.decisions))
-            | (before["bets"] - set(self.bets))
-            | (before["decision_records"] - set(self.decision_records))
-            | (before["bet_records"] - set(self.bet_records))
-            | (before["measurements"] - set(self.measurements))
-        )
 
     def _drop_orphan_survey_input_sets(self) -> None:
         """Drop retained inputs whose outcome no longer exists (mirrors replay)."""
@@ -1019,6 +978,7 @@ class InMemoryRepository:
         if evidence_id in self.evidence:
             self._append_event()
             del self.evidence[evidence_id]
+            self._drop_links_for_ids({(EntityType.EVIDENCE, evidence_id)})
             return True
         return False
 
@@ -1092,8 +1052,13 @@ class InMemoryRepository:
         if segment_id not in self.segments:
             return False
         del self.segments[segment_id]
-        for key in [k for k, v in self.strategies.items() if v.segment_id == segment_id]:
+        deleted_strategies = {k for k, v in self.strategies.items() if v.segment_id == segment_id}
+        for key in deleted_strategies:
             del self.strategies[key]
+        self._drop_links_for_ids(
+            {(EntityType.SEGMENT, segment_id)}
+            | {(EntityType.STRATEGY, key) for key in deleted_strategies}
+        )
         return True
 
     def add_extracted_candidate(self, candidate: ExtractedCandidate) -> ExtractedCandidate:
@@ -1341,10 +1306,10 @@ class InMemoryRepository:
         segment = self.segments.get(segment_id)
         if segment is None:
             return None
-        self._append_derived_event()
         current = segment.model_dump(exclude_unset=True)
         current.update(updates)
         new_segment = self._validate_update(type(segment), current)
+        self._append_derived_event()
         self.segments[segment_id] = new_segment
         return new_segment
 
@@ -1585,10 +1550,10 @@ class InMemoryRepository:
         strategy = self.strategies.get(strategy_id)
         if strategy is None:
             return None
-        self._append_derived_event()
         current = strategy.model_dump(exclude_unset=True)
         current.update(updates)
         new_strategy = self._validate_update(type(strategy), current)
+        self._append_derived_event()
         self.strategies[strategy_id] = new_strategy
         return new_strategy
 

@@ -33,6 +33,7 @@ from agentic_odi_core.models import (
     CustomerOutcome,
     Decision,
     DecisionRecord,
+    EntityType,
     Evidence,
     ExtractedCandidate,
     Interview,
@@ -231,8 +232,15 @@ class SQLiteRepository(Repository):
         elif et == "SEGMENT_DELETED":
             segment_id = p["id"]
             self.segments.pop(segment_id, None)
-            for key in [k for k, v in self.strategies.items() if v.segment_id == segment_id]:
+            deleted_strategies = {
+                k for k, v in self.strategies.items() if v.segment_id == segment_id
+            }
+            for key in deleted_strategies:
                 del self.strategies[key]
+            self._drop_links_for_ids(
+                {(EntityType.SEGMENT, segment_id)}
+                | {(EntityType.STRATEGY, key) for key in deleted_strategies}
+            )
         elif et == "STRATEGY_RECORDED":
             self.strategies[p["id"]] = Strategy.model_validate(p)
         elif et == "SCORE_SNAPSHOT_RECORDED":
@@ -286,7 +294,6 @@ class SQLiteRepository(Repository):
         elif et == "OUTCOME_CANDIDATE_UPDATED":
             self._merge_updates(self.outcome_candidates, p, OutcomeCandidate)
         elif et == "JOB_DELETED":
-            link_before = self._link_snapshot()
             job_id = p["id"]
             self.jobs.pop(job_id, None)
             deleted_steps = {k for k, v in self.steps.items() if v.job_id == job_id}
@@ -295,15 +302,9 @@ class SQLiteRepository(Repository):
             deleted_outcomes = {k for k, v in self.outcomes.items() if v.job_id == job_id}
             for key in deleted_outcomes:
                 del self.outcomes[key]
-            deleted_customer_outcomes = {
-                k for k, v in self.customer_outcomes.items() if v.job_id == job_id
-            }
-            for key in deleted_customer_outcomes:
+            for key in [k for k, v in self.customer_outcomes.items() if v.job_id == job_id]:
                 del self.customer_outcomes[key]
-            deleted_candidates = {
-                k for k, v in self.extracted_candidates.items() if v.job_id == job_id
-            }
-            for key in deleted_candidates:
+            for key in [k for k, v in self.extracted_candidates.items() if v.job_id == job_id]:
                 del self.extracted_candidates[key]
             self._cascade_decisions()
             for key in [k for k, v in self.alternatives.items() if v.job_id == job_id]:
@@ -347,29 +348,19 @@ class SQLiteRepository(Repository):
                 ]:
                     del self.outcome_candidates[candidate_key]
             self._drop_links_for_ids(
-                {job_id}
-                | deleted_steps
-                | deleted_outcomes
-                | deleted_customer_outcomes
-                | deleted_candidates
-                | self._cascaded_ids(link_before)
+                {(EntityType.JOB, job_id)}
+                | {(EntityType.STEP, key) for key in deleted_steps}
+                | {(EntityType.OUTCOME, key) for key in deleted_outcomes}
             )
         elif et == "STEP_DELETED":
-            link_before = self._link_snapshot()
             step_id = p["id"]
             self.steps.pop(step_id, None)
             step_outcome_ids = {k for k, v in self.outcomes.items() if v.step_id == step_id}
             for key in step_outcome_ids:
                 self.outcomes.pop(key, None)
-            deleted_customer_outcomes = {
-                k for k, v in self.customer_outcomes.items() if v.step_id == step_id
-            }
-            for key in deleted_customer_outcomes:
+            for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
                 del self.customer_outcomes[key]
-            deleted_candidates = {
-                k for k, v in self.extracted_candidates.items() if v.step_id == step_id
-            }
-            for key in deleted_candidates:
+            for key in [k for k, v in self.extracted_candidates.items() if v.step_id == step_id]:
                 del self.extracted_candidates[key]
             self._cascade_decisions()
             for key in [
@@ -390,14 +381,10 @@ class SQLiteRepository(Repository):
                     self.evidence[key] = Evidence.model_validate(current)
             self._drop_orphan_survey_input_sets()
             self._drop_links_for_ids(
-                {step_id}
-                | step_outcome_ids
-                | deleted_customer_outcomes
-                | deleted_candidates
-                | self._cascaded_ids(link_before)
+                {(EntityType.STEP, step_id)}
+                | {(EntityType.OUTCOME, key) for key in step_outcome_ids}
             )
         elif et == "OUTCOME_DELETED":
-            link_before = self._link_snapshot()
             outcome_id = p["id"]
             self.outcomes.pop(outcome_id, None)
             self.score_snapshots = [s for s in self.score_snapshots if s.outcome_id != outcome_id]
@@ -410,17 +397,16 @@ class SQLiteRepository(Repository):
                     current = record.model_dump(exclude_unset=True)
                     current["outcome_id"] = None
                     self.evidence[key] = Evidence.model_validate(current)
-            deleted_candidates = {
+            for key in [
                 k for k, v in self.extracted_candidates.items() if v.outcome_id == outcome_id
-            }
-            for key in deleted_candidates:
+            ]:
                 del self.extracted_candidates[key]
             self._cascade_decisions()
-            self._drop_links_for_ids(
-                {outcome_id} | deleted_candidates | self._cascaded_ids(link_before)
-            )
+            self._drop_links_for_ids({(EntityType.OUTCOME, outcome_id)})
         elif et == "EVIDENCE_DELETED":
-            self.evidence.pop(p["id"], None)
+            evidence_id = p["id"]
+            self.evidence.pop(evidence_id, None)
+            self._drop_links_for_ids({(EntityType.EVIDENCE, evidence_id)})
         elif et == "EVIDENCE_UPDATED":
             self._merge_updates(self.evidence, p, Evidence)
         elif et == "EXTRACTED_CANDIDATE_UPDATED":
@@ -624,40 +610,21 @@ class SQLiteRepository(Repository):
         except ValidationError as exc:
             raise OdiValidationError(str(exc)) from exc
 
-    def _drop_links_for_ids(self, deleted_ids: set[str]) -> None:
-        """Remove every link touching a deleted entity (#1420).
+    def _drop_links_for_ids(self, deleted_endpoints: set[tuple[EntityType, str]]) -> None:
+        """Remove every link touching a deleted typed entity endpoint (#1420).
 
-        A link whose job, step, outcome, decision, bet, or measurement is
-        gone must not survive as a dangling reference.
+        Matching both ``EntityType`` and ID avoids dropping an unrelated link
+        whose entity of a different type happens to share the same caller-chosen ID.
         """
-        if not deleted_ids:
+        if not deleted_endpoints:
             return
         for key in [
             k
             for k, link in self.links.items()
-            if link.source_id in deleted_ids or link.target_id in deleted_ids
+            if (link.source_type, link.source_id) in deleted_endpoints
+            or (link.target_type, link.target_id) in deleted_endpoints
         ]:
             del self.links[key]
-
-    def _link_snapshot(self) -> dict[str, set[str]]:
-        """Ids a delete may cascade, captured before it runs (#1420)."""
-        return {
-            "decisions": set(self.decisions),
-            "bets": set(self.bets),
-            "decision_records": set(self.decision_records),
-            "bet_records": set(self.bet_records),
-            "measurements": set(self.measurements),
-        }
-
-    def _cascaded_ids(self, before: dict[str, set[str]]) -> set[str]:
-        """Cascade-owned ids present in ``before`` but gone now."""
-        return (
-            (before["decisions"] - set(self.decisions))
-            | (before["bets"] - set(self.bets))
-            | (before["decision_records"] - set(self.decision_records))
-            | (before["bet_records"] - set(self.bet_records))
-            | (before["measurements"] - set(self.measurements))
-        )
 
     def _warn_merge_drop(self, model: type[BaseModel], entity_id: Any, reason: str) -> None:
         key = (model.__name__, str(entity_id), reason)

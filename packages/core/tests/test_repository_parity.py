@@ -27,7 +27,10 @@ from agentic_odi_core.models import (
     Outcome,
     RelationshipType,
     ScoreSnapshot,
+    Segment,
     Step,
+    Strategy,
+    StrategyKind,
     SurveyInputSet,
 )
 from agentic_odi_core.repository import InMemoryRepository
@@ -169,6 +172,81 @@ def test_delete_outcome_drops_its_links(repo) -> None:
 
     assert repo.links == {}
     assert repo.score_snapshots == []
+
+
+def test_delete_job_matches_links_by_entity_type_and_id(repo) -> None:
+    repo.add_job(Job(id="shared", name="Shared job"))
+    repo.add_job(Job(id="keep", name="Kept job"))
+    step_keep = repo.add_step(Step(id="keep-step", job_id="keep", name="Define", order=1))
+    repo.add_outcome(
+        Outcome(
+            id="shared",
+            job_id="keep",
+            step_id=step_keep.id,
+            statement="Minimize the time to plan a lesson",
+        )
+    )
+    surviving = repo.add_link(
+        Link(
+            source_type=EntityType.OUTCOME,
+            source_id="shared",
+            target_type=EntityType.JOB,
+            target_id="keep",
+            relationship_type=RelationshipType.OUTCOME_OF,
+        )
+    )
+    removed = repo.add_link(
+        Link(
+            source_type=EntityType.JOB,
+            source_id="shared",
+            target_type=EntityType.JOB,
+            target_id="keep",
+            relationship_type=RelationshipType.RELATES_TO,
+        )
+    )
+
+    assert repo.delete_job("shared") is True
+
+    assert repo.get_link(removed.id) is None
+    assert repo.get_link(surviving.id) is not None
+
+
+def test_invalid_segment_and_strategy_updates_raise_without_advancing_revision(repo) -> None:
+    segment = repo.add_segment(
+        Segment(
+            name="Ops",
+            people="Platform engineers",
+            job_statement="Rotate secrets",
+            rationale="High volume",
+            confidence=0.8,
+        )
+    )
+    strategy = repo.add_strategy(
+        Strategy(
+            kind=StrategyKind.DIFFERENTIATED,
+            segment_id=segment.id,
+            thesis="Automate rotation",
+        )
+    )
+    before = repo.last_event_id()
+
+    with pytest.raises(OdiValidationError):
+        repo.update_segment(segment.id, {"confidence": 2.0})
+    assert repo.last_event_id() == before
+    assert repo.get_segment(segment.id).confidence == 0.8
+
+    with pytest.raises(OdiValidationError):
+        repo.update_strategy(strategy.id, {"kind": "not-a-kind"})
+    assert repo.last_event_id() == before
+    assert repo.get_strategy(strategy.id).kind == StrategyKind.DIFFERENTIATED
+
+    updated_segment = repo.update_segment(segment.id, {"confidence": 0.9})
+    assert updated_segment is not None and updated_segment.confidence == 0.9
+    assert repo.last_event_id() == before + 1
+
+    updated_strategy = repo.update_strategy(strategy.id, {"kind": StrategyKind.DISRUPTIVE})
+    assert updated_strategy is not None and updated_strategy.kind == StrategyKind.DISRUPTIVE
+    assert repo.last_event_id() == before + 2
 
 
 def test_corrupt_sqlite_update_event_replays_with_a_warning(tmp_path, caplog) -> None:
