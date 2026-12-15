@@ -545,7 +545,7 @@ function ComposerBody({
             nobody on the tab path can reach. */}
         {readBlocked ? (
           <p id={readBlockHelpId} className="sr-only" role="status">
-            Send is held back until every attached file is read.
+            Send is held back until every attached file is ready.
           </p>
         ) : null}
       </div>

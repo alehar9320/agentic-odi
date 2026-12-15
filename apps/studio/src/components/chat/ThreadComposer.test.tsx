@@ -666,6 +666,36 @@ describe("ThreadComposer attachment tray", () => {
     const [text] = sendMessage.mock.calls[0] as unknown as [string];
     expect(text).toBe("Take these");
   });
+
+  it("retries a failed file when the tray already holds five files", async () => {
+    const { root } = composerWithFiles();
+    let attempt = 0;
+    const flaky = new File(["x"], "notes.md", { type: "text/markdown" });
+    Object.defineProperty(flaky, "text", {
+      value: () => {
+        attempt += 1;
+        return attempt === 1
+          ? Promise.reject(new Error("Read interrupted"))
+          : Promise.resolve("a thought worth sending");
+      },
+    });
+
+    dropFiles(root, [
+      flaky,
+      readableFile("second.md"),
+      readableFile("third.md"),
+      readableFile("fourth.md"),
+      readableFile("fifth.md"),
+    ]);
+    await screen.findByText(ATTACHMENT_READ_FAILURE);
+    expect(screen.getByText("5 of 5 files")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(screen.queryByText(ATTACHMENT_READ_FAILURE)).toBeNull());
+    expect(screen.getByText("5 of 5 files")).toBeInTheDocument();
+    expect(screen.getAllByText("Ready")).toHaveLength(5);
+  });
 });
 
 describe("ThreadComposer autocomplete", () => {

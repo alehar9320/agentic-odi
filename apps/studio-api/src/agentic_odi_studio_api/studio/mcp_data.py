@@ -120,11 +120,13 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
                     mcp_client.call_tool(ToolName.LIST_SCHEDULED_WORK.value, {}),
                     timeout=1.0,
                 )
-                parsed_scheduled = json.loads(str(raw_scheduled))
+                parsed_scheduled = json.loads(tool_result_text(raw_scheduled))
                 if isinstance(parsed_scheduled, list):
                     scheduled_work = parsed_scheduled
             except Exception as exc:  # noqa: BLE001
-                log.warning("Failed to fetch scheduled work from MCP: %s", exc)
+                msg = f"Failed to fetch scheduled work from MCP: {exc}"
+                log.warning(msg)
+                warnings.append(msg)
 
             for job in jobs:
                 job_id = job.get("id")
@@ -172,7 +174,7 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
         log.warning("MCP canvas hydration failed entirely: %s", exc)
         warnings.append(f"MCP hydration error: {exc}")
 
-    if not jobs:
+    if not jobs and not scheduled_work and not evidence:
         # The server answered: either it has no work, or nothing it sent was
         # usable. Both are empty, not the prototype dressed up as the user's.
         return {
@@ -180,6 +182,7 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
             "steps": [],
             "outcomes": [],
             "evidence": [],
+            "scheduled_work": [],
             "source": "mcp",
             "warnings": warnings,
             "provenance": _provenance(

@@ -13,6 +13,7 @@ import {
   isEndpointConfiguredForSettings,
   isPrivateHost,
 } from "../../lib/modelEndpoint";
+import { storagePersisted } from "../storageFacts";
 import type { StudioConfig } from "../../types";
 
 export type CapabilityId =
@@ -46,6 +47,17 @@ export interface CapabilityProbe {
   description: string;
   check(settings: StudioConfig): Promise<{ ok: boolean; reason?: string; unproven?: boolean }>;
 }
+
+/** Which store the BFF actually opened, told to the registry at construction. */
+export type LocalEngine = "indexeddb" | "memory";
+
+/** The memory-fallback sentence: shown on the capability rows and the receipts. */
+export const LOCAL_SESSION_ONLY_REASON =
+  "This session only — this browser cannot keep your work after the tab closes. Export before closing.";
+
+/** The durable-but-unpromised sentence: kept, but only until the browser needs room. */
+export const LOCAL_EVICTION_REASON =
+  "This browser may clear this site's data under storage pressure.";
 
 const localStatuses: Record<CapabilityId, Capability> = {
   "local-data": {
@@ -189,6 +201,8 @@ export class CapabilityRegistry {
   private configuredEndpoint: string | null = null;
   /** An endpoint origin this page's own policy refused, once observed. */
   private blockedOrigin: string | null = null;
+  /** The engine behind the local rows, once the BFF names it; null until then. */
+  private localEngine: LocalEngine | null = null;
   private readonly hostPolicyListeners = new Set<(origin: string | null) => void>();
 
   private readonly probes: CapabilityProbe[] = [
@@ -309,9 +323,13 @@ export class CapabilityRegistry {
         };
       }),
     );
+    const [localData, localMemory] = await Promise.all([
+      this.withLocalFacts(localStatuses["local-data"]),
+      this.withLocalFacts(localStatuses["local-memory"]),
+    ]);
     const known = [
-      localStatuses["local-data"],
-      localStatuses["local-memory"],
+      localData,
+      localMemory,
       localStatuses["deterministic-assistant"],
       ...results,
     ];
@@ -330,6 +348,34 @@ export class CapabilityRegistry {
           }
         : capability,
     );
+  }
+
+  /**
+   * Record which store the BFF opened (#519). The BFF owns both the store and
+   * this registry singleton, so it names the engine at construction; until it
+   * does, the local rows keep their static answers rather than guessing.
+   */
+  setLocalEngine(engine: LocalEngine | null): void {
+    this.localEngine = engine;
+  }
+
+  /**
+   * One local row, corrected for the store that actually opened. The static
+   * manifest claims "available" sight unseen; a memory fallback (private
+   * browsing, a refused IndexedDB) keeps nothing after the tab closes, so it
+   * reads "unknown" with that said plainly. "unknown" blocks nothing —
+   * `capabilityGate` stops only at "unavailable" — so writes keep working
+   * while the receipt repeats where they live. A durable store the browser
+   * has not promised to keep stays available, with the eviction risk named.
+   */
+  private async withLocalFacts(base: Capability): Promise<Capability> {
+    if (this.localEngine === "memory") {
+      return { ...base, status: "unknown", reason: LOCAL_SESSION_ONLY_REASON };
+    }
+    if (this.localEngine === "indexeddb" && (await storagePersisted()) === false) {
+      return { ...base, reason: LOCAL_EVICTION_REASON };
+    }
+    return base;
   }
 
   /** The origin this page's policy refused, while it is still the configured

@@ -47,8 +47,8 @@ export function tooLargeMessage(fileName: string): string {
 }
 
 /** What a row says when the file would exceed the per-turn count. */
-export function tooManyMessage(fileName: string): string {
-  return `${fileName} exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`;
+export function tooManyMessage(fileName: string, limit = MAX_ATTACHMENTS): string {
+  return `${fileName} exceeds the ${limit}-file attachment limit.`;
 }
 
 /**
@@ -96,6 +96,8 @@ export const ATTACHMENT_ACCEPT = [
   DOCX_CONTENT_TYPE,
   ".pdf",
   PDF_CONTENT_TYPE,
+  ".vtt",
+  ".srt",
   "image/png",
   "image/jpeg",
   "image/webp",
@@ -111,7 +113,7 @@ export function isTextLike(name: string, contentType: string): boolean {
   if (TEXT_LIKE.test(contentType)) {
     return true;
   }
-  return /\.(md|mdx|json|csv|ya?ml|txt|log)$/i.test(name);
+  return /\.(md|mdx|json|csv|ya?ml|txt|log|vtt|srt)$/i.test(name);
 }
 
 export function isImageLike(contentType: string): boolean {
@@ -292,7 +294,7 @@ export function createAttachmentAdapter(
         throw new Error(rejection);
       }
       if ((getAttachmentCount?.() ?? 0) + inFlight >= maxAttachments) {
-        throw new Error(`${file.name} exceeds the ${maxAttachments}-file attachment limit.`);
+        throw new Error(tooManyMessage(file.name, maxAttachments));
       }
 
       inFlight += 1;
@@ -395,4 +397,16 @@ export function preparedAttachments(
     const ready = ATTACHMENTS.get(attachment.id);
     return ready ? [ready] : [];
   });
+}
+
+/** The transcript formats the shared importer accepts, by extension. */
+export const TRANSCRIPT_EXTENSIONS = ["md", "mdx", "txt", "vtt", "srt"] as const;
+
+/**
+ * The full text of one attachment for an import, read from the original file.
+ * The model's excerpt is capped at ``MAX_ATTACHMENT_CHARS``; an interview must
+ * not be, so the import reads the whole file rather than the truncation.
+ */
+export async function attachmentText(file: File): Promise<string> {
+  return file.text();
 }
