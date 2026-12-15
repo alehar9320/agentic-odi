@@ -647,6 +647,40 @@
         "title": "BetStatus",
         "type": "string"
       },
+      "Body_import_outcomes_api_api_outcomes_import_post": {
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "sheet": {
+            "default": "",
+            "title": "Sheet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "job_id"
+        ],
+        "title": "Body_import_outcomes_api_api_outcomes_import_post",
+        "type": "object"
+      },
       "BriefResponse": {
         "description": "The standing brief, or null before anything was saved.",
         "properties": {
@@ -1201,6 +1235,40 @@
         "title": "ConversationModel",
         "type": "object"
       },
+      "ConversationPreferenceResponse": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "title": "ConversationPreferenceResponse",
+        "type": "object"
+      },
+      "ConversationPreferenceUpdate": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "title": "ConversationPreferenceUpdate",
+        "type": "object"
+      },
       "ConversationResponse": {
         "properties": {
           "conversation": {
@@ -1555,6 +1623,189 @@
           "message"
         ],
         "title": "HealthStatus",
+        "type": "object"
+      },
+      "ImportInterviewRequest": {
+        "description": "One transcript handed to the shared importer from the thread.\n\nThe composer already holds the attachment's text, so the route takes text\nplus metadata rather than a multipart upload — a second upload path would\ndouble the refusal surface. ``filename`` and ``format`` are the metadata the\nshared importer already accepts: the filename drives extension detection and\nnames the refusal, and ``format`` overrides detection for an extensionless\nfile. ``participant`` and ``role`` map onto the importer's\n``participant_label`` and ``participant_role``.",
+        "properties": {
+          "conducted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conducted At"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "participant": {
+            "default": "Participant",
+            "minLength": 1,
+            "title": "Participant",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "title"
+        ],
+        "title": "ImportInterviewRequest",
+        "type": "object"
+      },
+      "ImportInterviewResponse": {
+        "description": "The interview the shared importer created, and its quote count.",
+        "properties": {
+          "interview": {
+            "$ref": "#/components/schemas/Interview"
+          },
+          "quote_count": {
+            "title": "Quote Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interview",
+          "quote_count"
+        ],
+        "title": "ImportInterviewResponse",
+        "type": "object"
+      },
+      "Interview": {
+        "description": "A research conversation: who took part, when, and the job it informs.\n\n``participant_label`` is a free-text label, never a real name, email, or\ncompany. The quote rows are the unit of work; there is no raw-transcript\nfield, because a filesystem/BLOB store would be a second record of truth.",
+        "properties": {
+          "conducted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO-8601 date/time the interview was conducted",
+            "title": "Conducted At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Job this interview informs",
+            "title": "Job Id"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Researcher notes about the interview",
+            "title": "Notes"
+          },
+          "participant_label": {
+            "description": "Free-text label such as 'Ana' or 'Participant 3', never a real name",
+            "title": "Participant Label",
+            "type": "string"
+          },
+          "participant_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The participant's role, if known",
+            "title": "Participant Role"
+          },
+          "source_kind": {
+            "default": "manual",
+            "description": "Where the transcript came from, e.g. manual",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "title": {
+            "description": "Short human-readable title for the interview",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "participant_label"
+        ],
+        "title": "Interview",
         "type": "object"
       },
       "JobStage": {
@@ -2679,6 +2930,46 @@
         "title": "RejectedOptionRequest",
         "type": "object"
       },
+      "RenderMemoRequest": {
+        "description": "Assemble the decision memo from what is already recorded.",
+        "properties": {
+          "decision_id": {
+            "minLength": 1,
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "format": {
+            "default": "md",
+            "enum": [
+              "md",
+              "html"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id"
+        ],
+        "title": "RenderMemoRequest",
+        "type": "object"
+      },
       "ReviewDecisionRequest": {
         "description": "Re-examine a past decision against today's numbers.",
         "properties": {
@@ -2786,6 +3077,141 @@
           "schedule_expression"
         ],
         "title": "ScheduleWorkRequest",
+        "type": "object"
+      },
+      "ScoreItem": {
+        "description": "One outcome's scores in a batch pass.\n\n``importance`` and ``satisfaction`` are optional so a truly unscored\noutcome — one whose pair is absent, not zero — can be restored to that\nstate. ``None`` means \"no score\", never a hidden default. ``why`` is the\noptional note the scorer leaves with the number; it is not stored on the\noutcome, but the endpoint echoes it back on the item result so a caller can\ncorrelate a decision with the row that produced it.",
+        "properties": {
+          "importance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "outcome_id": {
+            "title": "Outcome Id",
+            "type": "string"
+          },
+          "satisfaction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "outcome_id"
+        ],
+        "title": "ScoreItem",
+        "type": "object"
+      },
+      "SearchGroupOut": {
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHitOut"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "SearchGroupOut",
+        "type": "object"
+      },
+      "SearchHitOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "snippet",
+          "score"
+        ],
+        "title": "SearchHitOut",
+        "type": "object"
+      },
+      "SearchResponseOut": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SearchGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchResponseOut",
         "type": "object"
       },
       "SegmentOrigin": {
@@ -3252,6 +3678,69 @@
           }
         },
         "title": "StudioBrief",
+        "type": "object"
+      },
+      "Theme": {
+        "description": "A named branch of the outcome library — one level of a shallow tree.\n\nA theme groups outcomes by what they are about, so a library of 150 stays\nnavigable. The tree is two levels at most: a theme either stands alone or\nhangs under one parent, and a child of a child is refused. The parent\nitself lives in the store, so \"same scope, one level deep\" is the service's\ncheck; the model owns the one cycle it can see from inside a single row — a\ntheme cannot be its own parent.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What belongs under this theme, in the researcher's words",
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Job this theme organizes, or None for a workspace-wide theme that outcomes of any job may join",
+            "title": "Job Id"
+          },
+          "name": {
+            "description": "Short human label for the theme",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "ordinal": {
+            "default": 0,
+            "description": "Display order among its siblings",
+            "minimum": 0.0,
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The theme one level above this one, if any",
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "Theme",
         "type": "object"
       },
       "ThesisEnvelope": {
@@ -5904,6 +6393,47 @@
         "summary": "Post Decision"
       }
     },
+    "/api/decisions/memo": {
+      "post": {
+        "description": "Assemble the decision memo from what is already recorded.\n\nA read-only projection: it writes nothing and invokes no provider. Every\nsection is a projection of rows that already exist; a missing one is omitted\nwith a one-line reason, never placeholder prose and never a zero.\n\n``format=html`` returns the same facts as a standalone, printable document\nthat carries the supplied timestamp and the store's schema version, so the\nStudio's download action and the CLI export share one projection.",
+        "operationId": "post_decision_memo_api_decisions_memo_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderMemoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Decision Memo Api Decisions Memo Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Decision Memo"
+      }
+    },
     "/api/decisions/review": {
       "post": {
         "description": "Re-examine a past decision against today's numbers.\n\nA read-only projection: it writes nothing, not even a review record. Each\nchosen outcome is improved, degraded, no change, no evidence, or orphaned.\n``today`` is supplied so the elapsed-days figure is reproducible.",
@@ -5943,6 +6473,84 @@
           }
         },
         "summary": "Post Decision Review"
+      }
+    },
+    "/api/decisions/{decision_id}/message": {
+      "get": {
+        "description": "Cut the decision's memo to a short, pasteable stakeholder message.\n\nA read-only projection: it writes nothing and sends nothing. The largest\nunknown is never dropped for length; a budget that cannot fit it is a 422,\nnot a silently caveat-free message.",
+        "operationId": "get_decision_message_api_decisions__decision_id__message_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "title": "Decision Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "slack",
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "link",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Link"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Mcp Url",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Decision Message Api Decisions  Decision Id  Message Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Decision Message"
       }
     },
     "/api/diagnostics": {
@@ -6354,6 +6962,45 @@
           }
         },
         "summary": "Post Mcp Health"
+      }
+    },
+    "/api/interviews/import": {
+      "post": {
+        "description": "Import a transcript the thread handed over as one interview.\n\nThis is the same shared importer ``odi interviews import`` calls — the\nbrowser never re-sniffs the format. A refusal names the file and the reason\nthe parser gave, and because the parse runs before any write, a refusal\nleaves no partial interview. The route returns the created interview and its\nquote count so the thread can show what landed.",
+        "operationId": "import_interview_api_interviews_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportInterviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportInterviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Interview"
       }
     },
     "/api/jobs": {
@@ -7300,6 +7947,339 @@
           }
         },
         "summary": "Post Outcome"
+      }
+    },
+    "/api/outcomes/import": {
+      "post": {
+        "description": "Import a spreadsheet of desired Outcomes into one Job.\n\nThe body is ``ImportReport``'s own dictionary — ``created`` with a line number\nand an outcome id per row, ``refused`` with the service's own sentence per bad\nrow, the theme names that matched nothing or matched two, the columns read and\nignored, and ``aborted`` when the server stopped answering — so the Studio\nshows what the terminal shows. A bad row is a 200 with a reason; a bad request\n(no file, an unknown job, a name that is not a spreadsheet this build can read)\nis the 422 or 404 or 400 every other outcome route gives.\n\nThe uploaded file's name picks the reader, the same way the terminal's does, so\na ``.xlsx`` needs no extra field; ``sheet`` names the tab when the workbook\nholds rows in more than one and refuses to guess.",
+        "operationId": "import_outcomes_api_api_outcomes_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_outcomes_api_api_outcomes_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Import Outcomes Api Api Outcomes Import Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Outcomes Api"
+      }
+    },
+    "/api/outcomes/score-batch": {
+      "post": {
+        "description": "Score many outcomes in one request, one result per item.\n\nEach item is applied on its own, through the same\n:meth:`ODIService.update_outcome` the single-outcome route uses, so the\n1–10 bounds and the opportunity recompute cannot be bypassed. A bad row\nfails only itself: the rest of the batch still lands, and every item comes\nback with ``ok`` and either the updated ``outcome`` or the ``error`` that\nrefused it. This is the pass behind ``odi score`` and the Studio's\n``batch-scoring`` card, so one keypress and one click reach the same store.",
+        "operationId": "score_batch_api_outcomes_score_batch_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/ScoreItem"
+                },
+                "title": "Body",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Score Batch Api Outcomes Score Batch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Score Batch"
+      }
+    },
+    "/api/outcomes/search": {
+      "get": {
+        "description": "Narrow the library the way the terminal does, and get the same answer.\n\nThe body is the contract's own ``{items, total, facets}``, so a query spelled\nthe same here and in ``agentic-odi desired-outcomes search`` returns identical\nids, totals, and facet counts. ``job_id`` is optional on purpose: searching\nacross every job is a request, not a missing parameter. ``include_children``\nlets each named theme stand for the themes filed under it too, which is the\nsame subtree the theme's rollup counts.",
+        "operationId": "search_outcomes_api_api_outcomes_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Text"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stage"
+            }
+          },
+          {
+            "in": "query",
+            "name": "theme_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Theme Ids"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confidence",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confidence"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tags",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tags"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Score"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Score"
+            }
+          },
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_children",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Children",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "opportunity_score",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Search Outcomes Api Api Outcomes Search Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Outcomes Api"
       }
     },
     "/api/outcomes/{outcome_id}": {
@@ -8636,6 +9616,47 @@
         "summary": "Post Trigger Scheduled Work"
       }
     },
+    "/api/search": {
+      "get": {
+        "operationId": "search_artifacts_api_search_get",
+        "parameters": [
+          {
+            "description": "Case-insensitive substring to match against every stored artifact.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "Case-insensitive substring to match against every stored artifact.",
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Artifacts"
+      }
+    },
     "/api/segment-candidates/accept": {
       "post": {
         "description": "Accept a suggested candidate into a segment.",
@@ -9005,6 +10026,62 @@
           }
         },
         "summary": "Post Strategy"
+      }
+    },
+    "/api/session/conversation": {
+      "get": {
+        "description": "Return the active thread remembered by this local Studio sidecar.",
+        "operationId": "get_active_conversation_api_session_conversation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPreferenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Active Conversation"
+      },
+      "put": {
+        "description": "Remember or clear the active thread for clients of this sidecar.",
+        "operationId": "put_active_conversation_api_session_conversation_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationPreferenceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPreferenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Active Conversation"
       }
     },
     "/api/settings": {
@@ -9975,6 +11052,73 @@
           }
         },
         "summary": "Get Studies"
+      }
+    },
+    "/api/themes": {
+      "get": {
+        "description": "M2's theme tree, same records under both backends.\n\nEmpty until the agent has run ``add_theme``: a theme names groups of\noutcomes, it is never typed into the canvas.",
+        "operationId": "get_themes_api_themes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Theme"
+                  },
+                  "title": "Response Get Themes Api Themes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Themes"
       }
     },
     "/api/theses": {

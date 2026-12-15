@@ -35,6 +35,7 @@ from agentic_odi_cli.render import render_funnel_summary, render_job_summary
 from agentic_odi_cli.review import review_app
 from agentic_odi_cli.roadmap import roadmap_app
 from agentic_odi_cli.schedule import schedule_app
+from agentic_odi_cli.score_pass import score_pass
 from agentic_odi_cli.segments import segments_app
 from agentic_odi_cli.settings import settings_app
 from agentic_odi_cli.signals import signals_app
@@ -43,6 +44,7 @@ from agentic_odi_cli.steps import steps_app
 from agentic_odi_cli.strategy import strategy_app
 from agentic_odi_cli.studies import studies_app
 from agentic_odi_cli.survey import survey_app
+from agentic_odi_cli.themes import themes_app
 from agentic_odi_cli.top import register as register_top
 from agentic_odi_cli.version import __version__  # noqa: F401  (re-exported for tests)
 
@@ -110,12 +112,48 @@ app.add_typer(
     help="Stage 6: the innovation path the segments support, with the paths it beat.",
 )
 app.add_typer(
+    themes_app,
+    name="themes",
+    help="Group desired outcomes into a named theme tree (M2-01).",
+)
+app.add_typer(
     customer_outcomes_app,
     name="outcomes",
     help="Alias for customer-outcomes.",
     hidden=True,
 )
-app.command(name="score")(score)
+
+
+@app.command(name="score")
+def score_command(
+    importance: float | None = typer.Argument(
+        None, min=1.0, max=10.0, help="Importance (with satisfaction) to compute a score"
+    ),
+    satisfaction: float | None = typer.Argument(
+        None, min=1.0, max=10.0, help="Satisfaction (with importance) to compute a score"
+    ),
+    job: str | None = typer.Option(None, "--job", help="Only outcomes of this Job"),
+    unscored: bool = typer.Option(False, "--unscored", help="Only outcomes with no score yet"),
+    limit: int | None = typer.Option(None, "--limit", help="Score at most this many outcomes"),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
+) -> None:
+    """Compute an ODI Opportunity Score, or walk many outcomes at the keyboard.
+
+    With two numbers, ``score 8 2`` prints the ODI opportunity score. With no
+    numbers, ``score`` opens the scoring pass: one outcome at a time, ``1-10``
+    for importance then satisfaction, ``s`` skip, ``u`` undo, ``q`` quit.
+    """
+    if (importance is None) != (satisfaction is None):
+        typer.secho(
+            "Error: pass both importance and satisfaction, or neither to open the pass.",
+            fg="red",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    if importance is not None and satisfaction is not None:
+        score(importance, satisfaction, json_output)
+        return
+    score_pass(job=job, unscored=unscored, limit=limit, json_output=json_output)
 
 
 @app.command(name="doctor")

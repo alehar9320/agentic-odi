@@ -10,6 +10,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  capabilityRegistry.setLocalEngine(null);
   vi.unstubAllGlobals();
 });
 
@@ -27,6 +28,73 @@ describe("CapabilityRegistry", () => {
     expect(byId["local-data"].status).toBe("available");
     expect(byId["local-memory"].status).toBe("available");
     expect(byId["deterministic-assistant"].status).toBe("available");
+  });
+
+  const LOCAL_SETTINGS = {
+    base_url: "http://localhost:8001/v1",
+    api_key: "local",
+    model_name: "local-tools-model",
+    mcp_url: "http://localhost:8000/mcp",
+    theme: "dark" as const,
+  };
+
+  function stubPersisted(granted: boolean): () => void {
+    const original = Object.getOwnPropertyDescriptor(navigator, "storage");
+    Object.defineProperty(navigator, "storage", {
+      configurable: true,
+      value: { persisted: async () => granted },
+    });
+    return () => {
+      if (original) {
+        Object.defineProperty(navigator, "storage", original);
+      } else {
+        Object.defineProperty(navigator, "storage", {
+          configurable: true,
+          writable: true,
+          value: undefined,
+        });
+      }
+    };
+  }
+
+  it("reports the memory fallback as session-only instead of available (#519)", async () => {
+    capabilityRegistry.setLocalEngine("memory");
+
+    const statuses = await capabilityRegistry.statuses(LOCAL_SETTINGS);
+    const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
+
+    expect(byId["local-data"].status).toBe("unknown");
+    expect(byId["local-data"].reason).toContain("This session only");
+    expect(byId["local-memory"].status).toBe("unknown");
+    expect(byId["local-memory"].reason).toContain("This session only");
+  });
+
+  it("keeps a granted persistent store available with no caveat (#519)", async () => {
+    capabilityRegistry.setLocalEngine("indexeddb");
+    const restore = stubPersisted(true);
+    try {
+      const statuses = await capabilityRegistry.statuses(LOCAL_SETTINGS);
+      const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
+
+      expect(byId["local-data"].status).toBe("available");
+      expect(byId["local-data"].reason).toBeUndefined();
+    } finally {
+      restore();
+    }
+  });
+
+  it("names the eviction risk when the browser has not promised to keep the data (#519)", async () => {
+    capabilityRegistry.setLocalEngine("indexeddb");
+    const restore = stubPersisted(false);
+    try {
+      const statuses = await capabilityRegistry.statuses(LOCAL_SETTINGS);
+      const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
+
+      expect(byId["local-data"].status).toBe("available");
+      expect(byId["local-data"].reason).toContain("may clear this site's data");
+    } finally {
+      restore();
+    }
   });
 
   it("reports endpoint-model as unavailable when the settings name no usable endpoint", async () => {

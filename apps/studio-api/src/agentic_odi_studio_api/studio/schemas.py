@@ -10,6 +10,7 @@ from agentic_odi_core.models import (
     MAX_VALUE_SOURCE,
     BetStatus,
     DecisionConfidence,
+    Interview,
     JobStage,
     ScoreMethod,
     StrategyKind,
@@ -185,6 +186,15 @@ class ReviewDecisionRequest(BaseModel):
     mcp_url: str = ""
 
 
+class RenderMemoRequest(BaseModel):
+    """Assemble the decision memo from what is already recorded."""
+
+    decision_id: str = Field(min_length=1)
+    format: Literal["md", "html"] = "md"
+    generated_at: str | None = None
+    mcp_url: str = ""
+
+
 class RecordBetRequest(BaseModel):
     """Record a bet: a hypothesis with its baseline captured at creation."""
 
@@ -317,6 +327,53 @@ class UpdateCustomerOutcomeRequest(BaseModel):
     customer_value: CustomerValue | None = None
     business_value: BusinessValue | None = None
     step_id: str | None = None
+
+
+class ScoreItem(BaseModel):
+    """One outcome's scores in a batch pass.
+
+    ``importance`` and ``satisfaction`` are optional so a truly unscored
+    outcome — one whose pair is absent, not zero — can be restored to that
+    state. ``None`` means "no score", never a hidden default. ``why`` is the
+    optional note the scorer leaves with the number; it is not stored on the
+    outcome, but the endpoint echoes it back on the item result so a caller can
+    correlate a decision with the row that produced it.
+    """
+
+    outcome_id: str
+    importance: float | None = None
+    satisfaction: float | None = None
+    why: str | None = None
+
+
+class ImportInterviewRequest(BaseModel):
+    """One transcript handed to the shared importer from the thread.
+
+    The composer already holds the attachment's text, so the route takes text
+    plus metadata rather than a multipart upload — a second upload path would
+    double the refusal surface. ``filename`` and ``format`` are the metadata the
+    shared importer already accepts: the filename drives extension detection and
+    names the refusal, and ``format`` overrides detection for an extensionless
+    file. ``participant`` and ``role`` map onto the importer's
+    ``participant_label`` and ``participant_role``.
+    """
+
+    text: str
+    title: str = Field(min_length=1)
+    participant: str = Field(default="Participant", min_length=1)
+    role: str | None = None
+    job_id: str | None = None
+    filename: str | None = None
+    format: str | None = None
+    conducted_at: str | None = None
+    mcp_url: str = ""
+
+
+class ImportInterviewResponse(BaseModel):
+    """The interview the shared importer created, and its quote count."""
+
+    interview: Interview
+    quote_count: int
 
 
 class DecideCandidateRequest(BaseModel):
@@ -492,6 +549,27 @@ class MarketplaceSearchResponse(BaseModel):
     types: list[dict[str, object]] = Field(default_factory=list)
 
 
+class SearchHitOut(BaseModel):
+    kind: str
+    id: str
+    label: str
+    snippet: str
+    score: int
+
+
+class SearchGroupOut(BaseModel):
+    kind: str
+    label: str
+    hits: list[SearchHitOut] = Field(default_factory=list)
+
+
+class SearchResponseOut(BaseModel):
+    query: str
+    groups: list[SearchGroupOut] = Field(default_factory=list)
+    total: int = 0
+    truncated: bool = False
+
+
 class ConnectorOperationResponse(BaseModel):
     ok: bool
     name: str
@@ -570,6 +648,14 @@ class ConversationListResponse(BaseModel):
 
 class ConversationResponse(BaseModel):
     conversation: ConversationModel
+
+
+class ConversationPreferenceUpdate(BaseModel):
+    conversation_id: str | None = None
+
+
+class ConversationPreferenceResponse(BaseModel):
+    conversation_id: str | None = None
 
 
 class ClaimCitationOut(BaseModel):

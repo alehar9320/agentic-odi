@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromaticPlugin } from "@chromatic-com/vitest/plugin";
 import { playwright } from "@vitest/browser-playwright";
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
@@ -30,9 +31,6 @@ const studioPackage = JSON.parse(
 // `vite.config.ts`, and `optimizeDeps.include` pre-bundles the heavy deps up
 // front so the optimized set stays stable for the whole visual run.
 export default defineConfig({
-  // The `@` mapping from vite.config.ts: `@/` is the vendored component tree,
-  // and a visual test that renders a component reaching into it (OutcomeCard ->
-  // ScorePopover -> @/components/ui/dialog) needs it to resolve here too.
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src/vendor", import.meta.url)),
@@ -56,6 +54,9 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    // The cascade test reads computed styles, so the utilities it measures have
+    // to be compiled here exactly as `vite.config.ts` compiles them for the app.
+    tailwindcss(),
     chromaticPlugin({
       // Pausing animations at their end frame means shimmer and fade-in
       // components diff on real changes instead of on capture timing.

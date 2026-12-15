@@ -18,8 +18,12 @@ import type { InterviewDraftOptions } from "./Interview";
 import type { DraftStore } from "./persistence";
 
 export function useInterviewPorts(): InterviewPorts {
-  const { createJob, addOutcome, settings, refreshCanvas, pushToast } = useStudio();
+  const { createJob, addOutcome, settings, refreshCanvas, pushToast, capabilities } = useStudio();
   const mcpUrl = settings.mcp_url;
+  // Same memory-fallback signal the context receipts read (#519).
+  const sessionOnly = capabilities.some(
+    (capability) => capability.id === "local-data" && capability.status === "unknown",
+  );
 
   return useMemo<InterviewPorts>(
     () => ({
@@ -33,11 +37,11 @@ export function useInterviewPorts(): InterviewPorts {
       },
       addEvidence: async (payload) => {
         const result = await apiAddEvidence({ ...payload, mcp_url: mcpUrl });
-        pushToast("success", writeReceipt(result, "Evidence captured."));
+        pushToast("success", writeReceipt(result, "Evidence captured.", sessionOnly));
         await refreshCanvas();
       },
     }),
-    [createJob, addOutcome, mcpUrl, refreshCanvas, pushToast],
+    [createJob, addOutcome, mcpUrl, refreshCanvas, pushToast, sessionOnly],
   );
 }
 
