@@ -4,7 +4,9 @@ import { render } from "vitest-browser-react";
 import { expect, it, vi } from "vitest";
 
 import "../../styles/theme.css";
-import { StudioBar } from "./StudioBar";
+import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import { SettingsProvider } from "../../state/settings/SettingsContext";
+import { LeftDrawer } from "./LeftDrawer";
 
 // The build table would otherwise name this `StudioBar.visual` after the file;
 // the surface under review is the new-thread control, which is what #319 changes.
@@ -16,9 +18,10 @@ const stub = vi.hoisted(() => {
   const noop = () => {};
   return {
     studio: {
-      capabilities: [],
-      capabilitiesCheckedAt: null,
       llmHealth: { healthy: true, message: "ok" },
+      probeRetry: { state: "closed", retryInMs: 0 },
+      conversationId: null,
+      conversations: [],
       messages: [
         { id: "t-1", role: "user", content: "I own activation." },
         { id: "t-2", role: "assistant", content: "Tell me more." },
@@ -27,13 +30,25 @@ const stub = vi.hoisted(() => {
       streaming: false,
       unreadSignalCount: 0,
       openPanel: noop,
+      closePanel: noop,
+      closeSetup: noop,
+      closeCustomize: noop,
+      startNewThread: noop,
+      openConversation: vi.fn(),
+      renameConversation: vi.fn(async () => true),
+      deleteConversation: vi.fn(async () => true),
       activePanel: null,
       customizeOpen: false,
       setupOpen: false,
       openCustomize: noop,
       pushToast: noop,
       saveSettings: noop,
-      settings: { theme: "dark", base_url: "", api_key: "", model_name: "" },
+      canvas: null,
+      memory: [],
+      segments: [],
+      detail: null,
+      brief: null,
+      settings: { theme: "dark", base_url: "", api_key: "", model_name: "", mcp_url: "" },
     } as Record<string, unknown>,
   };
 });
@@ -44,8 +59,20 @@ vi.mock("../../updater", () => ({
 }));
 
 it("shows the labelled control over a saved thread", async () => {
+  stub.studio.streaming = false;
   const screen = await render(
-    <StudioBar onHome={vi.fn()} onNew={vi.fn()} onChangelog={vi.fn()} />,
+    <SettingsProvider>
+      <StudioRuntimeProvider>
+      <LeftDrawer
+        open
+        isMobile={false}
+        onClose={vi.fn()}
+        onHome={vi.fn()}
+        onNew={vi.fn()}
+        onChangelog={vi.fn()}
+        />
+      </StudioRuntimeProvider>
+    </SettingsProvider>,
   );
 
   await expect.element(screen.getByRole("button", { name: "Start a new thread" })).toBeVisible();
@@ -57,7 +84,18 @@ it("asks before discarding a reply, and hangs below the control that opened it",
   stub.studio.streaming = true;
   const onNew = vi.fn();
   const screen = await render(
-    <StudioBar onHome={vi.fn()} onNew={onNew} onChangelog={vi.fn()} />,
+    <SettingsProvider>
+      <StudioRuntimeProvider>
+      <LeftDrawer
+        open
+        isMobile={false}
+        onClose={vi.fn()}
+        onHome={vi.fn()}
+        onNew={onNew}
+        onChangelog={vi.fn()}
+        />
+      </StudioRuntimeProvider>
+    </SettingsProvider>,
   );
 
   const control = screen.getByRole("button", { name: "Start a new thread" });
@@ -79,33 +117,4 @@ it("asks before discarding a reply, and hangs below the control that opened it",
   await userEvent.click(screen.getByRole("button", { name: "Stop and start" }));
   await expect.element(ask).not.toBeInTheDocument();
   expect(onNew).toHaveBeenCalledWith({ stop: true });
-});
-
-it("offers a quiet What works here control that opens an honest list", async () => {
-  stub.studio.capabilities = [
-    {
-      id: "local-data",
-      label: "Local canvas data",
-      description: "Jobs, steps, and outcomes stored in your browser.",
-      status: "available",
-    },
-    {
-      id: "sidecar-mcp",
-      label: "Sidecar MCP",
-      description: "Runs MCP servers through the sidecar.",
-      status: "unavailable",
-    },
-  ];
-  const screen = await render(
-    <StudioBar onHome={vi.fn()} onNew={vi.fn()} onChangelog={vi.fn()} />,
-  );
-
-  const control = screen.getByRole("button", { name: "What works here" });
-  await expect.element(control).toBeVisible();
-  await userEvent.click(control);
-
-  const popover = screen.getByRole("dialog", { name: "What works here" });
-  await expect.element(popover).toBeVisible();
-  await expect.element(screen.getByText("Works here")).toBeVisible();
-  await expect.element(screen.getByText("Unknown — not checked yet")).toBeVisible();
 });

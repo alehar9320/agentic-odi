@@ -10,13 +10,15 @@
  */
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { useAuiState } from "@assistant-ui/react";
+import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 
-import { isCommandDraft, type StudioCommand } from "../../lib/commands";
-import { useMediaQuery } from "../../lib/useMediaQuery";
+import { isCommandDraft, STUDIO_COMMANDS } from "../../lib/commands";
+import { groupPaletteItems, type PaletteItem } from "../../lib/palette";
+import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
+import { LocalIntelligenceStatus } from "./LocalIntelligenceStatus";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
-import { BoltIcon, CaptureIcon, CompassIcon, SparkIcon } from "../icons";
+import { BoltIcon, CaptureIcon, SparkIcon } from "../icons";
 
 const PILL_ICONS: ReactNode[] = [
   <SparkIcon size={15} key="spark" />,
@@ -24,56 +26,46 @@ const PILL_ICONS: ReactNode[] = [
   <CaptureIcon size={15} key="capture" />,
 ];
 
-interface QuickPill {
-  id: string;
-  label: string;
-  icon: ReactNode;
-  run: () => void;
-}
-
 /**
  * The runtime's suggestions, pinned to the composer so they stay reachable
  * once the thread starts. What is offered here and what the thread knows are
  * the same store, so they cannot drift apart.
  */
 export function SuggestionPills() {
-  const { canvas, llmHealth, openPanel, sendMessage } = useStudio();
+  const { messages } = useStudio();
   const suggestions = useAuiState((state) => state.thread.suggestions);
 
-  const jobs = canvas?.jobs.length ?? 0;
-
-  const pills: QuickPill[] = suggestions.map((suggestion, index) => ({
-    id: `suggestion-${index}`,
-    label: suggestion.title ?? suggestion.prompt,
-    icon: PILL_ICONS[index % PILL_ICONS.length],
-    run: () => void sendMessage(suggestion.prompt),
-  }));
-
-  pills.push(
-    jobs > 0 && llmHealth.healthy === false
-      ? {
-          id: "capture",
-          label: "Capture what you heard",
-          icon: <CaptureIcon size={15} />,
-          run: () => openPanel("capture"),
-        }
-      : {
-          id: "landscape",
-          label: "Opportunity landscape",
-          icon: <CompassIcon size={15} />,
-          run: () => openPanel("landscape"),
-        },
-  );
+  if (messages.length > 0 || suggestions.length === 0) {
+    return null;
+  }
 
   return (
-    <div className="composer__pills" aria-label="Suggested next steps">
-      {pills.map((pill) => (
-        <button key={pill.id} type="button" className="suggestion" onClick={pill.run}>
-          {pill.icon}
-          {pill.label}
-        </button>
-      ))}
-    </div>
+    <ul
+      className="composer__starters"
+      role="list"
+      aria-label="Suggested next steps"
+      data-tour="starters"
+    >
+      {suggestions.map((suggestion, index) => {
+        const preview = (suggestion as { artifact?: string }).artifact;
+        return (
+          <li key={`suggestion-${index}`}>
+            <ThreadPrimitive.Suggestion
+              className="suggestion suggestion--pill"
+              prompt={suggestion.prompt}
+              title={preview}
+              send
+            >
+              {PILL_ICONS[index % PILL_ICONS.length]}
+              <span className="suggestion__title">
+                {suggestion.title ?? suggestion.prompt}
+              </span>
+              {preview && <span className="sr-only">Example: {preview}</span>}
+            </ThreadPrimitive.Suggestion>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -85,18 +77,18 @@ export function SuggestionPills() {
 function PaletteOption({
   id,
   active,
-  command,
+  item,
   onHover,
   onChoose,
 }: {
   id: string;
   active: boolean;
-  command: StudioCommand;
+  item: PaletteItem;
   onHover: () => void;
   onChoose: () => void;
 }) {
   const ref = useRef<HTMLButtonElement | null>(null);
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (!active) {
@@ -112,6 +104,16 @@ function PaletteOption({
     });
   }, [active, reducedMotion]);
 
+  const isRecents = item.group === "Recents";
+  const label = item.title;
+  const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
+  const description = !item.enabled && item.disabledReason
+    ? item.disabledReason
+    : isRecents
+      ? "Recent destination"
+      : command?.description ?? "";
+  const commandName = isRecents ? item.id : command?.name ?? item.id;
+
   return (
     <button
       ref={ref}
@@ -119,14 +121,16 @@ function PaletteOption({
       role="option"
       id={id}
       aria-selected={active}
-      className={`palette__item${active ? " is-active" : ""}`}
+      aria-disabled={!item.enabled}
+      className={`palette__item${active ? " is-active" : ""}${!item.enabled ? " is-disabled" : ""}`}
       onMouseEnter={onHover}
       onClick={onChoose}
+      disabled={!item.enabled}
     >
-      <code className="palette__name">{command.name}</code>
+      <code className="palette__name">{commandName}</code>
       <span className="palette__text">
-        <span className="palette__label">{command.label}</span>
-        <span className="palette__description">{command.description}</span>
+        <span className="palette__label">{label}</span>
+        <span className="palette__description">{description}</span>
       </span>
     </button>
   );
@@ -135,7 +139,7 @@ function PaletteOption({
 export function CommandPalette({
   id,
   open,
-  matches,
+  items,
   activeIndex,
   onHover,
   onChoose,
@@ -143,27 +147,35 @@ export function CommandPalette({
   /** Unique per composer: two composers can be mounted at once. */
   id: string;
   open: boolean;
-  matches: StudioCommand[];
+  items: PaletteItem[];
   activeIndex: number;
   onHover: (index: number) => void;
-  onChoose: (command: StudioCommand) => void;
+  onChoose: (item: PaletteItem) => void;
 }) {
   if (!open) {
     return null;
   }
 
+  // Group items by group, in the shared order the active-option id also uses.
+  const sortedGroups = groupPaletteItems(items);
+
   return (
     <div className="palette" role="listbox" id={id} aria-label="Commands">
-      {matches.length ? (
-        matches.map((command, index) => (
-          <PaletteOption
-            key={command.id}
-            id={`${id}-option-${index}`}
-            active={index === activeIndex}
-            command={command}
-            onHover={() => onHover(index)}
-            onChoose={() => onChoose(command)}
-          />
+      {items.length ? (
+        sortedGroups.map(([groupName, groupItems]) => (
+          <div key={groupName} className="palette__group">
+            <p className="palette__group-label">{groupName}</p>
+            {groupItems.map((item, index) => (
+              <PaletteOption
+                key={`${groupName}-${item.id}`}
+                id={`${id}-option-${groupName}-${index}`}
+                active={items.indexOf(item) === activeIndex}
+                item={item}
+                onHover={() => onHover(items.indexOf(item))}
+                onChoose={() => onChoose(item)}
+              />
+            ))}
+          </div>
         ))
       ) : (
         <p className="palette__empty">
@@ -246,12 +258,30 @@ export function ContextChip() {
   );
 }
 
-export function ComposerHint({ trailing }: { trailing?: ReactNode } = {}) {
+export function ComposerHint({
+  trailing,
+  minimal = false,
+}: {
+  trailing?: ReactNode;
+  minimal?: boolean;
+} = {}) {
   const { settings, llmHealth, brief } = useStudio();
   const offline = llmHealth.healthy === false;
   // The keycaps are the machine's, not ours: macOS prints ⌘ and ↵ where the
   // other desktops spell them out.
   const keys = shortcutLabels(detectPlatform());
+
+  if (minimal && !offline) {
+    return null;
+  }
+
+  if (minimal && offline) {
+    return (
+      <div className="composer__hint composer__hint--minimal">
+        <LocalIntelligenceStatus />
+      </div>
+    );
+  }
 
   return (
     <div className="composer__hint">
@@ -261,7 +291,7 @@ export function ComposerHint({ trailing }: { trailing?: ReactNode } = {}) {
         {brief ? ` · ${brief.product_name || "your job"}` : ""}
       </span>
       <span className="composer__hint-end">
-        {offline ? <span className="composer__status is-offline">Local guidance</span> : null}
+        {offline ? <LocalIntelligenceStatus /> : null}
         {trailing ??
           (offline ? null : <span className="composer__status">{settings.model_name}</span>)}
       </span>

@@ -119,7 +119,7 @@ describe("CapabilityPopover", () => {
     expect(screen.getByText(/nothing has been checked yet/i)).toBeInTheDocument();
   });
 
-  it("closes on Escape and returns focus to the trigger", () => {
+  it("closes on Escape", () => {
     const onClose = vi.fn();
     render(
       <CapabilityPopover
@@ -131,7 +131,9 @@ describe("CapabilityPopover", () => {
       />,
     );
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "What works here" }), {
+      key: "Escape",
+    });
     expect(onClose).toHaveBeenCalledOnce();
   });
 

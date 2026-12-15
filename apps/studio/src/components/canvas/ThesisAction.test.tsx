@@ -12,6 +12,8 @@ vi.mock("../../state/StudioContext", () => ({
     deleteOutcome: vi.fn(),
     pushToast,
     saveThesis,
+    fetchOutcomeEvidence: vi.fn(async () => []),
+    settings: { mcp_url: "http://localhost:8000/mcp" },
     updateOutcome: vi.fn(),
     // The card lists the records captured against its outcome; give it an
     // empty canvas so the assertions here stay about the thesis action.

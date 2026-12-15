@@ -1,0 +1,8 @@
+{
+  "capability": "`default` template",
+  "group": "templates",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The thread layout template. The closest thing to our transcript, and the one that would most tempt a copy-in. Vendor question: does it carry the arrival count, the branch picker, and the part renderers we need, or are those ours to add?"
+}

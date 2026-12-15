@@ -104,6 +104,28 @@ describe("JobMap Interactive Visualization", () => {
     expect(mocks.focusSubject).toHaveBeenCalledWith("job", "JOB-2");
   });
 
+  it("names the job a destructive control would delete (D43)", () => {
+    render(<JobMap />);
+
+    expect(screen.getByRole("button", { name: "Delete “Deploy Service”" })).toBeInTheDocument();
+  });
+
+  it("falls back to a plain label when the job has no name (D43)", () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [{ id: "JOB-1", name: "   " }],
+        steps: [],
+        outcomes: [],
+        source: "seed" as const,
+      },
+    };
+
+    render(<JobMap />);
+
+    expect(screen.getByRole("button", { name: "Delete this job" })).toBeInTheDocument();
+  });
+
   it("names the Ulwick phase on each step row", () => {
     render(<JobMap />);
 
@@ -158,7 +180,7 @@ describe("JobMap Interactive Visualization", () => {
   it("exposes each phase card as a labelled toggle button", () => {
     render(<JobMap />);
 
-    const phase = screen.getByRole("button", { name: "Filter steps by 1. Define" });
+    const phase = screen.getByRole("button", { name: /Filter steps by 1\. Define/ });
     expect(phase).toHaveAttribute("aria-pressed", "false");
 
     fireEvent.click(phase);

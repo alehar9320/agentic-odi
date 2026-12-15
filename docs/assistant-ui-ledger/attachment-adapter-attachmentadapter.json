@@ -1,0 +1,8 @@
+{
+  "capability": "Attachment adapter (`AttachmentAdapter`)",
+  "group": "attachments",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/attachments.ts",
+  "delivered": "#238",
+  "notes": "Text extraction refused above 20k chars (not shortened, #652), images capped at 5 MB, `.docx` and `.pdf` extracted in the browser (#393), refusals explained."
+}

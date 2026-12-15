@@ -1,0 +1,8 @@
+{
+  "capability": "`webmcp` host/registration",
+  "group": "observability",
+  "status": "Rejected",
+  "file": null,
+  "delivered": null,
+  "notes": "Would expose the Studio's actions to an external agent browser. Out of scope for a local-first app with approvals."
+}

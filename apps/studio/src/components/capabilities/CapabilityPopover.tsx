@@ -1,7 +1,5 @@
-import { useEffect, useRef } from "react";
-
-import { useFocusTrap } from "../../lib/useFocusTrap";
 import type { Capability } from "../../bff/capabilities/registry";
+import { Dialog } from "../../vendor/components/ui/dialog";
 
 /**
  * One word per capability state, in exactly one place, so the bar, the popover,
@@ -54,6 +52,13 @@ function wordFor(capability: Capability): CapabilityWord {
   return "Unknown — not checked yet";
 }
 
+function toneFor(word: CapabilityWord): "works" | "sidecar" | "model" | "unknown" {
+  if (word === "Works here") return "works";
+  if (word === "Needs the local service") return "sidecar";
+  if (word === "Needs a model") return "model";
+  return "unknown";
+}
+
 /** Map a capability to the words the person should read. */
 export function describeCapabilities(capabilities: Capability[]): CapabilityRow[] {
   return capabilities.map((capability) => ({
@@ -73,6 +78,11 @@ interface CapabilityPopoverProps {
   onOpenSettings: () => void;
 }
 
+/**
+ * The answer behind the bar's quiet control. The shared Dialog primitive owns
+ * the focus trap, Escape, the close button, and returning focus to the pill, so
+ * this component only renders the capability rows and the footer actions.
+ */
 export function CapabilityPopover({
   capabilities,
   checkedAt,
@@ -80,27 +90,6 @@ export function CapabilityPopover({
   onClose,
   onOpenSettings,
 }: CapabilityPopoverProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(dialogRef, isOpen);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) {
-    return null;
-  }
-
   const rows = describeCapabilities(capabilities);
   // A sidecar that answered is a sidecar that is running; only offer to start
   // one when the probes say it is not there. An empty list is "not checked
@@ -111,79 +100,27 @@ export function CapabilityPopover({
       (capability) => capability.id.startsWith("sidecar-") && capability.status !== "available",
     );
 
+  function openSettings() {
+    onClose();
+    onOpenSettings();
+  }
+
   return (
-    <div className="capability-popover-wrap">
-      <button
-        type="button"
-        className="capability-scrim"
-        aria-label="Close what works here"
-        tabIndex={-1}
-        onClick={onClose}
-      />
-      <div
-        ref={dialogRef}
-        className="capability-popover"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="capability-popover-title"
-        aria-describedby="capability-popover-subtitle"
-      >
-        <header className="capability-popover__header">
-          <div>
-            <span className="capability-popover__badge">WHAT WORKS HERE</span>
-            <h2 id="capability-popover-title" className="capability-popover__title">
-              What works here
-            </h2>
-            <p id="capability-popover-subtitle" className="capability-popover__subtitle">
-              {checkedAt ? "Checked just now." : "Not checked yet — nothing below is a guess."}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="capability-popover__close"
-            onClick={onClose}
-            aria-label="Close what works here"
-          >
-            ✕
-          </button>
-        </header>
-
-        <div className="capability-popover__body">
-          {rows.length === 0 ? (
-            <p className="capability-popover__empty">
-              Nothing has been checked yet. Open Settings to run the probes.
-            </p>
-          ) : (
-            <ul className="capability-popover__list">
-              {rows.map((row) => (
-                <li key={row.id} className="capability-popover__row">
-                  <div className="capability-popover__word">
-                    <span
-                      className={`capability-dot capability-dot--${row.word === "Works here" ? "works" : row.word === "Needs the local service" ? "sidecar" : row.word === "Needs a model" ? "model" : "unknown"}`}
-                      aria-hidden="true"
-                    />
-                    <span className="capability-popover__label">{row.label}</span>
-                  </div>
-                  <p className="capability-popover__description">{row.description}</p>
-                  <p className="capability-popover__state">{row.word}</p>
-                  {row.reason ? (
-                    <p className="capability-popover__reason">{row.reason}</p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <footer className="capability-popover__footer">
+    <Dialog
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+      title="What works here"
+      footer={
+        <>
           {sidecarDown ? (
             <button
               type="button"
               className="capability-popover__action"
-              onClick={() => {
-                onClose();
-                onOpenSettings();
-              }}
+              onClick={openSettings}
             >
               Start the local service
             </button>
@@ -191,10 +128,7 @@ export function CapabilityPopover({
             <button
               type="button"
               className="capability-popover__action capability-popover__action--ghost"
-              onClick={() => {
-                onClose();
-                onOpenSettings();
-              }}
+              onClick={openSettings}
             >
               Recheck
             </button>
@@ -202,15 +136,42 @@ export function CapabilityPopover({
           <button
             type="button"
             className="capability-popover__action capability-popover__action--ghost"
-            onClick={() => {
-              onClose();
-              onOpenSettings();
-            }}
+            onClick={openSettings}
           >
             Open Settings
           </button>
-        </footer>
+        </>
+      }
+    >
+      <p className="capability-popover__subtitle">
+        {checkedAt ? "Checked just now." : "Not checked yet — nothing below is a guess."}
+      </p>
+      <div className="capability-popover__body">
+        {rows.length === 0 ? (
+          <p className="capability-popover__empty">
+            Nothing has been checked yet. Open Settings to run the probes.
+          </p>
+        ) : (
+          <ul className="capability-popover__list">
+            {rows.map((row) => (
+              <li key={row.id} className="capability-popover__row">
+                <div className="capability-popover__word">
+                  <span
+                    className={`capability-dot capability-dot--${toneFor(row.word)}`}
+                    aria-hidden="true"
+                  />
+                  <span className="capability-popover__label">{row.label}</span>
+                </div>
+                <p className="capability-popover__description">{row.description}</p>
+                <p className="capability-popover__state">{row.word}</p>
+                {row.reason ? (
+                  <p className="capability-popover__reason">{row.reason}</p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-    </div>
+    </Dialog>
   );
 }
