@@ -2,6 +2,7 @@ import type { Observation, ScoreSnapshot } from "../../types";
 import { nowIso } from "../id";
 import { StorageWriteGuard } from "./storageFull";
 import {
+  MAX_CONVERSATION_TITLE,
   byCreated,
   bySeq,
   type DrainLease,
@@ -34,6 +35,7 @@ export class MemoryLocalStore implements LocalStore {
   private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
   private lease: DrainLease | null = null;
+  private readonly preferences = new Map<string, string>();
   private readonly guard = new StorageWriteGuard();
 
   // A Map-backed store has no second connection to lose, so it never asks for a
@@ -55,6 +57,15 @@ export class MemoryLocalStore implements LocalStore {
   /** One write, guarded so a full origin pauses every later write. */
   private write<T>(run: () => Promise<T>): Promise<T> {
     return this.guard.run(run);
+  }
+
+  async getPreference(key: string): Promise<string | null> {
+    return this.preferences.get(key) ?? null;
+  }
+
+  async setPreference(key: string, value: string | null): Promise<void> {
+    if (value === null) this.preferences.delete(key);
+    else this.preferences.set(key, value);
   }
 
   async nextSeq(): Promise<number> {
@@ -309,9 +320,13 @@ export class MemoryLocalStore implements LocalStore {
       if (!conversation) {
         throw new Error(`Conversation ${id} not found`);
       }
+      const cleaned = title.trim();
+      if (!cleaned) {
+        throw new Error("A conversation needs a name.");
+      }
       const next: StoredConversation = {
         ...conversation,
-        title,
+        title: cleaned.slice(0, MAX_CONVERSATION_TITLE),
         updated_at: nowIso(),
       };
       this.conversations.set(id, next);
@@ -485,6 +500,7 @@ export class MemoryLocalStore implements LocalStore {
       this.drafts.clear();
       this.outbox.clear();
       this.lease = null;
+      this.preferences.clear();
       this.seq = 0;
       this.turnId = 0;
     });
