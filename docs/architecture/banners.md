@@ -82,11 +82,13 @@ thing, and the system stays legible because it does not absorb everything.
 - `components/notices/SidecarNotice.tsx` — replaced by the `sidecar-down` kind,
   raised from `BannerBridge`. Dismissing it records a session-long choice, so the
   next failed probe cannot bring it back.
-- `components/chat/OfflineNotice.tsx` — replaced by the `model-offline` kind.
+- `components/chat/OfflineNotice.tsx` — replaced by the `model-offline` kind, and
+  #507 deleted that kind: a studio with no model chosen is supported, so it gets
+  no strip at all.
 - The `offline` kind (browser connectivity, #546) is raised from `BannerBridge`
   off `navigator.onLine`. While the browser is offline it is the only strip: the
-  `sidecar-down` and `model-offline` kinds are held back, because their copy and
-  their Recheck action assume a network. Each resumes when the connection does.
+  `sidecar-down` kind is held back, because its copy and its Recheck action
+  assume a network. It resumes when the connection does.
 - The `app-update-ready` kind (#545) is raised from `BannerBridge` off
   `src/lib/swUpdate.ts` when a new service worker is staged. It is held back while
   a turn is streaming, so the reload it offers can never land under a reply that

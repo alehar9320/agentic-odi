@@ -136,6 +136,9 @@ let renamePatches: Record<string, unknown>[] = [];
 /** When true, the conversation PATCH route answers 503 so a rename fails. */
 let renameFails = false;
 let conversationCreates = 0;
+/** When true, a conversation DELETE stays in flight until the test releases it. */
+let conversationDeleteHangs = false;
+let releaseConversationDelete: (() => void) | null = null;
 let activeConversationPreference: string | null = null;
 let latestConversationFetches = 0;
 /** When true, the canvas/evidence write routes answer 503 with no structured error. */
@@ -394,6 +397,14 @@ function route(
   if (url.startsWith("/api/approvals/")) {
     approvalCalls.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
     return json({ ok: true, id: url.split("/").pop() });
+  }
+  if (init?.method === "DELETE" && url.startsWith("/api/conversations/")) {
+    if (conversationDeleteHangs) {
+      return new Promise<Response>((resolve) => {
+        releaseConversationDelete = () => resolve(json({ ok: true }));
+      });
+    }
+    return json({ ok: true });
   }
   if (init?.method === "PATCH" && url.startsWith("/api/conversations/")) {
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
@@ -2611,6 +2622,8 @@ describe("StudioContext startNewThread (#319)", () => {
     renamePatches = [];
     renameFails = false;
     conversationCreates = 0;
+    conversationDeleteHangs = false;
+    releaseConversationDelete = null;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)),
@@ -2662,6 +2675,36 @@ describe("StudioContext startNewThread (#319)", () => {
     expect(handle).toBeNull();
     expect(harness.result.current.messages).toEqual(before);
     expect(harness.result.current.streaming).toBe(true);
+
+    await act(async () => {
+      releaseChat?.();
+    });
+  });
+
+  it("stops the reply before it asks the sidecar to delete the thread", async () => {
+    const harness = await booted();
+    chatHangs = true;
+    await act(async () => {
+      void harness.result.current.sendMessage("How many jobs?");
+    });
+    expect(harness.result.current.streaming).toBe(true);
+
+    conversationDeleteHangs = true;
+    let deleting: Promise<boolean>;
+    await act(async () => {
+      deleting = harness.result.current.deleteConversation("c-1");
+    });
+
+    // The delete is still in flight, and the reply is already stopped: a turn
+    // that arrived now would land in a conversation that is about to be gone.
+    expect(releaseConversationDelete).not.toBeNull();
+    expect(harness.result.current.streaming).toBe(false);
+
+    await act(async () => {
+      releaseConversationDelete?.();
+      await deleting;
+    });
+    expect(harness.result.current.conversationId).toBeNull();
 
     await act(async () => {
       releaseChat?.();
@@ -3315,7 +3358,9 @@ describe("Studio render budget (#502)", () => {
   // into five renders of the banner area.
   const STREAM_BUDGET = { banners: 2, composer: 5, landscape: 2, rail: 2 };
   const TYPING_BUDGET = { banners: 0, composer: 40, landscape: 0, rail: 0 };
-  const HEALTH_BUDGET = { banners: 5, composer: 1, landscape: 1, rail: 1 };
+  // An unhealthy model raises no banner (#507), so a health poll no longer
+  // repaints the banner surface; the 5 it used to record were that strip.
+  const HEALTH_BUDGET = { banners: 1, composer: 1, landscape: 1, rail: 1 };
 
   it("streams forty deltas within its budget", async () => {
     chatStream = streamOfDeltas(40);
