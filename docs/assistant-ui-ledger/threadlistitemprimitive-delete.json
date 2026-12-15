@@ -1,0 +1,8 @@
+{
+  "capability": "`ThreadListItemPrimitive.Delete`",
+  "group": "thread-list",
+  "status": "Planned",
+  "file": null,
+  "delivered": "#409",
+  "notes": "Confirmed delete, turns and all."
+}

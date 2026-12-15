@@ -1,0 +1,8 @@
+{
+  "capability": "`RuntimeAdapterProvider` / `useRuntimeAdapters`",
+  "group": "runtime-store-and-adapters",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "`useExternalStoreRuntime` receives adapters directly on the single runtime bridge; revisit only if a nested scope needs adapter overrides without rebuilding the store."
+}

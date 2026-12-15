@@ -1,0 +1,8 @@
+{
+  "capability": "`data-aui-quote-selectable=\"false\"`",
+  "group": "selection-and-quote",
+  "status": "Adopted",
+  "file": "apps/studio/src/assistant/parts.tsx",
+  "delivered": "#435",
+  "notes": "Marks tool traces, approval cards, and generated surfaces as non-prose; inline claim chips stay selectable."
+}
