@@ -90,22 +90,17 @@ def _replay(scenario: dict[str, Any]) -> list[dict[str, Any]]:
             )
             outcomes[operation["statement"]] = outcome.id
         elif kind == "addStep":
-            step = service.add_step(
-                jobs[operation["job"]], operation["name"], operation["order"]
-            )
+            step = service.add_step(jobs[operation["job"]], operation["name"], operation["order"])
             steps[operation["name"]] = step.id
         elif kind == "addEvidence":
-            links: dict[str, str] = {"job_id": jobs[operation["job"]]}
-            if "outcome" in operation:
-                links["outcome_id"] = outcomes[operation["outcome"]]
-            if "step" in operation:
-                links["step_id"] = steps[operation["step"]]
             service.add_evidence(
                 source_name="Interview",
                 source_kind="interview",
                 name=operation["name"],
                 content=operation["content"],
-                **links,
+                job_id=jobs[operation["job"]],
+                outcome_id=outcomes[operation["outcome"]] if "outcome" in operation else None,
+                step_id=steps[operation["step"]] if "step" in operation else None,
             )
         elif kind == "updateOutcome":
             service.update_outcome(
