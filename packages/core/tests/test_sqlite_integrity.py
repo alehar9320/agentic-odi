@@ -571,9 +571,7 @@ def test_prune_never_deletes_one_per_day_for_a_week(tmp_path, monkeypatch) -> No
                 now=now_ts,
             )
 
-    recovery.prune_backups(
-        "/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=now
-    )
+    recovery.prune_backups("/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=now)
 
     remaining = {path.name for path in backups.glob("odi-*.db")}
     # The newest two survive outright, the newest of each of the last seven days
@@ -642,7 +640,9 @@ def test_a_failed_unlink_does_not_raise(tmp_path, monkeypatch) -> None:
     # Use a fixed timestamp with 1-hour gaps to avoid filesystem timestamp collisions.
     now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc).timestamp()
     for index in range(4):
-        _aged_backup(backups, f"odi-20260101T{index:02d}0000Z.db", age_seconds=index * 3600, now=now)
+        _aged_backup(
+            backups, f"odi-20260101T{index:02d}0000Z.db", age_seconds=index * 3600, now=now
+        )
     # The oldest snapshot is the one a keep=1 prune would remove first.
     stuck = min(backups.glob("odi-*.db"), key=lambda path: path.stat().st_mtime_ns)
     original = Path.unlink
