@@ -35,6 +35,8 @@ MANIFEST
 *.manifest
 *.spec
 !packaging/pyinstaller/odi.spec
+!packaging/pyinstaller/studio_api.spec
+!packaging/pyinstaller/mcp_server.spec
 /odi_*.tar.gz
 /odi_*.zip
 

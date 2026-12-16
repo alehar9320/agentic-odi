@@ -103,6 +103,26 @@ macOS may quarantine downloaded binaries:
 may show a warning for unsigned binaries; choose "More info → Run anyway" if you
 trust the release.
 
+## Frozen sidecars
+
+The desktop app serves live data from two Python sidecars: the Studio API
+(`127.0.0.1:8100`) and the MCP server. An installed build has no repo checkout
+and no `uv`, so both are frozen with PyInstaller and shipped inside the app
+bundle.
+
+```bash
+VERSION=0.1.0 TARGET=macos_aarch64 scripts/build_sidecars.sh
+scripts/verify_bundled_sidecar.sh --bundle-dir dist/sidecars
+```
+
+`scripts/build_sidecars.sh` freezes `packaging/pyinstaller/studio_api.spec` and
+`packaging/pyinstaller/mcp_server.spec` into `dist/sidecars/<name>/<name>` and
+writes `dist/sidecars/sidecars.json` (version, commit, target, and the SHA-256
+and byte size of each executable). `scripts/verify_bundled_sidecar.sh` is the
+health proof: it fails unless both executables exist and the Studio API binary
+answers its own `/health` probe, so a bundle that cannot start reddens the
+release instead of silently falling back to the local-first experience.
+
 ## Release automation
 
 Releases are cut and published by CI with no approval step:
