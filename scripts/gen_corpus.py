@@ -15,6 +15,7 @@ replays exactly like a real workspace.
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -45,6 +46,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _read_only_has_events(path: Path) -> bool:
+    """True if the store at ``path`` has an ``events`` table with any row.
+
+    Opens with ``mode=ro`` so the probe cannot create tables, migrate, or
+    backfill. A database without an ``events`` table has no events by
+    definition; anything unreadable raises ``sqlite3.Error`` to the caller.
+    """
+    conn = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)
+    try:
+        has_table = (
+            conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'"
+            ).fetchone()
+            is not None
+        )
+        return has_table and conn.execute("SELECT 1 FROM events LIMIT 1").fetchone() is not None
+    finally:
+        conn.close()
+
+
 def _assert_fresh_store(out: str) -> None:
     """Refuse to inject a corpus into a store that already holds events.
 
@@ -53,14 +74,23 @@ def _assert_fresh_store(out: str) -> None:
     workspace (or a previous corpus run): refuse loudly instead of
     silently mixing generated records into real data.
     """
+    if not out.strip():
+        return  # Blank is the write path's validation error to raise, not ours.
     path = Path(out)
     if not path.exists() or path.stat().st_size == 0:
         return
-    probe = SQLiteRepository(out)
+    # Probe read-only: opening the repository would run its schema migration
+    # and outcome-method backfill, i.e. writing to the very store this guard
+    # exists to leave untouched when it refuses (the ``mode=ro`` pattern in
+    # ``doctor.py`` already established for exactly this reason).
     try:
-        has_events = bool(probe.store.get_stream())
-    finally:
-        probe.close()
+        has_events = _read_only_has_events(path)
+    except sqlite3.Error as exc:
+        raise SystemExit(
+            f"refusing to write corpus into existing store {out}: the file could not "
+            f"be read as a store ({exc.__class__.__name__}). Choose a fresh --out "
+            "or pass --force to regenerate into it."
+        ) from exc
     if has_events:
         raise SystemExit(
             f"refusing to write corpus into existing store {out}: it already contains "

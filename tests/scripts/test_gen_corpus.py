@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 import gen_corpus
@@ -100,6 +101,69 @@ def test_gen_corpus_force_writes_into_an_existing_store(tmp_path) -> None:
     assert gen_corpus.main(["--out", db_path, "--jobs", "1", "--outcomes", "1", "--force"]) == 0
 
     assert "JOB-0000" in _job_ids(db_path)
+
+
+def test_gen_corpus_refusal_does_not_modify_a_legacy_store(tmp_path) -> None:
+    """The freshness probe is read-only: refusing must not backfill the store.
+
+    A legacy outcome (no ``score_method`` in its payload) is exactly the row
+    ``SQLiteRepository`` backfills on open, so seeding one proves the probe
+    never opens the repository — it must leave every event row untouched.
+    """
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id TEXT,
+            workspace_id TEXT NOT NULL DEFAULT 'local',
+            device_id TEXT NOT NULL DEFAULT 'local',
+            timestamp TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            server_seq INTEGER
+        )
+        """
+    )
+    conn.executemany(
+        "INSERT INTO events (event_id, timestamp, event_type, payload) VALUES (?, ?, ?, ?)",
+        [
+            (
+                "evt-job",
+                "2026-01-01T00:00:00+00:00",
+                "JOB_CREATED",
+                json.dumps({"id": "real-job", "name": "My real job"}),
+            ),
+            (
+                "evt-outcome",
+                "2026-01-01T00:00:01+00:00",
+                "OUTCOME_CREATED",
+                json.dumps(
+                    {
+                        "id": "legacy-outcome",
+                        "job_id": "real-job",
+                        "statement": (
+                            "Minimize the time it takes to determine "
+                            "if the corn seeds are germinating"
+                        ),
+                    }
+                ),
+            ),
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+    def dump() -> list[tuple]:
+        with sqlite3.connect(db_path) as c:
+            return c.execute("SELECT event_type, payload FROM events ORDER BY id").fetchall()
+
+    before = dump()
+    with pytest.raises(SystemExit, match="refusing"):
+        gen_corpus.main(["--out", str(db_path), "--jobs", "2", "--outcomes", "4"])
+
+    assert dump() == before
 
 
 def test_gen_corpus_accepts_a_zero_byte_placeholder(tmp_path) -> None:
