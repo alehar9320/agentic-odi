@@ -361,9 +361,11 @@ export class LocalDataService {
     }
     const outcomes = await this.store.listOutcomes(jobId);
     for (const outcome of outcomes) {
-      await this.store.deleteOutcome(outcome.id);
+      await this.deleteOutcome(outcome.id);
     }
     await this.store.deleteJob(jobId);
+    // Research evidence survives a job delete; it is unlinked, never destroyed.
+    await this.unlinkEvidence((item) => item.job_id === jobId, { job_id: null });
     return { deleted: jobId };
   }
 
@@ -417,10 +419,24 @@ export class LocalDataService {
     const outcomes = await this.store.listOutcomes();
     for (const outcome of outcomes) {
       if (outcome.step_id === stepId) {
+        await this.store.deleteScoreSnapshots(outcome.id);
         await this.store.deleteOutcome(outcome.id);
       }
     }
     await this.store.deleteStep(stepId);
+    await this.unlinkEvidence((item) => item.step_id === stepId, { step_id: null });
+  }
+
+  /** Point evidence at `null` instead of deleting it, matching `ODIService`. */
+  private async unlinkEvidence(
+    matches: (item: StoredEvidence) => boolean,
+    updates: Pick<StoredEvidence, "job_id" | "step_id" | "outcome_id">,
+  ): Promise<void> {
+    for (const item of await this.store.listEvidence()) {
+      if (matches(item)) {
+        await this.store.putEvidence({ ...item, ...updates, updated_at: nowIso() });
+      }
+    }
   }
 
   async addOutcome(input: {
@@ -520,6 +536,7 @@ export class LocalDataService {
     }
     await this.store.deleteScoreSnapshots(outcomeId);
     await this.store.deleteOutcome(outcomeId);
+    await this.unlinkEvidence((item) => item.outcome_id === outcomeId, { outcome_id: null });
     return { deleted: outcomeId };
   }
 

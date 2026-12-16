@@ -1,0 +1,249 @@
+[
+  {
+    "jobs": [
+      {
+        "name": "Ship a hotfix",
+        "description": "Cut a patch release"
+      }
+    ],
+    "steps": [],
+    "outcomes": [],
+    "evidence": []
+  },
+  {
+    "jobs": [
+      {
+        "name": "Ship a hotfix",
+        "description": "Cut a patch release"
+      }
+    ],
+    "steps": [],
+    "outcomes": [
+      {
+        "job": "Ship a hotfix",
+        "statement": "Minimize the time it takes to resolve a hotfix when a patch ships",
+        "importance": 8.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 12.0
+      }
+    ],
+    "evidence": []
+  },
+  {
+    "jobs": [
+      {
+        "name": "Ship a hotfix",
+        "description": "Cut a patch release"
+      }
+    ],
+    "steps": [
+      {
+        "job": "Ship a hotfix",
+        "name": "Define the job",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "job": "Ship a hotfix",
+        "statement": "Minimize the time it takes to resolve a hotfix when a patch ships",
+        "importance": 8.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 12.0
+      }
+    ],
+    "evidence": []
+  },
+  {
+    "jobs": [
+      {
+        "name": "Ship a hotfix",
+        "description": "Cut a patch release"
+      }
+    ],
+    "steps": [
+      {
+        "job": "Ship a hotfix",
+        "name": "Define the job",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "job": "Ship a hotfix",
+        "statement": "Minimize the time it takes to resolve a hotfix when a patch ships",
+        "importance": 8.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 12.0
+      }
+    ],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": "Ship a hotfix",
+        "outcome": "Minimize the time it takes to resolve a hotfix when a patch ships",
+        "step": null
+      }
+    ]
+  },
+  {
+    "jobs": [
+      {
+        "name": "Ship a hotfix",
+        "description": "Cut a patch release"
+      }
+    ],
+    "steps": [
+      {
+        "job": "Ship a hotfix",
+        "name": "Define the job",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "job": "Ship a hotfix",
+        "statement": "Minimize the time it takes to resolve a hotfix when a patch ships",
+        "importance": 8.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 12.0
+      }
+    ],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": "Ship a hotfix",
+        "outcome": "Minimize the time it takes to resolve a hotfix when a patch ships",
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": "Ship a hotfix",
+        "outcome": null,
+        "step": "Define the job"
+      }
+    ]
+  },
+  {
+    "jobs": [
+      {
+        "name": "Ship a hotfix",
+        "description": "Cut a patch release"
+      }
+    ],
+    "steps": [
+      {
+        "job": "Ship a hotfix",
+        "name": "Define the job",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "job": "Ship a hotfix",
+        "statement": "Minimize the time it takes to resolve a hotfix when a patch ships",
+        "importance": 9.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 14.0
+      }
+    ],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": "Ship a hotfix",
+        "outcome": "Minimize the time it takes to resolve a hotfix when a patch ships",
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": "Ship a hotfix",
+        "outcome": null,
+        "step": "Define the job"
+      }
+    ]
+  },
+  {
+    "jobs": [
+      {
+        "name": "Ship a hotfix",
+        "description": "Cut a patch release"
+      }
+    ],
+    "steps": [
+      {
+        "job": "Ship a hotfix",
+        "name": "Define the job",
+        "order": 1
+      }
+    ],
+    "outcomes": [],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": "Ship a hotfix",
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": "Ship a hotfix",
+        "outcome": null,
+        "step": "Define the job"
+      }
+    ]
+  },
+  {
+    "jobs": [
+      {
+        "name": "Ship a hotfix",
+        "description": "Cut a patch release"
+      }
+    ],
+    "steps": [],
+    "outcomes": [],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": "Ship a hotfix",
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": "Ship a hotfix",
+        "outcome": null,
+        "step": null
+      }
+    ]
+  },
+  {
+    "jobs": [],
+    "steps": [],
+    "outcomes": [],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      }
+    ]
+  }
+]

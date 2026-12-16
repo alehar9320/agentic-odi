@@ -1,0 +1,55 @@
+{
+  "description": "One ordered write path replayed by both the Python service and the browser's local store. Ids are generated on each side, so the snapshot names records instead of printing their ids.",
+  "operations": [
+    {
+      "op": "createJob",
+      "name": "Ship a hotfix",
+      "description": "Cut a patch release"
+    },
+    {
+      "op": "addOutcome",
+      "job": "Ship a hotfix",
+      "statement": "Minimize the time it takes to resolve a hotfix when a patch ships",
+      "importance": 8.0,
+      "satisfaction": 4.0
+    },
+    {
+      "op": "addStep",
+      "job": "Ship a hotfix",
+      "name": "Define the job",
+      "order": 1
+    },
+    {
+      "op": "addEvidence",
+      "job": "Ship a hotfix",
+      "outcome": "Minimize the time it takes to resolve a hotfix when a patch ships",
+      "name": "Quote A",
+      "content": "It takes hours to know what broke."
+    },
+    {
+      "op": "addEvidence",
+      "job": "Ship a hotfix",
+      "step": "Define the job",
+      "name": "Quote B",
+      "content": "Nobody owns the checklist."
+    },
+    {
+      "op": "updateOutcome",
+      "outcome": "Minimize the time it takes to resolve a hotfix when a patch ships",
+      "importance": 9.0,
+      "satisfaction": 4.0
+    },
+    {
+      "op": "deleteOutcome",
+      "outcome": "Minimize the time it takes to resolve a hotfix when a patch ships"
+    },
+    {
+      "op": "deleteStep",
+      "step": "Define the job"
+    },
+    {
+      "op": "deleteJob",
+      "job": "Ship a hotfix"
+    }
+  ]
+}
