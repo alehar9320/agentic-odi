@@ -220,6 +220,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
+| `apps/studio/src/bff/chat/consent.test.ts` | A name that is neither declared nor on the ungated list would be a typo |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.native.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
@@ -555,6 +556,7 @@ isolation, and coverage rules stay in
 | `tests/contract/test_no_unregistered_gitlinks.py` | Index gitlinks must be registered submodules with a url. |
 | `tests/contract/test_outcome_search_parity.py` | ALH-194 (M2-02.1) — one query, identical answers from the terminal and the sidecar. |
 | `tests/contract/test_protected_files.py` | Protected files must never be deleted on main. |
+| `tests/contract/test_tool_specs_export_drift.py` | The browser's copy of the tool contract must match the Python contract. |
 | `tests/contract/test_workflow_analysis.py` | Workflow analysis job must exist and be required by ci-green. |
 | `tests/e2e/__init__.py` | — |
 | `tests/e2e/test_spine.py` | End-to-end proof: one quote travels the whole spine and survives a reopen. |
