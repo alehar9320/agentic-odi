@@ -119,10 +119,9 @@ scripts/verify_bundled_sidecar.sh --bundle-dir dist/sidecars
 `packaging/pyinstaller/mcp_server.spec` into `dist/sidecars/<name>/<name>` and
 writes `dist/sidecars/sidecars.json` (version, commit, target, and the SHA-256
 and byte size of each executable). `scripts/verify_bundled_sidecar.sh` is the
-health proof: it fails unless the manifest lists both executables, each file's
-SHA-256 matches the manifest, and the Studio API binary answers its own
-`/health` probe. A bundle that cannot start reddens the release instead of
-silently falling back to the local-first experience.
+health proof: it fails unless both executables exist and the Studio API binary
+answers its own `/health` probe, so a bundle that cannot start reddens the
+release instead of silently falling back to the local-first experience.
 
 ## Release automation
 

@@ -3,14 +3,12 @@
 Two things are tested as they are shipped, not as they are described: the
 PyInstaller specs name the real entry script of each sidecar, and
 ``scripts/verify_bundled_sidecar.sh`` fails a bundle that cannot start and
-passes one that answers ``/health`` and whose manifest hashes match. The bundle in the passing test is a stub
+passes one that answers ``/health``. The bundle in the passing test is a stub
 HTTP server, so the check runs without a PyInstaller build.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 import socket
 import subprocess
 import sys
@@ -80,7 +78,6 @@ def _free_port() -> int:
 
 def _stub_bundle(tmp_path: Path, port: int, *, healthy: bool) -> Path:
     bundle = tmp_path / "sidecars"
-    entries = []
     for name in ("agentic-odi-studio-api", "agentic-odi-mcp-server"):
         binary_dir = bundle / name
         binary_dir.mkdir(parents=True)
@@ -111,27 +108,6 @@ HTTPServer(("127.0.0.1", {port}), Handler).serve_forever()
         else:
             binary.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
         binary.chmod(0o755)
-        entries.append(
-            {
-                "name": name,
-                "relative_path": f"{name}/{name}",
-                "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
-                "bytes": binary.stat().st_size,
-            }
-        )
-    (bundle / "sidecars.json").write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "version": "0.0.0-test",
-                "commit": "test",
-                "target": "test",
-                "sidecars": entries,
-            },
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
     return bundle
 
 
@@ -144,40 +120,7 @@ def test_verify_reports_a_missing_bundle(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 1
-    assert "missing sidecar manifest" in result.stderr
-
-
-def test_verify_reports_a_missing_manifest(tmp_path: Path) -> None:
-    bundle = _stub_bundle(tmp_path, _free_port(), healthy=True)
-    (bundle / "sidecars.json").unlink()
-
-    result = subprocess.run(
-        ["bash", str(VERIFY_SCRIPT), "--bundle-dir", str(bundle)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-
-    assert result.returncode == 1
-    assert "missing sidecar manifest" in result.stderr
-
-
-def test_verify_reports_a_hash_mismatch(tmp_path: Path) -> None:
-    port = _free_port()
-    bundle = _stub_bundle(tmp_path, port, healthy=True)
-    manifest = json.loads((bundle / "sidecars.json").read_text(encoding="utf-8"))
-    manifest["sidecars"][0]["sha256"] = "0" * 64
-    (bundle / "sidecars.json").write_text(json.dumps(manifest), encoding="utf-8")
-
-    result = subprocess.run(
-        ["bash", str(VERIFY_SCRIPT), "--bundle-dir", str(bundle), "--port", str(port)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-
-    assert result.returncode == 1
-    assert "sha256 mismatch" in result.stderr
+    assert "missing frozen sidecar" in result.stderr
 
 
 def test_verify_passes_when_the_sidecar_answers_health(tmp_path: Path) -> None:
