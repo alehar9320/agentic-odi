@@ -156,8 +156,14 @@ async function captureJobAndOutcome(page: Page): Promise<{ job: string; outcome:
  */
 async function captureStep(page: Page): Promise<string> {
   // Capture opens in the center stage (#1398), which replaces the conversation
-  // and its composer until the stage is closed.
-  await page.getByRole("button", { name: "Back to conversation" }).click();
+  // and its composer until the stage is closed; the capture lens from
+  // `captureJobAndOutcome` is still open over the composer, so close it before
+  // typing the command, or the fill waits on a covered textbox until the test
+  // times out. Scoped to the lens: "Back to conversation" in the center stage,
+  // "Close workspace view" when docked side-by-side.
+  await lens(page, "Add what you heard")
+    .getByRole("button", { name: /^(Back to conversation|Close workspace view)$/ })
+    .click();
   const composer = page.getByRole("textbox", { name: COMPOSER });
   await composer.fill("/jobmap");
   await composer.press("Enter");
