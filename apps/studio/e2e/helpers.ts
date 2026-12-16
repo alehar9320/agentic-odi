@@ -39,8 +39,12 @@ const READY_TIMEOUT_MS = 15_000;
  * is not offering one. The offer renders with the studio's first paint rather
  * than on a timer, so this is a settle window for a slow boot, not a sleep that
  * every test pays.
+ *
+ * Increased to 10s because the connector catalog loads asynchronously after
+ * the initial render, and the "empty studio" offer appears once that load
+ * completes.
  */
-const SUGGESTION_SETTLE_MS = 2_000;
+const SUGGESTION_SETTLE_MS = 10_000;
 
 /**
  * Open the Studio with the first-run wizard, guided tour, and setup

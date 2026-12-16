@@ -129,6 +129,7 @@ export default defineConfig({
         // A screenshot per test, not just on failure: the harness is the
         // contract, so the baseline is the point.
         screenshot: "on",
+        extraHTTPHeaders: { Authorization: `Bearer ${E2E_TOKEN}` },
       },
       testMatch: /visual\.spec\.ts/,
     },

@@ -433,7 +433,7 @@ path is deterministic rather than dependent on a static server's SPA answer.
 npm --prefix apps/studio run build            # the sidecar serves apps/studio/dist
 npm --prefix apps/studio run test:e2e         # the product suite, chromium + mcp-backend
 npm --prefix apps/studio run test:e2e:smoke   # the blocking @smoke subset
-npm --prefix apps/studio run test:e2e:visual  # the opt-in screenshot contract
+npm --prefix apps/studio run test:e2e -- --project=visual  # the visual regression gate
 ```
 
 Playwright's `webServer` array starts the MCP server, the Studio sidecar, and
@@ -500,20 +500,34 @@ its own onboarding code. It belongs in the readiness helper for the same reason
 the reset belongs in a fixture: a spec that has to remember it is a spec that
 will eventually forget (#1118).
 
-### The visual contract is opt-in until it has baselines
+### The visual regression gate
 
-`e2e/visual.spec.ts` compares screens with `toHaveScreenshot`, and this
-repository has committed no baselines: `e2e/visual.spec.ts-snapshots/` does not
-exist. A comparison with no baseline cannot pass, so running it in the product
-lane reddened that lane on every push for a reason no test could fix. It is out
-of `test:e2e` until its Linux baselines are committed and reviewed;
-`npm run test:e2e:visual` writes and compares them with `animations:
-"disabled"`, `caret: "hide"` and `scale: "css"` from `playwright.config.ts`.
+`e2e/visual.spec.ts` compares the five core screens (Records, Landscape,
+Capture, Job Map, Segments, Evidence) at desktop and mobile in both themes using
+Playwright's `toHaveScreenshot`. Baselines live in
+`e2e/visual.spec.ts-snapshots/` and are committed to the repository.
+
+The visual gate is a required CI job (`visual` in `.github/workflows/ci.yml`).
+It runs with `animations: "disabled"`, `caret: "hide"` and `scale: "css"` from
+`playwright.config.ts`. A pixel diff fails the gate — the baseline must be
+updated with `--update-snapshots` and the new screenshots reviewed before merge.
+
+```bash
+npm --prefix apps/studio run test:e2e -- --project=visual      # run the gate
+npm --prefix apps/studio run test:e2e -- --project=visual --update-snapshots  # refresh baselines
+```
+
+The Capture panel allows up to 5000 different pixels (`maxDiffPixels: 5000`) to
+accommodate minor rendering variance from the command palette open path.
 
 ### The required lanes block a merge; the full suite is signal
 
-CI runs three browser jobs:
+CI runs four required browser jobs:
 
+- **`visual` is required.** It runs the visual regression harness against the
+  five core screens at desktop and mobile in both themes. It has no
+  `continue-on-error` and no repository-variable kill switch. A pixel diff
+  fails the gate — the baseline must be updated and reviewed.
 - **`e2e-smoke` is required.** It runs the `@smoke`-tagged handful — the settled
   shell, the first run, canvas hydration, one conversation turn, and one boot on
   the MCP backend — with `--retries=0`, so a race fails instead of retiring

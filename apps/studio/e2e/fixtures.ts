@@ -2,6 +2,7 @@ import { test as base } from "@playwright/test";
 
 import { resetStudioState } from "./helpers";
 import { toolUrlFor } from "./origins";
+import { E2E_TOKEN } from "../playwright.config";
 
 /**
  * The suite's one piece of shared setup.
@@ -23,12 +24,25 @@ import { toolUrlFor } from "./origins";
  * Specs must import `test` and `expect` from this module rather than from
  * `@playwright/test`, or they get the shared state back.
  */
-export const test = base.extend<{ cleanStudio: void }>({
+
+const AUTH_HEADERS = { Authorization: `Bearer ${E2E_TOKEN}` };
+
+export const test = base.extend<{ cleanStudio: void; apiRequest: any }>({
+  apiRequest: async ({}, use) => {
+    // Create an authenticated APIRequestContext for direct API calls
+    const { request } = await import("@playwright/test");
+    const apiRequest = await request.newContext({
+      baseURL: "http://127.0.0.1:8100",
+      extraHTTPHeaders: AUTH_HEADERS,
+    });
+    await use(apiRequest);
+    await apiRequest.dispose();
+  },
   cleanStudio: [
-    async ({ request, baseURL }, use) => {
+    async ({ apiRequest, baseURL }, use) => {
       // The MCP-backed project's requests must name the tool server; the local
       // backend's must not. `baseURL` is how the reset knows which it is in.
-      await resetStudioState(request, toolUrlFor(baseURL));
+      await resetStudioState(apiRequest, toolUrlFor(baseURL));
       await use();
     },
     { auto: true },
