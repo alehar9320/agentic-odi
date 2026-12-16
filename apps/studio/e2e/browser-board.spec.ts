@@ -130,7 +130,9 @@ async function finishTheContextWizard(page: Page): Promise<string> {
 /** The first minute, end to end: a job and an outcome, captured by hand. */
 async function captureJobAndOutcome(page: Page): Promise<{ job: string; outcome: string }> {
   await openCapture(page);
-  const panel = page.getByRole("complementary", { name: "Add what you heard" });
+  // Capture opens in the center stage now; `lens` matches the stage or the
+  // side-by-side right panel, whichever holds the view.
+  const panel = lens(page, "Add what you heard");
   await expect(panel).toBeVisible();
 
   await panel.getByLabel("Job name").fill(JOB);
