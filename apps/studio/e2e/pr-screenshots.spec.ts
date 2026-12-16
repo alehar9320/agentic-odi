@@ -76,7 +76,9 @@ async function capture(page: Page, name: string): Promise<void> {
 
 /** Close the open lens so the next screen starts from the stage. */
 async function closeLens(page: Page): Promise<void> {
-  const close = page.getByRole("button", { name: "Close workspace view" }).first();
+  const close = page
+    .getByRole("button", { name: /^(Back to conversation|Close workspace view)$/ })
+    .first();
   if (await close.isVisible().catch(() => false)) {
     await close.click();
     await expect(openLens(page)).toBeHidden();
