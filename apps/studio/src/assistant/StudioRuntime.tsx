@@ -148,6 +148,7 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     openConversation,
     startNewThread,
     closePanel,
+    closeStageView,
     closeSetup,
     closeCustomize,
     pushToast,
@@ -177,6 +178,7 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     openConversation,
     startNewThread,
     closePanel,
+    closeStageView,
     closeSetup,
     closeCustomize,
     pushToast,
@@ -187,6 +189,7 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
       openConversation,
       startNewThread,
       closePanel,
+      closeStageView,
       closeSetup,
       closeCustomize,
       pushToast,
@@ -217,6 +220,7 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
         const latest = handlersRef.current;
         latest.closeSetup?.();
         latest.closeCustomize?.();
+        latest.closeStageView?.();
         if (id === latest.conversationId || !latest.openConversation) {
           return;
         }
