@@ -166,6 +166,13 @@ test("declining the deletion keeps the outcome, across a reload", async ({ page 
   const outcomeId = (await storedRows(page, "outcomes"))[0].id;
   expect(outcomeId).not.toBe("");
 
+  // The capture lens is still open over the composer, where the next command
+  // is typed — close it first, or the fill waits on a covered textbox.
+  await openLens(page)
+    .getByRole("button", { name: /^(Back to conversation|Close workspace view)$/ })
+    .click();
+  await expect(composer).toBeVisible();
+
   // Point the assistant at the stubbed endpoint, saved field by field the way
   // a person saves it: each field commits on blur.
   await stubEndpoint(page, outcomeId);
