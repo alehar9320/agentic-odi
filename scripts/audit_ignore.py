@@ -11,6 +11,10 @@ This module is both the parser and the gate. It parses the ledger by hand
 entry, and turns the ledger into the arguments the audit tools understand:
 
 - ``--check`` fails when an entry is expired, malformed, or dated too far out.
+  It also warns when an entry expires within ``--warn-days`` (21 by default), so
+  the deadline is visible before the blocking gate fails every pull request.
+- ``--strict-warnings`` turns those warnings into a failure, for the weekly
+  watch workflow that opens a tracking issue ahead of expiry.
 - ``--pip-args`` prints ``--ignore-vuln <id>`` for each entry.
 - ``--cargo-args`` prints ``--ignore <id>`` for each entry.
 - ``--npm-json`` reads ``npm audit --json`` and exits non-zero only for a
@@ -36,6 +40,12 @@ LEDGER = ROOT / "security" / "audit-ignore.toml"
 #: mechanism by which an ignore becomes permanent, so it is an error, not a
 #: warning.
 MAX_DAYS = 90
+
+#: How far ahead an entry is reported while it is still valid. The expiry date
+#: itself is a blocking gate; without a lead-time warning the first signal is
+#: every pull request going red. Three weeks leaves room for a dependency
+#: release, a lockfile update, and a review.
+WARN_DAYS = 21
 
 #: The severities `npm audit` reports that this gate blocks on.
 NPM_BLOCKING_SEVERITIES = frozenset({"high", "critical"})
@@ -130,6 +140,27 @@ def validate(entries: list[Entry], today: date, max_days: int = MAX_DAYS) -> lis
     return issues
 
 
+def expiring_soon(entries: list[Entry], today: date, warn_days: int = WARN_DAYS) -> list[str]:
+    """Warnings for entries that are still valid but lapse within ``warn_days``.
+
+    Expired entries belong to :func:`validate` (an error, not a warning); this
+    is the lead-time signal that lets the ledger be fixed before the gate fails.
+    ``warn_days`` of zero or less disables the warning.
+    """
+    if warn_days <= 0:
+        return []
+    horizon = today + timedelta(days=warn_days)
+    warnings: list[str] = []
+    for entry in entries:
+        if today <= entry.expires <= horizon:
+            days = (entry.expires - today).days
+            when = "today" if days == 0 else f"in {days} day{'s' if days != 1 else ''}"
+            warnings.append(
+                f"{entry.id}: accepted advisory expires {when} ({entry.expires.isoformat()})"
+            )
+    return warnings
+
+
 def load(path: Path = LEDGER) -> list[Entry]:
     return parse_ledger(path.read_text(encoding="utf-8"))
 
@@ -184,6 +215,11 @@ def _print_issues(issues: list[str]) -> None:
         print(f"::error::{issue}" if _in_actions() else f"error: {issue}", file=sys.stderr)
 
 
+def _print_warnings(warnings: list[str]) -> None:
+    for warning in warnings:
+        print(f"::warning::{warning}" if _in_actions() else f"warning: {warning}", file=sys.stderr)
+
+
 def _in_actions() -> bool:
     import os
 
@@ -195,6 +231,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ledger", type=Path, default=LEDGER)
     parser.add_argument(
         "--check", action="store_true", help="fail on an expired or malformed entry"
+    )
+    parser.add_argument(
+        "--warn-days",
+        type=int,
+        default=WARN_DAYS,
+        help="warn when an accepted advisory expires within this many days (0 disables)",
+    )
+    parser.add_argument(
+        "--strict-warnings",
+        action="store_true",
+        help="fail when an accepted advisory is inside the warning window",
     )
     parser.add_argument(
         "--pip-args", action="store_true", help="print pip-audit --ignore-vuln args"
@@ -217,7 +264,21 @@ def main(argv: list[str] | None = None) -> int:
         if issues:
             _print_issues(issues)
             return 1
-        print(f"OK: {len(entries)} accepted advisories, none expired")
+        near_expiry = expiring_soon(entries, today, args.warn_days)
+        _print_warnings(near_expiry)
+        if near_expiry and args.strict_warnings:
+            _print_issues(["accepted advisories expire within the warning window"])
+            return 1
+        if near_expiry:
+            print(
+                f"OK: {len(entries)} accepted advisories, none expired; "
+                f"{len(near_expiry)} expiring within {args.warn_days} days"
+            )
+        else:
+            print(
+                f"OK: {len(entries)} accepted advisories, none expired "
+                f"or expiring within {args.warn_days} days"
+            )
 
     if args.pip_args:
         print(" ".join(f"--ignore-vuln {entry.id}" for entry in entries))

@@ -49,7 +49,9 @@ it landed.
   change. That is the point — it is the moment the advisory is cheap to fix — and
   the ignore ledger is the escape hatch, with a date attached.
 - Maintained: the ledger needs a review every quarter. An entry that reaches its
-  expiry fails the build, which is the reminder; nothing else will surface it.
+  expiry fails the build; the gate now also warns for 21 days before the date and
+  a weekly workflow opens a tracking issue, so the deadline is visible before it
+  blocks every pull request (2026-12-17 amendment).
 - Maintained: the audit tools are pinned (`pip-audit==2.7.3`,
   `cargo-audit 0.22.2`), so a tool change is a deliberate edit rather than a
   silent behavior change in CI. `cargo-audit` needs 0.22.0 or newer: earlier
@@ -65,6 +67,23 @@ job now checks the database out at the last commit before the current UTC
 midnight, audits with `--no-fetch`, and logs the snapshot commit for triage. The
 gate stays blocking and the data still refreshes daily; what changed is that a
 run is reproducible for the day it ran.
+
+## Amendment (2026-12-17, audit ledger expiry)
+
+The 2026-12-16 expiries (six `zip`, two `webpki`, plus `url`, `cookie`,
+`dnspython`, and `opentelemetry-api`) lapsed and the `dependencies` job failed on
+every pull request. The advisories were fixable: `tauri-plugin-updater` 2.14.1
+(already published 2026-10-28) moves `zip` to 9.x, and the rest were patch bumps.
+They are now fixed in the lockfiles and their entries removed, instead of renewed.
+
+The first signal was the blocking gate itself, and the unit test validated the
+committed ledger against a fixed past date, so nothing surfaced the deadline in
+advance. Two changes close that gap: `scripts/audit_ignore.py --check` warns when
+an entry enters the last 21 days before its expiry (`--strict-warnings` makes that
+an error), and `.github/workflows/audit-ledger-watch.yml` runs weekly, opens one
+tracking issue in the warning window, and closes it when the ledger is clear. The
+committed ledger is now validated against today's date in
+`tests/scripts/test_audit_ignore.py`, so the expiry is visible locally too.
 
 ## Alternatives considered
 

@@ -57,17 +57,24 @@ An advisory the repository accepts rather than fixes is recorded in
 `security/audit-ignore.toml` with a reason and an `expires` date no more than 90
 days out; `scripts/audit_ignore.py` reads that ledger, builds the tools' ignore
 arguments, filters `npm audit` (which has no ignore flag), and fails the job when
-an entry is expired. Validate the ledger and preview the arguments with:
+an entry is expired. Fix the dependency and delete the entry when the fix lands:
+the expiry date is a deadline, not a renewal schedule. `--check` warns when an
+entry enters the last 21 days before its date, and the weekly
+`audit-ledger-watch.yml` workflow opens one tracking issue in that window so the
+work starts before the gate turns every pull request red. Validate the ledger and
+preview the arguments with:
 
 ```bash
 uv run python scripts/audit_ignore.py --check
+uv run python scripts/audit_ignore.py --check --warn-days 30
 uv run python scripts/audit_ignore.py --pip-args
 uv run python scripts/audit_ignore.py --cargo-args
 ```
 
 The audit is not part of `scripts/verify.py --changed`: it needs the lockfiles
 rather than the diff, and its result does not depend on which files a pull
-request touched. See
+request touched. The ledger check is covered by `tests/scripts/test_audit_ignore.py`,
+which validates the committed ledger against today's date. See
 [ADR 0008](architecture/adr/0008-dependency-advisories-are-a-gate.md).
 
 ## Documentation Checks

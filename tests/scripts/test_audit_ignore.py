@@ -11,6 +11,7 @@ but not in the ledger — so each is locked here.
 from __future__ import annotations
 
 import json
+import subprocess
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -19,7 +20,9 @@ import yaml
 
 from scripts.audit_ignore import (
     MAX_DAYS,
+    WARN_DAYS,
     Entry,
+    expiring_soon,
     load,
     main,
     parse_ledger,
@@ -30,6 +33,7 @@ from scripts.audit_ignore import (
 TODAY = date(2026, 11, 16)
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
+WATCH = ROOT / ".github" / "workflows" / "audit-ledger-watch.yml"
 SNAPSHOT_STEP = "Check out the RustSec advisory database at a per-day snapshot"
 AUDIT_STEP = "Audit the Tauri Cargo dependencies"
 SNAPSHOT_DIR = "$RUNNER_TEMP/rustsec-advisory-db"
@@ -75,10 +79,15 @@ def _entry(**overrides: object) -> Entry:
 
 
 def test_the_committed_ledger_parses_and_validates() -> None:
+    """Validate against today, not a pinned date.
+
+    The old fixed TODAY stayed green after the 2026-12-16 entries expired, so
+    the network-only `dependencies` job was the first place the lapse appeared.
+    """
     entries = load()
 
     assert entries, "the committed ledger is empty; the gate would accept anything"
-    assert validate(entries, TODAY) == []
+    assert validate(entries, date.today()) == []
 
 
 def test_parse_reads_every_ignore_table() -> None:
@@ -142,6 +151,90 @@ def test_a_duplicate_id_fails() -> None:
     issues = validate([_entry(), _entry()], TODAY)
 
     assert issues and "more than once" in issues[0]
+
+
+def test_an_entry_inside_the_warning_window_is_a_warning_not_an_error() -> None:
+    expires = TODAY + timedelta(days=3)
+    entry = _entry(expires=expires)
+
+    assert validate([entry], TODAY) == []
+    assert expiring_soon([entry], TODAY) == [
+        f"GHSA-aaaa-bbbb-cccc: accepted advisory expires in 3 days ({expires.isoformat()})"
+    ]
+
+
+def test_an_entry_at_the_warning_boundary_is_reported() -> None:
+    entry = _entry(expires=TODAY + timedelta(days=WARN_DAYS))
+
+    assert len(expiring_soon([entry], TODAY)) == 1
+
+
+def test_an_entry_outside_the_warning_window_is_quiet() -> None:
+    entry = _entry(expires=TODAY + timedelta(days=WARN_DAYS + 1))
+
+    assert expiring_soon([entry], TODAY) == []
+
+
+def test_an_entry_expiring_today_warns() -> None:
+    entry = _entry(expires=TODAY)
+
+    assert expiring_soon([entry], TODAY) == [
+        f"GHSA-aaaa-bbbb-cccc: accepted advisory expires today ({TODAY.isoformat()})"
+    ]
+
+
+def test_an_expired_entry_is_an_error_not_a_warning() -> None:
+    entry = _entry(expires=TODAY - timedelta(days=1))
+
+    assert expiring_soon([entry], TODAY) == []
+    assert validate([entry], TODAY)
+
+
+def test_zero_warning_days_disables_the_window() -> None:
+    entry = _entry(expires=TODAY)
+
+    assert expiring_soon([entry], TODAY, 0) == []
+
+
+def _write_ledger(tmp_path: Path, expires: str) -> Path:
+    ledger = tmp_path / "audit-ignore.toml"
+    ledger.write_text(
+        f'[[ignore]]\nid = "GHSA-1"\npackage = "p"\nreason = "r"\nexpires = "{expires}"\n',
+        encoding="utf-8",
+    )
+    return ledger
+
+
+def test_main_check_warns_without_failing_inside_the_window(tmp_path: Path, capsys) -> None:
+    ledger = _write_ledger(tmp_path, "2026-11-19")
+
+    assert main(["--ledger", str(ledger), "--check", "--today", "2026-11-16"]) == 0
+
+    captured = capsys.readouterr()
+    assert "GHSA-1: accepted advisory expires in 3 days" in captured.err
+    assert "OK:" in captured.out
+
+
+def test_main_check_strict_warnings_fails_inside_the_window(tmp_path: Path, capsys) -> None:
+    ledger = _write_ledger(tmp_path, "2026-11-19")
+
+    assert (
+        main(["--ledger", str(ledger), "--check", "--today", "2026-11-16", "--strict-warnings"])
+        == 1
+    )
+
+    captured = capsys.readouterr()
+    assert "GHSA-1: accepted advisory expires in 3 days" in captured.err
+
+
+def test_main_check_strict_warnings_passes_outside_the_window(tmp_path: Path, capsys) -> None:
+    ledger = _write_ledger(tmp_path, "2026-12-20")
+
+    assert (
+        main(["--ledger", str(ledger), "--check", "--today", "2026-11-16", "--strict-warnings"])
+        == 0
+    )
+    assert "OK:" in capsys.readouterr().out
 
 
 def _npm_report(name: str, severity: str, advisory: str) -> str:
@@ -228,3 +321,61 @@ def test_main_passes_a_clean_npm_report(tmp_path: Path, capsys) -> None:
 
     assert main(["--npm-json", str(report)]) == 0
     assert "OK:" in capsys.readouterr().out
+
+
+def _watch_steps() -> dict[str, str]:
+    document = yaml.safe_load(WATCH.read_text(encoding="utf-8"))
+    return {
+        step["name"]: step["run"] for step in document["jobs"]["watch"]["steps"] if "run" in step
+    }
+
+
+def test_the_ledger_watch_workflow_parses_and_runs_valid_shell() -> None:
+    """An unparseable workflow never runs; a truncated block scalar fails bash -n."""
+    document = yaml.safe_load(WATCH.read_text(encoding="utf-8"))
+
+    assert document["name"] == "Dependency audit ledger watch"
+    assert list(document["jobs"]) == ["watch"]
+    scripts = _watch_steps()
+    assert scripts
+    for script in scripts.values():
+        completed = subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True)
+        assert completed.returncode == 0, completed.stderr
+
+
+def test_the_ledger_watch_runs_weekly_and_by_hand() -> None:
+    text = WATCH.read_text(encoding="utf-8")
+
+    assert "schedule:" in text
+    assert 'cron: "0 7 * * 1"' in text
+    assert "workflow_dispatch:" in text
+
+
+def test_the_ledger_watch_checks_ahead_of_expiry() -> None:
+    """The warning window is the point: without it the first signal is the red gate."""
+    check = _watch_steps()["Check the ledger ahead of expiry"]
+
+    assert "scripts/audit_ignore.py --check --strict-warnings" in check
+    assert "PIPESTATUS[0]" in check, "the exit status must survive the pipe to tee"
+
+
+def test_the_ledger_watch_owns_one_tracking_issue_and_closes_it_when_clear() -> None:
+    publish = _watch_steps()["Open, update or close the tracking issue"]
+
+    assert "gh issue list" in publish and "--state open" in publish
+    assert "gh issue edit" in publish, "an existing issue is updated, not duplicated"
+    assert "gh issue create" in publish
+    assert "gh issue close" in publish, "the issue is closed when the ledger is clear again"
+
+
+def test_the_ledger_watch_checks_out_main_and_can_write_only_issues() -> None:
+    document = yaml.safe_load(WATCH.read_text(encoding="utf-8"))
+    steps = document["jobs"]["watch"]["steps"]
+    checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v7")
+
+    assert checkout["with"]["ref"] == "main"
+    assert checkout["with"]["persist-credentials"] is False
+    assert document["permissions"] == {"contents": "read", "issues": "write"}
+    text = WATCH.read_text(encoding="utf-8")
+    assert "contents: write" not in text
+    assert "pull-requests: write" not in text
