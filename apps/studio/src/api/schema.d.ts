@@ -3847,6 +3847,87 @@ export interface components {
             v2mom?: components["schemas"]["V2MOM"] | null;
         };
         /**
+         * StudyUsage
+         * @description One completed model run recorded against a study wave.
+         *
+         *     Every field the provider did not report stays ``None`` and renders as
+         *     "Not recorded": nothing is inferred and no cost is computed. Usage is
+         *     append-only, and a turn carries one record per ``turn_id`` so a retry of
+         *     the same stream cannot double-count it.
+         */
+        StudyUsage: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description When the record was written
+             */
+            created_at?: string;
+            /**
+             * Duration Ms
+             * @description Measured wall-clock time for the run, in milliseconds
+             */
+            duration_ms?: number | null;
+            /** Id */
+            id?: string;
+            /**
+             * Input Tokens
+             * @description Prompt tokens the provider reported, if any
+             */
+            input_tokens?: number | null;
+            /**
+             * Model
+             * @description The model identifier the provider reported
+             */
+            model: string;
+            /**
+             * Output Tokens
+             * @description Completion tokens the provider reported, if any
+             */
+            output_tokens?: number | null;
+            /**
+             * Provider
+             * @description The endpoint family the run used; never guessed from a key
+             * @default unknown
+             */
+            provider: string;
+            /**
+             * Study Id
+             * @description The wave this run measured
+             */
+            study_id: string;
+            /**
+             * Turn Id
+             * @description The assistant turn this run belongs to; one record per turn
+             */
+            turn_id?: string | null;
+        };
+        /**
+         * StudyUsageReportResponse
+         * @description A wave's recorded model runs, and the totals over them.
+         */
+        StudyUsageReportResponse: {
+            /** Records */
+            records: components["schemas"]["StudyUsage"][];
+            totals: components["schemas"]["StudyUsageTotalsResponse"];
+        };
+        /**
+         * StudyUsageTotalsResponse
+         * @description Totals across a wave's runs.
+         *
+         *     ``None`` for a token half means not recorded, never zero: a total is only
+         *     reported when every recorded run carries that half.
+         */
+        StudyUsageTotalsResponse: {
+            /** Complete */
+            complete: boolean;
+            /** Input Tokens */
+            input_tokens?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
+            /** Runs */
+            runs: number;
+        };
+        /**
          * Theme
          * @description A named branch of the outcome library — one level of a shallow tree.
          *
@@ -8582,9 +8663,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["StudyUsageReportResponse"];
                 };
             };
             /** @description Validation Error */

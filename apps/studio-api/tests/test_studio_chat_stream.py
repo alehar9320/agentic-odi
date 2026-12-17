@@ -940,7 +940,7 @@ def test_a_rejected_include_usage_is_retried_without_it(monkeypatch, caplog) -> 
 
 def _study_with_service() -> tuple[Any, Any]:
     client = TestClient(create_app(InMemoryRepository()))
-    service = client.app.state.service
+    service = client.app.state.service  # type: ignore[attr-defined]
     job = service.add_job("Reconcile supplier invoices")
     study = service.open_study(job.id, "Q3 sweep", wave=1)
     return service, study
