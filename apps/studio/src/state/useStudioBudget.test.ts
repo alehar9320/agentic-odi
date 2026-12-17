@@ -41,6 +41,7 @@ const CANVAS_KEYS = new Set([
  */
 const REMAINING = new Set([
   "src/assistant/StudioRuntime.tsx",
+  "src/assistant/interview/studioPorts.ts",
   "src/assistant/parts.tsx",
   "src/components/SettingsPanel.tsx",
   "src/components/canvas/EvidenceStream.tsx",
@@ -57,19 +58,83 @@ const REMAINING = new Set([
   "src/components/setup/SetupConversation.tsx",
   "src/components/workspace/WorkspacePanel.tsx",
   "src/onboarding/FirstRunWizard.tsx",
+  "src/state/useNavigationCounts.ts",
   "src/ui/cards.tsx",
 ]);
 
-const SOURCES = import.meta.glob("/src/**/*.tsx", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
+const SOURCES: Record<string, string> = {
+  ...(import.meta.glob("/src/**/*.ts", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>),
+  ...(import.meta.glob("/src/**/*.tsx", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>),
+};
 
 interface Offender {
   file: string;
   line: number;
   keys: string[];
+}
+
+/**
+ * Blank out comments while keeping every line and offset where it was, so a
+ * comment that names `useStudio()` is not mistaken for a call to it.
+ */
+function stripComments(source: string): string {
+  let result = "";
+  let quote: string | null = null;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    const next = source[index + 1];
+    if (quote !== null) {
+      result += character;
+      if (character === "\\") {
+        result += next ?? "";
+        index += 1;
+      } else if (character === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (character === '"' || character === "'" || character === "`") {
+      quote = character;
+      result += character;
+      continue;
+    }
+    if (character === "/" && next === "/") {
+      let cursor = index;
+      while (cursor < source.length && source[cursor] !== "\n") {
+        result += " ";
+        cursor += 1;
+      }
+      index = cursor - 1;
+      continue;
+    }
+    if (character === "/" && next === "*") {
+      result += "  ";
+      let cursor = index + 2;
+      while (
+        cursor < source.length &&
+        !(source[cursor] === "*" && source[cursor + 1] === "/")
+      ) {
+        result += source[cursor] === "\n" ? "\n" : " ";
+        cursor += 1;
+      }
+      if (cursor < source.length) {
+        result += "  ";
+        cursor += 2;
+      }
+      index = cursor - 1;
+      continue;
+    }
+    result += character;
+  }
+  return result;
 }
 
 /**
@@ -104,18 +169,68 @@ function destructuredKeys(source: string, callStart: number): string[] | null {
   return null;
 }
 
+/**
+ * The canvas keys read through a named binding (`const studio = useStudio()`),
+ * following property reads on that binding in the rest of the file.
+ */
+function bindingCanvasKeys(afterCall: string, binding: string): string[] {
+  const propertyRead = new RegExp(
+    `(?<![\\w$.])${binding}\\s*(?:\\?\\.|\\.)\\s*([A-Za-z_$][\\w$]*)`,
+    "g",
+  );
+  const keys = new Set<string>();
+  for (const match of afterCall.matchAll(propertyRead)) {
+    if (CANVAS_KEYS.has(match[1])) {
+      keys.add(match[1]);
+    }
+  }
+  return [...keys].sort();
+}
+
 function offenders(): Offender[] {
   const found: Offender[] = [];
-  for (const [file, source] of Object.entries(SOURCES)) {
+  for (const [file, rawSource] of Object.entries(SOURCES)) {
     if (file.includes(".test.")) {
       continue;
     }
+    const source = stripComments(rawSource);
     for (const match of source.matchAll(/useStudio\(\)/g)) {
+      const before = source.slice(0, match.index);
+      if (/\bfunction\s+$/.test(before)) {
+        continue;
+      }
+      const callEnd = match.index + "useStudio()".length;
+      const after = source.slice(callEnd);
       const keys = destructuredKeys(source, match.index);
-      const canvasKeys = (keys ?? []).filter((key) => CANVAS_KEYS.has(key));
-      if (canvasKeys.length > 0) {
+      let canvasKeys: string[] = [];
+      let unclassified = false;
+      if (keys !== null) {
+        canvasKeys = keys.filter((key) => CANVAS_KEYS.has(key));
+      } else {
+        // `useStudio().canvas` reads the key straight off the returned object.
+        const direct = /^\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/.exec(after);
+        if (direct !== null) {
+          if (CANVAS_KEYS.has(direct[1])) {
+            canvasKeys = [direct[1]];
+          }
+        } else {
+          // `const studio = useStudio()` reads keys through the binding.
+          const assignment = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*$/.exec(before);
+          if (assignment !== null) {
+            canvasKeys = bindingCanvasKeys(after, assignment[1]);
+          } else {
+            // An unclassified call cannot be proven canvas-free.
+            unclassified = true;
+          }
+        }
+      }
+      if (unclassified || canvasKeys.length > 0) {
         const line = source.slice(0, match.index).split("\n").length;
-        found.push({ file: file.replace(/^\//, ""), line, keys: canvasKeys.sort() });
+        found.push({
+          file: file.replace(/^\//, ""),
+          line,
+          keys: unclassified ? ["<unclassified>"] : canvasKeys.sort(),
+        });
       }
     }
   }
