@@ -558,9 +558,7 @@ def test_bets_disprove_verdict_and_measure(tmp_path) -> None:
         runner.invoke(app, ["--db", db, "bets", "verdict", "--bet-id", bet["id"], "--json"]).output
     )
     assert report["summary"] == {"disproved": 0, "holding": 0, "no_data": 1}
-    verdict_text = runner.invoke(
-        app, ["--db", db, "bets", "verdict", "--bet-id", bet["id"]]
-    ).output
+    verdict_text = runner.invoke(app, ["--db", db, "bets", "verdict", "--bet-id", bet["id"]]).output
     assert "no_data" in verdict_text
 
     measured = json.loads(

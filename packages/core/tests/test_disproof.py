@@ -19,6 +19,7 @@ Readiness choices pinned here:
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from typing import Any
 
 import pytest
 from agentic_odi_core.errors import ConflictError, NotFoundError, ValidationError
@@ -45,9 +46,7 @@ def _job_with_outcome(service: ODIService):
 
 
 def _record_bet(service: ODIService, decision_id: str, outcome_id: str):
-    return service.record_bet(
-        decision_id, outcome_id, "h", target=20.0, measure_by="2026-06-01"
-    )
+    return service.record_bet(decision_id, outcome_id, "h", target=20.0, measure_by="2026-06-01")
 
 
 def _commit_disproof(service: ODIService, bet_id: str, **overrides) -> None:
@@ -163,7 +162,7 @@ def test_disproof_conditions_are_locked_once_measured(service: ODIService) -> No
 def test_disproof_condition_validates_metric_operator_and_rationale(service: ODIService) -> None:
     _, outcome, decision = _job_with_outcome(service)
     bet = _record_bet(service, decision.id, outcome.id)
-    bad_conditions = [
+    bad_conditions: list[dict[str, Any]] = [
         {"metric": "revenue", "operator": "above", "rationale": "unsupported metric"},
         {"metric": "opportunity", "operator": "sideways", "rationale": "unsupported operator"},
         {"metric": "opportunity", "operator": "above", "rationale": "   "},
@@ -175,7 +174,7 @@ def test_disproof_condition_validates_metric_operator_and_rationale(service: ODI
         },
     ]
     for fields in bad_conditions:
-        payload = {
+        payload: dict[str, Any] = {
             "metric": "opportunity",
             "operator": "above",
             "threshold": 1.0,
@@ -243,9 +242,7 @@ def test_evaluate_disproof_disproves_when_the_condition_holds(service: ODIServic
 
 def test_evaluate_disproof_reads_the_bets_own_outcome_and_window(service: ODIService) -> None:
     _, outcome, decision = _job_with_outcome(service)
-    bet = service.record_bet(
-        decision.id, outcome.id, "h", target=20.0, measure_by="2026-06-10"
-    )
+    bet = service.record_bet(decision.id, outcome.id, "h", target=20.0, measure_by="2026-06-10")
     _commit_disproof(service, bet.id, by_date="2026-06-10")
     # A snapshot before measure_by is outside the window and cannot be used.
     service.update_outcome(

@@ -400,7 +400,9 @@ async def test_disproof_chain_over_mcp() -> None:
         )
         assert running["status"] == "running"
 
-        report = json.loads(_text(await client.call_tool("evaluate_disproof", {"bet_id": bet["id"]})))
+        report = json.loads(
+            _text(await client.call_tool("evaluate_disproof", {"bet_id": bet["id"]}))
+        )
         assert report["summary"] == {"disproved": 0, "holding": 0, "no_data": 1}
         measured = json.loads(_text(await client.call_tool("measure_bet", {"bet_id": bet["id"]})))
         assert measured["result"] == "no_data"

@@ -1371,15 +1371,13 @@ class LocalBackend(Backend):
     def _add_disproof(self, args: dict[str, Any]) -> dict[str, Any]:
         from agentic_odi_core import BetNotFoundError
 
-        condition = {
+        condition: dict[str, Any] = {
             key: args[key]
             for key in ("metric", "operator", "threshold", "by_date", "rationale")
             if key in args
         }
         try:
-            bet = self.service.add_disproof(
-                args["bet_id"], condition, index=args.get("index")
-            )
+            bet = self.service.add_disproof(args["bet_id"], condition, index=args.get("index"))
         except BetNotFoundError:
             raise BackendError(f"bet not found: {args['bet_id']}") from None
         return bet.model_dump(mode="json")

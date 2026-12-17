@@ -3244,9 +3244,7 @@ class ODIService:
             "summary": summary,
         }
 
-    def disproof_report(
-        self, bet_id: str, *, looked_at: datetime | None = None
-    ) -> dict[str, Any]:
+    def disproof_report(self, bet_id: str, *, looked_at: datetime | None = None) -> dict[str, Any]:
         """The review rendering of :meth:`evaluate_disproof`, one line per condition."""
         return self.evaluate_disproof(bet_id, looked_at=looked_at)
 
