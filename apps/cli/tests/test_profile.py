@@ -156,8 +156,8 @@ def test_load_baseline_unreadable_file_reports_permission_not_parse(monkeypatch,
 
 
 def test_an_unreadable_file_names_permissions_not_parsing(monkeypatch, tmp_path):
-    if sys.platform == "win32":  # pragma: no cover - chmod does not deny reads on Windows
-        pytest.skip("chmod cannot deny reads on Windows")
+    if sys.platform == "win32" or os.geteuid() == 0:  # pragma: no cover - chmod does not deny reads on Windows or as root
+        pytest.skip("chmod cannot deny reads on Windows or as root")
     _isolate(monkeypatch, tmp_path)
     target = profile.baseline_file()
     target.parent.mkdir(parents=True)
