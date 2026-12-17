@@ -36,13 +36,28 @@ const SAMPLE_IDS: Record<SampleRecordKind, Set<string>> = {
 
 const KIND_ORDER: SampleRecordKind[] = ["evidence", "outcome", "step", "job"];
 
+/**
+ * Starter-reference records carry a deterministic id: `REF-<slug>-<n>`, with at
+ * least one slug segment and a numeric tail. The shape is the guard — a record
+ * a person made (`JOB-1`, `O-1`, `REFERENCE-1`) can never match it.
+ */
+const STARTER_RECORD_ID = /^REF-(?:[a-z0-9]+-)+[0-9]+$/i;
+
 /** True when an id belongs to the tour's sample brief, never to a person's. */
 export function isSampleId(kind: SampleRecordKind, id: string): boolean {
   return SAMPLE_IDS[kind].has(id);
 }
 
-/** The sample records a canvas holds. Anything else is left alone. */
-export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
+/** True when an id was written by a starter reference, never by a person. */
+export function isStarterRecordId(id: string): boolean {
+  return STARTER_RECORD_ID.test(id);
+}
+
+/** Every record on a canvas whose id the matcher claims. Anything else is left alone. */
+function recordsIn(
+  canvas: CanvasData | null | undefined,
+  match: (kind: SampleRecordKind, id: string) => boolean,
+): SampleRecord[] {
   if (!canvas) {
     return [];
   }
@@ -52,7 +67,7 @@ export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRe
     items: Array<{ id?: string }> | undefined,
   ) => {
     for (const item of items ?? []) {
-      if (item.id && isSampleId(kind, item.id)) {
+      if (item.id && match(kind, item.id)) {
         records.push({ kind, id: item.id });
       }
     }
@@ -62,6 +77,16 @@ export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRe
   collect("step", canvas.steps);
   collect("job", canvas.jobs);
   return records;
+}
+
+/** The sample records a canvas holds. Anything else is left alone. */
+export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
+  return recordsIn(canvas, isSampleId);
+}
+
+/** The starter-reference records a canvas holds. Anything else is left alone. */
+export function starterRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
+  return recordsIn(canvas, (_kind, id) => isStarterRecordId(id));
 }
 
 /** Merge record lists into a de-duplicated, child-first removal plan. */

@@ -543,6 +543,17 @@ export interface StudioBrief {
   evidence_at_hand?: string[];
   job_id?: string;
   v2mom?: V2Mom;
+  /** Set when this brief started from a starter reference, not the person's own work. */
+  starter_reference?: StarterReferenceMeta;
+}
+
+/** Where a brief came from when it began as a starter reference. */
+export interface StarterReferenceMeta {
+  id: string;
+  title: string;
+  source_label: string;
+  source_url: string;
+  batch: string;
 }
 
 /**

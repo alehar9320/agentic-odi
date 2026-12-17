@@ -104,3 +104,52 @@
   border-bottom: 1px solid var(--line);
   background: var(--bg-raised);
 }
+
+/* Reference mode: the workspace is exploring a starter reference, not the
+   person's own work. It sits under the bar, names the source, and offers the
+   two ways out in the same quiet voice as the rest of the chrome. */
+.starter-reference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex: none;
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--amber) 6%, transparent);
+}
+
+.starter-reference__line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+}
+
+.starter-reference__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.starter-reference__source {
+  flex: none;
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.starter-reference__source:hover {
+  color: var(--text);
+}
+
+.starter-reference__actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}

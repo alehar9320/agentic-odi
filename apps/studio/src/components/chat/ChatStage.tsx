@@ -28,6 +28,7 @@ import { Conversation } from "./Conversation";
 import { ConversationSearchBar } from "./ConversationSearchBar";
 import { GuidanceHint } from "./GuidanceHint";
 import { Hero } from "./Hero";
+import { StarterReferenceBar } from "./StarterReferenceBar";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
@@ -314,6 +315,7 @@ export function ChatStage({
                 reload with one never paints home first (#695 D17). */}
             {threadRestoring ? null : (
               <>
+                <StarterReferenceBar />
                 <Hero />
                 {restoreFailed ? (
                   <p className="chat__restore-note">
@@ -366,6 +368,7 @@ export function ChatStage({
               </button>
             </div>
           </header>
+          <StarterReferenceBar />
           {searchOpen ? (
             <ConversationSearchBar
               onClose={() => {
