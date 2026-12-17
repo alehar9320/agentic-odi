@@ -77,7 +77,7 @@ describe("SuggestionPills starters", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it("renders the starters as compact pills in a list with data-tour", () => {
+  it("renders the starters as cards in a list with data-tour", () => {
     renderPills();
 
     const list = screen.getByRole("list");
@@ -97,11 +97,11 @@ describe("SuggestionPills starters", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("names each pill with its title and accessible example", () => {
+  it("names each card with its title and visible preview", () => {
     renderPills();
 
     const pill = screen.getByRole("button", { name: new RegExp(FIRST_STARTER) });
     expect(pill).toHaveAccessibleName(/Turn 40 interview notes into one bet/);
-    expect(pill).toHaveAccessibleName(/Example: One outcome/);
+    expect(pill).toHaveAccessibleName(/One outcome · its score/);
   });
 });
