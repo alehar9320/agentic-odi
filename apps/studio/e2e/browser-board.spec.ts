@@ -155,6 +155,10 @@ async function captureJobAndOutcome(page: Page): Promise<{ job: string; outcome:
  * the job the capture panel just made is the active one.
  */
 async function captureStep(page: Page): Promise<string> {
+  // Capture opens in the center stage (#1398), which replaces the chat — and
+  // the composer with it — until the visitor goes back, the way a person
+  // would. Typing `/jobmap` needs the conversation surface back.
+  await page.getByRole("button", { name: "Back to conversation" }).click();
   const composer = page.getByRole("textbox", { name: COMPOSER });
   await composer.fill("/jobmap");
   await composer.press("Enter");
