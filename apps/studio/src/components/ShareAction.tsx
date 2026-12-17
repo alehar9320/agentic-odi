@@ -3,6 +3,7 @@ import { useState } from "react";
 import { createShareLink } from "../api/studioApi";
 import { canvasHasRecords } from "../lib/canvasProvenance";
 import { useStudio } from "../state/StudioContext";
+import { useCanvasState } from "../state/canvas/CanvasContext";
 import { ShareSheet } from "./ShareSheet";
 
 /**
@@ -15,7 +16,8 @@ import { ShareSheet } from "./ShareSheet";
  * to share and says that too.
  */
 export function ShareAction() {
-  const { canvasState, sidecarReachable } = useStudio();
+  const { sidecarReachable } = useStudio();
+  const { canvasState } = useCanvasState();
   const [open, setOpen] = useState(false);
 
   const hasRecords = canvasHasRecords(canvasState.data);
