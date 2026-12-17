@@ -56,7 +56,12 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
-  timeout: 30_000,
+  // A flow can spend up to 15s waiting for a cold boot, 2s settling the
+  // connector offer, and then several assertions at 10s each. A 30s ceiling
+  // was below the sum of those documented helper budgets and timed out healthy
+  // flows on loaded CI runners; keep each assertion tight and give the whole
+  // journey room to finish.
+  timeout: 60_000,
   expect: {
     timeout: 10_000,
     // Screenshots are compared only by the opt-in `visual` project. Disabling
