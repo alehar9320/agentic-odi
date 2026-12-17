@@ -16,6 +16,7 @@ const CustomizePage = lazy(() =>
 );
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LeftDrawer } from "./components/layout/LeftDrawer";
+import { MobileBottomNav } from "./components/layout/MobileBottomNav";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
@@ -29,6 +30,7 @@ import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
 import { isEditableTarget } from "./lib/commands";
 import { sharedSnapshotFromLocation, sharedTokenFromPath } from "./lib/share";
 import { useMediaQuery } from "./lib/useMediaQuery";
+import { SHELL_MOBILE_QUERY } from "./lib/breakpoints";
 import { isTauri } from "./bridge/desktopBridge";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
 import { useOnboarding } from "./onboarding/context";
@@ -40,7 +42,6 @@ import { UpdateProvider } from "./updater";
 import { initInstall } from "./install";
 
 const LEFT_DRAWER_STORAGE_KEY = "studio.layout.leftDrawerOpen";
-const MOBILE_DRAWER_QUERY = "(max-width: 1023px)";
 
 function readDesktopLeftDrawerPref(): boolean {
   if (typeof window === "undefined") {
@@ -64,6 +65,7 @@ function StudioShell() {
   const {
     stageView,
     closeStageView,
+    openPanel,
     detail,
     openDetail,
     closeDetail,
@@ -88,12 +90,12 @@ function StudioShell() {
   const [showChangelog, setShowChangelog] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const isMobile = useMediaQuery(MOBILE_DRAWER_QUERY);
+  const isMobile = useMediaQuery(SHELL_MOBILE_QUERY);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(() => {
     if (
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
-      window.matchMedia(MOBILE_DRAWER_QUERY).matches
+      window.matchMedia(SHELL_MOBILE_QUERY).matches
     ) {
       return false;
     }
@@ -368,7 +370,7 @@ function StudioShell() {
         onAction={onAction}
         onIntent={onIntent}
       />
-      <div className="shell">
+      <div className={`shell${isMobile ? " shell--mobile" : ""}`}>
         <LeftDrawer
           open={leftDrawerOpen}
           isMobile={isMobile}
@@ -413,6 +415,17 @@ function StudioShell() {
             </div>
           </main>
         </div>
+        <MobileBottomNav
+          isMobile={isMobile}
+          homeActive={stageView === null}
+          recordsActive={stageView === "records"}
+          focusActive={stageView === "landscape"}
+          moreExpanded={leftDrawerOpen}
+          onHome={goHome}
+          onRecords={() => openPanel("records")}
+          onFocus={() => openPanel("landscape")}
+          onMore={toggleLeftDrawer}
+        />
       </div>
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
