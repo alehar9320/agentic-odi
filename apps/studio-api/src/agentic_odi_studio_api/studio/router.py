@@ -2387,7 +2387,7 @@ async def get_study_usage(
     study_id: str,
     request: Request,
     mcp_url: str | None = Query(None),
-) -> StudyUsageReportResponse:
+) -> dict[str, Any]:
     """The recorded model runs for one wave, and their totals.
 
     Same records under both backends. A run the provider did not report usage
