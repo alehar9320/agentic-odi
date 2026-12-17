@@ -2144,22 +2144,14 @@ def add_disproof(
     index: int | None = None,
 ) -> str:
     """Commit a typed disproof condition before a bet runs."""
-    from datetime import date
-
-    from agentic_odi_core.models import DisproofCondition
-
+    condition = {
+        "metric": metric,
+        "operator": operator,
+        "threshold": threshold,
+        "by_date": by_date,
+        "rationale": rationale,
+    }
     try:
-        parsed = date.fromisoformat(by_date)
-    except ValueError:
-        return f"Error: by_date must be an ISO date (YYYY-MM-DD), got '{by_date}'"
-    try:
-        condition = DisproofCondition(
-            metric=metric,
-            operator=operator,
-            threshold=threshold,
-            by_date=parsed,
-            rationale=rationale,
-        )
         bet = get_service().add_disproof(bet_id, condition, index=index)
     except (OdiError, ValueError) as exc:
         return _fail(exc)
