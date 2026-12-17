@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { createShareLink } from "../api/studioApi";
 import { canvasHasRecords, isBrowserCanvas } from "../lib/canvasProvenance";
 import { useStudio } from "../state/StudioContext";
+import { useCanvasState } from "../state/canvas/CanvasContext";
 import type { SharedArtifactPayload } from "../types";
 import { ShareSheet } from "./ShareSheet";
 
@@ -16,7 +17,8 @@ import { ShareSheet } from "./ShareSheet";
  * file if it does not fit a link. An empty canvas has nothing to share.
  */
 export function ShareAction() {
-  const { canvasState, sidecarReachable } = useStudio();
+  const { sidecarReachable } = useStudio();
+  const { canvasState } = useCanvasState();
   const [open, setOpen] = useState(false);
 
   const hasRecords = canvasHasRecords(canvasState.data);

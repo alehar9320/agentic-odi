@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+
+/**
+ * The composite-context ratchet (#1089).
+ *
+ * `useStudio()` merges the canvas, the shell, and the canvas mutators back into
+ * one object, so every canvas refresh invalidates every reader. The canvas has
+ * its own contexts (`useCanvasState`, `useCanvasActions`); this test notices a
+ * component that reads canvas keys through the composite anyway, and it fails
+ * on a stale entry once a file is migrated, so the list can only shrink.
+ *
+ * The canvas keys are the ones `CanvasStateValue` and `CanvasActionsValue`
+ * declare in `state/canvas/CanvasContext.tsx`; a key added there has to be
+ * added here in the same change.
+ */
+const CANVAS_KEYS = new Set([
+  "canvas",
+  "canvasLoading",
+  "canvasCached",
+  "canvasState",
+  "canvasError",
+  "refreshCanvas",
+  "addStep",
+  "addOutcome",
+  "createJob",
+  "updateJob",
+  "deleteJob",
+  "updateStep",
+  "deleteStep",
+  "updateOutcome",
+  "scoreOutcome",
+  "importInterview",
+  "deleteOutcome",
+  "deleteEvidence",
+  "promoteEvidence",
+]);
+
+/**
+ * Call sites still spreading the canvas back into the composite. Each one is a
+ * file a later batch of #1089 migrates to the slice hooks.
+ */
+const REMAINING = new Set([
+  "src/assistant/StudioRuntime.tsx",
+  "src/assistant/parts.tsx",
+  "src/components/SettingsPanel.tsx",
+  "src/components/canvas/EvidenceStream.tsx",
+  "src/components/canvas/JobMap.tsx",
+  "src/components/canvas/MemoryPanel.tsx",
+  "src/components/canvas/OutcomeCard.tsx",
+  "src/components/canvas/ScorePopover.tsx",
+  "src/components/canvas/SegmentBoard.tsx",
+  "src/components/chat/ChatStage.tsx",
+  "src/components/chat/ThreadComposer.tsx",
+  "src/components/records/RecordDetail.tsx",
+  "src/components/search/SearchBox.tsx",
+  "src/components/setup/IntroConversation.tsx",
+  "src/components/setup/SetupConversation.tsx",
+  "src/components/workspace/WorkspacePanel.tsx",
+  "src/onboarding/FirstRunWizard.tsx",
+  "src/ui/cards.tsx",
+]);
+
+const SOURCES = import.meta.glob("/src/**/*.tsx", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+interface Offender {
+  file: string;
+  line: number;
+  keys: string[];
+}
+
+/**
+ * The keys a `useStudio()` call destructures, or `null` when the call is not a
+ * destructure (`const studio = useStudio()`). The destructure can span lines,
+ * so the brace is matched by counting, not by looking at the line above.
+ */
+function destructuredKeys(source: string, callStart: number): string[] | null {
+  const before = source.slice(0, callStart);
+  const close = before.lastIndexOf("}");
+  if (close === -1) {
+    return null;
+  }
+  if (!/^\s*=\s*$/.test(before.slice(close + 1))) {
+    return null;
+  }
+  let depth = 0;
+  for (let index = close; index >= 0; index -= 1) {
+    if (before[index] === "}") {
+      depth += 1;
+    } else if (before[index] === "{") {
+      depth -= 1;
+      if (depth === 0) {
+        return before
+          .slice(index + 1, close)
+          .split(",")
+          .map((part) => part.split(":")[0].split("=")[0].trim())
+          .filter((key) => key.length > 0);
+      }
+    }
+  }
+  return null;
+}
+
+function offenders(): Offender[] {
+  const found: Offender[] = [];
+  for (const [file, source] of Object.entries(SOURCES)) {
+    if (file.includes(".test.")) {
+      continue;
+    }
+    for (const match of source.matchAll(/useStudio\(\)/g)) {
+      const keys = destructuredKeys(source, match.index);
+      const canvasKeys = (keys ?? []).filter((key) => CANVAS_KEYS.has(key));
+      if (canvasKeys.length > 0) {
+        const line = source.slice(0, match.index).split("\n").length;
+        found.push({ file: file.replace(/^\//, ""), line, keys: canvasKeys.sort() });
+      }
+    }
+  }
+  return found;
+}
+
+describe("the useStudio composite budget", () => {
+  it("does not add a canvas reader to the composite", () => {
+    const unexpected = offenders()
+      .filter((entry) => !REMAINING.has(entry.file))
+      .map((entry) => `${entry.file}:${entry.line} reads ${entry.keys.join(", ")} through useStudio()`);
+
+    expect(unexpected, "read the canvas through useCanvasState/useCanvasActions").toEqual([]);
+  });
+
+  it("lists only files that still read the canvas through the composite", () => {
+    const reading = new Set(offenders().map((entry) => entry.file));
+    const stale = [...REMAINING].filter((file) => !reading.has(file));
+
+    expect(stale, "migrated files must leave the budget").toEqual([]);
+  });
+});
