@@ -111,6 +111,7 @@ from agentic_odi_core.models import (
     StrategyKind,
     Study,
     StudyStatus,
+    StudyUsage,
     Theme,
     ValueBasis,
     ValueUnit,
@@ -1641,6 +1642,65 @@ class ODIService:
         if study is None:
             raise StudyNotFoundError(study_id, "open a study first")
         return study
+
+    def record_study_usage(
+        self,
+        study_id: str,
+        *,
+        model: str,
+        provider: str = "unknown",
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        duration_ms: int | None = None,
+        turn_id: str | None = None,
+    ) -> StudyUsage | None:
+        """Record one completed run against a study, or return the stored one.
+
+        Returns ``None`` when the provider reported no token counts at all: a
+        run with nothing measured is not a zero. A repeat for the same
+        ``turn_id`` returns the existing record instead of writing a second one.
+        """
+        if self.repo.get_study(study_id) is None:
+            raise StudyNotFoundError(study_id)
+        if turn_id is not None:
+            existing = next(
+                (item for item in self.repo.list_study_usage(study_id) if item.turn_id == turn_id),
+                None,
+            )
+            if existing is not None:
+                return existing
+        if input_tokens is None and output_tokens is None:
+            return None
+        usage = StudyUsage(
+            study_id=study_id,
+            model=model,
+            provider=provider,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            duration_ms=duration_ms,
+            turn_id=turn_id,
+        )
+        return self.repo.add_study_usage(usage)
+
+    def list_study_usage(self, study_id: str) -> list[StudyUsage]:
+        return self.repo.list_study_usage(study_id)
+
+    def study_usage_totals(self, study_id: str) -> dict[str, int | bool | None]:
+        """Totals across a wave's runs, or ``None`` when any run lacks a half.
+
+        A total is only reported when every recorded run carries that half, so
+        one unscored run cannot masquerade as a measured whole.
+        """
+        records = self.repo.list_study_usage(study_id)
+        inputs = [item.input_tokens for item in records if item.input_tokens is not None]
+        outputs = [item.output_tokens for item in records if item.output_tokens is not None]
+        complete = bool(records) and len(inputs) == len(records) and len(outputs) == len(records)
+        return {
+            "runs": len(records),
+            "input_tokens": sum(inputs) if complete else None,
+            "output_tokens": sum(outputs) if complete else None,
+            "complete": complete,
+        }
 
     def _validate_study_scope(self, outcome: Outcome, study_id: str) -> None:
         study = self.repo.get_study(study_id)

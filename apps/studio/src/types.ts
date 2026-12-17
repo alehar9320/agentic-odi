@@ -240,6 +240,32 @@ export interface Study {
   method_notes?: string | null;
 }
 
+/** One recorded model run against a wave. A missing half is `null`, never 0. */
+export interface StudyUsage {
+  id: string;
+  study_id: string;
+  model: string;
+  provider: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  duration_ms: number | null;
+  turn_id: string | null;
+  created_at: string;
+}
+
+/** Totals that are only reported when every run carries both token halves. */
+export interface StudyUsageTotals {
+  runs: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  complete: boolean;
+}
+
+export interface StudyUsageReport {
+  records: StudyUsage[];
+  totals: StudyUsageTotals;
+}
+
 export type StrategyKind = "differentiated" | "disruptive" | "new_market";
 export interface RejectedPath {
   kind: StrategyKind;
@@ -662,6 +688,8 @@ export interface ChatStreamRequest {
   assistant_id?: string | null;
   /** The record the person has selected, as a pointer and nothing more. */
   focus?: FocusPointer | null;
+  /** The wave this turn works on, when started from a study inspector. */
+  study_id?: string | null;
 }
 
 /** One turn in a persisted conversation, as the branch tree exposes it. */
