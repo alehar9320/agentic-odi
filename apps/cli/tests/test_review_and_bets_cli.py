@@ -205,6 +205,28 @@ def test_bets_add_captures_the_baseline_and_advances(tmp_path) -> None:
     shown = runner.invoke(app, ["--db", db, "bets", "show", "--bet-id", bet["id"], "--json"])
     assert json.loads(shown.output)["baseline"] == 15.0
 
+    disprove = runner.invoke(
+        app,
+        [
+            "--db",
+            db,
+            "bets",
+            "disprove",
+            "--bet-id",
+            bet["id"],
+            "--metric",
+            "opportunity",
+            "--op",
+            "at_or_below",
+            "--threshold",
+            "11",
+            "--by",
+            "2026-04-01",
+            "--rationale",
+            "no movement would disprove it",
+        ],
+    )
+    assert disprove.exit_code == 0, disprove.output
     running = runner.invoke(
         app, ["--db", db, "bets", "advance", "--bet-id", bet["id"], "--status", "running"]
     )
@@ -458,3 +480,150 @@ def test_decide_record_refuses_a_rejection_without_a_separator(tmp_path) -> None
     assert result.exit_code != 0
     assert "Traceback" not in result.output
     assert "OUTCOME_ID=REASON" in result.output
+
+
+def _bet_json(db: str, decision_id: str, outcome_id: str) -> dict:
+    added = runner.invoke(
+        app,
+        [
+            "--db",
+            db,
+            "bets",
+            "add",
+            "--decision-id",
+            decision_id,
+            "--outcome-id",
+            outcome_id,
+            "--hypothesis",
+            "Publishing gets under five minutes",
+            "--target",
+            "6.0",
+            "--measure-by",
+            "2026-04-01",
+            "--json",
+        ],
+    )
+    assert added.exit_code == 0, added.output
+    return json.loads(added.output)
+
+
+def test_bets_advance_to_running_requires_a_disproof_condition(tmp_path) -> None:
+    db = str(tmp_path / "studio.db")
+    job_id, ids = _seed(db)
+    decision_id = _decide(db, job_id, ids[0])
+    bet = _bet_json(db, decision_id, ids[0])
+
+    refused = runner.invoke(
+        app, ["--db", db, "bets", "advance", "--bet-id", bet["id"], "--status", "running"]
+    )
+    assert refused.exit_code != 0
+    assert "disproof" in refused.output.lower()
+    assert "Traceback" not in refused.output
+
+
+def test_bets_disprove_verdict_and_measure(tmp_path) -> None:
+    db = str(tmp_path / "studio.db")
+    job_id, ids = _seed(db)
+    decision_id = _decide(db, job_id, ids[0])
+    bet = _bet_json(db, decision_id, ids[0])
+
+    added = runner.invoke(
+        app,
+        [
+            "--db",
+            db,
+            "bets",
+            "disprove",
+            "--bet-id",
+            bet["id"],
+            "--metric",
+            "opportunity",
+            "--op",
+            "at_or_below",
+            "--threshold",
+            "11",
+            "--by",
+            "2026-04-01",
+            "--rationale",
+            "no movement would disprove it",
+        ],
+    )
+    assert added.exit_code == 0, added.output
+    running = runner.invoke(
+        app, ["--db", db, "bets", "advance", "--bet-id", bet["id"], "--status", "running"]
+    )
+    assert running.exit_code == 0, running.output
+
+    report = json.loads(
+        runner.invoke(app, ["--db", db, "bets", "verdict", "--bet-id", bet["id"], "--json"]).output
+    )
+    assert report["summary"] == {"disproved": 0, "holding": 0, "no_data": 1}
+    verdict_text = runner.invoke(
+        app, ["--db", db, "bets", "verdict", "--bet-id", bet["id"]]
+    ).output
+    assert "no_data" in verdict_text
+
+    measured = json.loads(
+        runner.invoke(app, ["--db", db, "bets", "measure", "--bet-id", bet["id"], "--json"]).output
+    )
+    assert measured["result"] == "no_data"
+    assert measured["disproof"][0]["verdict"] == "no_data"
+    measured_text = runner.invoke(
+        app, ["--db", db, "bets", "measure", "--bet-id", bet["id"]]
+    ).output
+    assert "Disproof conditions" in measured_text
+
+
+def test_bets_disprove_rejects_a_bad_date_or_metric(tmp_path) -> None:
+    db = str(tmp_path / "studio.db")
+    job_id, ids = _seed(db)
+    decision_id = _decide(db, job_id, ids[0])
+    bet = _bet_json(db, decision_id, ids[0])
+
+    bad_date = runner.invoke(
+        app,
+        [
+            "--db",
+            db,
+            "bets",
+            "disprove",
+            "--bet-id",
+            bet["id"],
+            "--metric",
+            "opportunity",
+            "--op",
+            "below",
+            "--threshold",
+            "5",
+            "--by",
+            "not-a-date",
+            "--rationale",
+            "why",
+        ],
+    )
+    assert bad_date.exit_code != 0
+    assert "ISO date" in bad_date.output
+
+    bad_metric = runner.invoke(
+        app,
+        [
+            "--db",
+            db,
+            "bets",
+            "disprove",
+            "--bet-id",
+            bet["id"],
+            "--metric",
+            "revenue",
+            "--op",
+            "below",
+            "--threshold",
+            "5",
+            "--by",
+            "2026-04-01",
+            "--rationale",
+            "why",
+        ],
+    )
+    assert bad_metric.exit_code != 0
+    assert "unsupported disproof metric" in bad_metric.output

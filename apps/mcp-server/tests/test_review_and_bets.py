@@ -251,6 +251,17 @@ async def test_a_bet_keeps_its_baseline_and_advances() -> None:
         reread = _payload(_text(await client.call_tool("get_bet", {"bet_id": bet["id"]})))
         assert reread["baseline"] == captured
 
+        await client.call_tool(
+            "add_disproof",
+            {
+                "bet_id": bet["id"],
+                "metric": "opportunity",
+                "operator": "at_or_below",
+                "threshold": 11.0,
+                "by_date": "2026-04-01",
+                "rationale": "no movement would disprove it",
+            },
+        )
         running = _payload(
             _text(await client.call_tool("advance_bet", {"bet_id": bet["id"], "status": "running"}))
         )
@@ -340,3 +351,62 @@ async def test_bets_list_and_refusals() -> None:
                 },
             )
         ).startswith("Error:")
+
+
+@pytest.mark.asyncio
+async def test_disproof_chain_over_mcp() -> None:
+    async with Client(mcp) as client:
+        job_id, decision_id = await _seed(client)
+        outcome_id = json.loads(_text(await client.call_tool("get_outcomes", {"job_id": job_id})))[
+            0
+        ]["id"]
+        bet = _payload(
+            _text(
+                await client.call_tool(
+                    "record_bet",
+                    {
+                        "decision_id": decision_id,
+                        "outcome_id": outcome_id,
+                        "hypothesis": "h",
+                        "target": 6.0,
+                        "measure_by": "2027-04-01",
+                    },
+                )
+            )
+        )
+        refused = _text(
+            await client.call_tool("advance_bet", {"bet_id": bet["id"], "status": "running"})
+        )
+        assert "disproof" in refused.lower()
+
+        committed = _payload(
+            _text(
+                await client.call_tool(
+                    "add_disproof",
+                    {
+                        "bet_id": bet["id"],
+                        "metric": "opportunity",
+                        "operator": "at_or_below",
+                        "threshold": 11.0,
+                        "by_date": "2027-04-01",
+                        "rationale": "no movement would disprove it",
+                    },
+                )
+            )
+        )
+        assert len(committed["disproof"]) == 1
+        running = _payload(
+            _text(await client.call_tool("advance_bet", {"bet_id": bet["id"], "status": "running"}))
+        )
+        assert running["status"] == "running"
+
+        report = json.loads(_text(await client.call_tool("evaluate_disproof", {"bet_id": bet["id"]})))
+        assert report["summary"] == {"disproved": 0, "holding": 0, "no_data": 1}
+        measured = json.loads(_text(await client.call_tool("measure_bet", {"bet_id": bet["id"]})))
+        assert measured["result"] == "no_data"
+        assert measured["disproof"][0]["verdict"] == "no_data"
+
+        removed = _payload(
+            _text(await client.call_tool("remove_disproof", {"bet_id": bet["id"], "index": 0}))
+        )
+        assert removed["disproof"] == []

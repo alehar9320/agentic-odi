@@ -1368,6 +1368,47 @@ class LocalBackend(Backend):
             raise BackendError(str(exc)) from None
         return bet.model_dump(mode="json")
 
+    def _add_disproof(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import BetNotFoundError
+
+        condition = {
+            key: args[key]
+            for key in ("metric", "operator", "threshold", "by_date", "rationale")
+            if key in args
+        }
+        try:
+            bet = self.service.add_disproof(
+                args["bet_id"], condition, index=args.get("index")
+            )
+        except BetNotFoundError:
+            raise BackendError(f"bet not found: {args['bet_id']}") from None
+        return bet.model_dump(mode="json")
+
+    def _remove_disproof(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import BetNotFoundError
+
+        try:
+            bet = self.service.remove_disproof(args["bet_id"], int(args["index"]))
+        except BetNotFoundError:
+            raise BackendError(f"bet not found: {args['bet_id']}") from None
+        return bet.model_dump(mode="json")
+
+    def _evaluate_disproof(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import BetNotFoundError
+
+        try:
+            return self.service.evaluate_disproof(args["bet_id"])
+        except BetNotFoundError:
+            raise BackendError(f"bet not found: {args['bet_id']}") from None
+
+    def _measure_bet(self, args: dict[str, Any]) -> dict[str, Any]:
+        from agentic_odi_core import BetNotFoundError
+
+        try:
+            return self.service.measure_bet(args["bet_id"])
+        except BetNotFoundError:
+            raise BackendError(f"bet not found: {args['bet_id']}") from None
+
     def _add_segment(self, args: dict[str, Any]) -> dict[str, Any]:
         from agentic_odi_core import (
             JobNotFoundError,
@@ -2121,6 +2162,10 @@ _LOCAL_HANDLERS = {
     "get_bet": LocalBackend._get_bet,
     "list_bets": LocalBackend._list_bets,
     "advance_bet": LocalBackend._advance_bet,
+    "add_disproof": LocalBackend._add_disproof,
+    "remove_disproof": LocalBackend._remove_disproof,
+    "evaluate_disproof": LocalBackend._evaluate_disproof,
+    "measure_bet": LocalBackend._measure_bet,
     "add_segment": LocalBackend._add_segment,
     "get_segment": LocalBackend._get_segment,
     "list_segments": LocalBackend._list_segments,

@@ -457,6 +457,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_decisions.py` | Pin the recorded decision (C6, ALH-37) and its supersession contract. |
 | `packages/core/tests/test_default_db_path.py` | Tests for the canonical ODI database path resolution. |
 | `packages/core/tests/test_demo.py` | The demo workspace loads on purpose, and never masquerades as real data. |
+| `packages/core/tests/test_disproof.py` | Pin the bet disproof chain (ALH-183, ALH-212). |
 | `packages/core/tests/test_errors.py` | Tests for the ODI error hierarchy. |
 | `packages/core/tests/test_evaluation.py` | The outcome format guard: what it accepts, and what it refuses to bless. |
 | `packages/core/tests/test_evaluation_harness.py` | The evaluation harness: a service is judged by the shared fixture. |

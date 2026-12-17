@@ -1,19 +1,22 @@
-"""Track bets from the CLI (E1.2, ALH-159).
+"""Track bets from the CLI (E1.2, ALH-159; disproof ALH-183/ALH-212).
 
-``odi bets add|list|show|advance`` is argument parsing and transport only: the
-service owns validation, baseline capture and the legal transitions, so the CLI
-and the Studio cannot disagree about what a valid bet is. The baseline is
-captured at creation and never recomputed here.
+``odi bets add|list|show|advance|disprove|verdict|measure`` is argument parsing
+and transport only: the service owns validation, baseline capture, the legal
+transitions and the disproof verdicts, so the CLI and the Studio cannot
+disagree about what a valid bet is. The baseline is captured at creation and
+never recomputed here.
 """
 
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 import typer
 
 from agentic_odi_cli.backend import run_tool
+from agentic_odi_cli.render import render_disproof_report, render_measurement
 
 bets_app = typer.Typer(help="Record, list and advance bets.")
 
@@ -101,6 +104,11 @@ def show(
     typer.echo(f"  Measure by: {bet['measure_by']}")
     if bet.get("measured_at"):
         typer.echo(f"  Measured at: {bet['measured_at']}")
+    for index, condition in enumerate(bet.get("disproof") or []):
+        typer.echo(
+            f"  Disproof #{index}: {condition['metric']} {condition['operator']} "
+            f"{condition['threshold']} by {condition['by_date']} — {condition['rationale']}"
+        )
 
 
 @bets_app.command("advance")
@@ -120,3 +128,56 @@ def advance(
         typer.echo(json.dumps(bet, indent=2, ensure_ascii=False))
         return
     typer.echo(f"Bet {bet['id']} is now {bet['status']}")
+
+
+@bets_app.command("disprove")
+def disprove(
+    bet_id: str = typer.Option(..., "--bet-id", help="Bet to add the condition to."),
+    metric: str = typer.Option(..., help="opportunity, importance or satisfaction"),
+    op: str = typer.Option(..., "--op", help="below, above, at_or_below or at_or_above"),
+    threshold: float = typer.Option(..., help="Value the metric is compared against"),
+    by: str = typer.Option(..., "--by", help="Day by which this must be judged (YYYY-MM-DD)"),
+    rationale: str = typer.Option(..., help="Why this would disprove the bet"),
+    index: int | None = typer.Option(None, help="Replace the condition at this index"),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Commit a typed disproof condition before the bet runs."""
+    try:
+        date.fromisoformat(by)
+    except ValueError as exc:
+        raise typer.BadParameter("--by must be an ISO date (YYYY-MM-DD)") from exc
+    args: dict[str, Any] = {
+        "bet_id": bet_id,
+        "metric": metric,
+        "operator": op,
+        "threshold": threshold,
+        "by_date": by,
+        "rationale": rationale,
+    }
+    if index is not None:
+        args["index"] = index
+    bet = run_tool("add_disproof", args)
+    if json_output:
+        typer.echo(json.dumps(bet, indent=2, ensure_ascii=False))
+        return
+    typer.echo(f"Bet {bet['id']} now has {len(bet.get('disproof') or [])} disproof condition(s)")
+
+
+@bets_app.command("verdict")
+def verdict(
+    bet_id: str = typer.Option(..., "--bet-id", help="Bet to judge."),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Judge each committed disproof condition: disproved, holding or no_data."""
+    result = run_tool("evaluate_disproof", {"bet_id": bet_id})
+    typer.echo(render_disproof_report(result, as_json=json_output))
+
+
+@bets_app.command("measure")
+def measure(
+    bet_id: str = typer.Option(..., "--bet-id", help="Bet to measure."),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Measure a bet against its baseline and target, including disproof verdicts."""
+    result = run_tool("measure_bet", {"bet_id": bet_id})
+    typer.echo(render_measurement(result, as_json=json_output))
