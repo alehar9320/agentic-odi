@@ -46,6 +46,7 @@ from agentic_odi_core.models import (
     Step,
     Strategy,
     Study,
+    StudyUsage,
     SurveyInputSet,
     Theme,
     parse_iso_timestamp,
@@ -229,6 +230,7 @@ class Repository(Protocol):
     candidates: dict[str, CandidateSolution]
     v2mom: dict[str, V2MOM]
     studies: dict[str, Study]
+    study_usage: dict[str, StudyUsage]
     interviews: dict[str, Interview]
     quotes: dict[str, InterviewQuote]
     outcome_candidates: dict[str, OutcomeCandidate]
@@ -377,6 +379,8 @@ class Repository(Protocol):
     def get_study(self, study_id: str) -> Study | None: ...
     def list_studies(self, job_id: str | None = None) -> list[Study]: ...
     def update_study(self, study_id: str, updates: dict) -> Study | None: ...
+    def add_study_usage(self, usage: StudyUsage) -> StudyUsage: ...
+    def list_study_usage(self, study_id: str) -> list[StudyUsage]: ...
     def add_link(self, link: Link) -> Link: ...
     def get_link(self, link_id: str) -> Link | None: ...
     def list_links(
@@ -514,6 +518,7 @@ class InMemoryRepository:
         #: generated id because a workspace has exactly one V2MOM.
         self.v2mom: dict[str, V2MOM] = {}
         self.studies: dict[str, Study] = {}
+        self.study_usage: dict[str, StudyUsage] = {}
         self.conversations: dict[str, Conversation] = {}
         self.messages: dict[str, Message] = {}
         self.observations: dict[str, Observation] = {}
@@ -1396,6 +1401,15 @@ class InMemoryRepository:
         self.studies[study_id] = new_study
         return new_study
 
+    def add_study_usage(self, usage: StudyUsage) -> StudyUsage:
+        self._append_event()
+        self.study_usage[usage.id] = usage
+        return usage
+
+    def list_study_usage(self, study_id: str) -> list[StudyUsage]:
+        items = [item for item in self.study_usage.values() if item.study_id == study_id]
+        return sorted(items, key=lambda item: (item.created_at, item.id))
+
     def add_link(self, link: Link) -> Link:
         identity = link_identity(link)
         if any(link_identity(existing) == identity for existing in self.links.values()):
@@ -1682,6 +1696,7 @@ class InMemoryRepository:
         self.outcome_candidates.clear()
         self.v2mom.clear()
         self.studies.clear()
+        self.study_usage.clear()
         self.conversations.clear()
         self.messages.clear()
         self.observations.clear()

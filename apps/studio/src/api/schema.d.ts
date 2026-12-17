@@ -2081,6 +2081,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/studies/{study_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Study Usage
+         * @description The recorded model runs for one wave, and their totals.
+         *
+         *     Same records under both backends. A run the provider did not report usage
+         *     for is absent, so a missing total means "not recorded" — never zero.
+         */
+        get: operations["get_study_usage_api_studies__study_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/themes": {
         parameters: {
             query?: never;
@@ -2583,6 +2606,8 @@ export interface components {
              * @default auto
              */
             routing_mode: string;
+            /** Study Id */
+            study_id?: string | null;
             ui_catalog?: components["schemas"]["UiCatalogRequest"] | null;
         };
         /**
@@ -8525,6 +8550,41 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_study_usage_api_studies__study_id__usage_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
