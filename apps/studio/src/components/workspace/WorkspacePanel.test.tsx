@@ -350,12 +350,30 @@ describe("WorkspacePanel as a mobile sheet", () => {
     });
   });
 
-  it("opens as a modal dialog with focus inside it", () => {
+  it("keeps navigation outside the sheet operable while a lens is open", () => {
+    const onChat = vi.fn();
+    const tabBar = document.createElement("button");
+    tabBar.textContent = "Chat";
+    tabBar.addEventListener("click", onChat);
+    document.body.append(tabBar);
+
+    render(<Stage />);
+
+    expect(screen.getByRole("dialog", { name: /where to focus/i })).toBeInTheDocument();
+    expect(tabBar).not.toHaveAttribute("aria-hidden");
+    fireEvent.click(tabBar);
+    expect(onChat).toHaveBeenCalledTimes(1);
+    tabBar.remove();
+  });
+
+  it("opens as a non-modal dialog with focus inside it", () => {
     render(<Stage />);
 
     const dialog = screen.getByRole("dialog", { name: /where to focus/i });
     expect(dialog).toHaveAttribute("data-state", "open");
-    expect(document.querySelector('[data-slot="sheet-overlay"]')).not.toBeNull();
+    // Non-modal by design (see WorkspacePanel): no overlay, so the persistent
+    // mobile tab bar outside the sheet stays visible and operable.
+    expect(document.querySelector('[data-slot="sheet-overlay"]')).toBeNull();
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
@@ -410,14 +428,16 @@ describe("WorkspacePanel as a mobile sheet", () => {
     trigger.remove();
   });
 
-  it("hides the rest of the app from assistive technology while open", () => {
+  it("does not hide the rest of the app from assistive technology while open", () => {
     const outside = document.createElement("div");
     outside.textContent = "Behind the sheet";
     document.body.append(outside);
 
     const { unmount } = render(<Stage />);
 
-    expect(outside).toHaveAttribute("aria-hidden", "true");
+    // The mobile tab bar lives outside this sheet; hiding its siblings would
+    // hide primary navigation while a lens is open.
+    expect(outside).not.toHaveAttribute("aria-hidden");
 
     unmount();
 
@@ -483,6 +503,17 @@ describe("WorkspacePanel with a broken lens", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText(/reload the studio/i)).toBeNull();
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+  });
+
+  it("adds no layout box around a healthy lens, so flex parents keep their bounds", () => {
+    brokenPanel.fail = false;
+
+    render(<Stage />);
+
+    // The boundary's success path is layout-neutral: the lens content sits
+    // directly in `.lens__content`, and in App the Customize page sits
+    // directly in `.stage__thread`, whose flex column bounds its scroll.
+    expect(screen.getByText("The lens recovered.").parentElement).toHaveClass("lens__content");
   });
 
   it("recovers when the panel is retried", () => {

@@ -16,9 +16,11 @@ const CustomizePage = lazy(() =>
 );
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LeftDrawer } from "./components/layout/LeftDrawer";
+import { MobileTabBar } from "./components/layout/MobileTabBar";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
+import { PanelBoundary } from "./components/workspace/PanelBoundary";
 import { SearchBox } from "./components/search/SearchBox";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
 const WorkspaceStage = lazy(() =>
@@ -82,6 +84,9 @@ function StudioShell() {
     unreadSignalCount,
     migrationError,
     retryLegacyMigration,
+    activePanel,
+    openPanel,
+    closePanel,
   } = useStudio();
   const { view, raise, resolve } = useBanner();
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
@@ -393,9 +398,11 @@ function StudioShell() {
               <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
                 <ResizablePanel className="stage__thread" minSize="40%">
                   {customizeOpen ? (
-                    <Suspense fallback={null}>
-                      <CustomizePage />
-                    </Suspense>
+                    <PanelBoundary name="customize">
+                      <Suspense fallback={null}>
+                        <CustomizePage />
+                      </Suspense>
+                    </PanelBoundary>
                   ) : stageView ? (
                     <Suspense fallback={null}>
                       <WorkspaceStage panelId={stageView} />
@@ -414,6 +421,27 @@ function StudioShell() {
           </main>
         </div>
       </div>
+      {isMobile && (
+        <MobileTabBar
+          viewsOpen={rightDrawerOpen && activePanel === null}
+          onSelectChat={() => {
+            closeRightDrawer();
+            closeCustomize();
+            setLeftDrawerOpen(false);
+          }}
+          onSelectPanel={(id) => {
+            setLeftDrawerOpen(false);
+            closeCustomize();
+            openPanel(id);
+          }}
+          onOpenViews={() => {
+            setLeftDrawerOpen(false);
+            closeCustomize();
+            closePanel();
+            setRightDrawerOpen(true);
+          }}
+        />
+      )}
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <ConnectorSuggestionModal />
@@ -427,7 +455,8 @@ export { StudioShell };
 function StudioWithTours() {
   const { messages, setupOpen, customizeOpen, bootError, threadRestoring } = useStudio();
   const { open: wizardOpen } = useOnboarding();
-  const autoStart = messages.length === 0 && !threadRestoring && !bootError;
+  const isNarrowMobile = useMediaQuery("(max-width: 767px)");
+  const autoStart = messages.length === 0 && !threadRestoring && !bootError && !isNarrowMobile;
   const blocked = wizardOpen || setupOpen || customizeOpen;
 
   return (

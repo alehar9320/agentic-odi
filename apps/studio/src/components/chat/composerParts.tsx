@@ -18,7 +18,7 @@ import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import { LocalIntelligenceStatus } from "./LocalIntelligenceStatus";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
-import { BoltIcon, CaptureIcon, SparkIcon } from "../icons";
+import { BoltIcon, CaptureIcon, CloseIcon, SparkIcon } from "../icons";
 
 const PILL_ICONS: ReactNode[] = [
   <SparkIcon size={15} key="spark" />,
@@ -143,6 +143,7 @@ export function CommandPalette({
   activeIndex,
   onHover,
   onChoose,
+  onClose,
 }: {
   /** Unique per composer: two composers can be mounted at once. */
   id: string;
@@ -151,6 +152,7 @@ export function CommandPalette({
   activeIndex: number;
   onHover: (index: number) => void;
   onChoose: (item: PaletteItem) => void;
+  onClose?: () => void;
 }) {
   if (!open) {
     return null;
@@ -160,28 +162,49 @@ export function CommandPalette({
   const sortedGroups = groupPaletteItems(items);
 
   return (
-    <div className="palette" role="listbox" id={id} aria-label="Commands">
-      {items.length ? (
-        sortedGroups.map(([groupName, groupItems]) => (
-          <div key={groupName} className="palette__group">
-            <p className="palette__group-label">{groupName}</p>
-            {groupItems.map((item, index) => (
-              <PaletteOption
-                key={`${groupName}-${item.id}`}
-                id={`${id}-option-${groupName}-${index}`}
-                active={items.indexOf(item) === activeIndex}
-                item={item}
-                onHover={() => onHover(items.indexOf(item))}
-                onChoose={() => onChoose(item)}
-              />
-            ))}
+    // The mobile head (title + close button) sits outside the listbox: a
+    // listbox may only own options, and the close button hoisted into it was
+    // an axe `aria-required-children` violation.
+    <div className="palette">
+      {onClose ? (
+        <div className="palette__mobile-head">
+          <span className="palette__mobile-handle" aria-hidden="true" />
+          <div className="palette__mobile-bar">
+            <span className="palette__mobile-title">Commands</span>
+            <button
+              type="button"
+              className="icon-button palette__close"
+              aria-label="Close commands"
+              onClick={onClose}
+            >
+              <CloseIcon size={16} />
+            </button>
           </div>
-        ))
-      ) : (
-        <p className="palette__empty">
-          No command matches. Type <code>/help</code> for the full list.
-        </p>
-      )}
+        </div>
+      ) : null}
+      <div role="listbox" id={id} aria-label="Commands">
+        {items.length ? (
+          sortedGroups.map(([groupName, groupItems]) => (
+            <div key={groupName} className="palette__group">
+              <p className="palette__group-label">{groupName}</p>
+              {groupItems.map((item, index) => (
+                <PaletteOption
+                  key={`${groupName}-${item.id}`}
+                  id={`${id}-option-${groupName}-${index}`}
+                  active={items.indexOf(item) === activeIndex}
+                  item={item}
+                  onHover={() => onHover(items.indexOf(item))}
+                  onChoose={() => onChoose(item)}
+                />
+              ))}
+            </div>
+          ))
+        ) : (
+          <p className="palette__empty">
+            No command matches. Type <code>/help</code> for the full list.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

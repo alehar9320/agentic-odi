@@ -54,6 +54,17 @@ describe("ShellBar", () => {
     const leftOpen = screen.getByRole("button", { name: "Show navigation" });
     expect(leftOpen).toHaveAttribute("aria-expanded", "true");
     expect(leftOpen).toHaveAttribute("aria-controls", "studio-left-drawer");
+    expect(screen.queryByRole("button", { name: "Hide details panel" })).not.toBeInTheDocument();
+
+    rerender(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen
+        isMobile={false}
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+      />,
+    );
 
     const rightOpen = screen.getByRole("button", { name: "Hide details panel" });
     expect(rightOpen).toHaveAttribute("aria-expanded", "true");
