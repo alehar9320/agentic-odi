@@ -12,6 +12,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 
+import { formatMention, mentionDraft } from "../../assistant/mentions";
 import { isCommandDraft, STUDIO_COMMANDS } from "../../lib/commands";
 import { groupPaletteItems, type PaletteItem } from "../../lib/palette";
 import { useReducedMotion } from "../../lib/useReducedMotion";
@@ -105,14 +106,17 @@ function PaletteOption({
   }, [active, reducedMotion]);
 
   const isRecents = item.group === "Recents";
+  const mention = item.destination.kind === "mention" ? item.destination : null;
   const label = item.title;
   const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
   const description = !item.enabled && item.disabledReason
     ? item.disabledReason
-    : isRecents
-      ? "Recent destination"
-      : command?.description ?? "";
-  const commandName = isRecents ? item.id : command?.name ?? item.id;
+    : mention
+      ? mention.hint
+      : isRecents
+        ? "Recent destination"
+        : command?.description ?? "";
+  const commandName = mention ? formatMention(item.id) : isRecents ? item.id : command?.name ?? item.id;
 
   return (
     <button
@@ -143,6 +147,8 @@ export function CommandPalette({
   activeIndex,
   onHover,
   onChoose,
+  label = "Commands",
+  emptyMessage,
 }: {
   /** Unique per composer: two composers can be mounted at once. */
   id: string;
@@ -151,6 +157,10 @@ export function CommandPalette({
   activeIndex: number;
   onHover: (index: number) => void;
   onChoose: (item: PaletteItem) => void;
+  /** Names the listbox; the thread composer uses "Records" for `@` drafts. */
+  label?: string;
+  /** Shown when the list has no options. */
+  emptyMessage?: ReactNode;
 }) {
   if (!open) {
     return null;
@@ -160,7 +170,7 @@ export function CommandPalette({
   const sortedGroups = groupPaletteItems(items);
 
   return (
-    <div className="palette" role="listbox" id={id} aria-label="Commands">
+    <div className="palette" role="listbox" id={id} aria-label={label}>
       {items.length ? (
         sortedGroups.map(([groupName, groupItems]) => (
           <div key={groupName} className="palette__group">
@@ -179,7 +189,11 @@ export function CommandPalette({
         ))
       ) : (
         <p className="palette__empty">
-          No command matches. Type <code>/help</code> for the full list.
+          {emptyMessage ?? (
+            <>
+              No command matches. Type <code>/help</code> for the full list.
+            </>
+          )}
         </p>
       )}
     </div>
@@ -306,7 +320,7 @@ export function ComposerHint({
   );
 }
 
-/** Whether a draft should open the command palette. */
+/** Whether a draft should open the palette: `/` commands or `@` records. */
 export function paletteOpenFor(value: string): boolean {
-  return isCommandDraft(value);
+  return isCommandDraft(value) || mentionDraft(value) !== null;
 }

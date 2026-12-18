@@ -1,4 +1,5 @@
-import type { WorkspacePanelId } from "../types";
+import { toMentionItems } from "../assistant/mentions";
+import type { CanvasData, WorkspacePanelId } from "../types";
 import { STUDIO_COMMANDS } from "./commands";
 
 /** The slash-command ids that run a command rather than open a panel. */
@@ -28,7 +29,7 @@ const groupRank = (group: PaletteGroup) => {
 
 /** One searchable result the palette overlay can render. */
 export interface PaletteItem {
-  /** Stable id, either a slash command name or a panel id. */
+  /** Stable id, either a slash command name, a panel id, or a record id. */
   id: string;
   /** The heading this item groups under. */
   group: PaletteGroup;
@@ -43,7 +44,8 @@ export interface PaletteItem {
   /** Where selecting the item sends the user. */
   destination:
     | { kind: "command"; name: string }
-    | { kind: "panel"; panel: WorkspacePanelId };
+    | { kind: "panel"; panel: WorkspacePanelId }
+    | { kind: "mention"; id: string; hint: string };
 }
 
 /**
@@ -131,6 +133,27 @@ export function buildPaletteItems(
 
   return entries.map((entry) => entry.item);
 }
+
+/**
+ * Build one palette item per canvas record the query names.
+ *
+ * The ordering, cap and searchable text come from `toMentionItems`; this only
+ * maps those records onto the palette's one item shape.
+ */
+export function buildMentionPaletteItems(
+  canvas: CanvasData | null | undefined,
+  query = "",
+): PaletteItem[] {
+  return toMentionItems(canvas, query).map((item) => ({
+    id: item.id,
+    group: "Records",
+    title: item.label,
+    keywords: [item.kind],
+    enabled: true,
+    destination: { kind: "mention", id: item.id, hint: item.hint },
+  }));
+}
+
 /**
  * The items grouped under their headings, in the one order the overlay renders.
  *
