@@ -51,7 +51,19 @@ def test_a_second_load_is_a_no_op(tmp_path):
     assert second.exit_code == 0, second.output
     payload = json.loads(second.stdout)
     assert payload["job_id"] == first_job
-    assert payload["outcomes"] == 40
+    # Counts report rows inserted by this call, so a no-op reload reports zero
+    # (mirrors the core insert-only pin in test_demo.py).
+    assert (payload["jobs"], payload["steps"], payload["outcomes"], payload["evidence"]) == (
+        0,
+        0,
+        0,
+        0,
+    )
+
+    # The plain-text reload says what happened instead of "Loaded" with zeros.
+    second_text = runner.invoke(app, ["--db", db, "demo", "load"])
+    assert second_text.exit_code == 0, second_text.output
+    assert "already loaded; nothing was added" in second_text.output
 
     jobs = runner.invoke(app, ["--db", db, "jobs", "list", "--json"])
     assert jobs.exit_code == 0
