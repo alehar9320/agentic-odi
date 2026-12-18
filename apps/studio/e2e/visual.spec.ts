@@ -2,7 +2,14 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
-import { COMPOSER, lens, openCapture, openStudio, rail } from "./helpers";
+import {
+  COMPOSER,
+  dismissConnectorOffer,
+  lens,
+  openCapture,
+  openStudio,
+  rail,
+} from "./helpers";
 import { RECORD_JOB, SAMPLE_JOB, seedCanvas } from "./visual/fixtures";
 
 /**
@@ -71,6 +78,12 @@ function emulateTheme(page: Page, theme: "dark" | "light") {
  */
 async function openView(page: Page, view: string): Promise<void> {
   await openStudio(page);
+  // The connector offer can land after the composer, over the workspace.
+  // Dismiss it if it is showing so the rail click lands on the rail, not a
+  // dialog. This is a best-effort check: if the offer renders later it is a
+  // race the retry above the call sites cannot prevent, but in practice the
+  // offer appears within the first seconds after boot.
+  await dismissConnectorOffer(page);
   const showNav = page.getByRole("button", { name: "Show navigation" });
   if (await showNav.isVisible()) {
     await showNav.click();
@@ -173,6 +186,7 @@ test.describe("the visual harness", () => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
         await openStudio(page);
+        await dismissConnectorOffer(page);
         await openCapture(page);
 
         await expect(lens(page, "Add what you heard")).toBeVisible({
@@ -208,6 +222,9 @@ test.describe("the visual harness", () => {
  */
 async function openSegments(page: Page): Promise<void> {
   await openStudio(page);
+  // Dismiss any connector offer that rendered after the studio became ready,
+  // before it can cover the composer.
+  await dismissConnectorOffer(page);
   await page.getByRole("textbox", { name: COMPOSER }).fill("/segments");
   await page.keyboard.press("Enter");
   await expect(lens(page, "Who this is for")).toBeVisible();
