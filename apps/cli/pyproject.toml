@@ -11,6 +11,7 @@ dependencies = [
     "agentic-odi-core",
     "httpx>=0.28.1",
     "prompt-toolkit>=3.0.48",
+    "cryptography",
 ]
 
 [tool.uv.sources]

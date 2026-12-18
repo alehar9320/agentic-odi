@@ -47,7 +47,9 @@ def test_update_explicit_version_installs(tmp_path, monkeypatch):
     runner = CliRunner()
     with (
         patch("agentic_odi_cli.paths.is_frozen", return_value=True),
-        patch("agentic_odi_cli.update.download", return_value=archive) as mock_download,
+        patch(
+            "agentic_odi_cli.update.download", return_value=(archive, "manifest-digest")
+        ) as mock_download,
         patch("agentic_odi_cli.update.perform_update") as mock_perform,
         patch("agentic_odi_cli.update.latest_release") as mock_latest,
     ):
@@ -56,6 +58,8 @@ def test_update_explicit_version_installs(tmp_path, monkeypatch):
     assert "Updated to v0.3.0" in result.output
     mock_download.assert_called_once()
     mock_perform.assert_called_once()
+    # The manifest digest from download() is what perform_update verifies.
+    assert mock_perform.call_args[0][2] == "manifest-digest"
     mock_latest.assert_not_called()
 
 
@@ -81,7 +85,9 @@ def test_update_force_reinstalls_current_version(tmp_path, monkeypatch):
     with (
         patch("agentic_odi_cli.paths.is_frozen", return_value=True),
         patch("agentic_odi_cli.update.latest_release", return_value=None),
-        patch("agentic_odi_cli.update.download", return_value=archive) as mock_download,
+        patch(
+            "agentic_odi_cli.update.download", return_value=(archive, "manifest-digest")
+        ) as mock_download,
         patch("agentic_odi_cli.update.perform_update") as mock_perform,
     ):
         result = runner.invoke(app, ["--no-update", "update", "--force"])
@@ -99,7 +105,7 @@ def test_update_now_without_symlink_defers_reexec(tmp_path, monkeypatch):
     with (
         patch("agentic_odi_cli.paths.is_frozen", return_value=True),
         patch("agentic_odi_cli.update.latest_release", return_value="0.2.0"),
-        patch("agentic_odi_cli.update.download", return_value=archive),
+        patch("agentic_odi_cli.update.download", return_value=(archive, "manifest-digest")),
         patch("agentic_odi_cli.update.perform_update"),
         patch("agentic_odi_cli.cli.os.execv") as mock_exec,
     ):
