@@ -558,19 +558,20 @@ def test_prune_keeps_the_newest_n(tmp_path, monkeypatch) -> None:
 def test_prune_never_deletes_one_per_day_for_a_week(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("AGENTIC_ODI_BACKUP_KEEP", raising=False)
     backups = tmp_path / "backups"
-    now = time.time()
+    # Pin the clock (see test_prune_keeps_the_newest_n): day-scale ages must
+    # not straddle midnight, or each day group splits across two calendar
+    # days and the per-day protection keeps different files.
+    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
     for day in range(10):
         for slot in range(3):
             _aged_backup(
                 backups,
                 f"odi-2026010{day}-{slot}.db",
                 age_seconds=day * DAY + slot * 60,
-                now=now,
+                now=now.timestamp(),
             )
 
-    recovery.prune_backups(
-        "/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=datetime.now(timezone.utc)
-    )
+    recovery.prune_backups("/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=now)
 
     remaining = {path.name for path in backups.glob("odi-*.db")}
     # The newest two survive outright, the newest of each of the last seven days
@@ -615,12 +616,21 @@ def test_a_same_tick_pair_keeps_the_file_with_the_collision_suffix(tmp_path) -> 
 
 def test_a_zero_keep_falls_back_to_the_default(tmp_path, monkeypatch) -> None:
     backups = tmp_path / "backups"
-    now = time.time()
+    # Pin the clock (see test_prune_keeps_the_newest_n): the ages are minutes
+    # apart, so wall-clock time just after midnight would put the oldest
+    # snapshots on the previous calendar day and the per-day protection
+    # would keep an extra file beyond the default count.
+    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
     for index in range(recovery.DEFAULT_BACKUP_KEEP + 2):
-        _aged_backup(backups, f"odi-20260101T00{index:04d}Z.db", age_seconds=index * 60, now=now)
+        _aged_backup(
+            backups,
+            f"odi-20260101T00{index:04d}Z.db",
+            age_seconds=index * 60,
+            now=now.timestamp(),
+        )
     monkeypatch.setenv("AGENTIC_ODI_BACKUP_KEEP", "0")
 
-    recovery.prune_backups("/home/me/.agentic-odi/odi.db", directory=backups)
+    recovery.prune_backups("/home/me/.agentic-odi/odi.db", directory=backups, now=now)
 
     assert len(list(backups.glob("odi-*.db"))) == recovery.DEFAULT_BACKUP_KEEP
 
@@ -636,9 +646,17 @@ def test_a_non_numeric_keep_falls_back_to_the_default(tmp_path, monkeypatch) -> 
 
 def test_a_failed_unlink_does_not_raise(tmp_path, monkeypatch) -> None:
     backups = tmp_path / "backups"
-    now = time.time()
+    # Pin the clock for the same reason as
+    # test_a_zero_keep_falls_back_to_the_default: minute-scale ages must not
+    # straddle midnight into a second per-day retention slot.
+    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
     for index in range(4):
-        _aged_backup(backups, f"odi-20260101T000{index:02d}Z.db", age_seconds=index * 60, now=now)
+        _aged_backup(
+            backups,
+            f"odi-20260101T000{index:02d}Z.db",
+            age_seconds=index * 60,
+            now=now.timestamp(),
+        )
     # The oldest snapshot is the one a keep=1 prune would remove first.
     stuck = min(backups.glob("odi-*.db"), key=lambda path: path.stat().st_mtime_ns)
     original = Path.unlink
@@ -650,7 +668,9 @@ def test_a_failed_unlink_does_not_raise(tmp_path, monkeypatch) -> None:
 
     monkeypatch.setattr(Path, "unlink", refuse)
 
-    removed = recovery.prune_backups("/home/me/.agentic-odi/odi.db", keep=1, directory=backups)
+    removed = recovery.prune_backups(
+        "/home/me/.agentic-odi/odi.db", keep=1, directory=backups, now=now
+    )
 
     assert stuck.exists()
     assert stuck not in removed
