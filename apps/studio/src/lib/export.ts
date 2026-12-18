@@ -93,9 +93,13 @@ function claimsLines(content: string, claims: Claim[]): string[] {
   // answer is the failure this export exists to fix, so it travels as its own
   // line rather than vanishing with the sentence it could not be matched to —
   // but a sentence already on the page is not printed twice over a label that
-  // would not attach.
+  // would not attach. Trim before dropping terminal punctuation so a segment
+  // that ends in ". " loses its full stop too, and keep the match exact so a
+  // claim that is only a *prefix* of a printed sentence (a company name that
+  // ran on into the next clause) is still printed; a substring test would
+  // swallow it.
   const normalise = (value: string) =>
-    value.replace(/\s+/g, " ").replace(/[.!?]+$/, "").trim();
+    value.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
   const printedSentences = new Set<string>();
   for (const block of blocks) {
     for (const item of block.items) {
