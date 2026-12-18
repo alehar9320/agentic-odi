@@ -509,6 +509,11 @@ python3 scripts/pr_ai_authorize.py --managed            # list owned labels
 
 ### Auto-merge (Phase 2)
 
+`pr_ai_authorize.py` computes readiness. The
+[merge autopilot](../.github/workflows/pr-merge-autopilot.yml) owns the labels
+and arms behind `AGENTIC_ODI_MERGE_AUTOPILOT_WRITE=true`
+([ADR 0014](architecture/adr/0014-merge-readiness-is-computed.md)).
+
 The [PR AI merge act workflow](.github/workflows/pr-ai-merge-act.yml) arms
 `gh pr merge --auto --squash` only on an open PR that carries
 `ai-merge-authorized`, `ai-merge-safe` and `ready-for-merge`, whose head commit

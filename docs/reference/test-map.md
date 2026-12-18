@@ -585,6 +585,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_pr_guards.py` | Unit tests for scripts/pr_guards.py (issue #86). |
 | `tests/scripts/test_pr_labeler_workflow.py` | The labeler workflows, pinned so the silent failures cannot come back. |
 | `tests/scripts/test_pr_labels.py` | — |
+| `tests/scripts/test_pr_merge_autopilot_workflow.py` | Pin the merge autopilot contract (#1267). |
 | `tests/scripts/test_pr_provenance.py` | — |
 | `tests/scripts/test_pr_ship.py` | Tests for the PR Ship auto-merge engine (``scripts/pr_ship.py``). |
 | `tests/scripts/test_pr_ship_workflow.py` | Contract tests for the PR Ship workflow (``.github/workflows/pr-ship.yml``). |
