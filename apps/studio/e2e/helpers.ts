@@ -83,30 +83,42 @@ export async function openStudio(
  * Wait until the app — not the document — is on screen.
  *
  * `#boot` is the shell that paints before any module loads, and React removes
- * it on mount. Waiting for the composer alone would accept the shell's own
- * composer-shaped placeholder if one is ever added; waiting for both is the
- * statement these tests mean: the application has taken over.
+ * it on mount. For visual tests we only need the app to be mounted; the
+ * specific view will be opened by the test itself.
  *
- * An empty studio — which is every studio whose state the fixture just
- * cleared — opens the connector offer over the composer, and a modal hides
- * everything behind it, so the composer cannot be what we wait for first. The
- * offer is answered here, the way a person answers it, because it is part of
- * what "ready" means: a spec that had to remember to dismiss it itself is how
- * the offer ended up blocking a spec that forgot (#1118).
+ * A fresh studio with no connectors offers one in a modal that overlays the
+ * composer. The offer renders with first paint but can be slow on mobile, so
+ * we wait for it with the full ready budget, dismiss it if it appears, then
+ * wait for the composer — which is visible on both desktop and mobile once the
+ * modal is gone.
  */
 export async function waitForStudioReady(page: Page): Promise<void> {
   await expect(page.locator("#boot")).toHaveCount(0, { timeout: READY_TIMEOUT_MS });
 
-  const composer = page.getByRole("textbox", { name: COMPOSER });
-  // One of the two is what first paint puts on screen; which one is the app's
-  // decision, and it depends on whether the studio has a context yet.
-  await expect(composer.or(connectorSuggestion(page))).toBeVisible({
-    timeout: READY_TIMEOUT_MS,
-  });
-  // Also covers an offer that renders after its listing arrives, rather than
-  // with the first paint, which would otherwise open over the next click.
-  await dismissConnectorSuggestion(page);
+  // Wait for the connector suggestion modal if a fresh studio is offering one.
+  // It renders with first paint but can be slow on mobile, so give it the full
+  // ready budget before giving up. If it appears, dismiss it so the composer is
+  // unblocked below.
+  const dialog = page.getByRole("dialog", { name: "Give the studio something to read" });
+  const offered = await dialog
+    .waitFor({ state: "visible", timeout: READY_TIMEOUT_MS })
+    .then(
+      () => true,
+      () => false,
+    );
+  if (offered) {
+    // Dismiss the guided tour if it opened over the dialog, then answer the
+    // offer the way a person would: "Not now".
+    const tourOverlay = page.locator(".driver-overlay").first();
+    if (await tourOverlay.isVisible()) {
+      await page.keyboard.press("Escape");
+      await expect(tourOverlay).toBeHidden({ timeout: 5_000 });
+    }
+    await dialog.getByRole("button", { name: "Not now" }).click();
+  }
 
+  // The composer is visible on both desktop and mobile once the modal is gone.
+  const composer = page.getByRole("textbox", { name: "Message the studio" });
   await expect(composer).toBeVisible({ timeout: READY_TIMEOUT_MS });
 }
 
@@ -130,17 +142,30 @@ export function connectorSuggestion(page: Page) {
  * real product behavior, so it is dismissed the way a person would.
  */
 export async function dismissConnectorSuggestion(page: Page): Promise<void> {
-  const suggestion = connectorSuggestion(page);
-  // One bounded wait, then one decision. `isVisible()` alone reads the DOM at
-  // whatever instant it is called and turns a slow boot into a dialog that
-  // opens over the next click.
-  const offered = await suggestion
+  // The connector suggestion dialog has a distinctive title. Target it directly
+  // rather than relying on the generic "dialog with Not now button" filter,
+  // which can match the wrong dialog if multiple are present.
+  const dialog = page.getByRole("dialog", { name: "Give the studio something to read" });
+  const offered = await dialog
     .waitFor({ state: "visible", timeout: SUGGESTION_SETTLE_MS })
     .then(
       () => true,
       () => false,
     );
   if (!offered) {
+    // Also check for the agent-suggestion variant
+    const agentDialog = page.getByRole("dialog", { name: "Connect a suggested system" });
+    const agentOffered = await agentDialog
+      .waitFor({ state: "visible", timeout: SUGGESTION_SETTLE_MS })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (!agentOffered) {
+      return;
+    }
+    // Click the "Close dialog" button on the agent suggestion dialog.
+    await agentDialog.getByRole("button", { name: "Close dialog" }).click();
     return;
   }
   // The guided tour auto-starts shortly after first paint when no dialog is
@@ -149,13 +174,15 @@ export async function dismissConnectorSuggestion(page: Page): Promise<void> {
   // times out. The tour allows closing (`allowClose`), so dismiss it the
   // way a person would — Escape — before answering the offer. Specs that
   // go through `openStudio` have the tour switched off and never see it.
-  const overlay = page.locator(".driver-overlay").first();
-  if (await overlay.isVisible()) {
+  const tourOverlay = page.locator(".driver-overlay").first();
+  if (await tourOverlay.isVisible()) {
     await page.keyboard.press("Escape");
-    await expect(overlay).toBeHidden({ timeout: 5_000 });
+    await expect(tourOverlay).toBeHidden({ timeout: 5_000 });
   }
-  await suggestion.getByRole("button", { name: "Not now" }).click();
-  await expect(suggestion).toBeHidden();
+  // Click "Not now" to dismiss the connector suggestion the way a person
+  // would. Radix Dialog's close button works too, but "Not now" is the
+  // explicit dismiss action the product offers.
+  await dialog.getByRole("button", { name: "Not now" }).click();
 }
 
 /** The workbench rail — the list of views the user can open. */

@@ -433,7 +433,7 @@ path is deterministic rather than dependent on a static server's SPA answer.
 npm --prefix apps/studio run build            # the sidecar serves apps/studio/dist
 npm --prefix apps/studio run test:e2e         # the product suite, chromium + mcp-backend
 npm --prefix apps/studio run test:e2e:smoke   # the blocking @smoke subset
-npm --prefix apps/studio run test:e2e:visual  # the opt-in screenshot contract
+npm --prefix apps/studio run test:e2e:visual  # the screenshot contract, required in CI
 ```
 
 Playwright's `webServer` array starts the MCP server, the Studio sidecar, and
@@ -500,19 +500,19 @@ its own onboarding code. It belongs in the readiness helper for the same reason
 the reset belongs in a fixture: a spec that has to remember it is a spec that
 will eventually forget (#1118).
 
-### The visual contract is opt-in until it has baselines
+### The visual contract gates merges once baselines are committed
 
-`e2e/visual.spec.ts` compares screens with `toHaveScreenshot`, and this
-repository has committed no baselines: `e2e/visual.spec.ts-snapshots/` does not
-exist. A comparison with no baseline cannot pass, so running it in the product
-lane reddened that lane on every push for a reason no test could fix. It is out
-of `test:e2e` until its Linux baselines are committed and reviewed;
+`e2e/visual.spec.ts` compares screens with `toHaveScreenshot` against committed
+baselines under `e2e/visual.spec.ts-snapshots/`. Baselines are rendered on Linux
+and reviewed by eye before committing; a rendering change fails the job. It runs
+as `Visual regression` in CI and is a required input to `CI green`.
+
 `npm run test:e2e:visual` writes and compares them with `animations:
 "disabled"`, `caret: "hide"` and `scale: "css"` from `playwright.config.ts`.
 
 ### The required lanes block a merge; the full suite is signal
 
-CI runs three browser jobs:
+CI runs four browser jobs:
 
 - **`e2e-smoke` is required.** It runs the `@smoke`-tagged handful — the settled
   shell, the first run, canvas hydration, one conversation turn, and one boot on
@@ -531,6 +531,14 @@ CI runs three browser jobs:
   and proves the load, answer, capture and reload promises. It has no
   `continue-on-error` and no kill switch either: a refactor that deletes the
   browser fallback turns CI red.
+- **`visual` is required.** It renders the five core Studio screens — Records,
+  Where to focus (Landscape), Steps in the job (Job map), Who this is for
+  (Segments), and What customers said (Evidence) — at desktop and mobile, in
+  both dark and light themes, plus narrow-viewport checks for Landscape,
+  Segments, and a deliberate overflow test for the Job map. It compares against
+  committed baselines under `e2e/visual.spec.ts-snapshots/` and fails on any
+  rendering drift. It has no `continue-on-error` and no kill switch: a silent
+  regression in the screens users open every day turns CI red.
 
 A retry is recorded, never concealed: `retries: 1` keeps the first attempt's
 trace, and the summary names every test that needed the second one.

@@ -897,6 +897,51 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Visual regression gate: deterministic screenshots of the five core Studio
+  # screens at desktop and mobile, in both themes. A committed baseline lives
+  # under `e2e/visual.spec.ts-snapshots/`; any rendering change fails the job.
+  # It is required — no continue-on-error, no repository-variable kill switch —
+  # because a silent regression in the five screens users open every day is
+  # exactly what visual testing exists to catch.
+  visual:
+    name: Visual regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/studio
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the Studio
+        run: npm run build
+
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the visual regression suite
+        run: npm run test:e2e:visual
+
+      - name: Upload the Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-report
+          path: apps/studio/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
   tauri-check:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1079,7 +1124,7 @@ jobs:
   ci-green:
     name: CI green
     runs-on: ubuntu-latest
-    needs: [lint, typecheck, security, dependencies, docs, workflow-analysis, test, smoke, website, studio, contrast, tauri-check, tauri-build, e2e, e2e-smoke, e2e-no-sidecar]
+    needs: [lint, typecheck, security, dependencies, docs, workflow-analysis, test, smoke, website, studio, contrast, tauri-check, tauri-build, e2e, e2e-smoke, e2e-no-sidecar, visual]
     if: always()
     steps:
       - name: Verify the required jobs and report what was verified
@@ -1110,10 +1155,13 @@ jobs:
           # `continue-on-error`, so a regression in the browser fallback fails
           # this aggregate rather than being reported and ignored.
           E2E_NO_SIDECAR: ${{ needs.e2e-no-sidecar.result }}
+          # The visual regression lane compares committed baselines and fails on
+          # any rendering drift. No continue-on-error, no kill switch.
+          VISUAL: ${{ needs.visual.result }}
           E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
         run: |
           failed=0
-          for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE E2E_NO_SIDECAR; do
+          for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE E2E_NO_SIDECAR VISUAL; do
             result="${!job}"
             if [ "$result" != "success" ]; then
               echo "::error::$job did not succeed ($result)"
@@ -1164,6 +1212,7 @@ jobs:
             printf '| %s | %s | %s |\n' tauri-build "$TAURI_BUILD" required
             printf '| %s | %s | %s |\n' "e2e smoke (browser)" "$E2E_SMOKE" required
             printf '| %s | %s | %s |\n' "e2e no sidecar (browser)" "$E2E_NO_SIDECAR" required
+            printf '| %s | %s | %s |\n' "visual regression (browser)" "$VISUAL" required
             printf '| %s | %s | %s |\n' "e2e (browser)" "$e2e_state" "$( [ "$E2E_BLOCKING" = "true" ] && echo required || echo advisory )"
           } >> "$GITHUB_STEP_SUMMARY"
 

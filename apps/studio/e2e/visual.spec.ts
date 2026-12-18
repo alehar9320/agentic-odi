@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 
-import { lens, openCapture, openStudio, rail } from "./helpers";
-import { MULTI_JOB, RECORD_JOB, seedCanvas } from "./visual/fixtures";
+import { lens, openStudio, rail } from "./helpers";
+import { MULTI_JOB, RECORD_JOB, VISUAL_HARNESS_JOB, seedCanvas } from "./visual/fixtures";
 
 /**
  * The visual harness: a deterministic set of screens, rendered at two sizes and
@@ -35,6 +35,12 @@ function emulateTheme(page: Page, theme: "dark" | "light") {
  */
 async function openView(page: Page, view: string): Promise<void> {
   await openStudio(page);
+  // On mobile the rail is collapsed behind a "Show navigation" button; on
+  // desktop it renders inline. Reveal it if needed, then open the view.
+  if (!(await rail(page).isVisible())) {
+    await page.getByRole("button", { name: "Show navigation" }).click();
+    await expect(rail(page)).toBeVisible();
+  }
   await rail(page)
     .getByRole("button", { name: new RegExp(`^${view},`) })
     .click();
@@ -80,25 +86,130 @@ test.describe("the visual harness", () => {
         );
       });
 
-      test(`renders the capture panel at ${viewport.name} in ${theme} theme`, async ({
+      test(`renders the job map at ${viewport.name} in ${theme} theme`, async ({
         page,
         request,
       }) => {
-        await seedCanvas(request, RECORD_JOB);
+        await seedCanvas(request, VISUAL_HARNESS_JOB);
         await emulateTheme(page, theme);
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
-        await openStudio(page);
-        await openCapture(page);
+        await openView(page, "Steps in the job");
 
         await expect(
-          lens(page, "Add what you heard"),
+          lens(page, "Steps in the job"),
         ).toBeVisible();
 
         await expect(page).toHaveScreenshot(
-          `capture-${viewport.name}-${theme}.png`,
+          `jobmap-${viewport.name}-${theme}.png`,
+        );
+      });
+
+      test(`renders the segments view at ${viewport.name} in ${theme} theme`, async ({
+        page,
+        request,
+      }) => {
+        await seedCanvas(request, VISUAL_HARNESS_JOB);
+        await emulateTheme(page, theme);
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+
+        await openView(page, "Who this is for");
+
+        await expect(
+          lens(page, "Who this is for"),
+        ).toBeVisible();
+
+        await expect(page).toHaveScreenshot(
+          `segments-${viewport.name}-${theme}.png`,
+        );
+      });
+
+      test(`renders the evidence view at ${viewport.name} in ${theme} theme`, async ({
+        page,
+        request,
+      }) => {
+        await seedCanvas(request, VISUAL_HARNESS_JOB);
+        await emulateTheme(page, theme);
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+
+        await openView(page, "What customers said");
+
+        await expect(
+          lens(page, "What customers said"),
+        ).toBeVisible();
+
+        await expect(page).toHaveScreenshot(
+          `evidence-${viewport.name}-${theme}.png`,
         );
       });
     }
+  }
+
+  // Narrow viewport (390px) tests for Landscape and Segments — these views
+  // must hold at mobile width without silent clipping.
+  const NARROW_VIEWPORT = { name: "mobile", width: 390, height: 844 };
+  for (const theme of THEMES) {
+    test(`renders the landscape at narrow viewport in ${theme} theme`, async ({
+      page,
+      request,
+    }) => {
+      await seedCanvas(request, MULTI_JOB);
+      await emulateTheme(page, theme);
+      await page.setViewportSize({ width: NARROW_VIEWPORT.width, height: NARROW_VIEWPORT.height });
+
+      await openView(page, "Where to focus");
+
+      await expect(
+        lens(page, "Where to focus"),
+      ).toBeVisible();
+
+      await expect(page).toHaveScreenshot(
+        `landscape-${NARROW_VIEWPORT.name}-${theme}.png`,
+      );
+    });
+
+    test(`renders the segments view at narrow viewport in ${theme} theme`, async ({
+      page,
+      request,
+    }) => {
+      await seedCanvas(request, VISUAL_HARNESS_JOB);
+      await emulateTheme(page, theme);
+      await page.setViewportSize({ width: NARROW_VIEWPORT.width, height: NARROW_VIEWPORT.height });
+
+      await openView(page, "Who this is for");
+
+      await expect(
+        lens(page, "Who this is for"),
+      ).toBeVisible();
+
+      await expect(page).toHaveScreenshot(
+        `segments-${NARROW_VIEWPORT.name}-${theme}.png`,
+      );
+    });
+
+    // Deliberate overflow test: a seeded long job name that proves the layout
+    // does not clip silently at 390px.
+    test(`renders the job map with a long job name at narrow viewport in ${theme} theme`, async ({
+      page,
+      request,
+    }) => {
+      const longNameJob: typeof VISUAL_HARNESS_JOB = {
+        ...VISUAL_HARNESS_JOB,
+        name: "Deploy a service safely with an exceptionally long name",
+      };
+      await seedCanvas(request, longNameJob);
+      await emulateTheme(page, theme);
+      await page.setViewportSize({ width: NARROW_VIEWPORT.width, height: NARROW_VIEWPORT.height });
+
+      await openView(page, "Steps in the job");
+
+      await expect(
+        lens(page, "Steps in the job"),
+      ).toBeVisible();
+
+      await expect(page).toHaveScreenshot(
+        `jobmap-overflow-${NARROW_VIEWPORT.name}-${theme}.png`,
+      );
+    });
   }
 });

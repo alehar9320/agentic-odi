@@ -71,6 +71,7 @@ CI_JOB_COVERAGE: dict[str, tuple[str, ...]] = {
     "e2e": (),
     "e2e-smoke": (),
     "e2e-no-sidecar": (),
+    "visual": (),
 }
 
 CI_ONLY_REASONS: dict[str, str] = {
@@ -103,6 +104,10 @@ CI_ONLY_REASONS: dict[str, str] = {
         "drives Chromium against a built Studio with the sidecar and API down; a real boot "
         "of the degraded mode, so CI owns the lane"
     ),
+    "visual": (
+        "drives Chromium against a built Studio and both services; compares committed "
+        "baseline screenshots and fails on any rendering drift, so CI owns the lane"
+    ),
 }
 
 TIER_NOTES = {
@@ -110,7 +115,7 @@ TIER_NOTES = {
     "default": "Not run: e2e (owned by the e2e lane), tauri, dependency audit.",
     "full": (
         "Not run: e2e, e2e-smoke and e2e-no-sidecar (owned by the e2e lanes), tauri-check, "
-        "tauri-build, dependency audit."
+        "tauri-build, visual, dependency audit."
     ),
 }
 
