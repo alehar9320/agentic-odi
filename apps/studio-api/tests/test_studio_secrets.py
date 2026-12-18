@@ -86,6 +86,48 @@ def test_stored_key_is_not_echoed_by_any_route() -> None:
         assert "sk-DO-NOT-LEAK" not in text, path
 
 
+def test_saving_config_never_echoes_the_profile_key(tmp_path: Path) -> None:
+    profile = tmp_path / "agentic-odi" / "llm_profile.json"
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    profile.write_text(
+        json.dumps(
+            {
+                "base_url": "http://x/v1",
+                "api_key": "sk-PROFILE-CANARY",
+                "model": "m",
+                "mcp_url": "http://localhost:8000/mcp",
+            }
+        ),
+        encoding="utf-8",
+    )
+    client = _client()
+
+    response = client.post("/api/config", json={"base_url": "http://x/v1", "model_name": "m2"})
+
+    assert response.status_code == 200
+    assert "sk-PROFILE-CANARY" not in response.text
+    assert response.json()["saved"]["api_key"] == ""
+    # The write still lands: the CLI reads this file, key included.
+    assert "sk-PROFILE-CANARY" in profile.read_text(encoding="utf-8")
+
+
+def test_saving_config_never_echoes_a_supplied_key() -> None:
+    client = _client()
+
+    response = client.post(
+        "/api/config",
+        json={
+            "base_url": "http://x/v1",
+            "api_key": "sk-SUPPLIED-CANARY",
+            "model_name": "m",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "sk-SUPPLIED-CANARY" not in response.text
+    assert response.json()["saved"]["api_key"] == ""
+
+
 def test_store_file_is_written_with_owner_only_permissions() -> None:
     client = _client()
     client.put("/api/settings/model-key", json={"value": "sk-DO-NOT-LEAK"})
