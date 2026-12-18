@@ -26,7 +26,13 @@ DEFAULT_MCP_KEEPALIVE = 15.0
 TIMEOUT_ENV = "AGENTIC_ODI_MCP_TIMEOUT"
 KEEPALIVE_ENV = "AGENTIC_ODI_MCP_KEEPALIVE"
 API_KEY_ENV = "AGENTIC_ODI_API_KEY"
+NO_UPDATE_ENV = "AGENTIC_ODI_NO_UPDATE"
+DISABLE_SPA_ENV = "AGENTIC_ODI_DISABLE_SPA"
 XDG_CONFIG_HOME_ENV = "XDG_CONFIG_HOME"
+
+_TRUE_SPELLINGS = frozenset({"1", "true", "yes", "on"})
+_FALSE_SPELLINGS = frozenset({"0", "false", "no", "off"})
+BOOLEAN_FORM = "use 1/true/yes/on or 0/false/no/off"
 
 
 def _raw(name: str) -> str | None:
@@ -75,6 +81,34 @@ def non_negative_float_or_none(name: str, default: float) -> float | None:
             f"{name}={raw!r} must be zero or greater; use a number of seconds, or 0 to disable it"
         )
     return value or None
+
+
+def boolean(name: str, default: bool) -> bool:
+    """Read ``name`` as a strict boolean, or fall back to ``default``.
+
+    A bare ``0`` means false. Previously a consumer read the raw string, so
+    ``AGENTIC_ODI_NO_UPDATE=0`` was truthy and switched the feature *off* — the
+    opposite of what the value says.
+    """
+    raw = _raw(name)
+    if raw is None:
+        return default
+    lowered = raw.lower()
+    if lowered in _TRUE_SPELLINGS:
+        return True
+    if lowered in _FALSE_SPELLINGS:
+        return False
+    raise ConfigurationError(f"{name}={raw!r} is not a boolean; {BOOLEAN_FORM}")
+
+
+def no_update() -> bool:
+    """Whether automatic update checks are switched off."""
+    return boolean(NO_UPDATE_ENV, False)
+
+
+def disable_spa() -> bool:
+    """Whether the Studio API should stop serving the built Studio UI."""
+    return boolean(DISABLE_SPA_ENV, False)
 
 
 def config_dir() -> Path:
