@@ -8,6 +8,7 @@ import {
   fetchLatestConversation,
   fetchUnreadSignalCount,
   healthLlm,
+  listConversations,
   saveModelKey,
 } from "./api/studioApi";
 import { PROBE_BASE_MS, PROBE_JITTER } from "./state/scheduleProbe";
@@ -163,6 +164,8 @@ beforeEach(() => {
     healthy: true,
     message: "LLM backend is reachable.",
   });
+  vi.mocked(listConversations).mockReset();
+  vi.mocked(listConversations).mockResolvedValue([]);
 });
 
 describe("studio shell", () => {
@@ -916,6 +919,88 @@ describe("global command palette (#1181)", () => {
     fireEvent.change(input, { target: { value: "new conversation" } });
 
     expect(screen.getByRole("option", { name: /new conversation/i })).toBeDisabled();
+  });
+
+  it("lists the recent threads and opens the one chosen (#736)", async () => {
+    vi.mocked(listConversations).mockResolvedValue([
+      {
+        id: "c-1",
+        title: "Propagate secrets",
+        turn_count: 2,
+        created_at: "2026-10-22T10:00:00+00:00",
+        updated_at: "2026-10-22T10:00:00+00:00",
+      },
+    ]);
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: /message the studio/i });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+
+    const option = await screen.findByRole("option", { name: /propagate secrets/i });
+    await act(async () => {
+      fireEvent.click(option);
+    });
+
+    await waitFor(() => expect(fetchConversationTree).toHaveBeenCalledWith("c-1"));
+  });
+
+  it("leaves Enter to an input method while it composes (#736)", async () => {
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: /message the studio/i });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const input = await screen.findByRole("combobox", {
+      name: /search commands and views/i,
+    });
+
+    // `fireEvent` does not carry `isComposing`, so dispatch the native event a
+    // browser sends while an input method is choosing a candidate. Enter then
+    // accepts the candidate instead of running the highlighted row.
+    fireEvent(input, new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+    expect(
+      screen.getByRole("combobox", { name: /search commands and views/i }),
+    ).toBeInTheDocument();
+
+    // WebKit can commit a candidate with `isComposing` unset and keyCode 229.
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(
+      screen.getByRole("combobox", { name: /search commands and views/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the current thread where it is when chosen (#736)", async () => {
+    vi.mocked(listConversations).mockResolvedValue([
+      {
+        id: "c-1",
+        title: "Propagate secrets",
+        turn_count: 2,
+        created_at: "2026-10-22T10:00:00+00:00",
+        updated_at: "2026-10-22T10:00:00+00:00",
+      },
+    ]);
+    render(<App />);
+
+    await screen.findByRole("textbox", { name: /message the studio/i });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const first = await screen.findByRole("option", { name: /propagate secrets/i });
+    await act(async () => {
+      fireEvent.click(first);
+    });
+    await waitFor(() => expect(fetchConversationTree).toHaveBeenCalledWith("c-1"));
+
+    vi.mocked(fetchConversationTree).mockClear();
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const again = await screen.findByRole("option", { name: /propagate secrets/i });
+    await act(async () => {
+      fireEvent.click(again);
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("combobox", { name: /search commands and views/i }),
+      ).toBeNull(),
+    );
+    expect(fetchConversationTree).not.toHaveBeenCalled();
   });
 });
 
