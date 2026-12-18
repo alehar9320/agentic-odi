@@ -324,3 +324,76 @@ def test_a_strategy_goes_stale_when_an_outcome_is_rescored(
     stale_strategy = service.get_strategy()
     assert stale_strategy is not None
     assert stale_strategy.stale is True
+
+
+def test_propose_strategy_refuses_a_stale_segment_instead_of_laundering_it_fresh(
+    seeded: tuple[ODIService, str],
+) -> None:
+    service, _ = seeded
+    segment = service.segment_market()[0]
+    for outcome_id in segment.outcome_ids:
+        service.update_outcome(outcome_id, {"satisfaction": 9})
+
+    assert service.get_segment(segment.id).stale is True
+    with pytest.raises(NoStrategyEvidenceError, match="stale"):
+        service.propose_strategy()
+    assert service.get_strategy() is None
+
+
+def test_propose_strategy_refuses_an_explicitly_requested_stale_segment(
+    seeded: tuple[ODIService, str],
+) -> None:
+    service, _ = seeded
+    segment = service.segment_market()[0]
+    # One segment outcome is rescored served; the other still scores underserved,
+    # so the builder alone would still return a fresh-looking differentiated bet.
+    service.update_outcome(segment.outcome_ids[0], {"satisfaction": 8})
+
+    assert service.get_segment(segment.id).stale is True
+    with pytest.raises(NoStrategyEvidenceError, match="stale"):
+        service.propose_strategy(segment_ids=[segment.id])
+    assert service.get_strategy() is None
+
+
+def test_propose_strategy_refuses_a_stale_overserved_segment() -> None:
+    service = ODIService(InMemoryRepository())
+    job = service.add_job("Rotate a leaked secret")
+    step = service.add_step(job.id, "Gather the current values", order=1, allow_empty_job_map=True)
+    heavy = service.add_outcome(
+        job.id,
+        statement="Minimize the time it takes to rotate the secret when it leaks",
+        importance=9,
+        satisfaction=9,
+        step_id=step.id,
+    )
+    service.add_outcome(
+        job.id,
+        statement="Minimize the number of missed values after rotation",
+        importance=4,
+        satisfaction=8,
+        step_id=step.id,
+    )
+    segment = service.segment_market()[0]
+    assert segment.verdict is SegmentVerdict.OVERSERVED
+
+    service.update_outcome(heavy.id, {"satisfaction": 1})
+
+    assert service.get_segment(segment.id).stale is True
+    with pytest.raises(NoStrategyEvidenceError, match="stale"):
+        service.propose_strategy()
+    assert service.get_strategy() is None
+
+
+def test_proposing_again_after_re_segmenting_uses_the_current_verdict(
+    seeded: tuple[ODIService, str],
+) -> None:
+    service, _ = seeded
+    segment = service.segment_market()[0]
+    for outcome_id in segment.outcome_ids:
+        service.update_outcome(outcome_id, {"satisfaction": 9})
+
+    service.segment_market()
+    strategy = service.propose_strategy()
+
+    assert strategy.kind is StrategyKind.DISRUPTIVE
+    assert strategy.stale is False
