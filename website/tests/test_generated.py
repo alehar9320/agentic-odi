@@ -128,6 +128,28 @@ def test_build_emits_a_search_index(tmp_path):
         assert "excerpt" in entry
 
 
+def test_build_refuses_nonempty_unmarked_out_dir(tmp_path):
+    out = tmp_path / "site-out"
+    (out / "sub").mkdir(parents=True)
+    sentinel = out / "sub" / "important.txt"
+    sentinel.write_text("IMPORTANT\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="refusing"):
+        build_site.build(out)
+
+    assert sentinel.read_text(encoding="utf-8") == "IMPORTANT\n"
+
+
+def test_build_refuses_protected_out_dirs(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="refusing"):
+        build_site.build(build_site.ROOT)
+    with pytest.raises(ValueError, match="refusing"):
+        build_site.build(build_site.SITE)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="refusing"):
+        build_site.build(tmp_path)
+
+
 def test_the_search_index_covers_every_page(tmp_path):
     build_site.build(tmp_path)
     entries = json.loads((tmp_path / "search-index.json").read_text(encoding="utf-8"))
