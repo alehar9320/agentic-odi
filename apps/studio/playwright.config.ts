@@ -62,7 +62,15 @@ export default defineConfig({
     // Screenshots are compared only by the opt-in `visual` project. Disabling
     // animation and hiding the caret keeps a comparison about layout and colour
     // rather than about which frame the capture landed on.
-    toHaveScreenshot: { animations: "disabled", caret: "hide", scale: "css" },
+    toHaveScreenshot: {
+      animations: "disabled",
+      caret: "hide",
+      scale: "css",
+      // A handful of pixels of sub-pixel antialiasing on small icons varies
+      // between runs on the same build. Ten thousand would be a screen change;
+      // a hundred is font noise, and it keeps the gate about layout and colour.
+      maxDiffPixels: 100,
+    },
   },
 
   use: {
@@ -131,6 +139,10 @@ export default defineConfig({
         screenshot: "on",
       },
       testMatch: /visual\.spec\.ts/,
+      // The baselines live beside the spec, in the directory the issue names:
+      // e2e/visual/__screenshots__/visual.spec.ts-snapshots/.
+      snapshotPathTemplate:
+        "{testDir}/visual/__screenshots__/visual.spec.ts-snapshots/{arg}{ext}",
     },
     // Product screenshots for human review, not a gate. The project is added
     // only when `PR_SCREENSHOTS=1`, so the default run never sees it; the
