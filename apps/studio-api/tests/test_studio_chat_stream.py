@@ -924,3 +924,62 @@ def test_a_rejected_include_usage_is_retried_without_it(monkeypatch, caplog) -> 
     # The backend is remembered, so the probe is not repeated for this process.
     assert "http://llm/v1" in chat._USAGE_UNSUPPORTED
     assert _turn_payload(caplog)["total_tokens"] is None
+
+
+class _HangCallMcp(_Mcp):
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
+        await asyncio.sleep(10)
+        return "ok"
+
+
+class _HangListMcp(_Mcp):
+    async def list_tools(self) -> list[Any]:
+        await asyncio.sleep(10)
+        return []
+
+
+def test_hung_tool_call_times_out_into_a_tool_error_frame(monkeypatch) -> None:
+    monkeypatch.setattr(chat, "MCP_TOOL_CALL_TIMEOUT_S", 0.05)
+    _install(
+        monkeypatch,
+        [
+            _FakeStream([_chunk(tool_calls=[_tool_call('{"ignored": true}')])]),
+            _FakeStream([_chunk(content="done")]),
+        ],
+    )
+    monkeypatch.setattr(chat, "McpClient", _HangCallMcp)
+    _HangCallMcp.calls = []
+
+    events = _parse(_collect(_request()))
+
+    tool_events = [data for name, data in events if name == "tool"]
+    assert any("Error calling get_jobs" in str(d.get("preview", "")) for d in tool_events)
+    assert any(name == "message" for name, _data in events)
+
+
+def test_hung_list_tools_times_out_into_a_clean_error_frame(monkeypatch) -> None:
+    monkeypatch.setattr(chat, "MCP_LIST_TOOLS_TIMEOUT_S", 0.05)
+    _install(monkeypatch, [_FakeStream([_chunk(content="hi")])])
+    monkeypatch.setattr(chat, "McpClient", _HangListMcp)
+
+    events = _parse(_collect(_request()))
+
+    errors = [data for name, data in events if name == "error"]
+    assert errors
+    assert errors[-1]["error"]["code"] == "mcp_unreachable"
+
+
+def test_chat_turn_closes_the_llm_client(monkeypatch) -> None:
+    closed: list[bool] = []
+
+    class _ClosingOpenAI(_FakeOpenAI):
+        async def close(self) -> None:
+            closed.append(True)
+
+    streams = [_FakeStream([_chunk(content="hi")])]
+    _install(monkeypatch, streams)
+    monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _ClosingOpenAI(streams, **kwargs))
+
+    _collect(_request())
+
+    assert closed == [True]
