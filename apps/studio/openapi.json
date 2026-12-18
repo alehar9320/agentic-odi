@@ -5505,6 +5505,44 @@
         "summary": "Post Chat"
       }
     },
+    "/api/chat/streams/{assistant_id}": {
+      "get": {
+        "description": "Replay a turn's missed frames, then tail it to its terminal frame.",
+        "operationId": "get_chat_stream_api_chat_streams__assistant_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Chat Stream"
+      }
+    },
     "/api/compare": {
       "get": {
         "description": "Align two or three outcomes on shared axes, one row per metric.\n\nThe ids are taken explicitly and in order, so the surface cannot compare a\ndifferent set than the one the user saw. A missing metric renders the\nliteral ``not measured``; a real recorded ``0`` stays ``0``.",

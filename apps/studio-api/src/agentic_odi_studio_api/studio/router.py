@@ -80,7 +80,14 @@ from agentic_odi_studio_api.studio.approvals import (
     ApprovalRegistry,
 )
 from agentic_odi_studio_api.studio.changelog import get_changelog
-from agentic_odi_studio_api.studio.chat import stream_chat
+from agentic_odi_studio_api.studio.chat import (
+    drain_turn,
+    get_turn_stream,
+    not_resumable_frame,
+    parse_last_event_seq,
+    start_turn_stream,
+    stream_chat,
+)
 from agentic_odi_studio_api.studio.connectors import ConnectorService
 from agentic_odi_studio_api.studio.errors import (
     StudioHTTPError,
@@ -3406,15 +3413,42 @@ async def post_chat(request: Request, body: ChatRequest) -> StreamingResponse:
     # The browser no longer holds the model key, so an empty one is filled from
     # the sidecar's write-only store before the turn is streamed.
     body = body.model_copy(update={"api_key": _with_stored_key(body.api_key, body.base_url)})
+    frames = stream_chat(
+        body,
+        service=request.app.state.connectors,
+        memory=request.app.state.memory,
+        request_id=request_id,
+        approvals=request.app.state.approvals,
+        local_service=request.app.state.service,
+    )
+    # With an assistant id the turn also lands in a resumable buffer (#344):
+    # a dropped socket can replay what it missed instead of losing the turn.
+    # Without one there is nothing to address a reconnect by, so stream direct.
+    stream = (
+        drain_turn(start_turn_stream(body.assistant_id, frames), after_seq=0)
+        if body.assistant_id
+        else frames
+    )
     return StreamingResponse(
-        stream_chat(
-            body,
-            service=request.app.state.connectors,
-            memory=request.app.state.memory,
-            request_id=request_id,
-            approvals=request.app.state.approvals,
-            local_service=request.app.state.service,
-        ),
+        stream,
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/chat/streams/{assistant_id}")
+async def get_chat_stream(assistant_id: str, request: Request) -> StreamingResponse:
+    """Replay a turn's missed frames, then tail it to its terminal frame."""
+    buffer = get_turn_stream(assistant_id)
+    if buffer is None:
+        return StreamingResponse(
+            iter([not_resumable_frame(request_id_for(request))]),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    after = parse_last_event_seq(request.headers.get("last-event-id"), assistant_id)
+    return StreamingResponse(
+        drain_turn(buffer, after_seq=after),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
