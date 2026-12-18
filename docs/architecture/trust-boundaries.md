@@ -12,12 +12,14 @@ boundary is deliberately absent.
 | **CLI** (`agentic_odi_cli`) | terminal | local SQLite (`~/.agentic-odi/odi.db`), the user's config directory, MCP over HTTP, the LLM endpoint |
 | **MCP server** (`agentic_odi_mcp_server`) | `:8000/mcp` | the same SQLite store; no outbound LLM calls |
 | **Studio API** (`agentic_odi_studio_api`) | `127.0.0.1:8100` | the ODI store, `~/.agentic-odi/studio.db` for conversation and PM memory, MCP, the LLM, connector endpoints |
-| **Studio SPA** | browser or Tauri webview | only the sidecar origin; browser storage for settings and session context |
+| **Studio SPA** | browser or Tauri webview | the sidecar origin; the model endpoint the person configures, when no sidecar answers; browser storage for settings and session context |
 | **Cloudflare Worker** | edge | `SIDECAR_URL` and static assets |
 | **Tauri shell** | desktop | spawns the sidecar, reads the local filesystem, contacts the release endpoint for updates |
 
-The dependency direction is enforced in code: the SPA never talks to MCP or the
-LLM directly; the sidecar is its only backend.
+The dependency direction is enforced in code: the SPA never talks to MCP
+directly, and its own APIs live on the sidecar. With no sidecar, a chat turn
+goes from the browser straight to the model endpoint the person configured
+(`apps/studio/src/bff/chat/orchestrator.ts`), carrying the key the browser holds.
 
 ## Credentials
 
@@ -26,8 +28,9 @@ LLM directly; the sidecar is its only backend.
   literal `local` for self-hosted models (`apps/cli/src/agentic_odi_cli/chat.py:90-94`).
   The sidecar resolves the same values and does **not** return the key from
   `GET /api/config` (`studio/probes.py:37-49`); that route reports only whether a
-  key is set and when, and the browser no longer stores it. A key entered in
-  Settings is written to the sidecar's write-only store
+  key is set and when. With no sidecar, a key the person remembers is held in
+  the browser's own store instead (see "What this does not do"). A key entered
+  in Settings is written to the sidecar's write-only store
   (`studio/secrets.py`), a `0600` JSON file the sidecar owns, and every request
   that would carry an empty key is filled from that store (then the profile
   default). A key a previous version left in `localStorage` is migrated to the
@@ -132,6 +135,14 @@ LLM directly; the sidecar is its only backend.
   plaintext files in the user's home directory.
 - It does not sandbox connector code or the LLM's network egress beyond the
   endpoints the config names.
-- It keeps the LLM key out of the browser (the sidecar's write-only store holds
-  the value), but it does not persist approval decisions.
+- It keeps the LLM key out of the browser when a sidecar is present (the
+  sidecar's write-only store holds the value), but it does not persist approval
+  decisions.
+- When no sidecar answers, a key the person chooses to remember is held in the
+  browser instead (#1285): AES-GCM ciphertext in IndexedDB under a
+  non-extractable `CryptoKey` (`apps/studio/src/bff/secrets/browserSecretStore.ts`),
+  session-only by default. It protects the key in exports and on disk; it does
+  not protect against a compromised page or browser extension, and the
+  plaintext never enters an export, diagnostics, `storageFacts`, a log, or
+  `localStorage`.
 - It is not a multi-tenant boundary: one running sidecar serves one person.
