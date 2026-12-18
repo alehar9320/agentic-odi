@@ -455,6 +455,7 @@ function ComposerBody({
           />
         </div>
         <div className="composer__actions">
+          <ModelPicker />
           {/* No microphone where recognition is unavailable, and no second
               voice system: this is the documented dictation seam. */}
           {dictationSupported() ? (
@@ -508,7 +509,6 @@ function ComposerBody({
       </div>
       <ComposerHint
         minimal={messages.length === 0 && text.trim() === ""}
-        trailing={<ModelPicker />}
       />
       <SuggestionPills />
     </>
