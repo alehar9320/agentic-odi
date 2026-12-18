@@ -129,6 +129,26 @@ describe("CustomizePage", () => {
     await waitFor(() => expect(install).toHaveBeenCalledWith(pick));
   });
 
+  it("shows no Docker badge on an unverified editor's pick", async () => {
+    // The default fixture's marketplace listing is verified, so exactly one
+    // badge (that card's) may render; the unverified preset adds none.
+    const pick = listing({
+      id: "preset-acme",
+      name: "acme",
+      title: "Acme",
+      connector_name: "acme",
+      source: "preset",
+      verified: false,
+    });
+    vi.mocked(useStudio).mockReturnValue(stubContext({ featured: [pick] }));
+
+    render(<CustomizePage />);
+
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Add" }).length).toBeGreaterThan(0));
+    expect(screen.getAllByTitle("Reviewed by Docker")).toHaveLength(1);
+    expect(screen.getByText("editor's pick")).toBeTruthy();
+  });
+
   it("shows an installed connector as added instead of installable", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({ connectors: [{ name: "notion", kind: "mcp", enabled: true }] }),
