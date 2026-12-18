@@ -50,6 +50,7 @@ import {
   fetchActiveConversationId,
   fetchConversationTree,
   fetchFeatured,
+  fetchLatestBriefing,
   fetchLatestConversation,
   fetchMarketplace,
   fetchMemory,
@@ -105,6 +106,11 @@ import {
   type ProbeOutcome,
 } from "./probeBreaker";
 import {
+  dismissBriefing as rememberBriefingDismissed,
+  readDismissedBriefings,
+} from "../lib/briefing";
+import { parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
+import {
   clearSession,
   loadConversationId,
   loadSession,
@@ -113,7 +119,6 @@ import {
   SESSION_SCHEMA_VERSION,
   type StudioSession,
 } from "../lib/session";
-import { parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
 import { downloadJson, workspaceExportFilename } from "../lib/export";
 import type {
   AddConnectorPayload,
@@ -121,6 +126,7 @@ import type {
   ScoreBatchItemResult,
   ScoreOutcomePayload,
   AddStepPayload,
+  Briefing,
   CanvasData,
   CanvasState,
   ChatAttachment,
@@ -688,6 +694,8 @@ export interface StudioContextValue {
   dismissSignal: (id: string) => void;
   /** Mark read, then open the lens on whatever the signal is about. */
   focusSignalSubject: (signal: Signal) => void;
+  /** Open the lens that holds a record, focused on it. The one navigation path. */
+  openRecord: (kind: SignalSubjectKind, id: string) => void;
   /** Point the studio at a subject and remember it for the next visit. */
   focusSubject: (kind: SignalSubjectKind, id: string) => void;
   /** Stop speaking for the screen: forget the selection and the next visit's. */
@@ -699,6 +707,17 @@ export interface StudioContextValue {
   revealFocusedSubject: () => void;
   /** The job that owns the focused subject, so canvas panels can select it. */
   focusedJobId: string | null;
+  /**
+   * The last finished run's briefing, or null when no run has ever finished.
+   * Zero items is the honest empty night; null means there is nothing to say.
+   */
+  briefing: Briefing | null;
+  /** A failed briefing read must never read as "nothing happened overnight". */
+  briefingError: StudioError | null;
+  refreshBriefing: () => Promise<void>;
+  /** Run ids whose briefing the reader has dismissed on this browser. */
+  dismissedBriefings: string[];
+  dismissBriefing: (runId: string) => void;
   /** Stage 5: the segments the scored outcomes support, read from the store. */
   segments: Segment[];
   /** Stage 6: the recorded path, or null when none has evidence yet. */
@@ -983,6 +1002,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [serverSignals, setServerSignals] = useState<Signal[]>([]);
   const [unreadSignalCount, setUnreadSignalCount] = useState(0);
   const [signalsError, setSignalsError] = useState<StudioError | null>(null);
+  const [briefing, setBriefing] = useState<Briefing | null>(null);
+  const [briefingError, setBriefingError] = useState<StudioError | null>(null);
+  const [dismissedBriefings, setDismissedBriefings] = useState<string[]>(readDismissedBriefings);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [strategy, setStrategy] = useState<Strategy | null>(null);
   const [segmentsError, setSegmentsError] = useState<StudioError | null>(null);
@@ -1159,6 +1181,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setSignalsError(asStudioError(error));
     }
   }, [settings.mcp_url]);
+
+  const refreshBriefing = useCallback(async () => {
+    try {
+      const latest = await fetchLatestBriefing();
+      setBriefing(latest);
+      setBriefingError(null);
+    } catch (error) {
+      // A failed read is not "nothing changed overnight": keep the last
+      // briefing on screen and record the failure.
+      setBriefingError(asStudioError(error));
+    }
+  }, []);
+
+  const dismissBriefing = useCallback((runId: string) => {
+    setDismissedBriefings(rememberBriefingDismissed(runId));
+  }, []);
 
   /**
    * Stages 5 and 6 read as one lens: the segments and the bet they imply. A
@@ -1893,6 +1931,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // Segments and the strategy are the other things a turn can create, and the
       // rail counts them, so they are re-read on the same beat.
       void refreshSegments();
+      // A finished run may have left a briefing; a new turn can change what it
+      // would say, so the banner is re-read here too.
+      void refreshBriefing();
       setCanvasState((prev) => ({ kind: "loading", data: prev.data }));
       try {
         const data = await fetchCanvas(settings.mcp_url);
@@ -1919,7 +1960,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         canvasRefreshRef.current = null;
       }
     }
-  }, [settings.mcp_url, refreshSignals, refreshSegments]);
+  }, [settings.mcp_url, refreshSignals, refreshSegments, refreshBriefing]);
 
   const addStep = useCallback(
     async (payload: Omit<AddStepPayload, "mcp_url">) => {
@@ -2247,6 +2288,29 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     clearSession();
     void apiSetActiveConversationId(null).catch(() => undefined);
   }, []);
+
+  /**
+   * Take the person to a record by kind and id: focus it, then open the lens
+   * that holds it. This is the path a signal card uses, exposed so a briefing
+   * line opens exactly the record it names without a second navigation
+   * mechanism. A kind with no lens focuses the record and opens nothing.
+   */
+  const openRecord = useCallback(
+    (kind: SignalSubjectKind, id: string) => {
+      focusSubject(kind, id);
+      if (kind === "evidence") {
+        setFocusedEvidenceId(id);
+        return;
+      }
+      const panel = PANEL_FOR_SUBJECT[kind];
+      // With a thread open, focusSubject already lands on the subject's own
+      // address; only the threadless case still needs the panel opened here.
+      if (panel && !conversationId) {
+        openPanel(panel);
+      }
+    },
+    [focusSubject, conversationId, openPanel],
+  );
 
   /**
    * What a card does when activated: read the signal, then take the person to
@@ -3802,12 +3866,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       markSignalAsRead,
       dismissSignal,
       focusSignalSubject,
+      openRecord,
       focusSubject,
       clearFocus,
       focusedSubject,
       focusedSubjectLabel,
       revealFocusedSubject,
       focusedJobId,
+      briefing,
+      briefingError,
+      refreshBriefing,
+      dismissedBriefings,
+      dismissBriefing,
       segments,
       strategy,
       segmentsError,
@@ -3957,12 +4027,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       markSignalAsRead,
       dismissSignal,
       focusSignalSubject,
+      openRecord,
       focusSubject,
       clearFocus,
       focusedSubject,
       focusedSubjectLabel,
       revealFocusedSubject,
       focusedJobId,
+      briefing,
+      briefingError,
+      refreshBriefing,
+      dismissedBriefings,
+      dismissBriefing,
       segments,
       strategy,
       segmentsError,

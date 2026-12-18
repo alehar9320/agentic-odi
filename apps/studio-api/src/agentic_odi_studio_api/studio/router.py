@@ -70,7 +70,7 @@ from agentic_odi_core.remote import StudioError, StudioErrorCode
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
 from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from starlette.background import BackgroundTask
 
@@ -119,6 +119,7 @@ from agentic_odi_studio_api.studio.schemas import (
     ApprovalDecisionRequest,
     ApprovalDecisionResponse,
     ApproveProposalRequest,
+    BriefingOut,
     BriefResponse,
     CapabilitiesResponse,
     CapabilityItem,
@@ -2250,6 +2251,24 @@ async def delete_outcome(
     except Exception as exc:  # noqa: BLE001
         raise _as_http_error(exc) from exc
     return {"deleted": outcome_id}
+
+
+@router.get(
+    "/briefings/latest",
+    response_model=BriefingOut,
+    responses={204: {"description": "No run has finished yet; there is no briefing to show."}},
+)
+async def get_latest_briefing(request: Request) -> BriefingOut | Response:
+    """The last run's briefing, or 204 when no run has ever finished.
+
+    No run is not an empty briefing: the absence of a record is not a record, so
+    the client renders nothing rather than "nothing changed overnight" it never
+    earned. A stored briefing with zero items is the honest empty night.
+    """
+    briefing = _service(request).latest_briefing()
+    if briefing is None:
+        return Response(status_code=204)
+    return BriefingOut.model_validate(briefing.as_dict())
 
 
 @router.get("/signals", response_model=list[dict[str, Any]])

@@ -206,6 +206,7 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "mapping",
         "corpus",
         "alternatives",
+        "briefing",
         "transcript",
         "extraction",
         "similarity",

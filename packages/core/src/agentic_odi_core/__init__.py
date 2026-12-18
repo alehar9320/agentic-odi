@@ -43,6 +43,12 @@ from agentic_odi_core.brief import (
     select_brief_strategy,
     select_underserved,
 )
+from agentic_odi_core.briefing import (
+    BRIEFING_KINDS,
+    Briefing,
+    BriefingItem,
+    build_briefing,
+)
 from agentic_odi_core.compare import (
     MAX_COMPARE_OUTCOMES,
     MIN_COMPARE_OUTCOMES,
@@ -423,6 +429,8 @@ from agentic_odi_core.trust import (
 )
 
 __all__ = [
+    "BRIEFING_KINDS",
+    "Brief",
     "BET_TRANSITIONS",
     "Bet",
     "BetNotFoundError",
@@ -432,19 +440,18 @@ __all__ = [
     "BriefSegment",
     "BriefStrategy",
     "BriefStrategyRecord",
-    "Brief",
     "BetRecord",
     "BetTracker",
     "BriefDocument",
     "BriefFigure",
     "BriefRenderer",
+    "Briefing",
+    "BriefingItem",
     "ScheduledWork",
     "ScheduledWorkNotFoundError",
     "OutcomeScoreMismatchError",
     "CandidateSolution",
     "CandidateStatus",
-    "assert_outcome_scores_match",
-    "load_score_fixture",
     "ScheduledWorkStatus",
     "ScheduledWorkTriggerType",
     "select_brief_strategy",
@@ -496,6 +503,9 @@ __all__ = [
     "Study",
     "StudyNotFoundError",
     "StudyStatus",
+    "assert_outcome_scores_match",
+    "build_briefing",
+    "load_score_fixture",
     "Theme",
     "ThemeNotFoundError",
     "ThemeRollup",
