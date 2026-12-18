@@ -1,0 +1,73 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import type { StudioContextValue } from "../../state/StudioContext";
+import { GlobalCommandPalette } from "./GlobalCommandPalette";
+
+vi.mock("../../state/StudioContext", () => ({
+  useStudio: vi.fn(),
+}));
+
+import { useStudio } from "../../state/StudioContext";
+
+const stubContext = {
+  settings: { base_url: "", api_key: "", model_name: "m", mcp_url: "" },
+  llmHealth: { healthy: null, message: "" },
+  brief: null,
+  connectorSuggestions: [],
+  presets: [],
+  conversations: [
+    { id: "conv-1", title: "Project Alpha Discussion" },
+    { id: "conv-2", title: "Bug Fixing Session" },
+  ],
+  openConversation: vi.fn(),
+  closeCustomize: vi.fn(),
+  closeSetup: vi.fn(),
+  openPanel: vi.fn(),
+  dismissConnectorSuggestion: vi.fn(),
+  refreshConnectors: vi.fn().mockResolvedValue(undefined),
+} as unknown as StudioContextValue;
+
+describe("GlobalCommandPalette", () => {
+  it("displays matching conversation under Conversations when typing title", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext);
+    const onClose = vi.fn();
+
+    render(<GlobalCommandPalette open={true} onClose={onClose} />);
+
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "Alpha" } });
+
+    const option = screen.getByRole("option");
+    expect(option).toBeInTheDocument();
+    expect(option).toHaveTextContent("Project Alpha Discussion");
+    expect(screen.getByText("Conversations")).toBeInTheDocument();
+  });
+
+  it("selecting conversation calls openConversation(id), closeCustomize(), and onClose()", () => {
+    const openConversation = vi.fn();
+    const closeCustomize = vi.fn();
+    const closeSetup = vi.fn();
+    const onClose = vi.fn();
+
+    vi.mocked(useStudio).mockReturnValue({
+      ...stubContext,
+      openConversation,
+      closeCustomize,
+      closeSetup,
+    });
+
+    render(<GlobalCommandPalette open={true} onClose={onClose} />);
+
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "Alpha" } });
+
+    const option = screen.getByRole("option");
+    fireEvent.click(option);
+
+    expect(openConversation).toHaveBeenCalledWith("conv-1");
+    expect(closeCustomize).toHaveBeenCalled();
+    expect(closeSetup).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+});

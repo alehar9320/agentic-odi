@@ -525,6 +525,9 @@ function ComposerDropSurface({
   return (
     <ComposerPrimitive.Root {...rest} className="composer" data-dragging={dragging}>
       {dragging === "true" ? <p className="composer__drop-hint">Drop to attach</p> : null}
+      <div className="composer__drop-overlay" aria-hidden="true">
+        <span>Drop files to attach</span>
+      </div>
       {children}
     </ComposerPrimitive.Root>
   );

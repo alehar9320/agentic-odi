@@ -19,12 +19,25 @@ export const PALETTE_COMMAND_IDS = new Set([
  */
 export type PaletteGroup = string;
 
-export const GROUP_ORDER: PaletteGroup[] = ["Recents", "Start", "Explore", "Act", "Studio"];
+export const GROUP_ORDER: PaletteGroup[] = [
+  "Recents",
+  "Conversations",
+  "Start",
+  "Explore",
+  "Act",
+  "Studio",
+];
 
 const groupRank = (group: PaletteGroup) => {
   const rank = GROUP_ORDER.indexOf(group);
   return rank === -1 ? GROUP_ORDER.length : rank;
 };
+
+/** A conversation that can be searched and jumped to via the palette. */
+export interface PaletteConversation {
+  id: string;
+  title: string;
+}
 
 /** One searchable result the palette overlay can render. */
 export interface PaletteItem {
@@ -43,7 +56,8 @@ export interface PaletteItem {
   /** Where selecting the item sends the user. */
   destination:
     | { kind: "command"; name: string }
-    | { kind: "panel"; panel: WorkspacePanelId };
+    | { kind: "panel"; panel: WorkspacePanelId }
+    | { kind: "conversation"; id: string };
 }
 
 /**
@@ -58,6 +72,7 @@ export function buildPaletteItems(
   query: string,
   recents: ReadonlyArray<WorkspacePanelId> = [],
   disabled: ReadonlySet<string> = new Set(),
+  conversations: ReadonlyArray<PaletteConversation> = [],
 ): PaletteItem[] {
   const trimmed = query.trim();
   // Empty or whitespace-only query (including just "/")
@@ -121,6 +136,50 @@ export function buildPaletteItems(
       index: commandIndex,
     });
   });
+
+  if (trimmed && trimmed !== "/") {
+    const matchedConversations: Array<{
+      item: PaletteItem;
+      score: number;
+      index: number;
+    }> = [];
+
+    conversations.forEach((conv, convIndex) => {
+      const label = conv.title.trim() || "Untitled conversation";
+      const labelLower = label.toLowerCase();
+      let score: number | null = null;
+      if (labelLower === term) {
+        score = 0;
+      } else if (labelLower.startsWith(term)) {
+        score = 1;
+      } else if (labelLower.includes(term)) {
+        score = 2;
+      }
+      if (score === null) {
+        return;
+      }
+
+      matchedConversations.push({
+        item: {
+          id: `conversation:${conv.id}`,
+          group: "Conversations",
+          title: label,
+          keywords: [],
+          enabled: true,
+          destination: { kind: "conversation", id: conv.id },
+        },
+        score,
+        index: convIndex,
+      });
+    });
+
+    matchedConversations.sort(
+      (a, b) => a.score - b.score || a.index - b.index,
+    );
+
+    const cappedConversations = matchedConversations.slice(0, 8);
+    entries.push(...cappedConversations);
+  }
 
   entries.sort(
     (a, b) =>

@@ -55,7 +55,7 @@ export function GlobalCommandPalette({
  * resets the query, the highlight, and the recents for the next open.
  */
 function PaletteBody({ onClose }: { onClose: () => void }) {
-  const { openPanel, closeCustomize } = useStudio();
+  const { openPanel, closeCustomize, conversations = [], openConversation, closeSetup } = useStudio();
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [recents, setRecents] = useState(() => readPaletteRecents());
@@ -80,8 +80,8 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     return set;
   }, [commandsAvailable]);
   const items = useMemo(
-    () => buildPaletteItems(query, recents, disabled),
-    [query, recents, disabled],
+    () => buildPaletteItems(query, recents, disabled, conversations),
+    [query, recents, disabled, conversations],
   );
   // Filtering can shrink the list under the highlight; clamp at read instead of
   // writing state from an effect.
@@ -98,6 +98,10 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
       setRecents(readPaletteRecents());
       closeCustomize();
       openPanel(item.destination.panel);
+    } else if (item.destination.kind === "conversation") {
+      closeCustomize();
+      closeSetup?.();
+      void openConversation?.(item.destination.id);
     } else {
       const command: StudioCommand | undefined = STUDIO_COMMANDS.find(
         (entry) => entry.id === item.id,
@@ -140,7 +144,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   return (
     <div className="command-palette">
       <label className="sr-only" htmlFor={inputId}>
-        Search commands and views
+        Search commands, views, and conversations
       </label>
       <input
         ref={inputRef}
@@ -153,7 +157,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         aria-autocomplete="list"
         aria-activedescendant={activeOptionId}
         aria-describedby={statusId}
-        placeholder="Search commands and views"
+        placeholder="Search commands, views, and conversations"
         autoComplete="off"
         spellCheck={false}
         value={query}
