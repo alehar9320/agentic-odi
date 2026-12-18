@@ -929,7 +929,7 @@ jobs:
 
       - name: Run the visual suite
         working-directory: apps/studio
-        run: npm run test:e2e:visual -- --reporter=list,html,json
+        run: npm run test:e2e:visual -- --reporter=list,html,json,html,json
 
       - name: Upload the Playwright report
         if: always()
