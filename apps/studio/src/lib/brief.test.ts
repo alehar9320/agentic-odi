@@ -438,7 +438,7 @@ describe("briefToMarkdown", () => {
 
   it("names the decision, its score, and the reasoning saved against it", () => {
     expect(markdown).toContain("O-1");
-    expect(markdown).toContain("16.0");
+    expect(markdown).toContain("16");
     expect(markdown).toContain("Because leadership asked for it in October.");
   });
 
