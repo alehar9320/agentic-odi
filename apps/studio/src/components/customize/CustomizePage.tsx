@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useStudio } from "../../state/StudioContext";
 import { useCapabilityGate } from "../../state/deviceStatus";
+import { isSafeHref } from "../../lib/safeHref";
 import type { MarketplaceListing } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 import { BlockedReasonNote } from "../BlockedReasonNote";
@@ -338,14 +339,18 @@ function ListingCard({
           </span>
         )}
         {listing.docs ? (
-          <a
-            className="connector-card__link"
-            href={listing.docs}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            Docs
-          </a>
+          isSafeHref(listing.docs) ? (
+            <a
+              className="connector-card__link"
+              href={listing.docs}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Docs
+            </a>
+          ) : (
+            <span className="connector-card__link">Docs</span>
+          )
         ) : null}
       </div>
       {!installed && listing.installable && !gate.allowed ? (
