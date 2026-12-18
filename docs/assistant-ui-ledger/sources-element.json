@@ -1,8 +1,8 @@
 {
   "capability": "`sources` Element (and `elements-href` utility)",
   "group": "copy-in-elements",
-  "status": "Decision",
-  "file": null,
-  "delivered": null,
-  "notes": "Upstream source/citation badge Element issues external favicon requests; vendor only after stripping remote favicon fetches and protocol-allowlisting links (`http:`/`https:`)."
+  "status": "Adopted",
+  "file": "apps/studio/src/vendor/components/assistant/sources.tsx",
+  "delivered": "#1366",
+  "notes": "Vendored `Sources` element wired through `SourcePart` in `apps/studio/src/assistant/parts.tsx`: document sources keep the Studio `.source-chip` label, title, and filename tooltip; URL sources render as safe external links or non-clickable text for unsafe schemes, with local-first domain-initial icons. The trimmed `href.ts` keeps `safeHref` and `hostOf`, which block `javascript:`, `data:`, `vbscript:`, and other unsafe schemes (`href.test.ts`)."
 }
