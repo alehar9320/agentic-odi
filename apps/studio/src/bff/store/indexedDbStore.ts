@@ -13,6 +13,7 @@ import {
 } from "./migrations";
 import {
   MAX_CONVERSATION_TITLE,
+  assertWorkspaceSnapshotShape,
   byCreated,
   bySeq,
   type DrainLease,
@@ -566,6 +567,27 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
+    // Validate before touching anything, then clear+put in ONE transaction:
+    // a malformed snapshot (or a failing put) aborts the transaction and
+    // the previous workspace survives, instead of a committed clearAll
+    // followed by a throw.
+    assertWorkspaceSnapshotShape(snapshot);
+    // `put` throws synchronously for a value IndexedDB cannot clone, and that
+    // throw on its own does not abort the transaction the queued clears are
+    // part of. Check cloneability before the transaction opens, so the clears
+    // never run for a snapshot that cannot be stored.
+    for (const records of [
+      snapshot.jobs,
+      snapshot.steps,
+      snapshot.outcomes,
+      snapshot.evidence ?? [],
+      snapshot.observations,
+      snapshot.conversations,
+      snapshot.turns,
+      snapshot.score_snapshots ?? [],
+    ]) {
+      for (const record of records) structuredClone(record);
+    }
     return this.write(async () => {
       const activeConversationId = await this.getPreference("active_conversation_id");
       // Clear and refill in one transaction: clearing first in its own
@@ -591,43 +613,56 @@ export class IndexedDbLocalStore implements LocalStore {
       //: refill's error win.
       const done = tx.done;
       done.catch(() => undefined);
-      await Promise.all([
-        tx.objectStore("meta").clear(),
-        tx.objectStore("jobs").clear(),
-        tx.objectStore("steps").clear(),
-        tx.objectStore("outcomes").clear(),
-        tx.objectStore("evidence").clear(),
-        tx.objectStore("observations").clear(),
-        tx.objectStore("outbox").clear(),
-        tx.objectStore("conversations").clear(),
-        tx.objectStore("turns").clear(),
-        tx.objectStore("interview_drafts").clear(),
-        tx.objectStore("score_snapshots").clear(),
-      ]);
-      if (activeConversationId !== null) {
-        await tx.objectStore("meta").put({
-          key: "preference:active_conversation_id",
-          value: activeConversationId,
-        });
+      try {
+        await Promise.all([
+          tx.objectStore("meta").clear(),
+          tx.objectStore("jobs").clear(),
+          tx.objectStore("steps").clear(),
+          tx.objectStore("outcomes").clear(),
+          tx.objectStore("evidence").clear(),
+          tx.objectStore("observations").clear(),
+          tx.objectStore("outbox").clear(),
+          tx.objectStore("conversations").clear(),
+          tx.objectStore("turns").clear(),
+          tx.objectStore("interview_drafts").clear(),
+          tx.objectStore("score_snapshots").clear(),
+        ]);
+        if (activeConversationId !== null) {
+          await tx.objectStore("meta").put({
+            key: "preference:active_conversation_id",
+            value: activeConversationId,
+          });
+        }
+        await Promise.all([
+          ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
+          ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
+          ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
+          ...(snapshot.evidence ?? []).map((record) =>
+            tx.objectStore("evidence").put(record),
+          ),
+          ...snapshot.observations.map((observation) =>
+            tx.objectStore("observations").put(observation),
+          ),
+          ...snapshot.conversations.map((conversation) =>
+            tx.objectStore("conversations").put(conversation),
+          ),
+          ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
+          ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
+            tx.objectStore("score_snapshots").put(scoreSnapshot),
+          ),
+        ]);
+      } catch (error) {
+        // A throw from put itself (a value IndexedDB cannot clone) does not
+        // abort the transaction, so the clears already queued would commit and
+        // still wipe the workspace. Abort explicitly and let the old rows stand.
+        try {
+          tx.abort();
+        } catch {
+          // A failed request already aborted it; the old rows stand either way.
+        }
+        await done.catch(() => undefined);
+        throw error;
       }
-      await Promise.all([
-        ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
-        ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
-        ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
-        ...(snapshot.evidence ?? []).map((record) =>
-          tx.objectStore("evidence").put(record),
-        ),
-        ...snapshot.observations.map((observation) =>
-          tx.objectStore("observations").put(observation),
-        ),
-        ...snapshot.conversations.map((conversation) =>
-          tx.objectStore("conversations").put(conversation),
-        ),
-        ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
-        ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
-          tx.objectStore("score_snapshots").put(scoreSnapshot),
-        ),
-      ]);
       await done;
     });
   }
