@@ -408,7 +408,9 @@ export interface StudioContextValue {
   saveBrief: (brief: StudioBrief) => void;
   /** True while the first-run context conversation is open. Never a modal. */
   setupOpen: boolean;
-  openSetup: () => void;
+  /** Optional starter reference ID to pre-load when opening setup. */
+  pendingStarterReferenceId: string | null;
+  openSetup: (starterReferenceId?: string) => void;
   closeSetup: () => void;
   canvas: CanvasData | null;
   canvasLoading: boolean;
@@ -873,6 +875,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // The context conversation is never a gate. It opens from the stage, from a
   // hint once the studio has answered something, from /start, or from Settings.
   const [setupOpen, setSetupOpen] = useState(false);
+  /** Starter reference ID to pre-load when setup opens (from Hero or FirstRunWizard). */
+  const [pendingStarterReferenceId, setPendingStarterReferenceId] = useState<string | null>(null);
   const [offlineReplyFor, setOfflineReplyFor] = useState<string | null>(null);
   const [canvasState, setCanvasState] = useState<CanvasState>(() => {
     const cached = loadCanvasCache();
@@ -1626,7 +1630,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const openSetup = useCallback(() => {
+  const openSetup = useCallback((starterReferenceId?: string) => {
+    if (starterReferenceId) {
+      setPendingStarterReferenceId(starterReferenceId);
+    }
     // Setup is a full conversation, so it cannot open under a stage view; the
     // reverse direction is already handled by `openStageView`.
     regions.closeDetail();
@@ -1636,6 +1643,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const closeSetup = useCallback(() => {
     setSetupOpen(false);
+    setPendingStarterReferenceId(null);
   }, []);
 
   const pushNotice = useCallback((text: string) => {
@@ -3699,6 +3707,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      pendingStarterReferenceId,
       boardStoredLocally,
       llmHealth,
       probeRetry,
@@ -3842,6 +3851,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      pendingStarterReferenceId,
       llmHealth,
       probeRetry,
       models,
