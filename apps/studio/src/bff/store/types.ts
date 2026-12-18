@@ -1,5 +1,6 @@
 import type {
   Conversation,
+  MessageFeedback,
   ConversationTurn,
   Evidence,
   Job,
@@ -100,6 +101,9 @@ export interface InterviewDraft {
   updatedAt: string;
 }
 
+/** One verdict on one reply, as it sits in the store. */
+export type StoredFeedback = MessageFeedback;
+
 export type OutboxKind = "create" | "update" | "delete";
 export type OutboxEntity = "job" | "step" | "outcome" | "evidence";
 export type OutboxState =
@@ -153,6 +157,8 @@ export interface WorkspaceSnapshot {
   turns: StoredTurn[];
   /** Accepted score snapshots, oldest first. Optional so older exports import. */
   score_snapshots?: StoredScoreSnapshot[];
+  /** One verdict per reply. Optional so an export written before #414 imports. */
+  feedback?: StoredFeedback[];
 }
 
 /**
@@ -251,6 +257,9 @@ export interface LocalStore {
   getInterviewDraft(id: string): Promise<InterviewDraft | undefined>;
   putInterviewDraft(draft: InterviewDraft): Promise<void>;
   deleteInterviewDraft(id: string): Promise<void>;
+  listFeedback(): Promise<StoredFeedback[]>;
+  putFeedback(feedback: StoredFeedback): Promise<void>;
+  deleteFeedback(id: string): Promise<void>;
   /** Serialize every stored workspace record for export. */
   snapshot(): Promise<WorkspaceSnapshot>;
   /** Replace every stored workspace record with the imported snapshot. */
