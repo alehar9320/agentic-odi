@@ -420,7 +420,7 @@ function ComposerBody({
                 ? suggestion.fullText
                 : offline
                   ? "Model offline — type / for commands, or capture what you know…"
-                  : "What do you want to make happen?")
+                  : "Ask anything, or paste notes from a customer…")
             }
             aria-autocomplete="list"
             aria-haspopup="listbox"

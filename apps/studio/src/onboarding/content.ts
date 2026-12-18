@@ -39,10 +39,10 @@ export const STEPS: OnboardingStep[] = [
   {
     id: "welcome",
     label: "Welcome",
-    title: "What do you want to win?",
+    title: "Find what's worth building.",
     lead:
-      "You already have a sense of the opportunity. The studio helps you test it — " +
-      "against customers, the business, and what you can actually do next.",
+      "Bring customer notes, a rough idea, or a roadmap. Studio helps you see " +
+      "what matters most to people before you commit to building it.",
   },
   {
     id: "goal",

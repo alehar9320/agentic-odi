@@ -109,7 +109,7 @@ describe("ChatStage", () => {
     // The stage is there, but the invitation is not — a reload with a thread
     // must never paint home and then swap it out.
     expect(container.querySelector(".chat--empty")).not.toBeNull();
-    expect(screen.queryByRole("heading", { name: /what do you want to win/i })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /find what's worth building/i })).toBeNull();
     expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 
@@ -144,7 +144,7 @@ describe("ChatStage", () => {
     );
 
     expect(
-      screen.getByRole("heading", { name: /what do you want to win/i }),
+      screen.getByRole("heading", { name: /find what's worth building/i }),
     ).toBeInTheDocument();
     const note = container.querySelector(".chat__restore-note");
     expect(note).toHaveTextContent("could not be reopened");
