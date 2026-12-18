@@ -143,17 +143,19 @@ export function ConnectionsSection({
           const tone =
             capability.status === "available"
               ? "ok"
-              : isSidecarOptional
+              : capability.status === "unknown" || isSidecarOptional
                 ? "unknown"
                 : "warn";
           const statusLabel =
             capability.status === "available"
               ? "available"
-              : capability.status === "unknown"
-                ? "configured, not checked"
-                : isSidecarOptional
-                  ? "optional (local service)"
-                  : "unavailable";
+              : capability.status === "downloadable"
+                ? "needs setup"
+                : capability.status === "unknown"
+                  ? "configured, not checked"
+                  : isSidecarOptional
+                    ? "optional (local service)"
+                    : "unavailable";
           return (
             <li key={capability.id}>
               <StatusDot tone={tone} />

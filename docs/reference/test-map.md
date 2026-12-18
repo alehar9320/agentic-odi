@@ -217,6 +217,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/catalog.test.ts` | A studio with no model chosen is the product working: the turn is carried |
 | `apps/studio/src/banners/store.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
+| `apps/studio/src/bff/capabilities/browserModel.test.ts` | Chromium exposes `LanguageModel` as a Web IDL interface object: it is a |
+| `apps/studio/src/bff/capabilities/catalog.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | — |
@@ -617,6 +619,7 @@ isolation, and coverage rules stay in
 | `tests/test_underserved_threshold_parity.py` | The boundary between "served" and "underserved" is one number, not two. |
 | `tests/test_worker_build_route.py` | `/api/build` tells a support thread which release the hosted Studio runs. |
 | `tests/test_worker_capabilities_route.py` | `/api/capabilities` states its method, like the two routes beside it. |
+| `tests/test_worker_capability_catalog.py` | The Worker and the SPA must share one capability catalog (#801). |
 | `tests/test_worker_csp_rationale.py` | The one relaxed CSP directive carries a recorded reason, and stays the only one. |
 | `tests/test_worker_deploy_route.py` | `/api/deploy` tells a probe which commit and which bundle this artifact is. |
 | `tests/test_worker_error_origin.py` | Every Worker-generated failure says so with `origin: "proxy"`. |

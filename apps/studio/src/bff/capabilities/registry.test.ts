@@ -121,7 +121,31 @@ describe("CapabilityRegistry", () => {
     // Configuration is not evidence that a model answers: the honest answer is
     // "configured, not checked", never "available".
     expect(byId["endpoint-model"].status).toBe("unknown");
-    expect(byId["endpoint-model"].label).toBe("Configured");
+    // The label comes from the shared catalog, not a second copy here.
+    expect(byId["endpoint-model"].label).toBe("Configured model endpoint");
+  });
+
+  it("reports a downloadable browser model as downloadable, not available", async () => {
+    // Chromium's `LanguageModel` is a class with a static `availability()`, so
+    // its runtime `typeof` is "function". A guard that only accepted objects
+    // reported every real model as unavailable.
+    class FakeLanguageModel {
+      static availability() {
+        return "downloadable";
+      }
+    }
+    vi.stubGlobal("LanguageModel", FakeLanguageModel);
+
+    const statuses = await capabilityRegistry.statuses({
+      base_url: "http://localhost:8001/v1",
+      api_key: "local",
+      model_name: "local-tools-model",
+      mcp_url: "http://localhost:8000/mcp",
+      theme: "dark",
+    });
+    const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
+    expect(byId["browser-model"].status).toBe("downloadable");
+    expect(byId["browser-model"].reason).toBeTruthy();
   });
 
   it("reports a configured private-network endpoint the same way", async () => {
