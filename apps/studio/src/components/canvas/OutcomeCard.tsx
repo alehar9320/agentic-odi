@@ -190,7 +190,9 @@ export function OutcomeCard({
     >
       <header className="card__head">
         {detail ? (
-          <span className="card__id">{outcomeId}</span>
+          <span className="card__id" title={outcomeId}>
+            {outcomeId}
+          </span>
         ) : null}
         <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
         {showConfidence && (
@@ -227,16 +229,6 @@ export function OutcomeCard({
       </p>
 
       <p className="card__advances">{formatAdvances(outcome)}</p>
-      <DetailBlock eyebrow="Impact">
-        <p className="card__meta">
-          Importance <b>{outcome.importance ?? "—"}</b>
-          <span aria-hidden="true"> · </span>
-          Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
-          <span aria-hidden="true"> · </span>
-          Opportunity <b>{formatOpportunityScore(opp)}</b>
-        </p>
-
-      </DetailBlock>
 
       {latestNote ? (
         <p className="card__meta" data-testid="outcome-note">

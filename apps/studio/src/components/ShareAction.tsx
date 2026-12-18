@@ -31,7 +31,7 @@ export function ShareAction() {
     <div className="share-action">
       <button
         type="button"
-        className="studio-button"
+        className="landscape__action"
         disabled={disabled}
         aria-disabled={disabled}
         title={reason ?? "Create a read-only link to this landscape"}
