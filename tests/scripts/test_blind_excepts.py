@@ -56,7 +56,6 @@ ALLOWED: dict[str, str] = {
     "apps/cli/src/agentic_odi_cli/chat.py::ChatSession._call_tool#1": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py::ChatSession.ask#1": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/chat.py::_run_chat#1": "reviewed 2026-11-16; optional context",
-    "apps/cli/src/agentic_odi_cli/cli.py::_startup_auto_update#1": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/cli.py::store_cmd#1": "surfaced verbatim, it is the point",
     "apps/cli/src/agentic_odi_cli/cli.py::update_cmd#1": "reviewed 2026-11-16; optional context",
     "apps/cli/src/agentic_odi_cli/connectors.py::_health_table#1": "one broken connector must not hide the rest",

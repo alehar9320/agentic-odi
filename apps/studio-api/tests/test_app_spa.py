@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+from agentic_odi_core.errors import ConfigurationError
 from agentic_odi_core.messages import CAPABILITIES
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_studio_api import app as app_module
@@ -63,6 +65,29 @@ def test_spa_fallback_can_be_disabled(monkeypatch, tmp_path) -> None:
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
+
+
+def test_spa_fallback_treats_zero_as_off(monkeypatch, tmp_path) -> None:
+    """``AGENTIC_ODI_DISABLE_SPA=0`` means the SPA is served, not disabled."""
+    (tmp_path / "index.html").write_text("<html>studio</html>")
+    monkeypatch.setattr(app_module, "SPA_DIST", tmp_path)
+    monkeypatch.setenv("AGENTIC_ODI_DISABLE_SPA", "0")
+
+    response = _client().get("/some/deep/route")
+
+    assert response.status_code == 200
+    assert response.text == "<html>studio</html>"
+
+
+def test_a_malformed_disable_spa_names_the_variable(monkeypatch, tmp_path) -> None:
+    (tmp_path / "index.html").write_text("<html>studio</html>")
+    monkeypatch.setattr(app_module, "SPA_DIST", tmp_path)
+    monkeypatch.setenv("AGENTIC_ODI_DISABLE_SPA", "maybe")
+
+    with pytest.raises(ConfigurationError) as exc_info:
+        _client()
+
+    assert "AGENTIC_ODI_DISABLE_SPA" in str(exc_info.value)
 
 
 def test_spa_assets_are_mounted(monkeypatch, tmp_path) -> None:

@@ -65,7 +65,9 @@ with:
 
 - `odi update` — explicit check and update
 - `--no-update` flag — skip auto-update for this run
-- `AGENTIC_ODI_NO_UPDATE=1` — disable auto-update globally
+- `AGENTIC_ODI_NO_UPDATE=1` — disable auto-update globally. It accepts
+  `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off`, so a bare `=0` leaves
+  updates on; any other value is reported once and never read as "updates off".
 
 When running from a non-frozen source install, auto-update is suppressed
 automatically.
