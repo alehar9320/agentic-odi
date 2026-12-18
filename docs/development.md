@@ -660,9 +660,11 @@ npm --prefix apps/studio run test:e2e:visual  # the opt-in screenshot contract
 npm --prefix apps/studio run test:e2e:ui      # the Playwright UI
 ```
 
-The first run needs the browser once:
+The default frontend install leaves out Chromatic, Playwright and the Tauri
+CLI. Install them, and the browser, when running the e2e or visual suites:
 
 ```bash
+npm --prefix apps/studio run install:test-tooling
 npx --prefix apps/studio playwright install chromium
 ```
 
