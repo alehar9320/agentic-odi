@@ -64,6 +64,7 @@ const harness = vi.hoisted(() => ({
     closePanel: vi.fn(),
     focusSubject: vi.fn(),
     openPanel: vi.fn(),
+    openDetail: vi.fn(),
   },
 }));
 
@@ -80,6 +81,7 @@ describe("SegmentBoard", () => {
     harness.state.refreshSegments.mockClear();
     harness.state.focusSubject.mockClear();
     harness.state.openPanel.mockClear();
+    harness.state.openDetail.mockClear();
     harness.state.sendMessage.mockClear();
     harness.state.closePanel.mockClear();
   });
@@ -181,7 +183,10 @@ describe("SegmentBoard", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Open O-2:/ }));
 
     expect(harness.state.focusSubject).toHaveBeenCalledWith("outcome", "O-2");
-    expect(harness.state.openPanel).toHaveBeenCalledWith("landscape");
+    expect(harness.state.openDetail).toHaveBeenCalledWith("landscape", {
+      kind: "outcome",
+      id: expect.any(String),
+    });
   });
 
   it("focuses a member outcome with the keyboard, exactly once", () => {

@@ -89,6 +89,11 @@ describe("ChatStage", () => {
     harness.state.brief = null;
     harness.state.canvas = null;
     harness.state.hostPolicyReason = null;
+    vi.mocked(harness.state.saveBrief).mockClear();
+    vi.mocked(harness.state.deleteEvidence).mockClear();
+    vi.mocked(harness.state.deleteOutcome).mockClear();
+    vi.mocked(harness.state.deleteStep).mockClear();
+    vi.mocked(harness.state.deleteJob).mockClear();
     vi.restoreAllMocks();
   });
 
@@ -638,6 +643,99 @@ describe("ChatStage", () => {
       const { container } = renderWithTurn();
 
       expect(container.querySelector(".mainstage__provenance")).toBeNull();
+    });
+  });
+
+  describe("starter reference strip (#1394)", () => {
+    function renderWithStarterReference() {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        job_statement: "Get invoices out the door",
+        starter_reference: {
+          id: "REF-yc-rfs-winter-2027",
+          title: "YC RFS · Winter 2027",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      };
+      return render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+    }
+
+    it("renders the strip with the reference title, source link, and both actions", () => {
+      renderWithStarterReference();
+
+      const strip = document.querySelector(".mainstage__starter-reference");
+      expect(strip).not.toBeNull();
+      expect(strip?.textContent).toContain("Starter reference");
+      expect(strip?.textContent).toContain("YC RFS · Winter 2027");
+      expect(screen.getByRole("button", { name: "Try another reference" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Start with my own context" })).toBeInTheDocument();
+      const link = strip?.querySelector("a");
+      expect(link?.getAttribute("href")).toBe("https://www.ycombinator.com/rfs");
+      expect(link?.getAttribute("target")).toBe("_blank");
+      expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    });
+
+    it("hides the strip when the brief has no starter_reference", () => {
+      harness.state.brief = { product_name: "Invoice sweep" };
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
+    });
+
+    it("hides the strip when there is no brief at all", () => {
+      harness.state.brief = null;
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
+    });
+
+    it("'Start with my own context' clears starter_reference and opens setup", async () => {
+      renderWithStarterReference();
+
+      const button = screen.getByRole("button", { name: "Start with my own context" });
+      fireEvent.click(button);
+
+      await waitFor(() =>
+        expect(vi.mocked(harness.state.saveBrief)).toHaveBeenCalledWith(
+          expect.objectContaining({ starter_reference: undefined }),
+        ),
+      );
+      expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
+    });
+
+    it("'Try another reference' opens setup", async () => {
+      renderWithStarterReference();
+
+      const button = screen.getByRole("button", { name: "Try another reference" });
+      fireEvent.click(button);
+
+      expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -41,20 +41,15 @@ export function isSampleId(kind: SampleRecordKind, id: string): boolean {
   return SAMPLE_IDS[kind].has(id);
 }
 
-/**
- * True when an id matches the deterministic starter reference pattern.
- * Starter reference IDs are prefixed with `REF-<slug>-` where slug identifies
- * the reference (e.g., "YC-RFS-WINTER-2027"). This ensures no user-created
- * record (e.g., JOB-1, O-1, E-MINE) can ever match.
- */
+/** True when an id names a starter record — either the tour's `SAMPLE-*`
+ * records or a starter reference's `REF-<slug>-*` records. A record a person
+ * made (e.g. `JOB-1`, `O-1`) can never match. */
 export function isStarterRecordId(id: string): boolean {
-  return /^REF-[A-Z0-9-]+-/.test(id);
+  return id.startsWith("SAMPLE-") || id.startsWith("REF-");
 }
 
-/**
- * The starter reference records a canvas holds. Anything else is left alone.
- * Matches both SAMPLE-* and REF-* IDs across all record kinds.
- */
+/** The starter records a canvas holds — both `SAMPLE-*` tour records and
+ * `REF-<slug>-*` starter-reference records. Anything else is left alone. */
 export function starterRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
   if (!canvas) {
     return [];
@@ -65,7 +60,7 @@ export function starterRecordsIn(canvas: CanvasData | null | undefined): SampleR
     items: Array<{ id?: string }> | undefined,
   ) => {
     for (const item of items ?? []) {
-      if (item.id && (isSampleId(kind, item.id) || isStarterRecordId(item.id))) {
+      if (item.id && isStarterRecordId(item.id)) {
         records.push({ kind, id: item.id });
       }
     }

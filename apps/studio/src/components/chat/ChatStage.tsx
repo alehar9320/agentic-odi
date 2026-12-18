@@ -18,6 +18,11 @@ import {
 } from "../../lib/commands";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
+import {
+  planSampleRemoval,
+  removeSampleRecords,
+  starterRecordsIn,
+} from "../../onboarding/sampleCleanup";
 import type { WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
@@ -32,11 +37,6 @@ import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
 import { registerCommandRunner } from "../../lib/composerFocus";
-import {
-  planSampleRemoval,
-  removeSampleRecords,
-  starterRecordsIn,
-} from "../../onboarding/sampleCleanup";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
