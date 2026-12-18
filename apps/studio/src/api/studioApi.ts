@@ -1509,12 +1509,17 @@ export function promoteEvidence(
     name?: string;
     importance?: number;
     satisfaction?: number;
+    force?: boolean;
     mcp_url: string;
   },
-): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>(
-    `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
-    payload,
+): Promise<{ ok: boolean; result: Job | Outcome }> {
+  return queuedWrite(
+    () =>
+      postJson<{ ok: boolean; result: Job | Outcome }>(
+        `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
+        payload,
+      ),
+    (bff) => bff.data.promoteEvidence(evidenceId, payload),
   );
 }
 
