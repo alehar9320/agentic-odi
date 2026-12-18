@@ -1484,10 +1484,14 @@ describe("OpportunityLandscape review fixes", () => {
 
 describe("OpportunityLandscape score explanation trigger (#499)", () => {
   beforeEach(() => {
-    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+    // A stored canvas, not the seed board: seed rows carry no explain trigger.
+    harness.state.canvasState = {
+      kind: "ready",
+      data: { ...mockCanvasData, source: "store" },
+    } as unknown as CanvasState;
   });
 
-  it("opens the explanation from the table score cell", async () => {
+  it("opens the read-only explanation from the table score cell", async () => {
     render(<OpportunityLandscape />);
     fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
@@ -1495,5 +1499,28 @@ describe("OpportunityLandscape score explanation trigger (#499)", () => {
     fireEvent.click(trigger);
 
     expect(await screen.findByText(/not a probability/i)).toBeInTheDocument();
+    // The explain path is read-only (#499): no editor, no write on open.
+    expect(screen.queryByRole("button", { name: "Save scores" })).toBeNull();
+    expect(screen.queryByLabelText("Importance slider")).toBeNull();
+    expect(harness.state.updateOutcome).not.toHaveBeenCalled();
+  });
+
+  it("keeps Enter on the score cell from selecting the row", () => {
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    const trigger = screen.getByRole("button", { name: /Explain score 16/i });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+
+    expect(trigger.closest("tr")?.getAttribute("aria-selected")).not.toBe("true");
+  });
+
+  it("gives a seed row a plain score, like the card badge", () => {
+    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByText("📋 Table View"));
+
+    expect(screen.queryByRole("button", { name: /Explain score/i })).toBeNull();
+    expect(screen.getByText("16.0")).toBeInTheDocument();
   });
 });
