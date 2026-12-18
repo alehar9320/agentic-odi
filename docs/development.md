@@ -255,6 +255,23 @@ so that workflow is the only thing that keeps
   - If CI fails on formatting, run `uv run ruff format .` locally, commit the
     changes, and push again.
 
+## Pinned GitHub Actions
+
+Every external Action in `.github/workflows/` and `.github/actions/` is pinned
+to a full commit SHA with its version in a trailing comment
+(`actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7`), because a
+moved upstream tag would otherwise change the code that runs with this
+repository's token. Local Actions stay referenced by path.
+
+A ref-driven action reads its version from that `@ref`: a
+`dtolnay/rust-toolchain` pin therefore also passes `toolchain: stable` and
+names a commit on the action's default branch, because commits outside that
+branch can be garbage-collected upstream. `dependabot.yml` keeps the
+`github-actions` entry for `/` plus one per composite action directory, and
+`tests/scripts/test_workflow_action_pins.py` rejects a mutable reference, a
+missing tag comment, a ref-driven pin without its input, or an uncovered
+directory.
+
 ## Pre-commit hooks
 
 To run the checks automatically before each commit:

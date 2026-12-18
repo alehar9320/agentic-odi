@@ -610,6 +610,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_verify_ci_parity.py` | `scripts/verify.py` |
 | `tests/scripts/test_verify_hosted_first_run.py` | — no direct source pair |
 | `tests/scripts/test_version_sync.py` | `apps/cli/src/agentic_odi_cli/_build_info.py`<br>`scripts/check_version_parity.py` |
+| `tests/scripts/test_workflow_action_pins.py` | — no direct source pair |
 | `tests/scripts/test_workflow_triggers.py` | — no direct source pair |
 | `tests/test_adr_index.py` | — no direct source pair |
 | `tests/test_architecture.py` | — no direct source pair |
