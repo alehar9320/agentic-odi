@@ -23,7 +23,7 @@ import {
   removeSampleRecords,
   starterRecordsIn,
 } from "../../onboarding/sampleCleanup";
-import type { StudioBrief, WorkspacePanelId } from "../../types";
+import type { WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
 import { BlockedReasonNote } from "../BlockedReasonNote";
@@ -97,42 +97,6 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   );
 }
 
-/**
- * Reference-mode strip shown when the inquiry began from a starter reference.
- * Names the source so the person always knows they are in reference mode, and
- * offers one-click paths to switch references or start fresh with their own
- * context. Only rendered when `brief?.starter_reference` is set.
- */
-function StarterReferenceStrip({
-  starterReference,
-  onTryAnother,
-  onStartOwn,
-}: {
-  starterReference: NonNullable<StudioBrief["starter_reference"]>;
-  onTryAnother: () => void;
-  onStartOwn: () => void;
-}) {
-  return (
-    <div className="mainstage__starter-reference" role="region" aria-label="Starter reference">
-      <span className="mainstage__provenance">Starter reference</span>
-      <a
-        href={starterReference.source_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mainstage__starter-link"
-      >
-        {starterReference.title}
-      </a>
-      <button type="button" className="quiet-action" onClick={onTryAnother}>
-        Try another reference
-      </button>
-      <button type="button" className="quiet-action" onClick={onStartOwn}>
-        Start with my own context
-      </button>
-    </div>
-  );
-}
-
 export function ChatStage({
   onClearWorkspace,
 }: {
@@ -155,12 +119,12 @@ export function ChatStage({
     mcpReachable,
     llmHealth,
     hostPolicyReason,
-    importInterview,
     deleteEvidence,
     deleteOutcome,
     deleteStep,
     deleteJob,
     saveBrief,
+    importInterview,
   } = useStudio();
   const aui = useAui();
   // Guards a double-run: a second `/interview` while the first is in flight
@@ -173,6 +137,41 @@ export function ChatStage({
   const provenance = canvasStatus(canvas);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // Reference mode: the brief names the starter reference being explored.
+  const starterReference = brief?.starter_reference;
+
+  async function handleStartOwnContext() {
+    // Remove starter reference records (REF-*) and sample records (SAMPLE-*)
+    const records = planSampleRemoval(starterRecordsIn(canvas));
+    if (records.length) {
+      try {
+        await removeSampleRecords(records, {
+          deleteEvidence,
+          deleteOutcome,
+          deleteStep,
+          deleteJob,
+        });
+      } catch {
+        // Cleanup failed but we still transition; a failed cleanup must not trap the person.
+      }
+    }
+    // Clear starter_reference from brief and save
+    if (brief && starterReference) {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { starter_reference: _starterReference, ...briefWithoutStarter } = brief;
+      saveBrief(briefWithoutStarter);
+    }
+    // Open IntroConversation directly on question 1 (own-context mode)
+    closePanel();
+    openSetup();
+  }
+
+  function handleTryAnotherReference() {
+    // Reopen IntroConversation at the StarterReferencePicker
+    closePanel();
+    openSetup();
+  }
 
   async function importFromComposer() {
     if (importing.current) {
@@ -336,33 +335,6 @@ export function ChatStage({
     <BlockedReasonNote capability="endpoint-model" />
   ) : null;
 
-  // Starter-reference strip handlers, only relevant when the brief came from
-  // a starter reference (#1394).
-  const showStarterStrip = Boolean(brief?.starter_reference);
-  const onTryAnotherReference = () => {
-    openSetup();
-  };
-  const onStartOwnContext = async () => {
-    if (!brief) {
-      return;
-    }
-    // Remove only starter-reference and sample records; user records survive.
-    const records = starterRecordsIn(canvas);
-    if (records.length) {
-      try {
-        await removeSampleRecords(
-          planSampleRemoval(records),
-          { deleteEvidence, deleteOutcome, deleteStep, deleteJob },
-        );
-      } catch {
-        // A failed cleanup must not trap the person; continue to own context.
-      }
-    }
-    // Clear the starter-reference marker so the strip no longer shows.
-    saveBrief({ ...brief, starter_reference: undefined });
-    openSetup();
-  };
-
   const auraBackdrop = (
     <div className="chat__aura" aria-hidden="true">
       <div className="chat__aura-orb chat__aura-orb--indigo" />
@@ -413,6 +385,43 @@ export function ChatStage({
           {/* Outside the viewport, so the toolbar is never clipped by the scroll
               frame; absent on the empty stage because there is nothing to quote. */}
           <SelectionToolbar />
+          {starterReference ? (
+            <div
+              className="mainstage__reference-strip"
+              role="status"
+              aria-live="polite"
+              aria-label="Reference mode"
+            >
+              <div className="mainstage__reference-info">
+                <span className="mainstage__reference-badge">Reference</span>
+                <span className="mainstage__reference-title">{starterReference.title}</span>
+                <a
+                  className="mainstage__reference-source"
+                  href={starterReference.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {starterReference.source_label}
+                </a>
+              </div>
+              <div className="mainstage__reference-actions">
+                <button
+                  type="button"
+                  className="quiet-action"
+                  onClick={handleTryAnotherReference}
+                >
+                  Try another reference
+                </button>
+                <button
+                  type="button"
+                  className="quiet-action"
+                  onClick={handleStartOwnContext}
+                >
+                  Start with my own context
+                </button>
+              </div>
+            </div>
+          ) : null}
           <header className="mainstage__bar">
             <h2 className="mainstage__title">
               {brief?.product_name || brief?.job_statement || "This conversation"}
@@ -439,13 +448,6 @@ export function ChatStage({
               </button>
             </div>
           </header>
-          {showStarterStrip && brief?.starter_reference && (
-            <StarterReferenceStrip
-              starterReference={brief.starter_reference}
-              onTryAnother={onTryAnotherReference}
-              onStartOwn={onStartOwnContext}
-            />
-          )}
           {searchOpen ? (
             <ConversationSearchBar
               onClose={() => {
