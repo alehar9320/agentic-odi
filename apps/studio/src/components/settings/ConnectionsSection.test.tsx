@@ -109,6 +109,26 @@ describe("ConnectionsSection", () => {
     );
   });
 
+  it("shows the host-policy refusal verbatim on the endpoint-model row (#1295), not the generic sentence", () => {
+    renderSection({
+      capabilities: [
+        {
+          id: "endpoint-model",
+          label: "Configured",
+          description: "Calls the model endpoint you configured in Settings directly.",
+          status: "unavailable",
+          reason:
+            "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+        },
+      ],
+    });
+
+    const row = screen.getByText("Configured").closest("li");
+    expect(row).toHaveTextContent("This hosted page can only call approved model providers.");
+    expect(row).toHaveTextContent("https://example-llm.invalid isn't one of them.");
+    expect(row).not.toHaveTextContent("No model endpoint is reachable");
+  });
+
   it("shows the connector list failure with a retry instead of an empty list", () => {
     const refreshConnectors = vi.fn().mockResolvedValue(undefined);
     renderSection({ connectors: [], connectorsError: connectorError, refreshConnectors });

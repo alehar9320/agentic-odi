@@ -301,3 +301,45 @@ describe("CustomizePage blocked install", () => {
     expect(screen.queryByText(/optional local-service add-on/)).toBeNull();
   });
 });
+
+describe("CustomizePage capability-derived tabs (#517)", () => {
+  it("disables the invented MCP tab when the sidecar capability is unavailable", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        marketplace: { listings: [], areas: {}, cached: false, types: undefined },
+        capabilities: [
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "unavailable",
+          },
+        ],
+      }),
+    );
+    render(<CustomizePage />);
+
+    const tab = await screen.findByRole("tab", { name: /MCP servers/i });
+    expect(tab).toBeDisabled();
+  });
+
+  it("enables the MCP tab only when the sidecar capability is available", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        marketplace: { listings: [], areas: {}, cached: false, types: undefined },
+        capabilities: [
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "available",
+          },
+        ],
+      }),
+    );
+    render(<CustomizePage />);
+
+    const tab = await screen.findByRole("tab", { name: /MCP servers/i });
+    expect(tab).not.toBeDisabled();
+  });
+});
