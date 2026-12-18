@@ -740,3 +740,47 @@ describe("PR outcome score honesty", () => {
     expect(formatOpportunityScore(undefined)).toBe(UNSCORED_LABEL);
   });
 });
+
+describe("explainOpportunityScore mirrors the core algebra (#499)", () => {
+  it("explains the underserved regime with the core's keys", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    const explained = explainOpportunityScore(8.6, 4.9);
+    expect(explained.gap).toBeCloseTo(3.7, 4);
+    expect(explained.score).toBeCloseTo(12.3, 4);
+    expect(explained.threshold).toBe(10);
+    expect(explained.underserved).toBe(true);
+    expect(explained.min_score).toBe(1);
+    expect(explained.max_score).toBe(19);
+  });
+
+  it("reports absent inputs instead of inventing zeros", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    const explained = explainOpportunityScore(null, 4.9);
+    expect(explained.gap).toBeNull();
+    expect(explained.score).toBeNull();
+    expect(explained.underserved).toBe(false);
+  });
+
+  it("gives the served regime a zero gap and the importance as the score", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    const explained = explainOpportunityScore(8, 9);
+    expect(explained.gap).toBe(0);
+    expect(explained.score).toBe(8);
+    expect(explained.underserved).toBe(false);
+  });
+
+  it("computes both threshold crossings", async () => {
+    const { importanceForThreshold, satisfactionAtThreshold } = await import("./odi");
+    expect(satisfactionAtThreshold(8.6)).toBeCloseTo(7.2, 4);
+    expect(importanceForThreshold(4.9)).toBeCloseTo(7.45, 4);
+  });
+
+  it("puts the crossing at the threshold once satisfaction is above it", async () => {
+    const { importanceForThreshold, opportunityScore } = await import("./odi");
+    // Satisfaction 12 already serves the outcome: the score is the importance,
+    // so it crosses 10 at importance 10 — not at the gap-regime midpoint 11.
+    expect(importanceForThreshold(12)).toBe(10);
+    expect(opportunityScore(9.9, 12)).toBeLessThanOrEqual(10);
+    expect(opportunityScore(10.1, 12)).toBeGreaterThan(10);
+  });
+});

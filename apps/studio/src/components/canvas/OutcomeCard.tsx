@@ -56,6 +56,9 @@ export function OutcomeCard({
   // The score panel is the one place the arithmetic and its two inputs are seen
   // together, so the card opens it rather than growing a second edit surface.
   const [scorePopoverOpen, setScorePopoverOpen] = useState(startEditing);
+  // The badge opens the read-only explanation (#499); Adjust scores opens
+  // the editable panel (#500). They never share one open flag.
+  const [explainOpen, setExplainOpen] = useState(false);
   const [thesisOpen, setThesisOpen] = useState(false);
   const [rationale, setRationale] = useState("");
   // The reason recorded with the most recent accepted score change. It is
@@ -192,7 +195,21 @@ export function OutcomeCard({
         {detail ? (
           <span className="card__id">{outcomeId}</span>
         ) : null}
-        <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+        {outcome.id && !sample && scored ? (
+          <button
+            type="button"
+            className={`badge badge--${pill.variant} badge--button`}
+            aria-haspopup="dialog"
+            aria-expanded={explainOpen}
+            aria-controls="score-popover"
+            aria-label={`Explain score ${formatOpportunityScore(outcome.opportunity_score)} for ${statement}`}
+            onClick={() => setExplainOpen((prev) => !prev)}
+          >
+            {pill.label}
+          </button>
+        ) : (
+          <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+        )}
         {showConfidence && (
           <button
             type="button"
@@ -329,8 +346,21 @@ export function OutcomeCard({
         </div>
       )}
 
+      {explainOpen && outcome.id ? (
+        <ScorePopover
+          outcome={outcome}
+          evidenceCount={linkedEvidence.length}
+          readOnly
+          onClose={() => setExplainOpen(false)}
+        />
+      ) : null}
+
       {scorePopoverOpen && outcome.id ? (
-        <ScorePopover outcome={outcome} onClose={() => setScorePopoverOpen(false)} />
+        <ScorePopover
+          outcome={outcome}
+          evidenceCount={linkedEvidence.length}
+          onClose={() => setScorePopoverOpen(false)}
+        />
       ) : null}
 
       <div className="card__actions">

@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react";
 
 import {
+  confidenceClass,
+  explainOpportunityScore,
   formatOpportunityScore,
+  importanceForThreshold,
+  isUnderserved,
   opportunityScore,
+  satisfactionAtThreshold,
   scoreMismatch,
-  UNDERSERVED_THRESHOLD,
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import type { Outcome } from "../../types";
@@ -15,6 +19,32 @@ const MAX_SCORE = 10;
 
 function clampScore(value: number): number {
   return Math.min(Math.max(value, MIN_SCORE), MAX_SCORE);
+}
+
+/** A crossing point at the precision the arithmetic carries, trimmed: 7.2
+ * stays "7.2" while a true 7.45 is not rounded into a false 7.5. */
+function fmtCrossing(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
+/** The one "what moves it" sentence, true in both regimes and at the edges:
+ * a served score must not be told it "stays above" the line, and a crossing
+ * outside the 1–10 input range must not be named as if it were reachable. */
+function movesText(importance: number, satisfaction: number, threshold: number): string {
+  if (importance > satisfaction) {
+    const crossing = satisfactionAtThreshold(importance);
+    if (crossing < MIN_SCORE) {
+      return `+2 per importance point, −1 per satisfaction point. At this importance the score cannot cross ${threshold} for satisfaction between 1 and 10.`;
+    }
+    const score = opportunityScore(importance, satisfaction);
+    return score > threshold
+      ? `+2 per importance point, −1 per satisfaction point. It stays above ${threshold} until satisfaction reaches ${fmtCrossing(crossing)}.`
+      : `+2 per importance point, −1 per satisfaction point. It crosses ${threshold} if satisfaction falls below ${fmtCrossing(crossing)}.`;
+  }
+  if (satisfaction >= threshold) {
+    return `+1 per importance point; satisfaction does not move it while satisfaction stays above importance. Importance alone reaches at most ${threshold} here, so the score cannot cross ${threshold}.`;
+  }
+  return `+1 per importance point; satisfaction does not move it while satisfaction stays above importance. It crosses ${threshold} when importance rises above ${fmtCrossing(importanceForThreshold(satisfaction))}.`;
 }
 
 /** The stored score and the two inputs it was made from — what the record says,
@@ -35,7 +65,20 @@ interface StoredScore {
  * the server returned. A stored score that no longer matches its own inputs is
  * reported, never silently repaired.
  */
-export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: () => void }) {
+export function ScorePopover({
+  outcome,
+  onClose,
+  evidenceCount,
+  readOnly = false,
+}: {
+  outcome: Outcome;
+  onClose: () => void;
+  evidenceCount?: number;
+  /** #499: the explain trigger (card badge, table cell) opens a read-only
+   * panel — no sliders, no save, no PATCH. Editing stays behind the #500
+   * entry points (Adjust scores, Score me). */
+  readOnly?: boolean;
+}) {
   const { updateOutcome } = useStudio();
 
   const [stored, setStored] = useState<StoredScore>({
@@ -48,22 +91,33 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const computed = useMemo(
-    () => opportunityScore(importance, satisfaction),
+  const explanation = useMemo(
+    () => explainOpportunityScore(importance, satisfaction),
     [importance, satisfaction],
   );
-  const gap = useMemo(() => Math.max(importance - satisfaction, 0), [importance, satisfaction]);
-  const underserved = computed > UNDERSERVED_THRESHOLD;
   // The record's own consistency, evaluated from the record's inputs — so the
   // notice is stable while the person drags, and clears only when a save lands.
   const mismatch = scoreMismatch(stored.score, stored.importance, stored.satisfaction);
+
+  // Read-only display reads the record itself: absent inputs stay absent
+  // (never the editor's default 5), and the verdict is the stored score's,
+  // so the panel cannot disagree with the badge that opened it.
+  const displayImportance = readOnly ? (outcome.importance ?? null) : importance;
+  const displaySatisfaction = readOnly ? (outcome.satisfaction ?? null) : satisfaction;
+  const displayExplanation = useMemo(
+    () => explainOpportunityScore(displayImportance, displaySatisfaction),
+    [displayImportance, displaySatisfaction],
+  );
+  const displayUnderserved = readOnly
+    ? isUnderserved(stored.score)
+    : displayExplanation.underserved;
 
   const outcomeId = outcome.id ?? "";
   const changed = importance !== stored.importance || satisfaction !== stored.satisfaction;
   const canSave = Boolean(outcomeId) && changed && !saving;
 
   async function save() {
-    if (!outcomeId || saving) {
+    if (readOnly || !outcomeId || saving) {
       return;
     }
     setSaving(true);
@@ -97,76 +151,113 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
       }}
       title={outcome.statement ?? "Untitled outcome"}
       footer={
-        <>
-          <button type="button" className="quiet-action" onClick={onClose} disabled={saving}>
-            Cancel
+        readOnly ? (
+          <button type="button" className="quiet-action" onClick={onClose}>
+            Close
           </button>
-          <button type="button" className="button button--ghost" onClick={save} disabled={!canSave}>
-            {saving ? "Saving…" : "Save scores"}
-          </button>
-        </>
+        ) : (
+          <>
+            <button type="button" className="quiet-action" onClick={onClose} disabled={saving}>
+              Cancel
+            </button>
+            <button type="button" className="button button--ghost" onClick={save} disabled={!canSave}>
+              {saving ? "Saving…" : "Save scores"}
+            </button>
+          </>
+        )
       }
     >
-      <div className="score-popover">
+      <div className="score-popover" id="score-popover">
         <p className="score-popover__id">{outcomeId}</p>
 
-        <div className="score-popover__assumptions">
-          <div className="score-popover__assumption">
-            <span className="score-popover__assumption-label">
-              Importance · {importance.toFixed(1)}
-            </span>
-            <input
-              type="range"
-              aria-label="Importance slider"
-              min={MIN_SCORE}
-              max={MAX_SCORE}
-              step={0.1}
-              value={importance}
-              onChange={(event) => setImportance(clampScore(Number(event.target.value)))}
-            />
-            <input
-              type="number"
-              aria-label="Importance"
-              min={MIN_SCORE}
-              max={MAX_SCORE}
-              step={0.1}
-              value={importance}
-              onChange={(event) => setImportance(clampScore(Number(event.target.value)))}
-            />
+        {readOnly ? (
+          <div className="score-popover__assumptions">
+            <p className="score-popover__assumption">
+              <span className="score-popover__assumption-label">
+                Importance (your estimate) ·{" "}
+                {displayImportance != null ? displayImportance.toFixed(1) : "Not recorded"}
+              </span>
+            </p>
+            <p className="score-popover__assumption">
+              <span className="score-popover__assumption-label">
+                Satisfaction (your estimate) ·{" "}
+                {displaySatisfaction != null ? displaySatisfaction.toFixed(1) : "Not recorded"}
+              </span>
+            </p>
           </div>
+        ) : (
+          <div className="score-popover__assumptions">
+            <div className="score-popover__assumption">
+              <span className="score-popover__assumption-label">
+                Importance (your estimate) · {importance.toFixed(1)}
+              </span>
+              <input
+                type="range"
+                aria-label="Importance slider"
+                min={MIN_SCORE}
+                max={MAX_SCORE}
+                step={0.1}
+                value={importance}
+                onChange={(event) => setImportance(clampScore(Number(event.target.value)))}
+              />
+              <input
+                type="number"
+                aria-label="Importance"
+                min={MIN_SCORE}
+                max={MAX_SCORE}
+                step={0.1}
+                value={importance}
+                onChange={(event) => setImportance(clampScore(Number(event.target.value)))}
+              />
+            </div>
 
-          <div className="score-popover__assumption">
-            <span className="score-popover__assumption-label">
-              Satisfaction · {satisfaction.toFixed(1)}
-            </span>
-            <input
-              type="range"
-              aria-label="Satisfaction slider"
-              min={MIN_SCORE}
-              max={MAX_SCORE}
-              step={0.1}
-              value={satisfaction}
-              onChange={(event) => setSatisfaction(clampScore(Number(event.target.value)))}
-            />
-            <input
-              type="number"
-              aria-label="Satisfaction"
-              min={MIN_SCORE}
-              max={MAX_SCORE}
-              step={0.1}
-              value={satisfaction}
-              onChange={(event) => setSatisfaction(clampScore(Number(event.target.value)))}
-            />
+            <div className="score-popover__assumption">
+              <span className="score-popover__assumption-label">
+                Satisfaction (your estimate) · {satisfaction.toFixed(1)}
+              </span>
+              <input
+                type="range"
+                aria-label="Satisfaction slider"
+                min={MIN_SCORE}
+                max={MAX_SCORE}
+                step={0.1}
+                value={satisfaction}
+                onChange={(event) => setSatisfaction(clampScore(Number(event.target.value)))}
+              />
+              <input
+                type="number"
+                aria-label="Satisfaction"
+                min={MIN_SCORE}
+                max={MAX_SCORE}
+                step={0.1}
+                value={satisfaction}
+                onChange={(event) => setSatisfaction(clampScore(Number(event.target.value)))}
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         <p className="score-popover__formula" data-testid="score-formula">
-          {importance.toFixed(1)} + {gap.toFixed(1)} = <b>{formatOpportunityScore(computed)}</b>
+          {displayImportance != null && displaySatisfaction != null ? (
+            <>
+              {displayImportance.toFixed(1)} + {(displayExplanation.gap ?? 0).toFixed(1)} ={" "}
+              <b>
+                {formatOpportunityScore(
+                  displayExplanation.score ??
+                    opportunityScore(displayImportance, displaySatisfaction),
+                )}
+              </b>
+            </>
+          ) : (
+            <>
+              Stored score <b>{formatOpportunityScore(stored.score)}</b> · Inputs not recorded
+            </>
+          )}
         </p>
         <p className="score-popover__verdict">
-          {underserved
-            ? `Underserved — above ${UNDERSERVED_THRESHOLD}`
-            : `Served — ${UNDERSERVED_THRESHOLD} or below`}
+          {displayUnderserved
+            ? `Underserved — above ${displayExplanation.threshold}`
+            : `Served — ${displayExplanation.threshold} or below`}
         </p>
 
         <p className="score-popover__stored">
@@ -176,11 +267,35 @@ export function ScorePopover({ outcome, onClose }: { outcome: Outcome; onClose: 
         {mismatch && (
           <div className="score-popover__mismatch" role="status">
             <p>Stored score differs from its inputs</p>
-            <button type="button" className="quiet-action" onClick={save} disabled={saving}>
-              Recompute
-            </button>
+            {!readOnly && (
+              <button type="button" className="quiet-action" onClick={save} disabled={saving}>
+                Recompute
+              </button>
+            )}
           </div>
         )}
+
+        <p className="score-popover__range">
+          ODI index {explanation.min_score}–{explanation.max_score}, not a probability.
+        </p>
+        {displayImportance != null && displaySatisfaction != null && (
+          <p className="score-popover__moves">
+            What moves it:{" "}
+            {movesText(displayImportance, displaySatisfaction, displayExplanation.threshold)}
+          </p>
+        )}
+        {evidenceCount !== undefined ? (
+          <p className="score-popover__evidence">
+            {evidenceCount > 0
+              ? `Evidence behind it: ${evidenceCount} linked evidence record${evidenceCount === 1 ? "" : "s"}.`
+              : "No evidence is linked; these are your estimates."}
+          </p>
+        ) : null}
+        <p className="score-popover__provenance">
+          Confidence: {confidenceClass(outcome) === "none" ? "Not recorded" : confidenceClass(outcome)}
+          {" · "}
+          Method: {outcome.score_method ?? "Not recorded"}
+        </p>
 
         {saveError && (
           <p className="score-popover__error" role="alert">

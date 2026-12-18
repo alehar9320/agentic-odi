@@ -151,3 +151,101 @@ describe("ScorePopover dismissal", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });
+
+describe("ScorePopover explanation (#499)", () => {
+  it("states the index range so the number is not read as a probability", () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+    expect(screen.getByText(/not a probability/i)).toBeInTheDocument();
+    expect(screen.getByText(/1–19|1-19/)).toBeInTheDocument();
+  });
+
+  it("explains what moves the score in the gap regime", () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+    expect(screen.getByText(/What moves it/i)).toBeInTheDocument();
+    expect(screen.getByText(/\+2 per importance point/)).toBeInTheDocument();
+  });
+
+  it("counts the evidence behind the score when the card supplies it", () => {
+    render(<ScorePopover outcome={outcome} evidenceCount={3} onClose={vi.fn()} />);
+    expect(screen.getByText(/3 linked evidence/)).toBeInTheDocument();
+  });
+
+  it("says estimates plainly when no evidence is linked", () => {
+    render(<ScorePopover outcome={outcome} evidenceCount={0} onClose={vi.fn()} />);
+    expect(screen.getByText(/No evidence is linked; these are your estimates/)).toBeInTheDocument();
+  });
+
+  it("reads Not recorded for confidence and method the store does not hold", () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+    expect(screen.getByText(/Method: Not recorded/)).toBeInTheDocument();
+    expect(screen.getByText(/Confidence: Not recorded/)).toBeInTheDocument();
+  });
+});
+
+describe("ScorePopover read-only (#499 explain path)", () => {
+  it("shows the record's arithmetic with no editor and writes nothing", () => {
+    render(<ScorePopover outcome={outcome} readOnly onClose={vi.fn()} />);
+
+    expect(screen.getByTestId("score-formula")).toHaveTextContent("8.6 + 1.4 = 10.0");
+    expect(screen.queryByLabelText("Importance slider")).toBeNull();
+    expect(screen.queryByLabelText("Importance")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save scores" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Recompute" })).toBeNull();
+    expect(harness.state.updateOutcome).not.toHaveBeenCalled();
+  });
+
+  it("keeps absent inputs absent instead of defaulting them to 5", () => {
+    render(
+      <ScorePopover
+        outcome={{ ...outcome, importance: null, satisfaction: null }}
+        readOnly
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("score-formula")).toHaveTextContent("Inputs not recorded");
+    expect(screen.getByTestId("score-formula")).not.toHaveTextContent("5.0");
+    expect(screen.queryByText(/What moves it/i)).toBeNull();
+  });
+
+  it("does not tell a served score it stays above the line", () => {
+    // 6 + 2 = 8: served, in the gap regime.
+    render(
+      <ScorePopover
+        outcome={{ ...outcome, importance: 6, satisfaction: 4, opportunity_score: 8 }}
+        readOnly
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/crosses 10 if satisfaction falls below 2/i)).toBeInTheDocument();
+    expect(screen.queryByText(/stays above 10/i)).toBeNull();
+  });
+
+  it("does not name a satisfaction the input range cannot reach", () => {
+    // At importance 4 the crossing sits at satisfaction −2, outside 1–10.
+    render(
+      <ScorePopover
+        outcome={{ ...outcome, importance: 4, satisfaction: 1, opportunity_score: 7 }}
+        readOnly
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/cannot cross 10/i)).toBeInTheDocument();
+    expect(screen.queryByText(/−2|−2\.0/)).toBeNull();
+  });
+
+  it("states the importance crossing at its true precision", () => {
+    // (10 + 4.9) / 2 = 7.45 — not the 7.5 a one-decimal rounding would claim.
+    render(
+      <ScorePopover
+        outcome={{ ...outcome, importance: 3, satisfaction: 4.9, opportunity_score: 3 }}
+        readOnly
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/importance rises above 7\.45/i)).toBeInTheDocument();
+  });
+});
