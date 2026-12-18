@@ -98,15 +98,23 @@ export async function waitForStudioReady(page: Page): Promise<void> {
   await expect(page.locator("#boot")).toHaveCount(0, { timeout: READY_TIMEOUT_MS });
 
   const composer = page.getByRole("textbox", { name: COMPOSER });
-  // One of the two is what first paint puts on screen; which one is the app's
-  // decision, and it depends on whether the studio has a context yet.
-  await expect(composer.or(connectorSuggestion(page))).toBeVisible({
-    timeout: READY_TIMEOUT_MS,
-  });
-  // Also covers an offer that renders after its listing arrives, rather than
-  // with the first paint, which would otherwise open over the next click.
-  await dismissConnectorSuggestion(page);
+  const deadline = Date.now() + READY_TIMEOUT_MS;
 
+  // An offer can render after the first check, over the composer, and a
+  // one-shot dismissal would then leave it open over everything the next
+  // click touches. Answer it and wait again until the composer is what the
+  // screen shows, inside the same budget as any other readiness wait.
+  while (Date.now() < deadline) {
+    if (await connectorSuggestion(page).isVisible().catch(() => false)) {
+      await dismissConnectorSuggestion(page);
+      continue;
+    }
+    if (await composer.isVisible().catch(() => false)) {
+      return;
+    }
+    await page.waitForTimeout(100);
+  }
+  // Fails with the composer's own message if the studio never became ready.
   await expect(composer).toBeVisible({ timeout: READY_TIMEOUT_MS });
 }
 

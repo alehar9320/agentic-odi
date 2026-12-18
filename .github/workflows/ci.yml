@@ -896,6 +896,62 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The pixel contract (#548): the pinned screens at two viewports and two
+  # themes against committed Linux baselines. This job is required — a rendering
+  # change that moves a pinned screen turns CI red. It is separate from `e2e`,
+  # which is advisory: screenshots are deterministic and narrow enough to gate
+  # on, and the full product suite stays too broad to be a merge gate by itself.
+  visual:
+    name: Visual snapshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install dependencies
+        working-directory: apps/studio
+        run: npm ci
+
+      - name: Build the Studio
+        working-directory: apps/studio
+        run: npm run build
+
+      - name: Install the browser
+        working-directory: apps/studio
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the visual suite
+        working-directory: apps/studio
+        run: npm run test:e2e:visual -- --reporter=list,html,json
+
+      - name: Upload the Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-report
+          path: apps/studio/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # A snapshot failure writes expected, actual and diff images under
+      # test-results/<test>/; uploading the directory keeps all three for the
+      # reviewer instead of only the failure summary.
+      - name: Upload the expected, actual and diff images
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-images
+          path: apps/studio/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The product's most common first run: no sidecar. This job is required —
   # there is no continue-on-error and no repository variable that can skip it —
   # because a refactor that deletes the browser fallback must turn CI red.
@@ -1129,7 +1185,7 @@ jobs:
   ci-green:
     name: CI green
     runs-on: ubuntu-latest
-    needs: [lint, typecheck, security, dependencies, docs, workflow-analysis, test, smoke, website, studio, contrast, tauri-check, tauri-build, e2e, e2e-smoke, e2e-no-sidecar]
+    needs: [lint, typecheck, security, dependencies, docs, workflow-analysis, test, smoke, website, studio, contrast, tauri-check, tauri-build, e2e, e2e-smoke, visual, e2e-no-sidecar]
     if: always()
     steps:
       - name: Verify the required jobs and report what was verified
@@ -1160,10 +1216,13 @@ jobs:
           # `continue-on-error`, so a regression in the browser fallback fails
           # this aggregate rather than being reported and ignored.
           E2E_NO_SIDECAR: ${{ needs.e2e-no-sidecar.result }}
+          # The pixel contract is required too: a moved baseline is a
+          # rendering regression, not a signal to report.
+          VISUAL: ${{ needs.visual.result }}
           E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
         run: |
           failed=0
-          for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE E2E_NO_SIDECAR; do
+          for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE VISUAL E2E_NO_SIDECAR; do
             result="${!job}"
             if [ "$result" != "success" ]; then
               echo "::error::$job did not succeed ($result)"
