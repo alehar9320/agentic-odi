@@ -92,7 +92,7 @@ describe("identity backfill", () => {
     ).toEqual({ id: "row", workspace_id: "ws-real", created_by: "alice", updated_by: "bob" });
   });
 
-  it("backfills a v5 database to v6 with a workspace and author on every record", async () => {
+  it("backfills a v5 database to the current version with a workspace and author", async () => {
     const name = databaseName();
 
     const legacy = await openAt(name, 5);
@@ -119,7 +119,7 @@ describe("identity backfill", () => {
 
     const upgraded = await openAt(name, DB_VERSION);
     await runIdentityBackfill(upgraded);
-    expect(upgraded.version).toBe(6);
+    expect(upgraded.version).toBe(DB_VERSION);
     expect(await upgraded.get("jobs", "job-1")).toMatchObject(BACKFILL_IDENTITY);
     expect(await upgraded.get("observations", "obs-1")).toMatchObject(BACKFILL_IDENTITY);
     upgraded.close();
