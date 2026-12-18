@@ -666,6 +666,16 @@ def _build(service: ODIService):
         at="2026-01-02T01:00:00Z",
     )
     service.update_outcome(outcome.id, {"satisfaction": 4.5}, at="2026-03-01T00:00:00Z")
+    service.add_disproof(
+        bet.id,
+        {
+            "metric": "opportunity",
+            "operator": "at_or_below",
+            "threshold": 11.0,
+            "by_date": "2026-04-01",
+            "rationale": "no movement would disprove it",
+        },
+    )
     service.advance_bet(bet.id, "running")
     return job, outcome, decision, bet
 
@@ -713,6 +723,9 @@ def test_a_bet_baseline_does_not_drift_across_replay(tmp_path) -> None:
     assert reread is not None
     assert reread.baseline == captured
     assert reread.status is BetStatus.RUNNING
+    assert len(reread.disproof) == 1
+    assert reread.disproof[0].metric == "opportunity"
+    assert reread.disproof[0].threshold == 11.0
     # The live score moved; the baseline did not follow it.
     live = replayed.get_outcome(outcome.id)
     assert live is not None and live.satisfaction == 4.5

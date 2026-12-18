@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 
@@ -943,12 +944,63 @@ TERMINAL_BET_STATUSES: frozenset[BetStatus] = frozenset(
 )
 
 
+#: The metrics a disproof condition may observe. These are the proven numbers
+#: a bet's own outcome already carries, so a condition never invents a scale.
+DISPROOF_METRICS: tuple[str, ...] = (
+    "opportunity",
+    "importance",
+    "satisfaction",
+)
+
+
+class DisproofOperator(str, Enum):
+    """How an observed value is compared against a condition's threshold."""
+
+    BELOW = "below"
+    ABOVE = "above"
+    AT_OR_BELOW = "at_or_below"
+    AT_OR_ABOVE = "at_or_above"
+
+
+class DisproofCondition(BaseModel):
+    """A falsification condition committed before a bet runs.
+
+    A condition names the metric, the comparison and the value that would
+    prove the bet wrong, plus the day by which it must be judged. Storing it as
+    typed fields (not prose) is what lets ``evaluate_disproof`` return a verdict
+    instead of an opinion.
+    """
+
+    metric: str = Field(..., description="opportunity, importance or satisfaction")
+    operator: DisproofOperator = Field(..., description="How the metric is compared")
+    threshold: float = Field(..., description="The value the metric is compared against")
+    by_date: date = Field(..., description="The day by which this must be judged")
+    rationale: str = Field(..., min_length=1, description="Why this would disprove the bet")
+
+    @model_validator(mode="after")
+    def _validate(self) -> DisproofCondition:
+        if self.metric not in DISPROOF_METRICS:
+            allowed = ", ".join(DISPROOF_METRICS)
+            raise ValueError(
+                f"unsupported disproof metric '{self.metric}'; choose one of {allowed}"
+            )
+        if not math.isfinite(self.threshold):
+            raise ValueError("disproof threshold must be a finite number")
+        if not self.rationale.strip():
+            raise ValueError("disproof condition needs a rationale")
+        return self
+
+
 class Bet(BaseModel):
     """A recorded expectation: a hypothesis with a baseline that cannot drift.
 
     ``baseline`` is captured at creation and stored, never recomputed, because
     the whole point of a bet is that its starting point does not move with the
     score. ``measure_by`` is a date, not a datetime: a bet is looked at on a day.
+
+    ``disproof`` holds the conditions committed before the bet runs. A bet may
+    be created ``planned`` with none, but it cannot move to ``running`` without
+    at least one — a bet that can run without a falsifier is a wish.
     """
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -960,6 +1012,10 @@ class Bet(BaseModel):
     measure_by: str = Field(..., description="ISO-8601 date we will look at the number")
     status: BetStatus = Field(BetStatus.PLANNED)
     measured_at: str | None = Field(None, description="ISO-8601 timestamp when measured")
+    disproof: list[DisproofCondition] = Field(
+        default_factory=list,
+        description="Conditions committed before the bet runs; required to start it",
+    )
 
     def next_statuses(self) -> tuple[BetStatus, ...]:
         """The legal successors of the current status, or ``()`` when terminal."""

@@ -83,6 +83,9 @@ class ToolName(str, Enum):
     GET_BET = "get_bet"
     LIST_BETS = "list_bets"
     ADVANCE_BET = "advance_bet"
+    ADD_DISPROOF = "add_disproof"
+    REMOVE_DISPROOF = "remove_disproof"
+    EVALUATE_DISPROOF = "evaluate_disproof"
     ADD_SEGMENT = "add_segment"
     GET_SEGMENT = "get_segment"
     LIST_SEGMENTS = "list_segments"
@@ -108,7 +111,8 @@ class ToolName(str, Enum):
     SCORE_OUTCOME = "get_outcome_score"
     RENDER_BRIEF = "get_brief"
     TRACK_BET = "track_bet"
-    MEASURE_BET = "get_measurement"
+    GET_MEASUREMENT = "get_measurement"
+    MEASURE_BET = "measure_bet"
     LIST_SIGNALS = "list_signals"
     MARK_SIGNAL_READ = "mark_signal_read"
     DISMISS_SIGNAL = "dismiss_signal"
@@ -940,13 +944,53 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         name="advance_bet",
         summary=(
             "Move a bet to a new status. planned -> running -> measured, or "
-            "planned -> abandoned. An illegal transition is refused and names "
-            "the legal ones."
+            "planned -> abandoned. A bet cannot move to running without at least "
+            "one committed disproof condition; an illegal transition is refused "
+            "and names the legal ones."
         ),
         effect=_derive_effect("advance_bet"),
         arguments=("bet_id", "status", "at"),
         required=("bet_id", "status"),
         returns="The updated Bet.",
+        stage="6",
+    ),
+    ToolName.ADD_DISPROOF.value: ToolSpec(
+        name="add_disproof",
+        summary="Commit a typed disproof condition before a bet runs.",
+        effect=_derive_effect("add_disproof"),
+        arguments=("bet_id", "metric", "operator", "threshold", "by_date", "rationale", "index"),
+        required=("bet_id", "metric", "operator", "threshold", "by_date", "rationale"),
+        returns="The Bet with its committed disproof conditions.",
+        stage="6",
+    ),
+    ToolName.REMOVE_DISPROOF.value: ToolSpec(
+        name="remove_disproof",
+        summary="Remove a disproof condition from a bet that is not yet measured.",
+        effect=_derive_effect("remove_disproof"),
+        arguments=("bet_id", "index"),
+        required=("bet_id", "index"),
+        returns="The Bet with its remaining disproof conditions.",
+        stage="6",
+    ),
+    ToolName.EVALUATE_DISPROOF.value: ToolSpec(
+        name="evaluate_disproof",
+        summary="Judge each committed disproof condition: disproved, holding or no_data.",
+        effect=ToolEffect.READ,
+        arguments=("bet_id",),
+        required=("bet_id",),
+        returns="One verdict per condition; no_data stays distinct from holding.",
+        stage="6",
+    ),
+    ToolName.MEASURE_BET.value: ToolSpec(
+        name="measure_bet",
+        summary=(
+            "Measure a recorded bet against its stored baseline and target, and "
+            "include one verdict per committed disproof condition."
+        ),
+        effect=ToolEffect.READ,
+        arguments=("bet_id",),
+        required=("bet_id",),
+        returns="The measurement result and the per-condition disproof verdicts.",
         stage="6",
     ),
     ToolName.ADD_SEGMENT.value: ToolSpec(
@@ -1189,7 +1233,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         returns="The tracked bet.",
         stage=None,
     ),
-    ToolName.MEASURE_BET.value: ToolSpec(
+    ToolName.GET_MEASUREMENT.value: ToolSpec(
         name="get_measurement",
         summary="Read what a bet measured; an unmeasured bet reports nothing yet.",
         effect=ToolEffect.READ,

@@ -105,6 +105,16 @@ def test_the_five_deliverables_chain_from_one_fixture():
         measure_by="2026-04-01",
     )
     assert bet.baseline == service.get_outcome(publishing_id).opportunity_score
+    service.add_disproof(
+        bet.id,
+        {
+            "metric": "opportunity",
+            "operator": "at_or_below",
+            "threshold": 11.0,
+            "by_date": "2026-04-01",
+            "rationale": "no movement would disprove it",
+        },
+    )
     running = service.advance_bet(bet.id, "running")
     assert running.status.value == "running"
 

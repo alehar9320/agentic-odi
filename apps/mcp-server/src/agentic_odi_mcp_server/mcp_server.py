@@ -2134,6 +2134,59 @@ def advance_bet(bet_id: str, status: str, at: str | None = None) -> str:
 
 
 @mcp.tool
+def add_disproof(
+    bet_id: str,
+    metric: str,
+    operator: str,
+    threshold: float,
+    by_date: str,
+    rationale: str,
+    index: int | None = None,
+) -> str:
+    """Commit a typed disproof condition before a bet runs."""
+    condition = {
+        "metric": metric,
+        "operator": operator,
+        "threshold": threshold,
+        "by_date": by_date,
+        "rationale": rationale,
+    }
+    try:
+        bet = get_service().add_disproof(bet_id, condition, index=index)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return bet.model_dump_json()
+
+
+@mcp.tool
+def remove_disproof(bet_id: str, index: int) -> str:
+    """Remove a disproof condition from a bet that is not yet measured."""
+    try:
+        bet = get_service().remove_disproof(bet_id, index)
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+    return bet.model_dump_json()
+
+
+@mcp.tool
+def evaluate_disproof(bet_id: str) -> str:
+    """Judge each committed disproof condition: disproved, holding or no_data."""
+    try:
+        return json.dumps(get_service().evaluate_disproof(bet_id))
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+
+
+@mcp.tool
+def measure_bet(bet_id: str) -> str:
+    """Measure a bet against its stored baseline and target, with the disproof verdicts."""
+    try:
+        return json.dumps(get_service().measure_bet(bet_id))
+    except (OdiError, ValueError) as exc:
+        return _fail(exc)
+
+
+@mcp.tool
 def add_segment(
     job_id: str,
     name: str,
