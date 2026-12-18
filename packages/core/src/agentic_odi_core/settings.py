@@ -28,6 +28,12 @@ KEEPALIVE_ENV = "AGENTIC_ODI_MCP_KEEPALIVE"
 API_KEY_ENV = "AGENTIC_ODI_API_KEY"
 XDG_CONFIG_HOME_ENV = "XDG_CONFIG_HOME"
 
+#: Installer-only knobs (read by ``scripts/install.sh``, which no Python
+#: process imports): strict signature mode and the minisign binary path.
+#: Declared here so the names have one documented home.
+REQUIRE_SIGNATURE_ENV = "AGENTIC_ODI_REQUIRE_SIGNATURE"  # nosec B105 - env var name
+MINISIGN_ENV = "AGENTIC_ODI_MINISIGN"  # nosec B105 - env var name, not a secret
+
 
 def _raw(name: str) -> str | None:
     """The variable's value with surrounding space trimmed, or ``None``.

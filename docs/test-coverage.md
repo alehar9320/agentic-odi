@@ -581,6 +581,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_gen_corpus.py` | `packages/core/src/agentic_odi_core/corpus.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`scripts/gen_corpus.py` |
 | `tests/scripts/test_gen_job_stages.py` | `scripts/gen_job_stages.py` |
 | `tests/scripts/test_hosted_first_run_workflow.py` | — no direct source pair |
+| `tests/scripts/test_installer_signature_pins.py` | `packages/core/src/agentic_odi_core/settings.py` |
 | `tests/scripts/test_label_merge_conflicts.py` | `scripts/pr_labels.py` |
 | `tests/scripts/test_migrations_registry.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
 | `tests/scripts/test_openapi_contract_ci.py` | — no direct source pair |
