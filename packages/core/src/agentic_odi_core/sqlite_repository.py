@@ -590,11 +590,17 @@ class SQLiteRepository(Repository):
         current.update(p.get("updates", {}))
         try:
             entities[p["id"]] = model.model_validate(current)
-        except ValidationError:
+        except ValidationError as exc:
             # Replay must converge, not crash on one bad historical event --
             # but the drop must be visible: log and snapshot disagreeing is
-            # exactly what an operator needs to see.
-            self._warn_merge_drop(model, p["id"], "failed validation")
+            # exactly what an operator needs to see. The reason names where it
+            # failed, never the rejected values (they can carry statement
+            # text).
+            failures = ", ".join(
+                f"{'.'.join(str(part) for part in err['loc'])}: {err['type']}"
+                for err in exc.errors()
+            )
+            self._warn_merge_drop(model, p["id"], failures or "failed validation")
 
     def last_event_id(self) -> int:
         """Rowid of the event most recently applied, 0 before any write."""
