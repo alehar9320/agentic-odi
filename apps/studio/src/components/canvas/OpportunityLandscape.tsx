@@ -488,6 +488,7 @@ export function OpportunityLandscape() {
           onSelectOutcome={toggleOutcome}
           onExplainScore={setPopOutcome}
           explainOpenForId={popOutcome?.id ?? null}
+          sample={sample}
         />
       ) : sortedOutcomes.length ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -592,6 +593,7 @@ export function OpportunityLandscape() {
         <ScorePopover
           outcome={popOutcome}
           evidenceCount={evidence.filter((item) => item.outcome_id === popOutcome.id).length}
+          readOnly
           onClose={() => setPopOutcome(null)}
         />
       ) : null}
@@ -1079,6 +1081,7 @@ function OpportunityTableView({
   onSelectOutcome,
   onExplainScore,
   explainOpenForId,
+  sample = false,
 }: {
   outcomes: Outcome[];
   evidence: Evidence[];
@@ -1087,6 +1090,8 @@ function OpportunityTableView({
   onSelectOutcome: (id: string) => void;
   onExplainScore: (outcome: Outcome) => void;
   explainOpenForId: string | null;
+  /** Seed rows explain nothing: the card keeps them as plain badges too. */
+  sample?: boolean;
 }) {
   return (
     <div style={{ overflowX: "auto", border: "1px solid var(--studio-border)", borderRadius: 12 }}>
@@ -1155,7 +1160,7 @@ function OpportunityTableView({
                     color: underserved ? "var(--studio-amber)" : "inherit",
                   }}
                 >
-                  {scored && outcome.id ? (
+                  {scored && outcome.id && !sample ? (
                     <button
                       type="button"
                       className="quiet-action"
@@ -1166,6 +1171,11 @@ function OpportunityTableView({
                       onClick={(event) => {
                         event.stopPropagation();
                         onExplainScore(outcome);
+                      }}
+                      onKeyDown={(event) => {
+                        // Enter/Space must activate this button, not select
+                        // the row: keep the keydown from the row handler.
+                        event.stopPropagation();
                       }}
                     >
                       {formatOpportunityScore(outcome.opportunity_score)}

@@ -56,6 +56,9 @@ export function OutcomeCard({
   // The score panel is the one place the arithmetic and its two inputs are seen
   // together, so the card opens it rather than growing a second edit surface.
   const [scorePopoverOpen, setScorePopoverOpen] = useState(startEditing);
+  // The badge opens the read-only explanation (#499); Adjust scores opens
+  // the editable panel (#500). They never share one open flag.
+  const [explainOpen, setExplainOpen] = useState(false);
   const [thesisOpen, setThesisOpen] = useState(false);
   const [rationale, setRationale] = useState("");
   // The reason recorded with the most recent accepted score change. It is
@@ -197,10 +200,10 @@ export function OutcomeCard({
             type="button"
             className={`badge badge--${pill.variant} badge--button`}
             aria-haspopup="dialog"
-            aria-expanded={scorePopoverOpen}
+            aria-expanded={explainOpen}
             aria-controls="score-popover"
             aria-label={`Explain score ${formatOpportunityScore(outcome.opportunity_score)} for ${statement}`}
-            onClick={() => setScorePopoverOpen((prev) => !prev)}
+            onClick={() => setExplainOpen((prev) => !prev)}
           >
             {pill.label}
           </button>
@@ -342,6 +345,15 @@ export function OutcomeCard({
           )}
         </div>
       )}
+
+      {explainOpen && outcome.id ? (
+        <ScorePopover
+          outcome={outcome}
+          evidenceCount={linkedEvidence.length}
+          readOnly
+          onClose={() => setExplainOpen(false)}
+        />
+      ) : null}
 
       {scorePopoverOpen && outcome.id ? (
         <ScorePopover
