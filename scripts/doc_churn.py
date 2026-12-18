@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
+import subprocess  # nosec B404 - subprocess is used with fixed argument lists only
 import sys
 from collections import Counter
 from dataclasses import dataclass
@@ -204,7 +204,7 @@ def fetch_live(repo: str | None, cutoff: datetime) -> object:
     ]
     if repo:
         command += ["--repo", repo]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    result = subprocess.run(command, capture_output=True, text=True, check=False)  # nosec B603 - fixed argv, no shell, literal executable
     if result.returncode != 0:
         raise RuntimeError(f"gh pr list failed: {result.stderr.strip()}")
     return json.loads(result.stdout or "[]")

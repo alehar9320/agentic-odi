@@ -30,7 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import subprocess
+import subprocess  # nosec B404 - subprocess is used with fixed argument lists only
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -491,7 +491,7 @@ def plan_train(
             update_candidates = sorted(
                 (d for d in decisions if d.get("action") == "update_branch"),
                 key=lambda d: (
-                    int(d.get("update_priority") if d.get("update_priority") is not None else 9),
+                    int(d["update_priority"] if d.get("update_priority") is not None else 9),
                     int(d.get("total_lines") or 0),
                     int(d.get("number") or 0),
                 ),
@@ -636,7 +636,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
 
 
 def _gh_json(args: list[str]) -> Any:
-    proc = subprocess.run(
+    proc = subprocess.run(  # nosec B603 B607 - fixed argv, no shell, literal executable; literal executable resolved via PATH by design
         ["gh", *args],
         check=True,
         capture_output=True,
@@ -646,7 +646,7 @@ def _gh_json(args: list[str]) -> Any:
 
 
 def _gh_run(args: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    return subprocess.run(  # nosec B603 B607 - fixed argv, no shell, literal executable; literal executable resolved via PATH by design
         ["gh", *args],
         check=True,
         capture_output=True,

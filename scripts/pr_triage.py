@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from typing import cast
 
 # ---------------------------------------------------------------------------
 # Labels
@@ -157,7 +158,7 @@ def triage_label_decision(
     if decision["gate"]:
         add.append(GATE_LABEL)
     if decision["review_label"] is not None:
-        add.append(decision["review_label"])
+        add.append(cast(str, decision["review_label"]))
 
     return {
         "add": add,

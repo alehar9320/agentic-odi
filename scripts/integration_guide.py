@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import cast
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GUIDE = REPO_ROOT / "docs" / "integration.md"
@@ -85,7 +86,7 @@ def render() -> str:
         "| ---- | ------ | ----- | ------------------ | ------- |",
     ]
     for row in rows:
-        required = ", ".join(f"`{name}`" for name in row["required"]) or "—"
+        required = ", ".join(f"`{name}`" for name in cast(list[str], row["required"])) or "—"
         stage = row["stage"] or "—"
         lines.append(
             f"| `{row['name']}` | `{row['effect']}` | {stage} | {required} | {row['purpose']} |"

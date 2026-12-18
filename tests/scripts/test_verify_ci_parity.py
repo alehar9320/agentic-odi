@@ -118,7 +118,55 @@ def test_a_python_diff_runs_the_format_check_it_used_to_skip() -> None:
 
     assert "ruff check (touched paths)" in names
     assert "ruff format --check (touched paths)" in names
-    assert "bandit (apps + packages)" in names
+    assert "bandit (apps + packages + scripts)" in names
+
+
+def test_a_scripts_only_diff_runs_the_security_scan() -> None:
+    """``scripts/`` is privileged automation and must not skip bandit."""
+    steps = verify.plan_changed(["scripts/pr_guards.py"])
+    bandit = next(step for step in steps if step.name == "bandit (apps + packages + scripts)")
+
+    assert bandit.argv == (
+        "uv",
+        "run",
+        "bandit",
+        "-c",
+        "pyproject.toml",
+        "-r",
+        "apps",
+        "packages",
+        "scripts",
+    )
+    assert "ruff check (touched paths)" in _names(steps)
+
+
+def test_ci_typecheck_and_security_jobs_cover_scripts() -> None:
+    workflow = _workflow()
+    mypy_runs = [
+        step.get("run", "")
+        for step in workflow["jobs"]["typecheck"]["steps"]
+        if "mypy" in step.get("run", "")
+    ]
+    bandit_runs = [
+        step.get("run", "")
+        for step in workflow["jobs"]["security"]["steps"]
+        if "bandit" in step.get("run", "")
+    ]
+
+    assert any("mypy apps brand packages scripts" in run for run in mypy_runs)
+    assert any("bandit -c pyproject.toml -r apps packages scripts" in run for run in bandit_runs)
+
+
+def test_verify_typecheck_and_full_tier_cover_scripts() -> None:
+    default = verify.plan_default(["scripts/pr_guards.py"])
+    full = verify.plan_full()
+
+    for steps in (default, full):
+        mypy = next(step for step in steps if step.name == "mypy (workspace)")
+        assert mypy.argv[-1] == "scripts"
+
+    bandit = next(step for step in full if step.name == "bandit (apps + packages + scripts)")
+    assert bandit.argv[-1] == "scripts"
 
 
 def test_a_docs_only_diff_runs_the_invariant_checks() -> None:
