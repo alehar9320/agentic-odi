@@ -393,6 +393,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | The split (#505) is only real if the two values move independently: a canvas |
 | `apps/studio/src/state/connection.test.ts` | A rejected key arrives from the sidecar's probe as the SDK's own text. It is |
 | `apps/studio/src/state/deviceStatus.test.ts` | A probed list shaped like the registry's: every id present, all unavailable. */ |
+| `apps/studio/src/state/notices/NoticesContext.test.tsx` | A toast's auto-dismiss timer must not outlive the provider: a timer left |
 | `apps/studio/src/state/probeBreaker.test.ts` | A controllable clock, so the breaker's window is tested without waiting. */ |
 | `apps/studio/src/state/regions.test.ts` | The navigation contract from #735, proved without a renderer: |
 | `apps/studio/src/state/scheduleProbe.test.ts` | A document whose visibility the test drives, and which records its listeners. */ |
