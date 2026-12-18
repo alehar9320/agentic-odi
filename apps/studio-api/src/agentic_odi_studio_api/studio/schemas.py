@@ -102,6 +102,9 @@ class AddOutcomeRequest(BaseModel):
     satisfaction_n: int | None = Field(None, ge=1)
     score_method: ScoreMethod = "estimate"
     note: str | None = Field(None, max_length=500)
+    #: The step the capture names, so a queued capture keeps that association
+    #: when it is replayed after the sidecar returns.
+    step_id: str | None = None
     claim_check: ClaimCheck | None = None
 
 

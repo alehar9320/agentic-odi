@@ -162,6 +162,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/banners/store.test.ts` | `apps/studio/src/banners/store.ts` |
 | `apps/studio/src/bff/auth/session.test.ts` | `apps/studio/src/bff/auth/session.ts` |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | `apps/studio/src/bff/capabilities/registry.ts` |
+| `apps/studio/src/bff/capture.test.ts` | `apps/studio/src/bff/capture.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/migrations.ts`<br>`apps/studio/src/bff/store/types.ts` |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | `apps/studio/src/bff/chat/browserModel.ts` |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | `apps/studio/src/bff/chat/localRouter.ts`<br>`apps/studio/src/bff/chat/webLlmAdapter.ts` |
 | `apps/studio/src/bff/chat/orchestrator.native.test.ts` | `apps/studio/src/api/sse.ts`<br>`apps/studio/src/bff/chat/orchestrator.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/memory/localMemoryService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/types.ts` |
@@ -316,6 +317,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/swUpdate.test.ts` | `apps/studio/src/lib/swUpdate.ts` |
 | `apps/studio/src/lib/theme.test.ts` | `apps/studio/src/lib/theme.ts` |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — no direct source pair |
+| `apps/studio/src/lib/useCaptureQueue.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/lib/useCaptureQueue.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | `apps/studio/src/lib/useReducedMotion.ts` |
 | `apps/studio/src/lib/version.test.ts` | `apps/studio/src/lib/version.ts` |
 | `apps/studio/src/lib/windowState.test.ts` | — no direct source pair |
