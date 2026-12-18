@@ -597,6 +597,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_release_version_gate.py` | A release tag must match the version the CLI reports. |
 | `tests/scripts/test_release_workflow.py` | The release workflows must be wired so assets actually get attached. |
 | `tests/scripts/test_settings_registry.py` | Settings drift: declared variables, documented rows, and direct reads. |
+| `tests/scripts/test_sidecar_bundling.py` | The sidecar freeze step (#1452). |
 | `tests/scripts/test_updater_proof_gate.py` | Where the updater's proof gets read (#613). |
 | `tests/scripts/test_vendor_policy.py` | Tests for scripts/vendor_policy.py (issue #383). |
 | `tests/scripts/test_verify.py` | — |

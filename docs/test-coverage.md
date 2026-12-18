@@ -604,6 +604,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_release_version_gate.py` | — no direct source pair |
 | `tests/scripts/test_release_workflow.py` | — no direct source pair |
 | `tests/scripts/test_settings_registry.py` | `packages/core/src/agentic_odi_core/settings.py` |
+| `tests/scripts/test_sidecar_bundling.py` | — no direct source pair |
 | `tests/scripts/test_updater_proof_gate.py` | — no direct source pair |
 | `tests/scripts/test_vendor_policy.py` | `scripts/vendor_policy.py` |
 | `tests/scripts/test_verify.py` | `scripts/verify.py` |
