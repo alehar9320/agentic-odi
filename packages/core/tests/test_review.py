@@ -28,7 +28,7 @@ from agentic_odi_core.decision_review import (
     ORPHANED,
     review_decision,
 )
-from agentic_odi_core.errors import ValidationError
+from agentic_odi_core.errors import StoreError, ValidationError
 from agentic_odi_core.evaluation import OutcomeStatementError
 from agentic_odi_core.models import CandidateStatus, Decision, ExtractedCandidate, ScoreSnapshot
 from agentic_odi_core.repository import InMemoryRepository
@@ -50,6 +50,7 @@ from agentic_odi_core.spine_extraction import (
     Proposal,
     extract_candidates,
 )
+from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 VALID = "Minimize the time it takes to onboard a new customer when they sign up."
 
@@ -495,3 +496,94 @@ def test_list_extracted_candidates_filters_by_interview() -> None:
         c.quote_id for c in repo.list_extracted_candidates(interview_id="IV-A", job_id=job.id)
     ] == ["q-a"]
     assert repo.list_extracted_candidates(quote_id="q-a", interview_id="IV-B") == []
+
+
+def _fail_next_flip(repo, *, mode: str = "raise"):
+    """Make the next candidate-status flip fail once, then delegate normally.
+
+    Patches the conditional transition when the repo offers one, else the
+    unconditional update the pre-fix accept path used.
+    """
+    name = (
+        "update_extracted_candidate_if_status"
+        if hasattr(repo, "update_extracted_candidate_if_status")
+        else "update_extracted_candidate"
+    )
+    original = getattr(repo, name)
+    state = {"done": False}
+
+    def flaky(candidate_id, *args, **kwargs):
+        if not state["done"]:
+            state["done"] = True
+            if mode == "raise":
+                raise RuntimeError("store locked at flip")
+            return None
+        return original(candidate_id, *args, **kwargs)
+
+    setattr(repo, name, flaky)
+    return original
+
+
+def test_acceptance_rolls_back_outcome_and_evidence_when_flip_raises() -> None:
+    repo, service, job = _setup()
+    candidate = _candidate(repo, job.id)
+    _fail_next_flip(repo, mode="raise")
+
+    with pytest.raises(RuntimeError, match="store locked"):
+        accept_candidate(service, repo, candidate.id, importance=9.0, satisfaction=4.0)
+
+    assert repo.outcomes == {}
+    assert repo.evidence == {}
+    refreshed = repo.get_extracted_candidate(candidate.id)
+    assert refreshed.status is CandidateStatus.PROPOSED
+    assert refreshed.outcome_id is None
+
+    outcome = accept_candidate(service, repo, candidate.id, importance=9.0, satisfaction=4.0)
+    assert len(repo.outcomes) == 1
+    assert repo.get_extracted_candidate(candidate.id).status is CandidateStatus.ACCEPTED
+    linked = [e for e in repo.evidence.values() if e.outcome_id == outcome.id]
+    assert len(linked) == 1
+
+
+def test_acceptance_rolls_back_when_flip_returns_none() -> None:
+    repo, service, job = _setup()
+    candidate = _candidate(repo, job.id)
+    _fail_next_flip(repo, mode="none")
+
+    with pytest.raises(StoreError):
+        accept_candidate(service, repo, candidate.id, importance=9.0, satisfaction=4.0)
+
+    assert repo.outcomes == {}
+    assert repo.evidence == {}
+    refreshed = repo.get_extracted_candidate(candidate.id)
+    assert refreshed.status is CandidateStatus.PROPOSED
+    assert refreshed.outcome_id is None
+
+
+def test_conditional_transition_requires_the_expected_status(tmp_path) -> None:
+    repos = (InMemoryRepository(), SQLiteRepository(str(tmp_path / "odi.db")))
+    for repo in repos:
+        repo.add_extracted_candidate(
+            ExtractedCandidate(
+                id="ext-1",
+                quote_id="q1",
+                statement=VALID,
+                status=CandidateStatus.PROPOSED,
+            )
+        )
+
+        missed = repo.update_extracted_candidate_if_status(
+            "ext-1",
+            CandidateStatus.ACCEPTED,
+            {"status": CandidateStatus.REJECTED.value},
+        )
+        assert missed is None
+        stored = repo.get_extracted_candidate("ext-1")
+        assert stored is not None and stored.status is CandidateStatus.PROPOSED
+
+        applied = repo.update_extracted_candidate_if_status(
+            "ext-1",
+            CandidateStatus.PROPOSED,
+            {"status": CandidateStatus.ACCEPTED.value, "outcome_id": "o-1"},
+        )
+        assert applied is not None and applied.status is CandidateStatus.ACCEPTED
