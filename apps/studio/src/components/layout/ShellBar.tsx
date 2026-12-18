@@ -1,8 +1,9 @@
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 
 import { PRODUCT_NAME } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
-import { PanelLeftIcon, PanelRightIcon, HomeIcon, SearchIcon } from "../icons";
+import { PanelLeftIcon, PanelRightIcon, HomeIcon, SparkIcon, SearchIcon } from "../icons";
+import { CapabilityPopover } from "../capabilities/CapabilityPopover";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
 
@@ -35,11 +36,15 @@ export function ShellBar({
     setupOpen = false,
     customizeOpen = false,
     activePanel = null,
+    capabilities = [],
+    deviceStatus,
+    openPanel,
     openSearch,
   } = useStudio();
   const isOnHome =
     messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
   const showLeftToggle = !leftDrawerOpen || isMobile;
+  const [capabilityOpen, setCapabilityOpen] = useState(false);
 
   return (
     <header className="bar bar--minimal">
@@ -86,6 +91,25 @@ export function ShellBar({
         >
           <SearchIcon size={17} />
         </button>
+        <button
+          type="button"
+          className="studio-pill pill-works"
+          onClick={() => setCapabilityOpen((open) => !open)}
+          aria-label="What works here"
+          aria-haspopup="dialog"
+          aria-expanded={capabilityOpen}
+          title="What works here — one answer for this device"
+        >
+          <SparkIcon size={15} />
+          What works here
+        </button>
+        <CapabilityPopover
+          capabilities={capabilities}
+          checkedAt={deviceStatus ? deviceStatus.checkedAt : null}
+          isOpen={capabilityOpen}
+          onClose={() => setCapabilityOpen(false)}
+          onOpenSettings={() => openPanel("settings")}
+        />
         <UpdateIndicator />
         <div data-tour="views-menu">
           <ViewsMenu />

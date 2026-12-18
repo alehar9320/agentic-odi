@@ -266,6 +266,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The id is the row's hover title and its accessible name, never visible text. |
 | `apps/studio/src/components/canvas/ThesisAction.test.tsx` | The card lists the records captured against its outcome; give it an |
 | `apps/studio/src/components/canvas/opportunityLandscape.perf.test.tsx` | The third cold-open segment: the SPA's first interactive render on the |
+| `apps/studio/src/components/capabilities/CapabilityPopover.test.tsx` | — |
 | `apps/studio/src/components/chat/ChatStage.test.tsx` | The stage is rendered without the shell here, so the tour stays off; the |
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | — |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |
@@ -294,7 +295,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
 | `apps/studio/src/components/layout/LeftDrawer.test.tsx` | Secondary actions stay tucked inside the Studio menu until requested. |
-| `apps/studio/src/components/layout/ShellBar.test.tsx` | — |
+| `apps/studio/src/components/layout/ShellBar.test.tsx` | The label does not change with state: the answer lives in the popover. |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |
 | `apps/studio/src/components/layout/ViewsMenu.test.tsx` | — |

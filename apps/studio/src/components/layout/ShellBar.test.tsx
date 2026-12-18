@@ -167,3 +167,102 @@ describe("ShellBar", () => {
     expect(openSearch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("ShellBar what works here (#509)", () => {
+  const stubContext = (overrides: Record<string, unknown> = {}) => ({
+    unreadSignalCount: 0,
+    activePanel: null,
+    openPanel: vi.fn(),
+    capabilities: [],
+    deviceStatus: { checkedAt: null },
+    ...overrides,
+  });
+
+  function renderBar() {
+    return render(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen={false}
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+      />,
+    );
+  }
+
+  it("offers one quiet control that names the question, not the answer", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          {
+            id: "local-data",
+            label: "Local canvas data",
+            description: "Jobs, steps, and outcomes stored in your browser.",
+            status: "available",
+          },
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "unavailable",
+          },
+        ],
+        deviceStatus: { checkedAt: "2026-11-11T00:00:00.000Z" },
+      }) as never,
+    );
+    renderBar();
+
+    const control = screen.getByRole("button", { name: "What works here" });
+    expect(control).toHaveAttribute("aria-haspopup", "dialog");
+    expect(control).toHaveAttribute("aria-expanded", "false");
+    // The label does not change with state: the answer lives in the popover.
+    expect(control.textContent).toContain("What works here");
+  });
+
+  it("opens the capability popover and closes on Escape", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          {
+            id: "local-data",
+            label: "Local canvas data",
+            description: "Jobs, steps, and outcomes stored in your browser.",
+            status: "available",
+          },
+        ],
+      }) as never,
+    );
+    renderBar();
+
+    fireEvent.click(screen.getByRole("button", { name: "What works here" }));
+    const dialog = screen.getByRole("dialog", { name: "What works here" });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByText("Works here")).toBeInTheDocument();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "What works here" })).toBeNull();
+  });
+
+  it("opens Settings from the footer when a sidecar probe failed", () => {
+    const openPanel = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        openPanel,
+        capabilities: [
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "unavailable",
+          },
+        ],
+      }) as never,
+    );
+    renderBar();
+
+    fireEvent.click(screen.getByRole("button", { name: "What works here" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start the local service" }));
+
+    expect(openPanel).toHaveBeenCalledWith("settings");
+    expect(screen.queryByRole("dialog", { name: "What works here" })).toBeNull();
+  });
+});
