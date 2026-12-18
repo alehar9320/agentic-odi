@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -19,6 +19,7 @@ from agentic_odi_core.models import (
     Job,
     Link,
     Outcome,
+    OutcomeCandidate,
     RelationshipType,
     Signal,
     SignalKind,
@@ -110,9 +111,14 @@ def test_update_customer_outcome_returns_none_for_missing_id() -> None:
 def test_update_customer_outcome_rejects_invalid_updates() -> None:
     repo = InMemoryRepository()
     repo.add_customer_outcome(_customer_outcome("co-1"))
+    valid_cv = _customer_outcome("co-1").customer_value.model_dump()
 
-    with pytest.raises(ValueError):
-        repo.update_customer_outcome("co-1", {"customer_value": {"importance": 99.0}})
+    with pytest.raises(ValidationError, match="importance") as exc_info:
+        repo.update_customer_outcome("co-1", {"customer_value": {**valid_cv, "importance": 999.0}})
+    assert "999" not in str(exc_info.value)
+    stored = repo.get_customer_outcome("co-1")
+    assert stored is not None
+    assert stored.customer_value.importance == 8.0
 
 
 def test_delete_customer_outcome_reports_missing_id() -> None:
@@ -184,6 +190,34 @@ def test_update_job_merges_and_returns_none_when_missing():
     updated = repo.update_job("j1", {"name": "Renamed"})
     assert updated is not None and updated.name == "Renamed"
     assert repo.update_job("nope", {"name": "x"}) is None
+
+
+def test_rejected_job_update_does_not_burn_an_event_id():
+    repo = InMemoryRepository()
+    repo.add_job(Job(id="j1", name="Valid Job"))
+    before = repo.last_event_id()
+
+    with pytest.raises(ValidationError, match="name") as exc_info:
+        repo.update_job("j1", {"name": "!!SENTINEL-SECRET!!"})
+
+    assert "SENTINEL" not in str(exc_info.value)
+    assert repo.last_event_id() == before
+    stored = repo.get_job("j1")
+    assert stored is not None and stored.name == "Valid Job"
+
+
+def test_update_outcome_candidate_preserves_generated_id():
+    repo = InMemoryRepository()
+    candidate = OutcomeCandidate(
+        interview_id="i1", quote_id="q1", statement="original", confidence=0.5
+    )
+    repo.add_outcome_candidate(candidate)
+
+    updated = repo.update_outcome_candidate(candidate.id, {"statement": "updated"})
+
+    assert updated is not None and updated.id == candidate.id
+    stored = repo.get_outcome_candidate(candidate.id)
+    assert stored is not None and stored.statement == "updated"
 
 
 def test_delete_job_cascades_dependents():

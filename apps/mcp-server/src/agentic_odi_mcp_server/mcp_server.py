@@ -859,7 +859,10 @@ def update_customer_outcome(
         co2 = get_service().update_customer_outcome(outcome_id, updates)
     except CustomerOutcomeNotFoundError:
         return _fail(CustomerOutcomeNotFoundError(outcome_id), _cust_not_found(outcome_id))
-    except ValidationError as e:
+    except (CoreValidationError, ValidationError) as e:
+        # The repositories raise the domain error for a rejected update (ast;
+        # pydantic's still arrives from a tool-argument path), and both must
+        # become the same ``validation`` envelope a client branches on.
         return _fail(e)
     return f"Customer outcome updated successfully: {co2.model_dump_json()}"
 
