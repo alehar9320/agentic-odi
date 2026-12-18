@@ -224,6 +224,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/chat/webLlmAdapter.test.ts` | — |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
+| `apps/studio/src/bff/data/receiptService.test.ts` | — |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
 | `apps/studio/src/bff/index.test.ts` | The records are the caller's to show now. |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
@@ -335,6 +336,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/diagnostics/redact.test.ts` | — |
 | `apps/studio/src/features/flags.test.ts` | — |
 | `apps/studio/src/install.test.ts` | A storage double that only needs the two methods the controller uses. */ |
+| `apps/studio/src/lib/announce.test.ts` | — |
 | `apps/studio/src/lib/autocomplete.test.ts` | — |
 | `apps/studio/src/lib/blockedReason.test.ts` | Every id the capability registry models, spelled out so a new one fails here. */ |
 | `apps/studio/src/lib/boot.test.ts` | — |
@@ -359,6 +361,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/palette.test.ts` | — |
 | `apps/studio/src/lib/paletteRecents.test.ts` | — |
 | `apps/studio/src/lib/profile.test.ts` | — |
+| `apps/studio/src/lib/receipts.test.ts` | — |
 | `apps/studio/src/lib/records.test.ts` | The shape the person opening the file in a spreadsheet sees: one header, then each |
 | `apps/studio/src/lib/relativeTime.test.ts` | — |
 | `apps/studio/src/lib/routes.test.ts` | — |

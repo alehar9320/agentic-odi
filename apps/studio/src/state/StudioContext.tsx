@@ -82,11 +82,14 @@ import {
   type UpdateObservationPayload,
 } from "../api/studioApi";
 import type { RawSseEvent } from "../api/sse";
+import { getStudioBff } from "../bff";
+import type { OutboxEntity } from "../bff/store/types";
+import { announce } from "../lib/announce";
+import { receiptAnnouncement, type ReceiptState } from "../lib/receipts";
 import { preparedAttachments } from "../assistant/attachments";
 import { textOf } from "../assistant/convert";
 import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
-import { getStudioBff } from "../bff";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
@@ -1921,6 +1924,33 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
   }, [settings.mcp_url, refreshSignals, refreshSegments]);
 
+  /**
+   * Persist and announce one write receipt. The store keeps the outcome; the
+   * live region says it once. Both are best-effort: a store that will not open
+   * must never block the write the person asked for.
+   */
+  const recordReceipt = useCallback(
+    async (
+      recordId: string | null | undefined,
+      kind: OutboxEntity,
+      state: ReceiptState,
+      error: string | null = null,
+    ) => {
+      if (!recordId) {
+        return;
+      }
+      try {
+        const bff = await getStudioBff();
+        const previous = await bff.receipts.get(recordId);
+        const next = await bff.receipts.record(recordId, kind, state, error);
+        announce(receiptAnnouncement(previous, next, boardStoredLocally));
+      } catch {
+        /* a receipt is a courtesy; the write itself has already happened */
+      }
+    },
+    [boardStoredLocally],
+  );
+
   const addStep = useCallback(
     async (payload: Omit<AddStepPayload, "mcp_url">) => {
       try {
@@ -1934,12 +1964,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
               : "Step added to Job Map!",
           ),
         );
+        await recordReceipt(step.id, "step", "saved");
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Error adding step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, boardStoredLocally],
+    [
+      settings.mcp_url,
+      pushToast,
+      reportWriteFailure,
+      refreshCanvas,
+      boardStoredLocally,
+      receiptFor,
+      recordReceipt,
+    ],
   );
 
   const addOutcome = useCallback(
@@ -1958,9 +1997,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             : "Outcome captured successfully!",
         ),
       );
+      await recordReceipt(outcome.id, "outcome", "saved");
       await refreshCanvas();
     },
-    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally],
+    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally, receiptFor, recordReceipt],
   );
 
   const createJob = useCallback(
@@ -1975,10 +2015,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             : `Job created: ${payload.name}`,
         ),
       );
+      await recordReceipt(job.id, "job", "saved");
       await refreshCanvas();
       return job.id ?? null;
     },
-    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally],
+    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally, receiptFor, recordReceipt],
   );
 
   const updateJob = useCallback(
@@ -1986,12 +2027,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       try {
         const job = await apiUpdateJob(jobId, { ...payload, mcp_url: settings.mcp_url });
         pushToast("success", receiptFor(job, "Job updated."));
+        await recordReceipt(job.id, "job", "saved");
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not update the job: ${(error as Error).message}`);
+        await recordReceipt(jobId, "job", "failed", (error as Error).message);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, receiptFor, recordReceipt],
   );
 
   const deleteJob = useCallback(
@@ -1999,12 +2042,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       try {
         const result = await apiDeleteJob(jobId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Job removed."));
+        await recordReceipt(jobId, "job", "saved");
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not remove the job: ${(error as Error).message}`);
+        await recordReceipt(jobId, "job", "failed", (error as Error).message);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, receiptFor, recordReceipt],
   );
 
   const updateStep = useCallback(
@@ -2012,12 +2057,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       try {
         const step = await apiUpdateStep(stepId, { ...payload, mcp_url: settings.mcp_url });
         pushToast("success", receiptFor(step, "Step updated."));
+        await recordReceipt(step.id, "step", "saved");
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not update the step: ${(error as Error).message}`);
+        await recordReceipt(stepId, "step", "failed", (error as Error).message);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, receiptFor, recordReceipt],
   );
 
   const deleteStep = useCallback(
@@ -2025,12 +2072,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       try {
         const result = await apiDeleteStep(stepId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Step removed."));
+        await recordReceipt(stepId, "step", "saved");
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not remove the step: ${(error as Error).message}`);
+        await recordReceipt(stepId, "step", "failed", (error as Error).message);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, receiptFor, recordReceipt],
   );
 
   const updateOutcome = useCallback(
@@ -2044,14 +2093,16 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           mcp_url: settings.mcp_url,
         });
         pushToast("success", receiptFor(outcome, "Outcome updated."));
+        await recordReceipt(outcome.id, "outcome", "saved");
         await refreshCanvas();
         return outcome;
       } catch (error) {
         reportWriteFailure(error, `Could not update the outcome: ${(error as Error).message}`);
+        await recordReceipt(outcomeId, "outcome", "failed", (error as Error).message);
         return null;
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, receiptFor, recordReceipt],
   );
 
   const deleteOutcome = useCallback(
@@ -2059,12 +2110,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       try {
         const result = await apiDeleteOutcome(outcomeId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Outcome removed."));
+        await recordReceipt(outcomeId, "outcome", "saved");
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not remove the outcome: ${(error as Error).message}`);
+        await recordReceipt(outcomeId, "outcome", "failed", (error as Error).message);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, receiptFor, recordReceipt],
   );
 
   const deleteEvidence = useCallback(
@@ -2072,12 +2125,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       try {
         const result = await apiDeleteEvidence(evidenceId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Evidence removed."));
+        await recordReceipt(evidenceId, "evidence", "saved");
         await refreshCanvas();
       } catch (error) {
         reportWriteFailure(error, `Could not remove the evidence: ${(error as Error).message}`);
+        await recordReceipt(evidenceId, "evidence", "failed", (error as Error).message);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, receiptFor, recordReceipt],
   );
 
   const promoteEvidence = useCallback(
@@ -2100,7 +2155,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       pushToast("success", receiptFor(result, `Promoted the evidence to a ${payload.target}.`));
       await refreshCanvas();
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, refreshCanvas, receiptFor],
   );
   const closeStageView = useCallback(() => regions.closeStageView(), [regions.closeStageView]);
 

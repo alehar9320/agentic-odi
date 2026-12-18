@@ -210,6 +210,26 @@ describe("IndexedDbLocalStore", () => {
     store.close();
   });
 
+  it("keeps receipts across store instances and drops them with the workspace", async () => {
+    const first = await makeStore();
+    await first.putReceipt({
+      recordId: "o-1",
+      kind: "outcome",
+      state: "saved",
+      attempts: 0,
+      error: null,
+      at: "2026-01-01T00:00:00Z",
+      seq: 1,
+    });
+    first.close();
+
+    const second = await makeStore();
+    expect(await second.listReceipts()).toHaveLength(1);
+    await second.restore(await second.snapshot());
+    expect(await second.listReceipts()).toEqual([]);
+    second.close();
+  });
+
   it("snapshots and restores the whole workspace across store instances", async () => {
     const first = await makeStore();
     await first.setPreference("active_conversation_id", "c-1");
@@ -364,6 +384,7 @@ describe("IndexedDbLocalStore", () => {
     // The later stores are added, and they start empty.
     expect(after.outbox).toEqual([]);
     expect(after.evidence).toEqual([]);
+    expect(after.receipts).toEqual([]);
     expect(after.interview_drafts).toEqual([]);
     expect(after.score_snapshots).toEqual([]);
     store.close();
@@ -665,6 +686,12 @@ function expectedSchema() {
       keyPath: "id",
       autoIncrement: false,
       indexes: ["by-job", "by-seq"],
+    },
+    {
+      store: "receipts",
+      keyPath: "recordId",
+      autoIncrement: false,
+      indexes: ["by-seq"],
     },
     {
       store: "score_snapshots",

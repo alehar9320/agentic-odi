@@ -10,6 +10,7 @@ import type {
   StoredEvidence,
   StoredJob,
   StoredOutcome,
+  StoredReceipt,
   StoredStep,
   StoredTurn,
 } from "./types";
@@ -21,7 +22,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 /**
  * How far the identity backfill (#1294) got, recorded in `meta`. A store is
@@ -69,6 +70,11 @@ export interface StudioDb extends DBSchema {
     key: string;
     value: OutboxRecord;
     indexes: { "by-state": string; "by-created": string };
+  };
+  receipts: {
+    key: string;
+    value: StoredReceipt;
+    indexes: { "by-seq": number };
   };
   conversations: {
     key: string;
@@ -197,6 +203,13 @@ export const MIGRATIONS: Record<number, Migration> = {
     // `created_by` and `updated_by` onto the records every other store already
     // holds. `runIdentityBackfill` does that on the open connection, because a
     // read-then-write inside the upgrade transaction cannot await.
+  },
+  7: (db) => {
+    // Every canvas write leaves a durable receipt keyed by the record it
+    // describes, so a failed save is recoverable from the row instead of
+    // vanishing with the toast (#307).
+    const receipts = db.createObjectStore("receipts", { keyPath: "recordId" });
+    receipts.createIndex("by-seq", "seq");
   },
 };
 

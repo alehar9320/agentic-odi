@@ -13,6 +13,7 @@ import {
   type StoredEvidence,
   type StoredJob,
   type StoredOutcome,
+  type StoredReceipt,
   type StoredScoreSnapshot,
   type StoredStep,
   type StoredTurn,
@@ -34,6 +35,7 @@ export class MemoryLocalStore implements LocalStore {
   private readonly turns: StoredTurn[] = [];
   private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
+  private readonly receipts = new Map<string, StoredReceipt>();
   private lease: DrainLease | null = null;
   private readonly preferences = new Map<string, string>();
   private readonly guard = new StorageWriteGuard();
@@ -206,6 +208,22 @@ export class MemoryLocalStore implements LocalStore {
     return this.write(async () => {
       this.observations.clear();
     });
+  }
+
+  async listReceipts(): Promise<StoredReceipt[]> {
+    return [...this.receipts.values()].sort(bySeq);
+  }
+
+  async getReceipt(recordId: string): Promise<StoredReceipt | undefined> {
+    return this.receipts.get(recordId);
+  }
+
+  async putReceipt(receipt: StoredReceipt): Promise<void> {
+    this.receipts.set(receipt.recordId, receipt);
+  }
+
+  async deleteReceipt(recordId: string): Promise<void> {
+    this.receipts.delete(recordId);
   }
 
   async enqueueOutbox(record: OutboxRecord): Promise<void> {
@@ -472,9 +490,10 @@ export class MemoryLocalStore implements LocalStore {
       for (const scoreSnapshot of snapshot.score_snapshots ?? []) {
         this.scoreSnapshots.set(scoreSnapshot.id, scoreSnapshot);
       }
-      // A snapshot carries no queued intents, so importing drops them, matching
-      // the IndexedDB store's clearAll-then-restore.
+      // A snapshot carries no queued intents or receipts, so importing drops
+      // them, matching the IndexedDB store's clearAll-then-restore.
       this.outbox.clear();
+      this.receipts.clear();
       this.lease = null;
       this.seq = Math.max(
         0,
@@ -499,6 +518,7 @@ export class MemoryLocalStore implements LocalStore {
       this.turns.length = 0;
       this.drafts.clear();
       this.outbox.clear();
+      this.receipts.clear();
       this.lease = null;
       this.preferences.clear();
       this.seq = 0;

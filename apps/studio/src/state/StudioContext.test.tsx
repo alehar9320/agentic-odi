@@ -1715,6 +1715,11 @@ describe("StudioContext writes with no sidecar (#523)", () => {
     expect(messages).toContain("Saved on this device · will sync");
     expect(messages.some((message) => message.startsWith("Error"))).toBe(false);
     expect(messages.some((message) => message.startsWith("Could not"))).toBe(false);
+
+    const receipts = await (await getStudioBff()).receipts.list();
+    expect(receipts.map((receipt) => `${receipt.kind}:${receipt.state}`)).toEqual(
+      expect.arrayContaining(["job:saved", "outcome:saved"]),
+    );
   });
 
   it("marks the optimistic outcome pending", async () => {
