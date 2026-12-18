@@ -383,8 +383,14 @@ jobs:
         run: |
           uv run python -m agentic_odi_mcp_server > /tmp/mcp_server.log 2>&1 &
           SERVER_PID=$!
+          # The MCP server issues a per-install bearer token on first boot and
+          # always gates /mcp; the probe reads the same file the server wrote.
+          TOKEN_FILE="${AGENTIC_ODI_STUDIO_TOKEN:-$HOME/.config/agentic-odi/studio-token}"
+          for _ in $(seq 1 30); do [ -s "$TOKEN_FILE" ] && break; sleep 1; done
+          TOKEN="$(cat "$TOKEN_FILE")"
           probe() {
             curl -sfX POST http://localhost:8000/mcp \
+              -H "Authorization: Bearer $TOKEN" \
               -H 'Content-Type: application/json' \
               -d '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
               -o /dev/null
@@ -394,6 +400,9 @@ jobs:
             if probe; then ok=1; break; fi
             sleep 1
           done
+          unauth_status="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8000/mcp \
+            -H 'Content-Type: application/json' \
+            -d '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}')"
           kill "$SERVER_PID" 2>/dev/null || true
           wait "$SERVER_PID" 2>/dev/null || true
           if [ "$ok" -ne 1 ]; then
@@ -401,7 +410,12 @@ jobs:
             cat /tmp/mcp_server.log
             exit 1
           fi
-          echo "OK: MCP server responded with 200"
+          if [ "$unauth_status" != "401" ]; then
+            echo "Expected 401 for unauthenticated POST /mcp, got $unauth_status"
+            cat /tmp/mcp_server.log
+            exit 1
+          fi
+          echo "OK: MCP server responded with 200 (authenticated) and 401 (unauthenticated)"
 
       - name: Living Studio sidecar serves the studio API
         run: |
