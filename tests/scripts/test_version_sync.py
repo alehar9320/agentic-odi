@@ -134,11 +134,13 @@ def test_the_studio_package_version_matches_the_released_version() -> None:
     )
 
 
-def _clean_workspace(tmp_path: Path, released: str, wrangler: str | None = None) -> Path:
+def _clean_workspace(
+    tmp_path: Path, released: str, wrangler: str | None = None, readme: str | None = None
+) -> Path:
     """Write a workspace whose every declared version equals ``released``.
 
     The parity script reads each file by hand, so the fixture is real files
-    rather than a mock. ``wrangler`` defaults to a var that agrees.
+    rather than a mock. ``wrangler`` and ``readme`` default to text that agrees.
     """
     import check_version_parity
 
@@ -157,6 +159,7 @@ def _clean_workspace(tmp_path: Path, released: str, wrangler: str | None = None)
         check_version_parity.WRANGLER_CONF: wrangler
         if wrangler is not None
         else _wrangler_with(released),
+        check_version_parity.README_CONF: readme if readme is not None else _readme_with(released),
     }
     for rel, text in files.items():
         target = tmp_path / rel
@@ -167,6 +170,45 @@ def _clean_workspace(tmp_path: Path, released: str, wrangler: str | None = None)
 
 def _wrangler_with(version: str) -> str:
     return '{\n  "name": "agentic-odi",\n  "vars": { "RELEASE_VERSION": "' + version + '" }\n}\n'
+
+
+def _readme_with(version: str) -> str:
+    return f"odi_{version}_linux_x86_64.tar.gz\nodi_{version}_macos_arm64.tar.gz\n"
+
+
+def test_the_readme_download_links_declare_the_released_version() -> None:
+    # The README's per-platform archive links name the release in the file name;
+    # nothing bumped them when the version moved, so the parity script reads
+    # them like every other declaration. Asserted against the real tree by
+    # name, because `check_parity(ROOT) == []` would also pass on a workspace
+    # that stopped reading this file at all.
+    import check_version_parity
+
+    declared = dict(check_version_parity.declared_versions(ROOT))
+
+    assert declared[check_version_parity.README_CONF] == _released_version()
+
+
+def test_a_drifted_readme_link_is_the_only_drift_the_script_reports(tmp_path: Path) -> None:
+    import check_version_parity
+
+    _clean_workspace(tmp_path, "9.9.9", readme=_readme_with("0.0.1"))
+
+    assert check_version_parity.check_parity(tmp_path) == [("README.md", "0.0.1", "9.9.9")]
+
+
+def test_the_precommit_ruff_matches_the_pinned_ruff() -> None:
+    # The pre-commit hook runs its own ruff; if its rev lags the uv pin, local
+    # lint/format disagrees with CI and the disagreement surfaces as a red
+    # build rather than at commit time.
+    pin = re.search(r'"ruff==([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    rev = re.search(
+        r"ruff-pre-commit.*?rev:\s*v([0-9.]+)",
+        (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"),
+        re.DOTALL,
+    )
+    assert pin is not None and rev is not None
+    assert rev.group(1) == pin.group(1)
 
 
 def test_the_parity_script_sees_no_drift() -> None:
