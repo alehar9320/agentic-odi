@@ -35,6 +35,7 @@ class _FakeProcess:
 
 def _quiet_main(monkeypatch) -> None:
     monkeypatch.setattr(run, "is_port_in_use", lambda port: False)
+    monkeypatch.setattr(run, "wait_for_port", lambda *args, **kwargs: None)
     monkeypatch.setattr(run.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(run.signal, "signal", lambda signum, handler: None)
 
@@ -109,19 +110,26 @@ def test_main_reports_an_unexpected_exit_and_stops_both(monkeypatch, capsys, exi
     assert studio.terminated is True
 
 
-def test_main_waits_while_both_processes_are_running(monkeypatch) -> None:
-    sleeps: list[float] = []
+def test_main_waits_for_each_port_before_starting_the_next_service(monkeypatch) -> None:
+    waits: list[int] = []
+    started: list[str] = []
     monkeypatch.setattr(run, "is_port_in_use", lambda port: False)
-    monkeypatch.setattr(run.time, "sleep", sleeps.append)
+    monkeypatch.setattr(run, "wait_for_port", lambda port, **kw: waits.append(port))
+    monkeypatch.setattr(run.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(run.signal, "signal", lambda signum, handler: None)
-    monkeypatch.setattr(run, "start_server", lambda: _FakeProcess([None, 0]))
-    monkeypatch.setattr(run, "start_studio", lambda: _FakeProcess([None, None]))
+    monkeypatch.setattr(
+        run, "start_server", lambda: started.append("server") or _FakeProcess([None, 0])
+    )
+    monkeypatch.setattr(
+        run, "start_studio", lambda: started.append("studio") or _FakeProcess([None, None])
+    )
     monkeypatch.setattr(run, "SPA_DIST", Path("/nonexistent/studio/dist"))
 
     with pytest.raises(SystemExit):
         run.main()
 
-    assert sleeps == [2, 1]
+    assert waits == [run.MCP_PORT, run.STUDIO_PORT]
+    assert started == ["server", "studio"]
 
 
 def test_main_kills_processes_that_ignore_termination(monkeypatch, capsys) -> None:
@@ -159,6 +167,7 @@ def test_main_reports_startup_errors(monkeypatch, capsys) -> None:
 def test_main_installs_signal_handlers(monkeypatch) -> None:
     seen: list[int] = []
     monkeypatch.setattr(run, "is_port_in_use", lambda port: False)
+    monkeypatch.setattr(run, "wait_for_port", lambda *args, **kwargs: None)
     monkeypatch.setattr(run.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(run.signal, "signal", lambda signum, handler: seen.append(signum))
     monkeypatch.setattr(run, "start_server", lambda: _FakeProcess([0]))

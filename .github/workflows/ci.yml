@@ -384,15 +384,22 @@ jobs:
           uv run python -m agentic_odi_mcp_server > /tmp/mcp_server.log 2>&1 &
           SERVER_PID=$!
           probe() {
-            curl -sfX POST http://localhost:8000/mcp \
+            curl -sf --max-time 2 -X POST http://localhost:8000/mcp \
               -H 'Content-Type: application/json' \
               -d '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
               -o /dev/null
           }
           ok=0
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "MCP server exited before becoming ready"
+              cat /tmp/mcp_server.log
+              kill "$SERVER_PID" 2>/dev/null || true
+              wait "$SERVER_PID" 2>/dev/null || true
+              exit 1
+            fi
             if probe; then ok=1; break; fi
-            sleep 1
+            sleep 0.5
           done
           kill "$SERVER_PID" 2>/dev/null || true
           wait "$SERVER_PID" 2>/dev/null || true
@@ -410,20 +417,42 @@ jobs:
           # The sidecar issues a per-install bearer token on first boot; every
           # /api route requires it, so the probe reads the same file the app uses.
           TOKEN_FILE="${AGENTIC_ODI_STUDIO_TOKEN:-$HOME/.config/agentic-odi/studio-token}"
-          for _ in $(seq 1 30); do [ -s "$TOKEN_FILE" ] && break; sleep 1; done
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$SIDECAR_PID" 2>/dev/null; then
+              echo "Living Studio sidecar exited before writing its token"
+              cat /tmp/sidecar.log
+              wait "$SIDECAR_PID" 2>/dev/null || true
+              exit 1
+            fi
+            [ -s "$TOKEN_FILE" ] && break
+            sleep 0.5
+          done
+          if [ ! -s "$TOKEN_FILE" ]; then
+            echo "Living Studio sidecar did not write its token file"
+            cat /tmp/sidecar.log
+            kill "$SIDECAR_PID" 2>/dev/null || true
+            wait "$SIDECAR_PID" 2>/dev/null || true
+            exit 1
+          fi
           TOKEN="$(cat "$TOKEN_FILE")"
           probe() {
-            curl -fsS -X POST http://127.0.0.1:8100/api/health/mcp \
+            curl -fsS --max-time 2 -X POST http://127.0.0.1:8100/api/health/mcp \
               -H "Authorization: Bearer $TOKEN" \
               -H 'Content-Type: application/json' \
               -d '{"mcp_url":"http://127.0.0.1:8000/mcp"}' -o /dev/null &&
-              curl -fsS -H "Authorization: Bearer $TOKEN" \
+              curl -fsS --max-time 2 -H "Authorization: Bearer $TOKEN" \
                 "http://127.0.0.1:8100/api/canvas?mcp_url=http://127.0.0.1:8000/mcp" -o /dev/null
           }
           ok=0
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$SIDECAR_PID" 2>/dev/null; then
+              echo "Living Studio sidecar exited before becoming ready"
+              cat /tmp/sidecar.log
+              wait "$SIDECAR_PID" 2>/dev/null || true
+              exit 1
+            fi
             if probe; then ok=1; break; fi
-            sleep 1
+            sleep 0.5
           done
           kill "$SIDECAR_PID" 2>/dev/null || true
           wait "$SIDECAR_PID" 2>/dev/null || true
@@ -441,20 +470,41 @@ jobs:
           # The earlier sidecar step already minted the per-install token, so the
           # MCP server started here gates /mcp as well: both probes send it.
           TOKEN_FILE="${AGENTIC_ODI_STUDIO_TOKEN:-$HOME/.config/agentic-odi/studio-token}"
-          for _ in $(seq 1 60); do [ -s "$TOKEN_FILE" ] && break; sleep 1; done
+          for _ in $(seq 1 120); do
+            if ! kill -0 "$RUN_PID" 2>/dev/null; then
+              echo "scripts/dev.py exited before becoming ready"
+              cat /tmp/clientrun.log
+              wait "$RUN_PID" 2>/dev/null || true
+              exit 1
+            fi
+            [ -s "$TOKEN_FILE" ] && break
+            sleep 0.5
+          done
+          if [ ! -s "$TOKEN_FILE" ]; then
+            echo "scripts/dev.py did not produce a sidecar token"
+            cat /tmp/clientrun.log
+            kill "$RUN_PID" 2>/dev/null || true
+            exit 1
+          fi
           TOKEN="$(cat "$TOKEN_FILE")"
           probe() {
-            curl -sf -H "Authorization: Bearer $TOKEN" -o /dev/null http://127.0.0.1:8100/api/config &&
-              curl -sfX POST http://127.0.0.1:8000/mcp \
+            curl -sf --max-time 2 -H "Authorization: Bearer $TOKEN" -o /dev/null http://127.0.0.1:8100/api/config &&
+              curl -sf --max-time 2 -X POST http://127.0.0.1:8000/mcp \
                 -H "Authorization: Bearer $TOKEN" \
                 -H 'Content-Type: application/json' \
                 -d '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
                 -o /dev/null
           }
           ok=0
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 120); do
+            if ! kill -0 "$RUN_PID" 2>/dev/null; then
+              echo "scripts/dev.py exited before both services were ready"
+              cat /tmp/clientrun.log
+              wait "$RUN_PID" 2>/dev/null || true
+              exit 1
+            fi
             if probe; then ok=1; break; fi
-            sleep 1
+            sleep 0.5
           done
           if [ "$ok" -ne 1 ]; then
             echo "scripts/dev.py did not bring up both services"

@@ -78,29 +78,26 @@ def test_resolve_answers_the_waiting_turn() -> None:
 
 def test_resolve_from_another_thread_wakes_the_waiting_turn() -> None:
     import threading
-    import time
 
     registry = ApprovalRegistry()
 
-    async def _run() -> tuple[object, float]:
+    async def _run() -> object:
         request, future = registry.open(
             tool_call_id="call-1", name="add_job", arguments={}, prompt="?"
         )
-        started = time.monotonic()
+        pending = asyncio.create_task(wait_for_decision(registry, request, future, timeout=6))
+        await asyncio.sleep(0)
 
         def resolve_later() -> None:
-            time.sleep(0.2)
             registry.resolve(request.id, ApprovalDecision(approved=True))
 
         threading.Thread(target=resolve_later).start()
-        decision = await wait_for_decision(registry, request, future, timeout=6)
-        return decision, time.monotonic() - started
+        return await pending
 
-    decision, elapsed = asyncio.run(_run())
+    decision = asyncio.run(_run())
 
     assert decision is not None
     assert decision.approved is True  # type: ignore[attr-defined]
-    assert elapsed < 2.0
     assert registry.pending == 0
 
 

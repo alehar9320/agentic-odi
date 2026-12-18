@@ -22,6 +22,11 @@ import time
 MCP_PORT = 8000
 STUDIO_PORT = 8100
 
+#: How long a service may take to bind its port on a cold machine.
+READY_TIMEOUT_SECONDS = 30.0
+#: How often the launcher checks readiness while a service is starting.
+READY_POLL_SECONDS = 0.1
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPA_DIST = os.environ.get(
     "AGENTIC_ODI_STUDIO_DIST", os.path.join(REPO_ROOT, "apps", "studio", "dist")
@@ -34,6 +39,34 @@ SPA_BUILD_HINT = (
 def is_port_in_use(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         return s.connect_ex(("localhost", port)) == 0
+
+
+def wait_for_port(
+    port: int,
+    *,
+    timeout: float = READY_TIMEOUT_SECONDS,
+    process: subprocess.Popen | None = None,
+    poll_interval: float = READY_POLL_SECONDS,
+) -> None:
+    """Wait until ``port`` accepts connections, failing fast if the child exits.
+
+    A fixed sleep guesses at startup time: it wastes seconds when the service is
+    already up and fails under load when the service needs longer. Poll the
+    port with a deadline instead, and report an exited child immediately.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        if process is not None:
+            returncode = process.poll()
+            if returncode is not None:
+                raise RuntimeError(
+                    f"Process exited with code {returncode} before port {port} was ready."
+                )
+        if is_port_in_use(port):
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Port {port} did not become ready within {timeout:.0f}s.")
+        time.sleep(poll_interval)
 
 
 def build_commands() -> tuple[list[str], list[str]]:
@@ -105,9 +138,9 @@ def main() -> None:
 
     try:
         server = start_server()
-        # Give the server a moment to bind its port before the sidecar connects
-        time.sleep(2)
+        wait_for_port(MCP_PORT, process=server)
         studio = start_studio()
+        wait_for_port(STUDIO_PORT, process=studio)
 
         print("\nBoth processes are running.")
         print(f"MCP Server   -> http://localhost:{MCP_PORT}/mcp")
