@@ -271,18 +271,17 @@ def save_llm_profile(p: LLMProfile) -> Path:
     Sets ``updated_at`` to UTC ISO-8601 on every save.
     Sets ``created_at`` if it is currently None.
     """
-    cfg_dir = config_dir()
-    cfg_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     d = p.to_dict()
     if d["created_at"] is None:
         d["created_at"] = now
     d["updated_at"] = now
     target = llm_profile_file()
-    tmp = target.with_name(target.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps(d))
-    os.replace(tmp, target)
+    # Owner-only atomic write: the profile holds the plaintext API key, so
+    # it must never land world-readable via a predictable temp name.
+    from agentic_odi_core.settings import write_private_json
+
+    write_private_json(target, d)
     return target
 
 
