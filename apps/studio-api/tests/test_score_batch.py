@@ -151,7 +151,11 @@ def test_score_batch_is_the_only_scoring_route() -> None:
     client, _, _ = _client_with_outcomes(1)
 
     paths = client.get("/api/openapi.json").json()["paths"]
-    scoring = sorted(path for path in paths if "score" in path)
+    # Resolving a score plan's questions writes no score; the only route that
+    # writes a score is still score-batch.
+    scoring = sorted(
+        path for path in paths if "score" in path and not path.startswith("/api/score-plans/")
+    )
 
     # A second scoring endpoint would give the CLI and the Studio two truths.
     assert scoring == ["/api/outcomes/score-batch"]

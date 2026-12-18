@@ -2970,6 +2970,31 @@
         "title": "RenderMemoRequest",
         "type": "object"
       },
+      "ResolveScorePlanRequest": {
+        "description": "The person's answer to an open plan: answers, or a skip with a reason.",
+        "properties": {
+          "answers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "skip_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Reason"
+          }
+        },
+        "title": "ResolveScorePlanRequest",
+        "type": "object"
+      },
       "ReviewDecisionRequest": {
         "description": "Re-examine a past decision against today's numbers.",
         "properties": {
@@ -3124,6 +3149,128 @@
           "outcome_id"
         ],
         "title": "ScoreItem",
+        "type": "object"
+      },
+      "ScorePlanModel": {
+        "description": "A score's open questions, or the basis of a resolved one.\n\n``status`` is ``open`` until the person answers or skips; the proposed\n``importance`` and ``satisfaction`` travel with the plan but are not recorded\nwhile it is open.",
+        "properties": {
+          "answers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "default": "",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "default": "",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "importance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "questions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "satisfaction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Satisfaction"
+          },
+          "skip_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Reason"
+          },
+          "skips": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Skips",
+            "type": "array"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          },
+          "status": {
+            "default": "open",
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "default": "",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "statement"
+        ],
+        "title": "ScorePlanModel",
+        "type": "object"
+      },
+      "ScorePlanResponse": {
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/ScorePlanModel"
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "title": "ScorePlanResponse",
         "type": "object"
       },
       "SearchGroupOut": {
@@ -9614,6 +9761,93 @@
           }
         },
         "summary": "Post Trigger Scheduled Work"
+      }
+    },
+    "/api/score-plans/{plan_id}": {
+      "get": {
+        "operationId": "get_score_plan_api_score_plans__plan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScorePlanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Score Plan"
+      },
+      "post": {
+        "description": "Answer or skip a score plan. Answering writes nothing here — the score is\nfiled on the next ``add_outcome``, which now carries the resolved basis.",
+        "operationId": "resolve_score_plan_api_score_plans__plan_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveScorePlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScorePlanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Score Plan"
       }
     },
     "/api/search": {
