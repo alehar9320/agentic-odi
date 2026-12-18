@@ -84,8 +84,31 @@ describe("SuggestionPills starters", () => {
     expect(list).toHaveClass("composer__starters");
     expect(list).toHaveAttribute("data-tour", "starters");
     expect(list.querySelectorAll("li")).toHaveLength(3);
+    expect(document.querySelector(".composer__pills")).toBeNull();
     expect(screen.queryByText("Produces")).toBeNull();
     expect(screen.queryByRole("button", { name: "Where to focus" })).toBeNull();
+
+    // One tab stop and one action per card, each with icon, title, and preview.
+    for (const card of list.querySelectorAll("li")) {
+      expect(card.querySelectorAll("button")).toHaveLength(1);
+      expect(card.querySelector("svg")).not.toBeNull();
+      expect(card.querySelector(".suggestion__title")).not.toBeNull();
+      expect(card.querySelector(".suggestion__description")).not.toBeNull();
+    }
+
+    // The fourth action is a text link beneath the grid, not a starter card.
+    const landscape = screen.getByRole("button", { name: "Review opportunity landscape" });
+    expect(list.contains(landscape)).toBe(false);
+  });
+
+  it("opens the opportunity landscape from the link beneath the grid", () => {
+    const openPanel = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ openPanel }));
+
+    renderPills();
+    fireEvent.click(screen.getByRole("button", { name: "Review opportunity landscape" }));
+
+    expect(openPanel).toHaveBeenCalledWith("landscape");
   });
 
   it("hides starter pills once a conversation has messages", () => {
