@@ -486,6 +486,9 @@ class ChatRequest(BaseModel):
     assistant_id: str | None = None
     #: The record the person has selected on screen, if any.
     focus: FocusRef | None = None
+    #: The study this turn's work belongs to, when the client is inside one.
+    #: Provider-reported usage is recorded against it; absent means no record.
+    study_id: str | None = None
 
 
 class ApprovalDecisionRequest(BaseModel):

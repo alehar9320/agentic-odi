@@ -111,6 +111,7 @@ from agentic_odi_core.models import (
     StrategyKind,
     Study,
     StudyStatus,
+    StudyUsage,
     Theme,
     ValueBasis,
     ValueUnit,
@@ -1641,6 +1642,46 @@ class ODIService:
         if study is None:
             raise StudyNotFoundError(study_id, "open a study first")
         return study
+
+    def record_study_usage(
+        self,
+        study_id: str,
+        *,
+        model: str,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        elapsed_ms: int,
+        provider: str | None = None,
+    ) -> StudyUsage:
+        """Record one completed run's provider-reported usage against a study.
+
+        A run whose provider omitted either token count records nothing: a
+        partial row would read as a complete one, and a missing count is not a
+        zero. Callers pass ``None`` through instead of defaulting it, so the
+        absence stays visible.
+        """
+        if self.repo.get_study(study_id) is None:
+            raise StudyNotFoundError(study_id)
+        if input_tokens is None or output_tokens is None:
+            raise ValidationError(
+                "A usage record needs the provider's input and output token counts; "
+                "a run that omitted them records nothing."
+            )
+        usage = StudyUsage(
+            study_id=study_id,
+            model=model,
+            provider=provider,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            elapsed_ms=elapsed_ms,
+        )
+        return self.repo.add_study_usage(usage)
+
+    def list_study_usage(self, study_id: str) -> list[StudyUsage]:
+        """The usage records for one study, oldest first; empty means none recorded."""
+        if self.repo.get_study(study_id) is None:
+            raise StudyNotFoundError(study_id)
+        return self.repo.list_study_usage(study_id)
 
     def _validate_study_scope(self, outcome: Outcome, study_id: str) -> None:
         study = self.repo.get_study(study_id)

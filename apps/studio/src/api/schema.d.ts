@@ -2583,6 +2583,8 @@ export interface components {
              * @default auto
              */
             routing_mode: string;
+            /** Study Id */
+            study_id?: string | null;
             ui_catalog?: components["schemas"]["UiCatalogRequest"] | null;
         };
         /**

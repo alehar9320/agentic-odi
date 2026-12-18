@@ -1103,6 +1103,25 @@ class Study(BaseModel):
         return self
 
 
+class StudyUsage(BaseModel):
+    """What one completed model run cost a study, as the provider reported it.
+
+    Only provider-reported facts are stored: token counts and the measured
+    elapsed time. A run whose provider omitted usage produces no record at all,
+    so a stored row is never a guess and a missing count is never a zero.
+    Money is deliberately absent until a separate, auditable price source exists.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    study_id: str = Field(..., description="The Study this run belongs to")
+    model: str = Field(..., description="The model identifier the provider was called with")
+    provider: str | None = Field(None, description="Base URL or provider name, when known")
+    input_tokens: int = Field(..., ge=0, description="Prompt tokens the provider reported")
+    output_tokens: int = Field(..., ge=0, description="Completion tokens the provider reported")
+    elapsed_ms: int = Field(..., ge=0, description="Wall-clock duration measured around the call")
+    created_at: datetime = Field(default_factory=_utcnow)
+
+
 class SegmentVerdict(str, Enum):
     """Stage 5's verdict on a group of people, computed from their outcomes."""
 

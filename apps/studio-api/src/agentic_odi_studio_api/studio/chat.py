@@ -19,14 +19,16 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import AsyncExitStack
 from typing import Any
 
 import openai
 from agentic_odi_core import Brief, ModelRouter, ModelTier, ODIService, Outcome, RoutingMode
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect, ToolSpec
+from agentic_odi_core.errors import NotFoundError
 from agentic_odi_core.funnel import FIRST_MESSAGE, count_milestone
+from agentic_odi_core.models import StudyUsage
 from agentic_odi_core.remote import (
     StudioError,
     StudioErrorCode,
@@ -1284,6 +1286,41 @@ async def _turn_frames(
         yield frame("message", _message_payload(content, claims))
 
 
+def record_turn_usage(
+    service: ODIService | None,
+    study_id: str | None,
+    *,
+    model: str,
+    provider: str | None,
+    usage: Mapping[str, int | None],
+    elapsed_ms: int,
+) -> StudyUsage | None:
+    """Persist one completed turn's provider-reported usage against its study.
+
+    Returns ``None`` — and writes nothing — when the turn names no study, the
+    provider omitted either token count, or the study no longer exists. A
+    partial row would read as a complete one, and a stale id must not fail a
+    turn the person already got an answer from.
+    """
+    if service is None or study_id is None:
+        return None
+    input_tokens = usage.get("prompt_tokens")
+    output_tokens = usage.get("completion_tokens")
+    if input_tokens is None or output_tokens is None:
+        return None
+    try:
+        return service.record_study_usage(
+            study_id,
+            model=model,
+            provider=provider,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            elapsed_ms=elapsed_ms,
+        )
+    except NotFoundError:
+        return None
+
+
 async def stream_chat(
     request: ChatRequest,
     service: ConnectorService | None = None,
@@ -1341,13 +1378,14 @@ async def stream_chat(
         )
         outcome = "failed"
     finally:
+        elapsed_ms = int((time.monotonic() - started) * 1000)
         log_turn(
             request_id=rid,
             model=request.model,
             rounds=counters["rounds"],
             tool_calls=counters["tool_calls"],
             tool_errors=counters["tool_errors"],
-            duration_ms=int((time.monotonic() - started) * 1000),
+            duration_ms=elapsed_ms,
             outcome=outcome,
             error_code=error_code,
             prompt_tokens=usage["prompt_tokens"],
@@ -1355,6 +1393,14 @@ async def stream_chat(
             total_tokens=usage["total_tokens"],
         )
         if outcome != "failed":
+            record_turn_usage(
+                local_service,
+                request.study_id,
+                model=request.model,
+                provider=request.base_url,
+                usage=usage,
+                elapsed_ms=elapsed_ms,
+            )
             # A turn that reached an ending is the first message of this
             # workspace's funnel. A partial or rounds-exhausted turn still
             # counts: the person did get an answer, which is what the counter
