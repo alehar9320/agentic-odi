@@ -57,7 +57,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/cli/tests/test_outcome_value_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `apps/cli/tests/test_paths.py` | `apps/cli/src/agentic_odi_cli/paths.py` |
 | `apps/cli/tests/test_persistence.py` | `apps/cli/src/agentic_odi_cli/backend.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
-| `apps/cli/tests/test_profile.py` | `apps/cli/src/agentic_odi_cli/chat.py`<br>`apps/cli/src/agentic_odi_cli/paths.py`<br>`apps/cli/src/agentic_odi_cli/profile.py` |
+| `apps/cli/tests/test_profile.py` | `apps/cli/src/agentic_odi_cli/chat.py`<br>`apps/cli/src/agentic_odi_cli/paths.py`<br>`apps/cli/src/agentic_odi_cli/profile.py`<br>`packages/core/src/agentic_odi_core/settings.py` |
 | `apps/cli/tests/test_profile_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`apps/cli/src/agentic_odi_cli/profile.py` |
 | `apps/cli/tests/test_render.py` | `apps/cli/src/agentic_odi_cli/render.py` |
 | `apps/cli/tests/test_review_and_bets_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
@@ -411,7 +411,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio-api/tests/test_studio_outcome_value.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_paths.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/paths.py` |
 | `apps/studio-api/tests/test_studio_pillar3_routes.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
-| `apps/studio-api/tests/test_studio_probes.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/probes.py` |
+| `apps/studio-api/tests/test_studio_probes.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/probes.py`<br>`packages/core/src/agentic_odi_core/settings.py` |
 | `apps/studio-api/tests/test_studio_proposals.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_provenance.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`packages/core/src/agentic_odi_core/extraction.py` |
 | `apps/studio-api/tests/test_studio_review_and_bets.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
