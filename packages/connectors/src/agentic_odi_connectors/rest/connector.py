@@ -109,6 +109,7 @@ async def _default_async_fetch(
             method,
             url,
             max_bytes=MAX_RESPONSE_BYTES,
+            same_origin_redirects=True,
             headers=headers,
             content=body,
             timeout=timeout,
@@ -116,15 +117,23 @@ async def _default_async_fetch(
 
 
 def _origin(url: str) -> tuple[str, str, int] | None:
-    """(scheme, host, effective port) for http(s) URLs, else ``None``."""
+    """The ``(scheme, host, effective port)`` a URL belongs to, or ``None``.
+
+    Only http/https URLs with a hostname qualify, and userinfo disqualifies
+    outright: credentials belong in configured headers, and a userinfo
+    component is a host-spoofing/confusion vector
+    (``https://api.example@attacker.example/``).
+    """
     try:
         parts = urllib.parse.urlsplit(url)
+        scheme = parts.scheme.lower()
+        host = (parts.hostname or "").lower()
         port = parts.port
     except ValueError:
         return None
-    scheme = parts.scheme.lower()
-    host = (parts.hostname or "").lower()
     if scheme not in ("http", "https") or not host:
+        return None
+    if parts.username is not None or parts.password is not None:
         return None
     if port is None:
         port = 443 if scheme == "https" else 80
@@ -173,7 +182,10 @@ class RestConnector(Connector):
         target = url or self.settings.url
         _validate_http_url(target)
         body = None
-        headers = dict(self.settings.headers)
+        # Configured credentials leave only for the configured origin. Callers
+        # already refuse off-origin targets; this keeps the invariant true
+        # even if a future caller loads a URL from elsewhere.
+        headers = dict(self.settings.headers) if _same_origin(target, self.settings.url) else {}
         if self.settings.json_body is not None:
             body = json.dumps(self.settings.json_body).encode("utf-8")
             headers.setdefault("Content-Type", "application/json")
@@ -190,12 +202,15 @@ class RestConnector(Connector):
         value = _lookup(payload, self.settings.pagination.next_path)
         if not isinstance(value, str) or not value:
             return None
-        if value.startswith(("http://", "https://")):
-            candidate = value
-        else:
-            # A relative cursor (e.g. "/records?page=2") is relative to the
-            # request that produced it, not to the process working directory.
-            candidate = urllib.parse.urljoin(self.settings.url, value)
+        try:
+            if value.startswith(("http://", "https://")):
+                candidate = value
+            else:
+                # A relative cursor (e.g. "/records?page=2") is relative to the
+                # request that produced it, not to the process working directory.
+                candidate = urllib.parse.urljoin(self.settings.url, value)
+        except ValueError:
+            return None
         # Pagination follows only the configured origin: a response naming
         # another host (absolute or protocol-relative) ends paging instead
         # of carrying the connector's credentials off-origin.
@@ -256,6 +271,8 @@ class RestConnector(Connector):
         object returns ``None`` rather than raising.
         """
         url = self._item_url(external_id)
+        if url is None:
+            return None
         try:
             status, body = await self._request(url)
         except Exception:  # noqa: BLE001
@@ -278,16 +295,21 @@ class RestConnector(Connector):
             url=self._preview_url(payload),
         )
 
-    def _item_url(self, external_id: str) -> str:
+    def _item_url(self, external_id: str) -> str | None:
         """Resolve the URL for a single item from its external id.
 
         The id is appended to the base path and percent-encoded; any query
-        string on the base URL is preserved.
+        string on the base URL is preserved. A full URL offered as the id is
+        honoured only when it is same-origin with the configured collection
+        URL — an off-origin id (which may arrive from an LLM tool argument)
+        resolves to ``None`` and is never fetched.
         """
-        if external_id.startswith(("http://", "https://")) and _same_origin(
-            external_id, self.settings.url
-        ):
-            return external_id
+        try:
+            parsed = urllib.parse.urlsplit(external_id)
+        except ValueError:
+            return None
+        if parsed.scheme.lower() in ("http", "https") and parsed.netloc:
+            return external_id if _same_origin(external_id, self.settings.url) else None
         parts = urllib.parse.urlsplit(self.settings.url)
         path = parts.path.rstrip("/")
         path = f"{path}/{urllib.parse.quote(external_id, safe='')}"
