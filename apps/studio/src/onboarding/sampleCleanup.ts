@@ -41,6 +41,37 @@ export function isSampleId(kind: SampleRecordKind, id: string): boolean {
   return SAMPLE_IDS[kind].has(id);
 }
 
+/** True when an id names a starter record — either the tour's `SAMPLE-*`
+ * records or a starter reference's `REF-<slug>-*` records. A record a person
+ * made (e.g. `JOB-1`, `O-1`) can never match. */
+export function isStarterRecordId(id: string): boolean {
+  return id.startsWith("SAMPLE-") || id.startsWith("REF-");
+}
+
+/** The starter records a canvas holds — both `SAMPLE-*` tour records and
+ * `REF-<slug>-*` starter-reference records. Anything else is left alone. */
+export function starterRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
+  if (!canvas) {
+    return [];
+  }
+  const records: SampleRecord[] = [];
+  const collect = (
+    kind: SampleRecordKind,
+    items: Array<{ id?: string }> | undefined,
+  ) => {
+    for (const item of items ?? []) {
+      if (item.id && isStarterRecordId(item.id)) {
+        records.push({ kind, id: item.id });
+      }
+    }
+  };
+  collect("evidence", canvas.evidence);
+  collect("outcome", canvas.outcomes);
+  collect("step", canvas.steps);
+  collect("job", canvas.jobs);
+  return records;
+}
+
 /** The sample records a canvas holds. Anything else is left alone. */
 export function sampleRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
   if (!canvas) {
