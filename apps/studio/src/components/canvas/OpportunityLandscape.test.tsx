@@ -48,6 +48,7 @@ const harness = vi.hoisted(() => ({
     settings: { mcp_url: "http://localhost:8000/mcp" },
     focusedSubject: null as { kind: string; id: string } | null,
     focusSubject: vi.fn(),
+    setPeek: vi.fn(),
   },
 }));
 
@@ -277,6 +278,14 @@ describe("OpportunityLandscape accessibility", () => {
     fireEvent.keyDown(node, { key: " " });
 
     expect(node).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("peeks the selected outcome without shrinking the grid", () => {
+    render(<OpportunityLandscape />);
+
+    fireEvent.click(screen.getByRole("button", { name: /O-102/ }));
+
+    expect(harness.state.setPeek).toHaveBeenCalledWith({ kind: "card", id: "O-102" });
   });
 
   it("moves between plotted outcomes with arrow keys using a roving tab index", () => {

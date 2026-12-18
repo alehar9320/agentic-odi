@@ -283,6 +283,7 @@ export function WorkspacePanel({
     canvas,
     conversations = [],
     conversationId = null,
+    peek,
     memory = [],
     segments = [],
   } = useStudio();
@@ -419,7 +420,9 @@ export function WorkspacePanel({
       return;
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape" || streaming) {
+      // A peek drawer over the lens takes the first Escape; the shell clears it,
+      // and only the next press closes the lens.
+      if (event.key !== "Escape" || streaming || peek) {
         return;
       }
       if (document.querySelector('[role="dialog"]:not(#studio-right-drawer)')) {
@@ -431,7 +434,7 @@ export function WorkspacePanel({
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [isOpen, streaming, handleClose]);
+  }, [isOpen, streaming, peek, handleClose]);
 
   // A lens opens where it was left; a different lens starts at its top.
   useLayoutEffect(() => {
