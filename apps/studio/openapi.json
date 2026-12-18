@@ -955,6 +955,17 @@
             "title": "Routing Mode",
             "type": "string"
           },
+          "study_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Id"
+          },
           "ui_catalog": {
             "anyOf": [
               {
