@@ -1,5 +1,5 @@
 import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Step } from "../../types";
-import { opportunityScore } from "../../lib/odi";
+import { confidenceWeightedInputs, opportunityScore } from "../../lib/odi";
 import { LocalAnonymousSession, type AuthSession } from "../auth/session";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
@@ -48,7 +48,49 @@ function stripEvidence(record: StoredEvidence): Evidence {
     job_id: record.job_id ?? null,
     step_id: record.step_id ?? null,
     outcome_id: record.outcome_id ?? null,
+    confidence: record.confidence ?? "claimed",
   };
+}
+
+const WRAPPING_QUOTES = "\"'“”‘’«»";
+
+/** The first non-blank line, or `""` — mirrors `_first_line` in core services. */
+function firstLine(text: string | undefined): string {
+  for (const line of (text ?? "").split("\n")) {
+    const stripped = line.trim();
+    if (stripped) {
+      return stripped;
+    }
+  }
+  return "";
+}
+
+/** One quote, however it was rendered — mirrors `normalize_quote_text` in core:
+ * NFC, collapsed whitespace, casefolded, wrapping quotes removed, terminal
+ * punctuation stripped. Name and raw payload are excluded on purpose, so a
+ * connector that relabels the same sentence cannot make a second customer. */
+function normalizedQuote(record: StoredEvidence): string {
+  let text = (record.content ?? "").normalize("NFC");
+  text = text
+    .split(/\s+/)
+    .filter((part) => part.length > 0)
+    .join(" ")
+    .toLowerCase();
+  while (text && WRAPPING_QUOTES.includes(text[0])) {
+    text = text.slice(1).trimStart();
+  }
+  while (text && WRAPPING_QUOTES.includes(text[text.length - 1])) {
+    text = text.slice(0, -1).trimEnd();
+  }
+  return text.replace(/[.!?,;:]+$/, "");
+}
+
+function sameQuote(a: StoredEvidence, b: StoredEvidence): boolean {
+  return (
+    (a.source_kind ?? "") === (b.source_kind ?? "") &&
+    (a.source_name ?? "") === (b.source_name ?? "") &&
+    normalizedQuote(a) === normalizedQuote(b)
+  );
 }
 
 function validateName(value: string, label: string): string {
@@ -371,6 +413,7 @@ export class LocalDataService {
     job_id?: string;
     step_id?: string;
     outcome_id?: string;
+    confidence?: "verified" | "claimed";
   }): Promise<Evidence> {
     if (input.job_id && !(await this.store.getJob(input.job_id))) {
       throw notFound("Job", input.job_id);
@@ -388,6 +431,7 @@ export class LocalDataService {
       job_id: input.job_id ?? null,
       step_id: input.step_id ?? null,
       outcome_id: input.outcome_id ?? null,
+      confidence: input.confidence ?? "claimed",
       seq: await this.store.nextSeq(),
       created_at: now,
       updated_at: now,
@@ -402,6 +446,111 @@ export class LocalDataService {
     }
     await this.store.deleteEvidence(evidenceId);
     return { deleted: evidenceId };
+  }
+
+  /**
+   * Turn a customer quote into a Job or a scored Outcome, as
+   * `ODIService.promote_evidence` does (`packages/core/src/agentic_odi_core/services.py`).
+   * The inputs are confidence-weighted before scoring; a quote promotes at most
+   * once unless `force` asks for a second opportunity.
+   */
+  async promoteEvidence(
+    evidenceId: string,
+    payload: {
+      target: "job" | "outcome";
+      job_id?: string;
+      statement?: string;
+      name?: string;
+      importance?: number;
+      satisfaction?: number;
+      force?: boolean;
+    },
+  ): Promise<{ ok: boolean; result: Job | Outcome }> {
+    const evidence = await this.store.getEvidence(evidenceId);
+    if (!evidence) {
+      throw notFound("Evidence", evidenceId);
+    }
+
+    if (payload.target === "job") {
+      const label =
+        (payload.name || evidence.name || "").trim() ||
+        firstLine(evidence.content) ||
+        "Imported job";
+      const job = await this.createJob({
+        name: label,
+        description: evidence.content || undefined,
+      });
+      return { ok: true, result: job };
+    }
+
+    if (payload.target === "outcome") {
+      const existing = await this.promotedOutcomeFor(evidence);
+      if (existing && !payload.force) {
+        if (evidence.outcome_id !== existing.id) {
+          await this.store.putEvidence({
+            ...evidence,
+            outcome_id: existing.id,
+            updated_at: nowIso(),
+          });
+        }
+        return { ok: true, result: existing };
+      }
+      const jobId = payload.job_id || evidence.job_id;
+      if (!jobId) {
+        throw validation("job_id is required to promote evidence to an outcome");
+      }
+      const statement =
+        payload.statement ||
+        (evidence.name || "").trim() ||
+        firstLine(evidence.content) ||
+        "Untitled outcome";
+      if (payload.importance === undefined || payload.satisfaction === undefined) {
+        throw validation(
+          "Promoting evidence to an outcome requires both importance and satisfaction scores.",
+        );
+      }
+      const weighted = confidenceWeightedInputs(
+        payload.importance,
+        payload.satisfaction,
+        evidence.confidence,
+      );
+      const outcome = await this.addOutcome({
+        job_id: jobId,
+        statement,
+        importance: weighted.importance,
+        satisfaction: weighted.satisfaction,
+        step_id: evidence.step_id ?? null,
+      });
+      await this.store.putEvidence({
+        ...evidence,
+        outcome_id: outcome.id,
+        updated_at: nowIso(),
+      });
+      return { ok: true, result: outcome };
+    }
+
+    throw validation(`Unknown promotion target: ${payload.target as string}`);
+  }
+
+  /** The outcome this quote already supports, if any — core's
+   * `promoted_outcome_for`, keyed by source plus normalized content. */
+  private async promotedOutcomeFor(evidence: StoredEvidence): Promise<Outcome | null> {
+    if (evidence.outcome_id) {
+      const linked = await this.store.getOutcome(evidence.outcome_id);
+      if (linked) {
+        return stripOutcome(linked);
+      }
+    }
+    for (const candidate of await this.store.listEvidence()) {
+      if (!candidate.outcome_id || !sameQuote(candidate, evidence)) {
+        continue;
+      }
+      const linked = await this.store.getOutcome(candidate.outcome_id);
+      if (linked) {
+        return stripOutcome(linked);
+      }
+    }
+    return null;
   }
 
   async computeOpportunity(importance: number, satisfaction: number): Promise<number> {

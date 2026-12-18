@@ -23,6 +23,30 @@ export function opportunityScore(importance: number, satisfaction: number): numb
   return importance + Math.max(importance - satisfaction, 0);
 }
 
+/** Evidence confidence weights, mirroring `CONFIDENCE_WEIGHTS` in
+ * `packages/core/src/agentic_odi_core/models.py`. An unknown level weighs as
+ * `claimed`, exactly as core does. */
+export const CONFIDENCE_WEIGHTS: Record<string, number> = { verified: 1, claimed: 0.5 };
+
+/** The lower bound both outcome inputs share (`OUTCOME_INPUT_MIN` in core):
+ * weighting can push a raw value below it, and the outcome must stay legal. */
+export const OUTCOME_INPUT_MIN = 1;
+
+/** Discount evidence-derived inputs by the evidence's confidence, so a claimed
+ * quote cannot outrank a verified one on identical raw inputs. */
+export function confidenceWeightedInputs(
+  importance: number,
+  satisfaction: number,
+  confidence: string | null | undefined,
+): { importance: number; satisfaction: number } {
+  const weight =
+    CONFIDENCE_WEIGHTS[confidence ?? "claimed"] ?? CONFIDENCE_WEIGHTS.claimed;
+  return {
+    importance: Math.max(importance * weight, OUTCOME_INPUT_MIN),
+    satisfaction: Math.max(satisfaction * weight, OUTCOME_INPUT_MIN),
+  };
+}
+
 export function isUnderserved(score: number | null | undefined): boolean {
   return score != null && score > UNDERSERVED_THRESHOLD;
 }
