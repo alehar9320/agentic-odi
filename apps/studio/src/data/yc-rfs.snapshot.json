@@ -1,0 +1,85 @@
+{
+  "batch": "Winter 2027",
+  "fetched_at": "2026-12-03T23:05:04.794217+00:00",
+  "items": [
+    {
+      "author": "Gustaf Alströmer",
+      "author_url": "https://www.ycombinator.com/people/gustaf-alstromer",
+      "description": "If you want to build a house or start a business in America, you first need permission from your city. Forms, plan reviews, inspections, and many months of waiting. In some cities, getting the permit takes longer than building the house.\n\nCity staff are buried in repetitive work: checking drawings against the code, matching applications to zoning rules, sending corrections back and forth. AI models can do all of this.\n\nAnd the delay really matters. Every month of waiting makes projects more expensive, and some just never get built. Every new building pays property tax for decades. We did some math: if all building permits in America were approved in 10% of the current time, US cities would make $16 billion a year in additional tax revenue.\n\nWe want to fund companies that let AI help run City Hall. Start with permits, but also take on 311, public records, licensing, and inspections.\n\nThere are 19,000 cities in America, and almost all of them still do all this by hand. The conventional wisdom says you can't sell software to government. That used to be true. It isn't anymore. YC has funded several companies selling AI to government, and some of them are growing faster than almost anything else we've seen.\n\nIf you're building this, we'd love to hear from you.",
+      "slug": "ai-for-city-hall",
+      "title": "AI for City Hall"
+    },
+    {
+      "author": "Brad Flora",
+      "author_url": "https://www.ycombinator.com/people/brad-flora",
+      "description": "The most valuable data in the world isn't in the cloud. Defense contractors, banks, hospitals, and nuclear plants keep it behind walls, and they can't send it to an AI API.\n\nThat's why so much of the economy is still waiting on AI. Founders we work with keep hitting the same wall: the customer loves the product and wants it running entirely inside their own building, with no internet connection.\n\nWe want to fund the companies that bring frontier AI inside those walls. That means on-prem models, deployment tooling, security accreditation, and hardware.\n\nIt's slower and harder to sell. It's also where the largest budgets and the most defensible companies are. If you're building this, we'd love to talk.",
+      "slug": "ai-for-the-air-gapped-economy",
+      "title": "AI for the Air-Gapped Economy"
+    },
+    {
+      "author": "Jared Friedman",
+      "author_url": "https://www.ycombinator.com/people/jared-friedman",
+      "description": "The AI data center buildout is the largest capital investment project in American history - bigger than the railroads, the highways, and the Manhattan Project - combined.\n\nA buildout that large creates opportunities up and down the supply chain. Some of them are famous - everyone knows that there's unprecedented demand for GPUs, electrical power, and skilled electricians.\n\nThere are also many non-obvious bottlenecks. Large power transformers have a three-year lead time. Switchgear, circuit breakers, and liquid cooling equipment are all sold out. Even raw materials are under pressure: the grain-oriented electrical steel that's used in transformer cores is made in only a single plant in the US, and they're unable to keep up.\n\nWe're interested in funding companies that are enabling every aspect of the data center supply chain. If that's something you're working on, we'd love to hear from you.",
+      "slug": "data-center-supply-chain",
+      "title": "Data Center Supply Chain"
+    },
+    {
+      "author": "Jared Friedman",
+      "author_url": "https://www.ycombinator.com/people/jared-friedman",
+      "description": "As LLMs have gotten better at coding and math, they've actually gotten worse at writing. You're not just imagining it: the current models really do sound more robotic than the models from 2024 and 2025.\n\nThis appears to be not just a temporary glitch, but a structural issue. The same reward signals that make models good at code actively flatten voice and style.\n\nIf forced to choose, the major labs will always choose to focus on coding and agentic workflows over style. This has left an opportunity open for a startup that cares about producing a model that people like talking to. So if this is something you'd like to work on, we'd love to hear from you.",
+      "slug": "llms-that-write-well",
+      "title": "LLMs That Write Well"
+    },
+    {
+      "author": "Jon Xu",
+      "author_url": "https://www.ycombinator.com/people/jon-xu",
+      "description": "Today, nearly every company building with AI rents its intelligence. You send tokens to a frontier lab, get answers back, and pay the bill. That was an easy trade when the best models were years ahead of everything else, and nothing you did with your own data could close the gap.\n\nThat has changed. Open-weight models are now competitive with the top frontier models on meaningful benchmarks. And as AI moves to the center of how businesses run, companies have become more aware of their dependency on model rental.\n\nWe think more companies will want to own the models they rely on: improve them on their own data, run them where they choose, and decide for themselves when they change. This matters most in regulated industries, where strict data governance and locked-down infrastructure make renting even more expensive for the performance they get.\n\nBut there's still a big gap between downloading an open model and owning intelligence that improves a business. Someone has to turn workflows into evals, expertise into training data, production failures into improvements, and carry all of it forward with each new base model.\n\nCompanies will keep renting frontier intelligence for their hardest problems, but we think many will also own specialized models that encode how their business works and that become more valuable as the business learns.\n\nIf you're helping companies own their intelligence, we want to hear from you.",
+      "slug": "own-your-intelligence",
+      "title": "Own Your Intelligence"
+    },
+    {
+      "author": "Gustaf Alströmer",
+      "author_url": "https://www.ycombinator.com/people/gustaf-alstromer",
+      "description": "If you've ever applied for government benefits, you know how it works. Prove your income. Prove who lives with you. Prove where you live. Then do it all again for the next program, and again at renewal.\n\nEvery agency has its own portal, and none of them share data. People get rejected over a missing document. Government workers check pay stubs by hand.\n\nThe same system that keeps honest people out also lets fraud in. The Government Accountability Office estimates fraud costs the federal government up to half a trillion dollars a year. Now AI can forge a pay stub in seconds.\n\nBefore Plaid, every fintech app built its own bank connections. After Plaid, all it took was one tap. The government needs the same layer.\n\nWith your consent, it pulls verified income, tax, and residency records straight from the source, into every program at once. Verify once, apply everywhere. The right people get approved faster, and fraudsters have nothing to fake.\n\nStarting in 2027, states must re-check millions of Medicaid enrollees every six months. And soon AI agents will handle enrollment, but only if they can trust the data.\n\nWhoever builds these pipes will own the infrastructure for our safety nets. If you're building this, we'd love to hear from you.",
+      "slug": "plaid-for-government-benefits",
+      "title": "Plaid for Government Benefits"
+    },
+    {
+      "author": "Diana Hu",
+      "author_url": "https://www.ycombinator.com/people/diana-hu",
+      "description": "The best robot foundation models are starting to transfer skills from one robot to another, and I think the bottleneck is moving to the hardware.\n\nThe U.S. installed 38,400 industrial robots in 2025, up 12 percent, but most robots here are still imported from Japan and Europe. Even the ones assembled here can depend on Chinese magnets. China made 94 percent of the world's sintered rare-earth magnets in 2024, and when it restricted exports in April 2025, some automakers had to cut production.\n\nIn July, the FCC stopped authorizing new models of connected mobile robots unless they're made here or get an exemption. To count, more than 65 percent of a robot's component cost has to be domestic, rising to 75 percent in 2029. Assembling imported parts won't get you there.\n\nWe want to fund founders building robots and their supply chain here: rare-earth magnets, motors, strain-wave gears, encoders, force sensors, grippers, chips, battery packs, and the machines that make them.\n\nIf you're building this, we'd love to talk.",
+      "slug": "robots-made-in-america",
+      "title": "Robots Made in America"
+    },
+    {
+      "author": "Ankit Gupta",
+      "author_url": "https://www.ycombinator.com/people/ankit-gupta",
+      "description": "SpaceX is projecting a near future in which there will be 10,000 Starship launches per year.\n\nAlready, an expendable Starship is almost as cheap as a reusable Falcon 9 and much lower cost per kilogram. As Starship scales and becomes reusable, we are going to see several orders of magnitude reduction in launch costs per kg.\n\nThis means it's now time to think about startups for a world of abundant space access. What business models maybe don't quite work today but could work when launch costs fall 100x or more, and the orbital economy takes off? We think those companies should be started now, and if you're a builder with an idea for one, we'd love to see you apply.",
+      "slug": "startups-in-a-world-of-abundant-space-access",
+      "title": "Startups in a World of Abundant Space Access"
+    },
+    {
+      "author": "Brad Flora",
+      "author_url": "https://www.ycombinator.com/people/brad-flora",
+      "description": "Most people talk about AI replacing workers. We're excited about the opposite: AI that turns an ordinary worker into an expert. We're seeing companies hire smart people without credentials, back them with AI, and have them do work that used to need specialists. Imagine a really good customer service rep who's also really good at using AI suddenly able to consult on complicated mergers and acquisitions, supply chain optimization, or global trade.\n\nThere are millions of jobs like this in benefits, taxes, insurance claims, medical billing, and immigration paperwork. Anywhere a credential is the bottleneck, this model works.\n\nThe last industrial revolution built a middle class out of factory jobs. This one could build it out of expert jobs. We want to fund the companies that do it.",
+      "slug": "the-15-an-hour-expert",
+      "title": "The $15-an-Hour Expert"
+    },
+    {
+      "author": "Diana Hu",
+      "author_url": "https://www.ycombinator.com/people/diana-hu",
+      "description": "I think Jev hit a nerve because it gives developers a typed decision and a probability instead of generated text, without training a classifier for every task.\n\nI'd like to see more research labs build specialized foundation models for manufacturing, energy, and biology that work zero-shot or from a handful of examples. The bar is matching or beating general-purpose models at orders of magnitude less inference compute, so they're cheap enough to run on everything.\n\nFor example, Google's TimesFM-3 shows what this looks like for forecasting. It's a 330M-parameter model that forecasts related time series at once with no task-specific fine-tuning and outputs the whole forecast in one forward pass. Training happens once, and each new user brings their own history as context.\n\nThe hard part is getting high-quality, vertical-specific, verifiable rewards. You'll need rights to the data and a clear win in accuracy and compute over existing specialist models. If you know a field well enough to build its model, we'd like to hear from you.",
+      "slug": "vertical-foundation-models",
+      "title": "Vertical Foundation Models"
+    },
+    {
+      "author": "Brad Flora",
+      "author_url": "https://www.ycombinator.com/people/brad-flora",
+      "description": "Software is cheap to start. Robots, GPU clusters, and data centers aren't. Somebody has to pay for all that steel and silicon up front, and the financing mostly doesn't exist yet.\n\nToday, banks underwrite a robot like a forklift. Founders we work with are inventing the instruments themselves, like a lender for robots that each earn $500k/year and put options on GPU capacity.\n\nEvery great buildout, from railroads to electricity to telecom, created giant financial companies alongside it. We want founders building lenders, leasing companies, securitization, and hedges for the physical AI economy.\n\nIf you understand both the machines and the money, we'd love to talk.",
+      "slug": "wall-street-for-the-physical-buildout",
+      "title": "Wall Street for the Physical Buildout"
+    }
+  ],
+  "schema_version": 1,
+  "source_url": "https://www.ycombinator.com/rfs"
+}

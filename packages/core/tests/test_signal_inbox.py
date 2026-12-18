@@ -368,6 +368,45 @@ def test_unknown_signal_raises_a_typed_not_found() -> None:
             action("nope")
 
 
+def test_a_subject_read_filters_before_the_page_and_by_kind() -> None:
+    """A subject's history is not a page of the whole feed it falls outside."""
+    service = _service()
+    for index in range(3):
+        service.record_signal(
+            SignalKind.OUTCOME_SCORED,
+            f"Outcome {index}",
+            subject_kind="outcome",
+            subject_id=f"o-{index}",
+            discriminator=f"o-{index}",
+        )
+    service.record_signal(
+        SignalKind.JOB_ADDED,
+        "Job",
+        subject_kind="job",
+        subject_id="o-0",
+        discriminator="job",
+    )
+
+    about_outcomes = service.list_signals(subject_kind="outcome", subject_ids=["o-0", "o-1"])
+    # Ids are unique within a kind, so the job signal on the same id is out.
+    assert [signal.title for signal in about_outcomes] == ["Outcome 1", "Outcome 0"]
+
+    # The filter applies before the page: the outcome is older than the feed's
+    # newest signal, and it still gets its own read.
+    assert [
+        signal.title
+        for signal in service.list_signals(limit=1, subject_kind="outcome", subject_ids=["o-0"])
+    ] == ["Outcome 0"]
+    # Ids alone narrow by id, so a caller that names no kind reads every kind
+    # that carries one of them.
+    assert [signal.title for signal in service.list_signals(limit=1, subject_ids=["o-0"])] == [
+        "Job"
+    ]
+
+    # No subjects is a filter that matches nothing, never the whole feed.
+    assert service.list_signals(subject_ids=[]) == []
+
+
 def test_the_feed_is_newest_first_and_honours_the_limit() -> None:
     service = _service()
     for index in range(4):
