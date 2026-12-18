@@ -79,9 +79,15 @@ def missing_assets(stream: str, version: str, present: list[str]) -> list[str]:
     if stream == "cli":
         return [name for name in expected_cli_assets(version) if name not in have]
     if stream == "studio":
-        return [
+        missing = [
             f"*{suffix}" for suffix in STUDIO_SUFFIXES if not any(p.endswith(suffix) for p in have)
         ]
+        # Bundles without the signed updater manifest cannot update anybody,
+        # so a release carrying every installer type but no latest.json is
+        # still missing an asset and must rebuild (self-heal), not pass.
+        if "latest.json" not in have:
+            missing.append("latest.json")
+        return missing
     raise ValueError(f"unknown stream: {stream!r} (expected 'cli' or 'studio')")
 
 

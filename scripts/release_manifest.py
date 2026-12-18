@@ -96,14 +96,17 @@ PLATFORM_SUFFIXES: dict[str, tuple[str, ...]] = {
 }
 
 # Architecture tokens that may appear in a bundle's file name for each platform
-# key. Two keys can share a suffix set (macOS ships both ``.app.tar.gz`` and
-# ``.dmg`` for aarch64 and x86_64), so discovery must disambiguate by the
-# architecture token in the name: an Intel Mac must never be offered the Apple
-# Silicon bundle, and vice versa. Keys with no entry keep the legacy
-# first-suffix-match behavior.
+# key, most specific first. Two keys can share a suffix set (macOS ships both
+# ``.app.tar.gz`` and ``.dmg`` for aarch64 and x86_64), so discovery must
+# disambiguate by the architecture token in the name: an Intel Mac must never
+# be offered the Apple Silicon bundle, and vice versa. ``universal`` matches
+# both macOS keys — the single universal build is the one bundle either
+# architecture runs. A key with tokens that match no candidate gets nothing
+# (discovery fails), never a fallback to another architecture's bundle. Keys
+# with no entry keep the legacy first-suffix-match behavior.
 PLATFORM_ARCH_TOKENS: dict[str, tuple[str, ...]] = {
-    "darwin-aarch64": ("aarch64", "arm64"),
-    "darwin-x86_64": ("x86_64", "x64", "amd64"),
+    "darwin-aarch64": ("aarch64", "arm64", "universal"),
+    "darwin-x86_64": ("x86_64", "x64", "amd64", "universal"),
 }
 
 
@@ -128,12 +131,23 @@ def select_artifact(key: str, names: list[str], suffixes: tuple[str, ...]) -> st
         if not hits:
             continue
         if arch_tokens:
-            arch_hits = [name for name in hits if any(token in name for token in arch_tokens)]
-            if arch_hits:
-                return arch_hits[0]
-            # No candidate for this suffix carries the platform's arch:
-            # never guess with another arch's bundle - try the next suffix,
-            # and ultimately return None so the release fails loud.
+            # Most specific token first, so a per-architecture bundle wins
+            # over a universal one when both somehow ship.
+            for token in arch_tokens:
+                for name in hits:
+                    if token in name:
+                        return name
+            # No token matched. A candidate carrying *no* architecture token
+            # at all is the bundler's token-less universal tarball
+            # (`Living Studio.app.tar.gz`): it names no architecture, so it
+            # is not another arch's bundle in disguise — serve it. A
+            # candidate carrying a *different* arch's token is never served:
+            # try the next suffix, and ultimately return None (fail loud,
+            # never guess with another arch's bundle).
+            all_tokens = {t for tokens in PLATFORM_ARCH_TOKENS.values() for t in tokens}
+            for name in hits:
+                if not any(token in name for token in all_tokens):
+                    return name
             continue
         return hits[0]
     return None
@@ -223,6 +237,20 @@ def _entries_from_assets(
     return entries
 
 
+def _is_shared_darwin_artifact(name: str) -> bool:
+    """True for a universal/token-less macOS bundle both darwin keys may name.
+
+    The universal build is the one artifact either Mac architecture runs, and
+    the bundler names its tarball without any architecture token. Such a
+    bundle legitimately backs both darwin entries; an arch-tokened bundle
+    never does.
+    """
+    if not name.endswith((".app.tar.gz", ".dmg")):
+        return False
+    all_tokens = {t for tokens in PLATFORM_ARCH_TOKENS.values() for t in tokens}
+    return "universal" in name or not any(token in name for token in all_tokens)
+
+
 def _entries_from_discovery(asset_dir: Path, repo: str, tag: str) -> list[dict[str, str]]:
     """Build one entry per platform key from whatever the build produced.
 
@@ -236,8 +264,11 @@ def _entries_from_discovery(asset_dir: Path, repo: str, tag: str) -> list[dict[s
     entries: list[dict[str, str]] = []
     for key in PLATFORM_KEYS:
         name = select_artifact(key, names, PLATFORM_SUFFIXES[key])
-        if name is not None:
-            # One artifact backs exactly one platform entry.
+        if name is not None and not _is_shared_darwin_artifact(name):
+            # One artifact backs exactly one platform entry — except a
+            # shared universal/token-less macOS bundle, which both darwin
+            # keys name. Arch-tokened bundles stay single-use, so a missing
+            # per-arch bundle still fails discovery loudly below.
             names.remove(name)
         if name is None:
             raise SystemExit(

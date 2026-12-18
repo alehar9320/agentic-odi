@@ -99,14 +99,23 @@ jobs:
     if: needs.resolve.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      signed_updater: ${{ steps.check-key.outputs.signed_updater }}
     steps:
-      - name: Require updater signing key
+      # #1279: a missing updater key downgrades the release to unsigned
+      # bundles instead of suppressing every desktop installer. The manifest
+      # and verify jobs gate on this output; the build drops its updater
+      # artifacts via TAURI_CONFIG when the key is absent.
+      - name: Check updater signing key
+        id: check-key
         env:
           SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           if [ -z "$SIGNING_KEY" ]; then
-            echo "::error::TAURI_SIGNING_PRIVATE_KEY is required to publish a signed release; without it the updater artifacts would be broken."
-            exit 1
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is unset; building desktop bundles without a signed updater manifest."
+            echo "signed_updater=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed_updater=true" >> "$GITHUB_OUTPUT"
           fi
 
   updater-proof:
@@ -209,10 +218,12 @@ jobs:
         include:
           - platform: ubuntu-22.04
             args: ""
+          # One universal build for Apple Silicon and Intel alike: a single
+          # .dmg to download, and no second macOS leg to be cancelled while
+          # the other publishes (v0.14.0 shipped with no Intel bundle that
+          # way). Both darwin updater keys name this artifact.
           - platform: macos-latest
-            args: "--target aarch64-apple-darwin"
-          - platform: macos-latest
-            args: "--target x86_64-apple-darwin"
+            args: "--target universal-apple-darwin"
           - platform: windows-latest
             args: ""
     runs-on: ${{ matrix.platform }}
@@ -233,7 +244,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin,universal-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -296,6 +307,19 @@ jobs:
             fi
           done
 
+      # Without the updater signing key the Tauri CLI refuses to build at
+      # all ("public key found, but no private key"), so an unsigned release
+      # drops its updater artifacts instead of dying: bundles still attach,
+      # and the manifest/verify jobs stand down via preflight's output.
+      - name: Drop updater artifacts when no signing key is configured
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo 'TAURI_CONFIG={"bundle":{"createUpdaterArtifacts":false}}' >> "$GITHUB_ENV"
+          fi
+
       # The release already exists (release-please cuts it for the tag), so this
       # attaches the desktop bundles to it and publishes it — no draft is left
       # behind for a maintainer to publish by hand.
@@ -323,7 +347,7 @@ jobs:
   # fails the release unless it names every platform with a resolvable URL.
   manifest:
     needs: [resolve, preflight, build]
-    if: ${{ needs.resolve.outputs.should_build == 'true' }}
+    if: ${{ needs.resolve.outputs.should_build == 'true' && needs.preflight.outputs.signed_updater == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -406,7 +430,8 @@ jobs:
   # artifact that is attached to the Release with its .sig twin, and every
   # advertised URL must actually resolve.
   verify:
-    needs: [build, manifest, resolve]
+    needs: [build, manifest, resolve, preflight]
+    if: ${{ needs.resolve.outputs.should_build == 'true' && needs.preflight.outputs.signed_updater == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
