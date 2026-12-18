@@ -490,7 +490,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_outcome_value.py` | Pin what an opportunity is worth (W1/ALH-64). |
 | `packages/core/tests/test_pagination.py` | Pagination on the list methods of both repositories and the service layer. |
 | `packages/core/tests/test_perf_cold_open.py` | Cold-open budget for a 1,500-outcome study. |
-| `packages/core/tests/test_persistence_parity.py` | A field added on one persistence link must exist on all of them. |
+| `packages/core/tests/test_persistence_parity.py` | In-memory and SQLite repositories must behave the same on every persistence path. |
 | `packages/core/tests/test_pillar_three_end_to_end.py` | Pillar 3 end-to-end: the five deliverables from one recorded fixture. |
 | `packages/core/tests/test_promotion_identity.py` | One customer quote must not become three opportunities. |
 | `packages/core/tests/test_proposals.py` | Tests for proposal lifecycle (issue #80). |

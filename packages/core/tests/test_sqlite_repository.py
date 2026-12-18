@@ -139,13 +139,14 @@ def test_snapshot_skips_invalid_update_events(tmp_path) -> None:
     assert reloaded_outcome.customer_value.importance == 8.0
 
 
-def test_update_customer_outcome_returns_none_for_missing_or_invalid(tmp_path) -> None:
+def test_update_customer_outcome_returns_none_for_missing_and_raises_for_invalid(tmp_path) -> None:
     repo = SQLiteRepository(str(tmp_path / "odi.db"))
 
     assert repo.update_customer_outcome("missing", {}) is None
 
     repo.add_customer_outcome(_customer_outcome("job-1"))
-    assert repo.update_customer_outcome("co-1", {"customer_value": {"importance": 99.0}}) is None
+    with pytest.raises(OdiValidationError):
+        repo.update_customer_outcome("co-1", {"customer_value": {"importance": 99.0}})
 
 
 def test_delete_customer_outcome_reports_missing_id(tmp_path) -> None:

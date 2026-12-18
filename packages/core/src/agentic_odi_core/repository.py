@@ -12,6 +12,9 @@ from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime, timezone
 from typing import Any, Protocol, TypeVar
 
+from pydantic import BaseModel
+from pydantic import ValidationError as PydanticValidationError
+
 from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
@@ -52,6 +55,7 @@ from agentic_odi_core.models import (
 )
 
 _Item = TypeVar("_Item")
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 #: Characters a connector may wrap a quote in; stripped before fingerprinting so
 #: ``"Lost hours"`` and ``Lost hours`` identify the same customer sentence.
@@ -62,6 +66,21 @@ log = logging.getLogger(__name__)
 #: A workspace has exactly one V2MOM, and the model carries no id, so the store
 #: keys it by this constant rather than a generated one.
 V2MOM_ID = "v2mom"
+
+
+def _validate_update(current: dict[str, Any], model: type[_ModelT], what: str) -> _ModelT:
+    """Validate a merged live update, raising the domain ``ValidationError``.
+
+    The message carries field locations and pydantic error types only -- never
+    the rejected values -- so diagnosed failures cannot leak caller input.
+    """
+    try:
+        return model.model_validate(current)
+    except PydanticValidationError as exc:
+        failures = ", ".join(
+            f"{'.'.join(str(part) for part in err['loc'])}: {err['type']}" for err in exc.errors()
+        )
+        raise ValidationError(f"invalid {what} update: {failures or 'validation failed'}") from exc
 
 
 def rank_outcomes(outcomes: list[Outcome], by: str = "opportunity_score") -> list[Outcome]:
@@ -573,23 +592,35 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = job.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = job_id
-        new_job = job.model_validate(current)
+        new_job = _validate_update(current, Job, "job")
+        # Validate before spending an event id: a rejected update must not
+        # advance the revision a later derivation would read.
+        self._append_event()
         self.jobs[job_id] = new_job
         return new_job
 
     def delete_job(self, job_id: str) -> bool:
         if job_id not in self.jobs:
             return False
+        deleted_steps = {k for k, v in self.steps.items() if v.job_id == job_id}
+        deleted_outcomes = {k for k, v in self.outcomes.items() if v.job_id == job_id}
+        deleted_ids = {job_id} | deleted_steps | deleted_outcomes
+        deleted_ids |= {k for k, v in self.customer_outcomes.items() if v.job_id == job_id}
+        deleted_ids |= {k for k, v in self.extracted_candidates.items() if v.job_id == job_id}
+        deleted_ids |= {
+            k for k, v in self.decision_records.items() if v.subject_id in deleted_outcomes
+        }
+        deleted_ids |= {k for k, v in self.decisions.items() if v.job_id == job_id}
+        deleted_ids |= {k for k, v in self.bet_records.items() if v.decision_id in deleted_ids}
+        deleted_ids |= {k for k, v in self.bets.items() if v.decision_id in deleted_ids}
+        deleted_ids |= {k for k, v in self.measurements.items() if v.bet_id in deleted_ids}
         self._append_event()
         del self.jobs[job_id]
-        deleted_steps = {k for k, v in self.steps.items() if v.job_id == job_id}
         for key in deleted_steps:
             del self.steps[key]
-        deleted_outcomes = {k for k, v in self.outcomes.items() if v.job_id == job_id}
         for key in deleted_outcomes:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.job_id == job_id]:
@@ -634,6 +665,7 @@ class InMemoryRepository:
                 c for c, v in self.outcome_candidates.items() if v.interview_id == key
             ]:
                 del self.outcome_candidates[candidate_key]
+        self._drop_links_for_ids(deleted_ids)
         return True
 
     def add_step(self, step: Step) -> Step:
@@ -656,20 +688,32 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = step.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = step_id
-        new_step = step.model_validate(current)
+        new_step = _validate_update(current, Step, "step")
+        # Validate before spending an event id: a rejected update must not
+        # advance the revision a later derivation would read.
+        self._append_event()
         self.steps[step_id] = new_step
         return new_step
 
     def delete_step(self, step_id: str) -> bool:
         if step_id not in self.steps:
             return False
+        step_outcome_ids = {k for k, v in self.outcomes.items() if v.step_id == step_id}
+        deleted_ids = {step_id} | step_outcome_ids
+        deleted_ids |= {k for k, v in self.customer_outcomes.items() if v.step_id == step_id}
+        deleted_ids |= {k for k, v in self.extracted_candidates.items() if v.step_id == step_id}
+        deleted_ids |= {
+            k for k, v in self.decision_records.items() if v.subject_id in step_outcome_ids
+        }
+        deleted_ids |= {k for k, v in self.bet_records.items() if v.decision_id in deleted_ids}
+        deleted_ids |= {k for k, v in self.bets.items() if v.decision_id in deleted_ids}
+        deleted_ids |= {k for k, v in self.measurements.items() if v.bet_id in deleted_ids}
         self._append_event()
         del self.steps[step_id]
-        for key in [k for k, v in self.outcomes.items() if v.step_id == step_id]:
+        for key in step_outcome_ids:
             del self.outcomes[key]
         for key in [k for k, v in self.customer_outcomes.items() if v.step_id == step_id]:
             del self.customer_outcomes[key]
@@ -691,6 +735,7 @@ class InMemoryRepository:
                 current["step_id"] = None
                 self.evidence[key] = Evidence.model_validate(current)
         self._drop_orphan_survey_input_sets()
+        self._drop_links_for_ids(deleted_ids)
         return True
 
     def list_steps(self, limit: int | None = None, offset: int = 0) -> list[Step]:
@@ -714,10 +759,10 @@ class InMemoryRepository:
         proposal = self.proposals.get(proposal_id)
         if not proposal:
             return None
-        self._append_event()
         current = proposal.model_dump(exclude_unset=True)
         current.update(updates)
-        new_proposal = OutcomeProposal.model_validate(current)
+        new_proposal = _validate_update(current, OutcomeProposal, "proposal")
+        self._append_event()
         self.proposals[proposal_id] = new_proposal
         return new_proposal
 
@@ -748,11 +793,13 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = outcome.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = outcome_id
-        new_outcome = outcome.model_validate(current)
+        new_outcome = _validate_update(current, Outcome, "outcome")
+        # Validate before spending an event id: a rejected update must not
+        # advance the revision a later derivation would read.
+        self._append_event()
         self.outcomes[outcome_id] = new_outcome
         return new_outcome
 
@@ -804,11 +851,11 @@ class InMemoryRepository:
             return None
         # ``exclude_unset`` omits an id that was never passed explicitly, and
         # ``model_validate`` would then mint a fresh one. Pin it from the key.
-        self._append_event()
         current = co.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = outcome_id
-        new_co = co.model_validate(current)
+        new_co = _validate_update(current, CustomerOutcome, "customer outcome")
+        self._append_event()
         self.customer_outcomes[outcome_id] = new_co
         return new_co
 
@@ -913,6 +960,15 @@ class InMemoryRepository:
         ]:
             del self.alternative_links[key]
 
+    def _drop_links_for_ids(self, deleted_ids: set[str]) -> None:
+        """Drop typed links whose source or target was deleted."""
+        for link_id in [
+            k
+            for k, link in self.links.items()
+            if link.source_id in deleted_ids or link.target_id in deleted_ids
+        ]:
+            del self.links[link_id]
+
     def add_evidence(self, evidence: Evidence) -> Evidence:
         self._append_event()
         self.evidence[evidence.id] = evidence
@@ -969,7 +1025,7 @@ class InMemoryRepository:
         current = decision.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = decision_id
-        new_decision = decision.model_validate(current)
+        new_decision = _validate_update(current, Decision, "decision")
         self.decisions[decision_id] = new_decision
         return new_decision
 
@@ -1005,7 +1061,7 @@ class InMemoryRepository:
         current = bet.model_dump(exclude_unset=True)
         current.update(updates)
         current["id"] = bet_id
-        new_bet = bet.model_validate(current)
+        new_bet = _validate_update(current, Bet, "bet")
         self.bets[bet_id] = new_bet
         return new_bet
 
@@ -1057,7 +1113,7 @@ class InMemoryRepository:
         # candidate out from under the caller that just decided it.
         current = candidate.model_dump()
         current.update(updates)
-        new_candidate = candidate.model_validate(current)
+        new_candidate = _validate_update(current, ExtractedCandidate, "extracted candidate")
         self.extracted_candidates[candidate_id] = new_candidate
         return new_candidate
 
@@ -1137,10 +1193,10 @@ class InMemoryRepository:
         evidence = self.evidence.get(evidence_id)
         if not evidence:
             return None
-        self._append_event()
         current = evidence.model_dump(exclude_unset=True)
         current.update(updates)
-        new_evidence = evidence.model_validate(current)
+        new_evidence = _validate_update(current, Evidence, "evidence")
+        self._append_event()
         self.evidence[evidence_id] = new_evidence
         return new_evidence
 
@@ -1203,10 +1259,10 @@ class InMemoryRepository:
         work = self.scheduled_work.get(work_id)
         if not work:
             return None
-        self._append_event()
         current = work.model_dump(exclude_unset=True)
         current.update(updates)
-        new_work = work.model_validate(current)
+        new_work = _validate_update(current, ScheduledWork, "scheduled work")
+        self._append_event()
         self.scheduled_work[work_id] = new_work
         return new_work
 
@@ -1264,10 +1320,10 @@ class InMemoryRepository:
         segment = self.segments.get(segment_id)
         if segment is None:
             return None
-        self._append_derived_event()
         current = segment.model_dump(exclude_unset=True)
         current.update(updates)
-        new_segment = segment.model_validate(current)
+        new_segment = _validate_update(current, Segment, "segment")
+        self._append_derived_event()
         self.segments[segment_id] = new_segment
         return new_segment
 
@@ -1287,11 +1343,12 @@ class InMemoryRepository:
         conversation = self.conversations.get(conversation_id)
         if conversation is None:
             return None
-        self._append_event()
         current = conversation.model_dump()
         current.update(updates)
-        self.conversations[conversation_id] = Conversation.model_validate(current)
-        return self.conversations[conversation_id]
+        validated = _validate_update(current, Conversation, "conversation")
+        self._append_event()
+        self.conversations[conversation_id] = validated
+        return validated
 
     def delete_conversation(self, conversation_id: str) -> bool:
         if conversation_id not in self.conversations:
@@ -1358,11 +1415,12 @@ class InMemoryRepository:
         observation = self.observations.get(observation_id)
         if observation is None:
             return None
-        self._append_event()
         current = observation.model_dump()
         current.update(updates)
-        self.observations[observation_id] = Observation.model_validate(current)
-        return self.observations[observation_id]
+        validated = _validate_update(current, Observation, "observation")
+        self._append_event()
+        self.observations[observation_id] = validated
+        return validated
 
     def delete_observation(self, observation_id: str) -> bool:
         if observation_id not in self.observations:
@@ -1389,10 +1447,10 @@ class InMemoryRepository:
         study = self.studies.get(study_id)
         if study is None:
             return None
-        self._append_event()
         current = study.model_dump(exclude_unset=True)
         current.update(updates)
-        new_study = study.model_validate(current)
+        new_study = _validate_update(current, Study, "study")
+        self._append_event()
         self.studies[study_id] = new_study
         return new_study
 
@@ -1461,7 +1519,7 @@ class InMemoryRepository:
         #: exclude_unset drops a default-factory id, so revalidation would mint a
         #: new uuid and orphan the themes/outcomes that reference this one.
         current["id"] = theme_id
-        new_theme = theme.model_validate(current)
+        new_theme = _validate_update(current, Theme, "theme")
         self.themes[theme_id] = new_theme
         return new_theme
 
@@ -1508,10 +1566,10 @@ class InMemoryRepository:
         strategy = self.strategies.get(strategy_id)
         if strategy is None:
             return None
-        self._append_derived_event()
         current = strategy.model_dump(exclude_unset=True)
         current.update(updates)
-        new_strategy = strategy.model_validate(current)
+        new_strategy = _validate_update(current, Strategy, "strategy")
+        self._append_derived_event()
         self.strategies[strategy_id] = new_strategy
         return new_strategy
 
@@ -1539,10 +1597,10 @@ class InMemoryRepository:
         interview = self.interviews.get(interview_id)
         if not interview:
             return None
-        self._append_event()
         current = interview.model_dump(exclude_unset=True)
         current.update(updates)
-        new_interview = interview.model_validate(current)
+        new_interview = _validate_update(current, Interview, "interview")
+        self._append_event()
         self.interviews[interview_id] = new_interview
         return new_interview
 
@@ -1598,10 +1656,10 @@ class InMemoryRepository:
         candidate = self.candidates.get(candidate_id)
         if candidate is None:
             return None
-        self._append_event()
         current = candidate.model_dump()
         current.update(updates)
-        new_candidate = candidate.model_validate(current)
+        new_candidate = _validate_update(current, CandidateSolution, "candidate")
+        self._append_event()
         self.candidates[candidate_id] = new_candidate
         return new_candidate
 
@@ -1640,7 +1698,7 @@ class InMemoryRepository:
             return None
         current = candidate.model_dump(exclude_unset=True)
         current.update(updates)
-        new_candidate = candidate.model_validate(current)
+        new_candidate = _validate_update(current, OutcomeCandidate, "outcome candidate")
         self._append_event()
         self.outcome_candidates[candidate_id] = new_candidate
         return new_candidate
