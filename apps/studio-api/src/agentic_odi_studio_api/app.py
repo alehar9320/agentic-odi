@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from agentic_odi_core import ODIService, configure_logging
+from agentic_odi_core import settings as core_settings
 from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.funnel import count_launch, start_session
 from agentic_odi_core.messages import CAPABILITIES
@@ -404,7 +405,7 @@ def create_app(
 
     app.include_router(studio_router)
 
-    if SPA_DIST.is_dir() and not os.getenv("AGENTIC_ODI_DISABLE_SPA"):
+    if SPA_DIST.is_dir() and not core_settings.disable_spa():
         assets_dir = SPA_DIST / "assets"
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
