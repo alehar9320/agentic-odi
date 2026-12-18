@@ -157,4 +157,54 @@ describe("BrowserLlmRouter", () => {
     expect(snap.warmup.phase).toBe("unavailable");
     expect(snap.warmup.detail).toContain("WebGPU shader compilation failed");
   });
+
+  it("does not auto-download on Data Saver even when notifyUserPromptIntent runs before probeIdle", async () => {
+    const deps = makeDeps({
+      eligibility: {
+        supported: true,
+        autoEligible: false,
+        saveData: true,
+        lowMemory: false,
+        lowQuota: false,
+        reason: "Data Saver is enabled.",
+      },
+    });
+    const router = new BrowserLlmRouter(deps);
+
+    router.notifyUserPromptIntent();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(deps.webLlm.load).not.toHaveBeenCalled();
+    expect(router.getSnapshot().blockReason).toBe("save-data");
+  });
+
+  it("keeps phase paused and unloads late-resolving engine when Pause is clicked mid-download", async () => {
+    let resolveLoad!: () => void;
+    let emitProgress!: (p: { fraction: number; text: string }) => void;
+    const deps = makeDeps({
+      loadImpl: (_modelId, onProgress) =>
+        new Promise<void>((resolve) => {
+          emitProgress = onProgress!;
+          resolveLoad = resolve;
+        }),
+    });
+    const router = new BrowserLlmRouter(deps);
+    await router.probeIdle();
+
+    const warming = router.warmStarter();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(router.getSnapshot().warmup.phase).toBe("downloading");
+
+    router.setAutoWarmup(false);
+    expect(router.getSnapshot().warmup.phase).toBe("paused");
+
+    emitProgress({ fraction: 0.75, text: "late progress" });
+    expect(router.getSnapshot().warmup.phase).toBe("paused");
+
+    resolveLoad();
+    await warming;
+    expect(router.getSnapshot().warmup.phase).toBe("paused");
+    expect(router.getSnapshot().activeTier).toBe("deterministic");
+    expect(deps.webLlm.unload).toHaveBeenCalledTimes(2);
+  });
 });

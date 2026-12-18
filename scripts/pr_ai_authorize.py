@@ -192,8 +192,12 @@ def compute_ci_state(facts: dict) -> dict:
         or (str(latest_main.get("conclusion") or "").strip().lower() != "success" and not main_red)
     )
     unresolved_threads = int(facts.get("unresolved_review_threads") or 0)
+    empty_diff = facts.get("changed_files") == 0
 
-    if blocking:
+    if empty_diff:
+        state = "red"
+        reason = "PR has no file changes (already merged or empty diff)"
+    elif blocking:
         state = "red"
         reason = "failing checks: " + ", ".join(sorted(set(blocking)))
     elif main_red:
