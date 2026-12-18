@@ -88,20 +88,20 @@ describe("the bootstrap shell", () => {
 
 describe("the bootstrap colours", () => {
   it("copies the dark --bg and --line from theme.css", () => {
-    expect(bootToken(":root", "boot-bg")).toBe(themeToken(":root {", "bg"));
-    expect(bootToken(":root", "boot-line")).toBe(themeToken(":root {", "line"));
+    expect(bootToken(":root", "boot-bg")).toBe(themeToken(":root {", "background"));
+    expect(bootToken(":root", "boot-line")).toBe(themeToken(":root {", "border"));
   });
 
   it("copies the light --bg and --line from theme.css", () => {
-    expect(bootToken("html.theme-light", "boot-bg")).toBe(themeToken("html.theme-light", "bg"));
-    expect(bootToken("html.theme-light", "boot-line")).toBe(themeToken("html.theme-light", "line"));
+    expect(bootToken("html.theme-light", "boot-bg")).toBe(themeToken("html.theme-light", "background"));
+    expect(bootToken("html.theme-light", "boot-line")).toBe(themeToken("html.theme-light", "border"));
   });
 
   it("resolves the dark class to the dark tokens", () => {
     // Dark is the `:root` default; `html:not(.theme-dark)` in the media block
     // keeps a resolved dark class from being overridden by a light system.
-    expect(bootToken(":root", "boot-bg")).toBe(themeToken(":root {", "bg"));
-    expect(bootToken(":root", "boot-line")).toBe(themeToken(":root {", "line"));
+    expect(bootToken(":root", "boot-bg")).toBe(themeToken(":root {", "background"));
+    expect(bootToken(":root", "boot-line")).toBe(themeToken(":root {", "border"));
   });
 
   it("follows the operating system before the script runs, without overriding a resolved class", () => {
@@ -198,9 +198,9 @@ describe("the theme bootstrap script", () => {
   });
 
   it("tells the browser chrome the same two colours", () => {
-    expect(html).toContain(`<meta name="theme-color" content="${themeToken(":root {", "bg")}" />`);
+    expect(html).toContain(`<meta name="theme-color" content="${themeToken(":root {", "background")}" />`);
     expect(html).toContain(
-      `<meta name="theme-color" content="${themeToken("html.theme-light", "bg")}" media="(prefers-color-scheme: light)" />`,
+      `<meta name="theme-color" content="${themeToken("html.theme-light", "background")}" media="(prefers-color-scheme: light)" />`,
     );
   });
 });

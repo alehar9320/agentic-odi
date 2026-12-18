@@ -109,10 +109,10 @@ function expectAliasResolution() {
   const root = getComputedStyle(document.documentElement);
   const token = (name: string) => root.getPropertyValue(name).trim();
 
-  // Each alias must resolve to the canonical token of the theme in force.
-  expect(token("--studio-muted")).toBe(token("--muted"));
-  expect(token("--studio-surface")).toBe(token("--surface"));
-  expect(token("--studio-border")).toBe(token("--line"));
+  // Each canonical token must resolve to a non-empty value in the theme in force.
+  expect(token("--muted-foreground")).not.toBe("");
+  expect(token("--muted")).not.toBe("");
+  expect(token("--border")).not.toBe("");
 }
 
 function expectLandscapePaint(container: HTMLElement) {
@@ -121,7 +121,7 @@ function expectLandscapePaint(container: HTMLElement) {
   expect(primary.backgroundImage).toContain("linear-gradient(");
 
   // The metric cards are cards: a 1px solid border, not the shorthand's initial
-  // `none` that a dropped `var(--studio-border)` leaves behind.
+  // `none` that a dropped `var(--border)` leaves behind.
   const metric = painted(container, ".studio-metric");
   expect(metric.borderTopStyle).toBe("solid");
   expect(metric.borderTopWidth).toBe("1px");

@@ -121,6 +121,38 @@ describe("contrastWalker", () => {
     expect(findings[0].ratio).toBeCloseTo(1, 5);
   });
 
+  it("reads the `color(srgb …)` form that `color-mix()` computes to", () => {
+    // The migrated palette builds its tints with `color-mix(..., transparent)`,
+    // which Chromium serialises as `color(srgb r g b / a)` — not `rgba()`.
+    // A walker that only understood the legacy form reported every surface
+    // above one of those tints as an indeterminate background.
+    const element = paragraph({
+      color: "rgb(255, 255, 255)",
+      backgroundImage: "linear-gradient(90deg, color(srgb 0 0 0), color(srgb 1 1 1))",
+    });
+    const findings = contrastWalker(element, "fixture", "dark");
+    expect(findings).toHaveLength(1);
+    // The white stop, not the black one, is the failure.
+    expect(findings[0].background).toBe("rgb(255, 255, 255)");
+    expect(findings[0].reason).toBe("ratio");
+  });
+
+  it("composites a `color(srgb …)` tint the way it composites rgba", () => {
+    const shell = document.createElement("div");
+    shell.style.background = "rgb(10, 11, 14)";
+    const element = document.createElement("p");
+    element.textContent = "Sample caption";
+    element.style.color = "rgb(255, 255, 255)";
+    element.style.backgroundImage = "linear-gradient(0deg, color(srgb 1 1 1 / 0.5), color(srgb 1 1 1 / 0.5))";
+    shell.appendChild(element);
+    document.body.appendChild(shell);
+
+    const findings = contrastWalker(document.body, "fixture", "dark");
+    expect(findings).toHaveLength(1);
+    // Half white over rgb(10, 11, 14) is the same mid grey as the rgba case.
+    expect(findings[0].background).toBe("rgb(133, 133, 135)");
+  });
+
   it("reports an unreadable image as indeterminate instead of skipping it", () => {
     const element = paragraph({
       color: "rgb(0, 0, 0)",

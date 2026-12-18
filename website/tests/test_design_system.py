@@ -16,14 +16,14 @@ def _css() -> str:
 
 def test_tokens_come_from_the_studio_theme():
     tokens = extract.read_tokens(STUDIO_THEME)
-    assert tokens["--bg"] == "#0a0b0e"
-    assert tokens["--bg-raised"] == "#0e1014"
-    assert tokens["--text"] == "#f1f2f4"
-    assert tokens["--muted"] == "#a2a7b3"
-    assert tokens["--accent"] == "#8b8cf8"
-    assert tokens["--accent-strong"] == "#6366f1"
-    assert tokens["--green"] == "#4ade80"
-    assert tokens["--amber"] == "#f0b34a"
+    assert tokens["--background"] == "#0a0a0a"
+    assert tokens["--card"] == "#141414"
+    assert tokens["--foreground"] == "#fafafa"
+    assert tokens["--muted-foreground"] == "#a3a3a3"
+    assert tokens["--primary"] == "#8b8cf8"
+    assert tokens["--primary-strong"] == "#6366f1"
+    assert tokens["--success"] == "#4ade80"
+    assert tokens["--warning"] == "#f0b34a"
 
 
 def test_easings_come_from_the_studio_theme():
