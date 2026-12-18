@@ -700,6 +700,66 @@
         "title": "BriefResponse",
         "type": "object"
       },
+      "BriefingItemOut": {
+        "description": "One briefing line and the coordinates of the record behind it.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "added",
+              "changed",
+              "failed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "record_kind": {
+            "title": "Record Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "record_id",
+          "record_kind"
+        ],
+        "title": "BriefingItemOut",
+        "type": "object"
+      },
+      "BriefingResponse": {
+        "description": "The latest run's briefing. An empty ``items`` list is a real briefing.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "created_at"
+        ],
+        "title": "BriefingResponse",
+        "type": "object"
+      },
       "BusinessImpactCategory": {
         "enum": [
           "revenue_growth",
@@ -5164,6 +5224,28 @@
           }
         },
         "summary": "Put Brief"
+      }
+    },
+    "/api/briefings/latest": {
+      "get": {
+        "description": "The latest run's briefing, or 204 when no run has ever finished.\n\nA briefing lives in the local store the completion point wrote it to; there\nis no MCP tool for it, so this reads the local service under both backends.\nAn empty ``items`` list is a real briefing — the honest \"nothing changed\" —\nand is returned as 200, not 204.",
+        "operationId": "get_latest_briefing_api_briefings_latest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "204": {
+            "description": "No run has ever finished"
+          }
+        },
+        "summary": "Get Latest Briefing"
       }
     },
     "/api/candidates": {

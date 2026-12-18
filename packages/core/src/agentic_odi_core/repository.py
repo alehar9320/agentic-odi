@@ -12,6 +12,7 @@ from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime, timezone
 from typing import Any, Protocol, TypeVar
 
+from agentic_odi_core.briefing import Briefing
 from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.mapping import OutcomeProposal, ProposalStatus
 from agentic_odi_core.models import (
@@ -62,6 +63,12 @@ log = logging.getLogger(__name__)
 #: A workspace has exactly one V2MOM, and the model carries no id, so the store
 #: keys it by this constant rather than a generated one.
 V2MOM_ID = "v2mom"
+
+#: Event types that describe a stored write but do not advance the input
+#: revision. A briefing is a derived read-model of a finished run: persisting
+#: it must not make previously derived records appear stale, and replaying the
+#: log must rebuild briefings without re-numbering the real changes.
+_DERIVED_EVENT_TYPES: frozenset[str] = frozenset({"BRIEFING_WRITTEN"})
 
 
 def rank_outcomes(outcomes: list[Outcome], by: str = "opportunity_score") -> list[Outcome]:
@@ -369,6 +376,9 @@ class Repository(Protocol):
     ) -> list[ScheduledWork]: ...
     def update_scheduled_work(self, work_id: str, updates: dict) -> ScheduledWork | None: ...
     def delete_scheduled_work(self, work_id: str) -> bool: ...
+    def add_briefing(self, briefing: Briefing) -> Briefing: ...
+    def get_latest_briefing(self) -> Briefing | None: ...
+    def list_briefings(self) -> list[Briefing]: ...
     def add_segment(self, segment: Segment) -> Segment: ...
     def get_segment(self, segment_id: str) -> Segment | None: ...
     def list_segments(self, job_id: str | None = None) -> list[Segment]: ...
@@ -504,6 +514,9 @@ class InMemoryRepository:
         self.signals: dict[str, Signal] = {}
         self.scheduled_work: dict[str, ScheduledWork] = {}
         self.survey_input_sets: dict[str, SurveyInputSet] = {}
+        #: Keyed by run id: a rerun of the same run replaces its own briefing
+        #: instead of leaving two behind.
+        self.briefings: dict[str, Briefing] = {}
         self.segments: dict[str, Segment] = {}
         self.strategies: dict[str, Strategy] = {}
         #: Stage 6's candidates: proposed solutions linked to the outcomes they serve.
@@ -1217,6 +1230,21 @@ class InMemoryRepository:
             return True
         return False
 
+    def add_briefing(self, briefing: Briefing) -> Briefing:
+        #: A briefing is a derived event: it records what a finished run
+        #: produced without advancing the store's revision, so persisting it
+        #: cannot make existing derived records appear stale.
+        self.briefings[briefing.run_id] = briefing
+        return briefing
+
+    def get_latest_briefing(self) -> Briefing | None:
+        if not self.briefings:
+            return None
+        return max(self.briefings.values(), key=lambda item: item.created_at)
+
+    def list_briefings(self) -> list[Briefing]:
+        return sorted(self.briefings.values(), key=lambda item: item.created_at)
+
     def add_score_snapshot(self, snapshot: ScoreSnapshot) -> ScoreSnapshot:
         self.score_snapshots.append(snapshot)
         return snapshot
@@ -1676,6 +1704,7 @@ class InMemoryRepository:
         self.signals.clear()
         self.scheduled_work.clear()
         self.survey_input_sets.clear()
+        self.briefings.clear()
         self.segments.clear()
         self.strategies.clear()
         self.candidates.clear()

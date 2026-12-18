@@ -715,6 +715,17 @@ All of the timing arithmetic lives in `packages/core` (`run_scheduled_work`,
 turn with no outcome yet shows no run line rather than a plausible-looking
 default.
 
+### A morning briefing
+
+The catch-up feed opens with **Since you were away**: the briefing the last
+finished run left behind, at most four lines long, each saying what changed and
+opening the record it names through the same open-record path the signal cards
+use. A run that changed nothing says so instead of inventing a line, a rerun of
+the same run replaces its own briefing rather than stacking a second, and
+**Dismiss** hides that briefing in this browser only. The briefing is written by
+`complete_scheduled_work` in `packages/core`, which a triggered run reaches; the
+read route answers 204 only when no run has ever finished.
+
 The history list is also where a thread gets its name. **Rename** on any row swaps
 the row into a field holding the current name: Enter or leaving the field commits
 it, Escape puts the old name back, and a blank name is refused without a request.

@@ -133,6 +133,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_approvals.py` | The write-approval gate: it resolves once, expires, and never leaks. |
 | `apps/studio-api/tests/test_studio_auth.py` | Authentication requirements for the Living Studio sidecar API (``/api/*``). |
 | `apps/studio-api/tests/test_studio_brief.py` | The user's onboarding context must reach the model and the offline fallback. |
+| `apps/studio-api/tests/test_studio_briefing_route.py` | The one read route for the latest briefing: 204 when none, else the record. |
 | `apps/studio-api/tests/test_studio_candidate_review.py` | Router tests for candidate review decisions (A5.1a) and merges (A5.1b). |
 | `apps/studio-api/tests/test_studio_capabilities.py` | Tests for the sidecar capabilities manifest. |
 | `apps/studio-api/tests/test_studio_chat_branches.py` | Branch tests for the streaming tool loop in ``studio.chat``. |
@@ -298,6 +299,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |
 | `apps/studio/src/components/layout/ViewsMenu.test.tsx` | — |
+| `apps/studio/src/components/notifications/BriefingCard.test.tsx` | agent_work cannot be opened, so only the two openable lines render. |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | Point the mocked store at a feed; `unread` defaults to what the feed shows. */ |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | The signal inbox is evidence-first: every card is a change the store |
 | `apps/studio/src/components/profile/ProfileMenu.test.tsx` | — |
@@ -445,6 +447,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_bets.py` | Pin the bet contract (E1/ALH-46). |
 | `packages/core/tests/test_brief.py` | Pin the factual brief renderer (C1) and its deterministic argument (C1.2). |
 | `packages/core/tests/test_brief_strategy_selection.py` | The brief shows the one strategy the decision is about, and says nothing otherwise. |
+| `packages/core/tests/test_briefing.py` | — |
 | `packages/core/tests/test_candidate_decision.py` | Accepting a candidate keeps the sentence that produced it — ALH-191. |
 | `packages/core/tests/test_candidate_merge.py` | Duplicate candidates are suggested, then absorbed into one accepted outcome. |
 | `packages/core/tests/test_capability_manifest.py` | Drift tests for the generated capability manifest. |
