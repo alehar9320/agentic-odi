@@ -82,6 +82,7 @@ afterEach(() => {
   restoreLayout = null;
   delete (harness.state as Record<string, unknown>).conversationId;
   delete (harness.state as Record<string, unknown>).openConversation;
+  delete (harness.state as Record<string, unknown>).canvas;
 });
 
 describe("Conversation", () => {
@@ -910,6 +911,41 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     } finally {
       harness.state.streaming = false;
     }
+  });
+
+  it("renders word-boundary @id mentions as chips inside the markdown (#426)", async () => {
+    harness.state.canvas = {
+      source: "seed",
+      jobs: [],
+      steps: [],
+      evidence: [],
+      outcomes: [{ id: "OUT-1", job_id: "JOB-1", statement: "Rotate secrets" }],
+    } as never;
+    const { container } = renderTurn([
+      {
+        id: "u-mention-1",
+        parentId: null,
+        role: "user",
+        content: "Review @OUT-1 about **urgent** and @NOPE-9 with alice@example.com",
+      },
+    ]);
+
+    const chip = await waitFor(() => {
+      const node = container.querySelector('[data-slot="directive-text-chip"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    expect(chip).toHaveAttribute("data-directive-id", "OUT-1");
+    expect(chip).toHaveTextContent("@OUT-1");
+    expect(chip).toHaveAttribute("aria-label", "Mention @OUT-1");
+
+    const bubble = container.querySelector(".message--user .message__bubble") as HTMLElement;
+    // The text around a chip keeps its markdown, and an id the canvas does not
+    // hold stays plain text.
+    expect(bubble.querySelector("strong")).toHaveTextContent("urgent");
+    expect(bubble.querySelectorAll('[data-directive-id="NOPE-9"]')).toHaveLength(0);
+    expect(bubble.textContent).toContain("@NOPE-9");
+    expect(bubble.textContent).toContain("alice@example.com");
   });
 
   it("renders sent user attachments and prepared thumbnails through AttachmentPrimitive (#859)", async () => {
