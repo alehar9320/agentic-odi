@@ -22,6 +22,7 @@ import {
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import type { Evidence, Outcome, OutcomeAlternativeLink } from "../../types";
+import { clamp } from "../../ui/clamp";
 import { FailurePanel } from "../FailurePanel";
 import { ShareAction } from "../ShareAction";
 import { GhostMetrics, GhostOpportunityCards } from "../Skeletons";
@@ -705,8 +706,8 @@ export function OpportunityPlot({
         // Map (satisfaction, importance) into the 500x360 viewBox. The
         // transform clamps to the 0..10 axes; the stored ratings stay
         // unclamped on the plot for the aria label and sr-only list.
-        cx: plotX(Math.min(Math.max(satisfaction, 0), 10)),
-        cy: plotY(Math.min(Math.max(importance, 0), 10)),
+        cx: plotX(clamp(satisfaction, 0, 10)),
+        cy: plotY(clamp(importance, 0, 10)),
       };
     });
 

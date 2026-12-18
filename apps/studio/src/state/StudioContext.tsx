@@ -88,6 +88,7 @@ import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
 import { getStudioBff } from "../bff";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
+import { newId } from "../bff/id";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
 import { LOCAL_BOARD_NOTE, isBrowserCanvas } from "../lib/canvasProvenance";
@@ -1560,7 +1561,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const saveThesis = useCallback((thesis: Omit<Thesis, "id" | "created_at">) => {
     const saved: Thesis = {
       ...thesis,
-      id: `THESIS-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `THESIS-${newId().split("-").join("")}`,
       created_at: new Date().toISOString(),
     };
     setTheses((prev) => {
@@ -1642,7 +1643,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     setMessages((prev) => [
       ...prev,
       {
-        id: crypto.randomUUID(),
+        id: newId(),
         parentId: prev.length ? prev[prev.length - 1].id : null,
         role: "notice",
         content: text,
@@ -2439,14 +2440,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // same moment, which is what the transcript dates them by.
       const startedAt = new Date().toISOString();
       const userMessage: ChatMessage = existingUserMessage ?? {
-        id: crypto.randomUUID(),
+        id: newId(),
         parentId: base.length ? base[base.length - 1].id : null,
         role: "user",
         content: trimmed,
         createdAt: startedAt,
         ...(attachments.length ? { attachments } : {}),
       };
-      const assistantId = crypto.randomUUID();
+      const assistantId = newId();
       const turnStartedAt = Date.now();
       let streamFrames = 0;
       const history: ChatMessage[] =
@@ -2777,7 +2778,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
               setMessages((prev) => [
                 ...prev,
                 {
-                  id: crypto.randomUUID(),
+                  id: newId(),
                   parentId: assistantId,
                   role: "notice",
                   content: `Connector failed: ${reason}`,
@@ -2982,7 +2983,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
       const edited: ChatMessage = {
         ...original,
-        id: crypto.randomUUID(),
+        id: newId(),
         content: text.trim(),
         ...(attachments.length ? { attachments } : { attachments: undefined }),
       };
